@@ -315,6 +315,34 @@ Plataforma: Linux/amd64, Go 1.27.4 local; sin ejecución de CI ni artefactos enl
   test -z "$(gofmt -l cmd/pandorx/worker_cmd.go cmd/pandorx/worker_lease_integration_test.go)" && git diff --check && git diff --stat && git diff --numstat && git status --short
   ```
 
+- **PR4-C1 — S1; requerido: sí; estado: passed.** Exit 0: cancelación externa, recuperación tras dos errores SQLite `database is locked`, agotamiento de tres intentos y error permanente sin retry; `ok .../cmd/pandorx 0.697s`. Los errores de contención se inyectan determinísticamente en un decorador sobre SQLite temporal; sin enlace (salida local).
+
+  Comando:
+  ```sh
+  env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -run '^(TestExecuteJobExternalCancellationStopsProviderAndCleansUp|TestRenewLeaseRetriesSQLiteContentionUntilSuccess|TestRenewLeaseExhaustsSQLiteContentionBudget|TestRenewLeaseDoesNotRetryPermanentError)$' -count=1 -v
+  ```
+
+- **PR4-C2 — S1, S5; requerido: sí; estado: passed.** Exit 0: siete escenarios dirigidos (cancelación externa, lease perdido, fallo de heartbeat, éxito y tres variantes de retry) pasaron tres veces bajo `-race`; `ok .../cmd/pandorx 15.080s`, sin informes de carrera. Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  env -u PANDORX_DELEGATED_ROLE go test -race ./cmd/pandorx -run '^(TestExecuteJob(ExternalCancellationStopsProviderAndCleansUp|LeaseLossCancelsProviderAndPreservesNewOwner|HeartbeatFailureCancelsProvider|SuccessfulFlowPublishesCompletion)|TestRenewLease(RetriesSQLiteContentionUntilSuccess|ExhaustsSQLiteContentionBudget|DoesNotRetryPermanentError))$' -count=3 -v
+  ```
+
+- **PR4-C3 — S1, S5; requerido: sí; estado: passed.** Exit 0: `gofmt -l` y `git diff --check` sin salida/error; `git diff --stat` observó 187 líneas de diff (185 inserciones, 2 eliminaciones) en tres archivos, por debajo del límite de 600. Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  test -z "$(gofmt -l cmd/pandorx/heartbeat_test.go cmd/pandorx/worker_lease_integration_test.go)" && git diff --check && git diff --stat && git diff --numstat && git status --short
+  ```
+
+- **PR4-C4 — S5; requerido: no; estado: not_run.** Se omitió la suite completa de `cmd/pandorx` conforme al alcance explícito de la tarea; no hay exit code, salida ni enlace porque no se ejecutó.
+
+  Comando omitido:
+  ```sh
+  env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -count=1
+  ```
+
 ### S4 — Auditoría de transiciones y efectos
 
 | Operación | Protección observada | Efectos/límite |
@@ -324,8 +352,16 @@ Plataforma: Linux/amd64, Go 1.27.4 local; sin ejecución de CI ni artefactos enl
 | `Expire` | Operación administrativa sin lease y sin llamada en `cmd`/`internal`; el SQL excluye solo estados terminales, por lo que también podría cambiar un job `running`. | Hallazgo pendiente, no corregido aquí: confirmar contratos/callers externos y restringirla a queued o exigir fencing en una unidad aprobada. |
 | Checkpoint, cleanup, eventos y proveedores | El checkpoint verifica lease y deriva un contexto con `worktreeCleanupTimeout`; la causa del contexto del job (incluida pérdida del lease) prevalece. Si el checkpoint vence, el job falla y la estrategia conserva los cambios parciales en branch/patch antes de limpiar según su política; no publica `done`. El resultado terminal se emite solo después de persistencia exitosa; el evento de job antiguo no se emite si falla por lease perdido. | Un timeout puede ocurrir después de un efecto parcial de Git; branch/patch permiten recuperar el cambio, pero SQLite y Git no son atómicos y no se puede revertir un efecto remoto ya aceptado. Los logs/progreso pueden preceder a la pérdida; Unix cancela el grupo gestionado, pero procesos desacoplados pueden escapar; Windows solo cancela el proceso directo. |
 
-En PR1, la integración demuestra que A recibe `ErrLeaseLost`, el proveedor retorna, B conserva estado/propietario/generación/resultado y A no emite evento terminal de job; también demuestra cancelación por error de heartbeat y finalización exitosa. PR2 confirma terminación del padre e hijo en el grupo gestionado Unix y retorno acotado ante un descendiente desacoplado. PR3 verifica propiedad no renovable antes de Git y cancelación/preservación durante Git; no cierra los hallazgos S1 no probados ni la limitación de `Expire`.
+En PR1, la integración demuestra que A recibe `ErrLeaseLost`, el proveedor retorna, B conserva estado/propietario/generación/resultado y A no emite evento terminal de job; también demuestra cancelación por error de heartbeat y finalización exitosa. PR2 confirma terminación del padre e hijo en el grupo gestionado Unix y retorno acotado ante un descendiente desacoplado. PR3 verifica propiedad no renovable antes de Git y cancelación/preservación durante Git. PR4 completa la evidencia S1 pendiente de cancelación externa y reintentos: la contención se inyecta sobre SQLite temporal y el proveedor es falso. No se cubren Windows nativo ni efectos remotos aceptados; la limitación de `Expire` sigue pendiente.
 
 ## 9. Revisión y memoria
 
-Pendiente de revisión. Contrastar cada criterio pendiente de #2 y #3 con pruebas concretas. La búsqueda de memoria del proyecto no estuvo disponible en este worktree (`pandorx memory search`: database not found); no se registró memoria. S1 aún no cubre cancelación externa ni agotamiento de reintentos; S3 no ejecutó la prueba nativa de Windows; el hallazgo de `Expire` queda para seguimiento. Si se toma una decisión duradera, registrarla con referencia verificable y anotar aquí su ID y estado; no cerrar un issue solo por haber completado el plan.
+Pendiente de revisión. Contrastar cada criterio pendiente de #2 y #3 con pruebas concretas. La búsqueda de memoria del proyecto no estuvo disponible en este worktree (`pandorx memory search`: database not found); no se registró memoria. PR4 cubre cancelación externa local con proveedor falso, retries por errores SQLite simulados y limpieza del temp dir; no cubre Windows nativo ni revierte/valida efectos remotos aceptados. S3 no ejecutó la prueba nativa de Windows y el hallazgo de `Expire` queda para seguimiento. Si se toma una decisión duradera, registrarla con referencia verificable y anotar aquí su ID y estado; no cerrar un issue solo por haber completado el plan.
+
+### Revisión manual del orquestador
+
+- La revisión automática del linaje `aa08e42d11928b5b` no produjo veredicto: el reviewer `opencode/subq-savant-1.4-free` recibió HTTP 429 por límite de uso. El usuario autorizó revisión manual para continuar. No se representa como aprobación automática de Pandorx; los jobs delegados permanecen en su checkpoint de revisión.
+- Se revisaron manualmente los checkpoints y se repitieron: pruebas de integración del worker con `-race -count=3` (exit 0); paquete `cliexec` con `-race` (exit 0); seis pruebas del worker y checkpoint con `-race` (exit 0); paquetes jobs y SQLite (exit 0); cancelación externa y reintentos simulados con `-race -count=3` (exit 0).
+- En revisión se detectó que el checkpoint había perdido su timeout; se corrigió en el linaje `bfd7197cfd050814`. El intento de `review request-changes` del linaje `d3b62eb85cd5e0e7` no transmitió el feedback (placeholder literal) y volvió a intentar el reviewer, que falló por el mismo límite. La corrección se delegó de nuevo con feedback explícito.
+- Límites: no se probó Windows o macOS en ejecución nativa; en Windows se termina solo el proceso directo. Procesos desacoplados y efectos remotos aceptados no están protegidos por completo. La operación administrativa `Expire` admite estados no terminales sin lease y requiere seguimiento. No se han cerrado #2 ni #3.
+- Las ramas están basadas en `origin/develop` y apiladas: `feat/lease-cancellation-tests`, `feat/lease-provider-processes`, `feat/lease-checkpoint-guard`, `feat/lease-cancellation-gates`. No se publicaron ni integraron PRs.

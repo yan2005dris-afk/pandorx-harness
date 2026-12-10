@@ -125,6 +125,54 @@ func TestExecuteJobHeartbeatFailureCancelsProvider(t *testing.T) {
 	}
 }
 
+func TestExecuteJobExternalCancellationStopsProviderAndCleansUp(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := newLeaseCancellationProvider()
+	cfg, cmd, jobSvc, _, events := newWorkerLeaseFixture(t, provider)
+	t.Cleanup(provider.finish)
+	home := t.TempDir()
+	t.Setenv("PANDORX_HOME", home)
+	job := enqueueAndClaimWorkerLeaseJob(t, context.Background(), jobSvc, "job-external-cancel", "worker-a", 3*time.Second)
+
+	finished := make(chan error, 1)
+	go func() {
+		finished <- executeJob(ctx, cmd, cfg, jobSvc, job, 3*time.Second)
+	}()
+	waitWorkerLeaseSignal(t, provider.started, "provider start")
+	tempDir := filepath.Join(home, "tmp", job.ID)
+	if _, err := os.Stat(tempDir); err != nil {
+		t.Fatalf("job temp dir was not created: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "marker"), []byte("temporary"), 0o600); err != nil {
+		t.Fatalf("write temp dir marker: %v", err)
+	}
+
+	cancel()
+	cause := waitWorkerLeaseCause(t, provider.canceled)
+	if !errors.Is(cause, context.Canceled) {
+		t.Fatalf("provider cancellation cause = %v, want context.Canceled", cause)
+	}
+	provider.finish()
+	if err := waitWorkerLeaseResult(t, finished); !errors.Is(err, context.Canceled) {
+		t.Fatalf("executeJob error = %v, want context.Canceled", err)
+	}
+
+	got, err := jobSvc.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatalf("get cancelled job: %v", err)
+	}
+	if got.State != string(project.DelegateJobFailed) {
+		t.Fatalf("cancelled job state = %q, want failed", got.State)
+	}
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobFailed) {
+		t.Fatalf("cancelled job completion = %+v, want failed and not done", event)
+	}
+	if _, err := os.Stat(tempDir); !os.IsNotExist(err) {
+		t.Fatalf("job temp dir still exists after executeJob cleanup: %v", err)
+	}
+}
+
 func TestExecuteJobSuccessfulFlowPublishesCompletion(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

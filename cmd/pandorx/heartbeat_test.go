@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -76,4 +77,110 @@ func TestHeartbeatReportsDatabaseFailure(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("heartbeat did not report database failure")
 	}
+}
+
+func TestRenewLeaseRetriesSQLiteContentionUntilSuccess(t *testing.T) {
+	contentionErr := errors.New("database is locked")
+	service, repo, lease, before := newHeartbeatRetryFixture(t, "heartbeat-retry-success", []error{contentionErr, contentionErr})
+
+	if err := renewLease(context.Background(), service, lease, time.Hour); err != nil {
+		t.Fatalf("renewLease: %v", err)
+	}
+	if got := repo.attempts(); got != 3 {
+		t.Fatalf("heartbeat attempts = %d, want 3 including recovery", got)
+	}
+	after, err := service.LastHeartbeat(context.Background(), lease.JobID)
+	if err != nil {
+		t.Fatalf("last heartbeat: %v", err)
+	}
+	if !after.After(before) {
+		t.Fatalf("lease expiry = %s, want renewal after %s", after, before)
+	}
+}
+
+func TestRenewLeaseExhaustsSQLiteContentionBudget(t *testing.T) {
+	contentionErr := errors.New("database is busy")
+	service, repo, lease, before := newHeartbeatRetryFixture(t, "heartbeat-retry-exhausted", []error{contentionErr, contentionErr, contentionErr})
+
+	err := renewLease(context.Background(), service, lease, time.Hour)
+	if !errors.Is(err, contentionErr) {
+		t.Fatalf("renewLease error = %v, want SQLite contention", err)
+	}
+	if got := repo.attempts(); got != heartbeatAttempts {
+		t.Fatalf("heartbeat attempts = %d, want exhausted budget %d", got, heartbeatAttempts)
+	}
+	after, err := service.LastHeartbeat(context.Background(), lease.JobID)
+	if err != nil {
+		t.Fatalf("last heartbeat: %v", err)
+	}
+	if !after.Equal(before) {
+		t.Fatalf("lease expiry changed after failed renewals: before %s, after %s", before, after)
+	}
+}
+
+func TestRenewLeaseDoesNotRetryPermanentError(t *testing.T) {
+	permanentErr := errors.New("disk I/O error")
+	service, repo, lease, before := newHeartbeatRetryFixture(t, "heartbeat-permanent-error", []error{permanentErr})
+
+	err := renewLease(context.Background(), service, lease, time.Hour)
+	if !errors.Is(err, permanentErr) {
+		t.Fatalf("renewLease error = %v, want permanent error", err)
+	}
+	if got := repo.attempts(); got != 1 {
+		t.Fatalf("heartbeat attempts = %d, want no retry", got)
+	}
+	after, err := service.LastHeartbeat(context.Background(), lease.JobID)
+	if err != nil {
+		t.Fatalf("last heartbeat: %v", err)
+	}
+	if !after.Equal(before) {
+		t.Fatalf("lease expiry changed after permanent failure: before %s, after %s", before, after)
+	}
+}
+
+func newHeartbeatRetryFixture(t *testing.T, jobID string, failures []error) (*delegate_jobs.Service, *workerLeaseHeartbeatRetryRepository, delegate_jobs.Lease, time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "jobs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	repository := &workerLeaseHeartbeatRetryRepository{
+		JobRepository: projectsqlite.NewDelegateJobRepositorySQLite(db.DB),
+		failures:      failures,
+	}
+	service := delegate_jobs.NewService(repository)
+	if err := service.Enqueue(ctx, &project.DelegateJob{
+		ID: jobID, Role: "implementer", Provider: "mock", Model: "m", Task: "renew heartbeat",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := service.Claim(ctx, "worker-a", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := service.LastHeartbeat(ctx, jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service, repository, leaseOf(job), before
+}
+
+type workerLeaseHeartbeatRetryRepository struct {
+	delegate_jobs.JobRepository
+	failures []error
+	calls    int
+}
+
+func (r *workerLeaseHeartbeatRetryRepository) Heartbeat(ctx context.Context, lease delegate_jobs.Lease, expiry time.Time) error {
+	r.calls++
+	if r.calls <= len(r.failures) {
+		return r.failures[r.calls-1]
+	}
+	return r.JobRepository.Heartbeat(ctx, lease, expiry)
+}
+
+func (r *workerLeaseHeartbeatRetryRepository) attempts() int {
+	return r.calls
 }
