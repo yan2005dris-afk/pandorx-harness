@@ -74,3 +74,10 @@ Pruebas destructivas solo con SQLite en `t.TempDir` y repositorios/ejecutables f
 Implementación limitada al cambio de estado local: el `UPDATE` administrativo solo puede pasar `queued → expired`; `ExpireClaimed` conserva su fencing por propietario/generación/estado/vigencia. `ResumeWithAnswer` y `ResolveSuspendedJob` fueron auditados y no se modificaron. No se verificaron consumidores fuera de este repositorio. Esto no revierte efectos remotos aceptados ni garantiza detener procesos que escapan del grupo gestionado; tampoco establece una garantía universal en Windows. Esos límites y los demás criterios de #2 siguen requiriendo contraste y decisión humana; no cerrar #2.
 
 La revisión humana/automática sigue pendiente y no se autorizó revisión automática. `pandorx memory search "SQLite DelegateJob Expire ExpireClaimed transiciones"` no pudo consultar memoria: la base del proyecto no está inicializada en este workspace. No se escribió memoria sin una fuente verificable; decisión duradera pendiente de registrar cuando exista acceso. Mantener el PDD en `progress`.
+
+### Revisión manual del orquestador
+
+- Linaje `a99ba1f3fe2275f2`, job `job-1796926720675284565`: el implementer terminó y el checkpoint de Pandorx permanece en `awaiting_review_approval`; no se inició revisión automática.
+- Revisado el predicado `state = 'queued'`, la matriz de estados y la carrera con dos conexiones. Comprobación independiente: `GOCACHE=/tmp/pandorx-review-go-cache go test -race ./internal/project/adapters/sqlite -run 'TestExpireOnlyQueuedJobs|TestExpireQueuedJobNormalizesZeroFinishedAt|TestExpireRequeuedJob|TestExpireAndClaimRaceOnRequeuedJob|TestLostLeaseCannotWrite|TestDelegateJobExpireStaleQueuedJobs' -count=3 -timeout=120s` → exit 0, `ok ... 8.805s`.
+- `pandorx plan validate ... --strict` y `git diff --check origin/develop...HEAD` → exit 0. Tamaño antes de esta nota: 314/600 líneas.
+- No se cerró #2: faltan evaluar los límites de efectos externos, la máquina de estados administrativa completa y la compatibilidad con consumidores externos no conocidos en el repositorio. CI remoto no ejecutado.
