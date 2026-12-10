@@ -41,10 +41,13 @@ func TestJobWatchCmdDoneExitsZero(t *testing.T) {
 		Provider: "mock",
 		Model:    "m",
 		Task:     "do work",
-		State:    string(project.DelegateJobRunning),
 	}
 	if err := jobSvc.Enqueue(context.Background(), job); err != nil {
 		t.Fatalf("enqueue: %v", err)
+	}
+	claimed, err := jobSvc.Claim(context.Background(), "test-worker", time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
 	}
 
 	cmd := newJobWatchCmd()
@@ -64,7 +67,7 @@ func TestJobWatchCmdDoneExitsZero(t *testing.T) {
 	_ = delegate_jobs.AppendJobLog(jobID, "streaming activity line 2")
 	time.Sleep(50 * time.Millisecond)
 
-	if err := jobSvc.Complete(context.Background(), jobID, "lin-done-123", "step-1", "all good", time.Now().UTC()); err != nil {
+	if err := jobSvc.Complete(context.Background(), leaseOf(claimed), "lin-done-123", "step-1", "all good", time.Now().UTC()); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
 
@@ -113,10 +116,13 @@ func TestJobWatchCmdFailedExitsNonZero(t *testing.T) {
 		Provider: "mock",
 		Model:    "m",
 		Task:     "do work",
-		State:    string(project.DelegateJobRunning),
 	}
 	if err := jobSvc.Enqueue(context.Background(), job); err != nil {
 		t.Fatalf("enqueue: %v", err)
+	}
+	claimed, err := jobSvc.Claim(context.Background(), "test-worker", time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
 	}
 
 	cmd := newJobWatchCmd()
@@ -133,7 +139,7 @@ func TestJobWatchCmdFailedExitsNonZero(t *testing.T) {
 	_ = delegate_jobs.AppendJobLog(jobID, "error encountered")
 	time.Sleep(50 * time.Millisecond)
 
-	if err := jobSvc.Fail(context.Background(), jobID, "quota exceeded", time.Now().UTC()); err != nil {
+	if err := jobSvc.Fail(context.Background(), leaseOf(claimed), "quota exceeded", time.Now().UTC()); err != nil {
 		t.Fatalf("fail: %v", err)
 	}
 
@@ -256,11 +262,15 @@ func TestWatchQuestionWithoutTerminal(t *testing.T) {
 	}
 	defer db.Close()
 	jobs := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	job := &project.DelegateJob{ID: "paused", Role: "implementer", Task: "choose", State: "running"}
+	job := &project.DelegateJob{ID: "paused", Role: "implementer", Task: "choose"}
 	if err := jobs.Enqueue(t.Context(), job); err != nil {
 		t.Fatal(err)
 	}
-	if err := jobs.PauseNeedsInput(t.Context(), job.ID, `PANDORX_NEEDS_INPUT {"question":"Choose","options":[{"label":"A"}]}`, "lin", "step"); err != nil {
+	claimed, err := jobs.Claim(t.Context(), "test-worker", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.PauseNeedsInput(t.Context(), leaseOf(claimed), `PANDORX_NEEDS_INPUT {"question":"Choose","options":[{"label":"A"}]}`, "lin", "step"); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"paused"}, {"paused", "--json"}} {
@@ -389,14 +399,19 @@ func TestJobWaitJSONReturnsFailedResultAndError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := &project.DelegateJob{ID: "job-wait-failed-json", State: string(project.DelegateJobRunning)}
+	job := &project.DelegateJob{ID: "job-wait-failed-json"}
 	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
 	if err := repo.Enqueue(t.Context(), job); err != nil {
 		db.Close()
 		t.Fatal(err)
 	}
+	claimed, err := repo.Claim(t.Context(), "test-worker", time.Minute)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
 	jobs := delegate_jobs.NewService(repo)
-	if err := jobs.FailProvider(t.Context(), job.ID, "lin-failed", "provider_auth_failed", "provider failed", time.Now().UTC()); err != nil {
+	if err := jobs.FailProvider(t.Context(), leaseOf(claimed), "lin-failed", "provider_auth_failed", "provider failed", time.Now().UTC()); err != nil {
 		db.Close()
 		t.Fatal(err)
 	}

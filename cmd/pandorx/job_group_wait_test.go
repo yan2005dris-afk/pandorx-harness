@@ -40,7 +40,8 @@ func TestJobWaitGroupWakesOnStateEventAndReturnsCursorAndMetrics(t *testing.T) {
 	if err != nil || len(initial) != 1 {
 		t.Fatalf("initial events = %+v, %v", initial, err)
 	}
-	if _, err := repo.Claim(context.Background(), "worker-1", time.Minute); err != nil {
+	claimed, err := repo.Claim(context.Background(), "worker-1", time.Minute)
+	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
 
@@ -52,7 +53,7 @@ func TestJobWaitGroupWakesOnStateEventAndReturnsCursorAndMetrics(t *testing.T) {
 	go func() { done <- cmd.Execute() }()
 
 	time.Sleep(50 * time.Millisecond)
-	if err := repo.Complete(context.Background(), job.ID, "lineage-468", "step-1", "finished", time.Now().UTC()); err != nil {
+	if err := repo.Complete(context.Background(), leaseOf(claimed), "lineage-468", "step-1", "finished", time.Now().UTC()); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
 	select {

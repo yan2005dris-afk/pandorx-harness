@@ -367,42 +367,41 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 
 	// Conditional UPDATE: only the worker whose UPDATE still finds the row
 	// in a claimable state wins. A concurrent winner moves the row to
-	// running with a fresh lease, so the loser's predicate fails.
-	res, err := r.db.ExecContext(ctx, `
+	// running with a fresh lease, so the loser's predicate fails. The
+	// generation is the fencing token: it increments on every claim and the
+	// winning worker reads it back below.
+	claimed, err := scanDelegateJob(r.db.QueryRowContext(ctx, `
 		UPDATE delegation_jobs
-		SET state = 'running', claimed_by = ?, lease_expires_at = ?
-		WHERE id = ?
+		SET state = 'running', claimed_by = ?, lease_expires_at = ?,
+		    lease_generation = lease_generation + 1,
+		    started_at = ?, heartbeat_at = ?
+		WHERE id = ? AND state = ? AND lease_generation = ?
 		  AND ((state = 'queued' AND (lease_expires_at IS NULL OR lease_expires_at < ?))
-		    OR (state = 'running' AND lease_expires_at < ?))`, claimedBy, leaseExpiresAt, selected.ID, now, now)
+		    OR (state = 'running' AND lease_expires_at < ?))
+		RETURNING `+delegateJobColumns, claimedBy, leaseExpiresAt, now, now, selected.ID, selected.State, selected.LeaseGeneration, now, now))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, selected.ID, nil
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf("delegate_jobs: claim update: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return nil, "", fmt.Errorf("delegate_jobs: claim rows: %w", err)
-	}
-	if n != 1 {
-		// Another worker claimed this row first: signal a retry so the
-		// caller selects the next claimable job instead of reporting the
-		// queue empty.
-		return nil, selected.ID, nil
-	}
-
-	selected.State = string(project.DelegateJobRunning)
-	selected.ClaimedBy = claimedBy
-	selected.LeaseExpiresAt = leaseExpiresAt
-	return selected, "", nil
+	claimed.Recovered = selected.State == string(project.DelegateJobRunning)
+	return claimed, "", nil
 }
 
 // Complete marks a job as done and records its lineage_id, step_id, output and finished_at.
-func (r *DelegateJobRepositorySQLite) Complete(ctx context.Context, id string, lineageID string, stepID string, output string, finishedAt time.Time) error {
+// It only succeeds while lease still owns the job.
+func (r *DelegateJobRepositorySQLite) Complete(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error {
 	if finishedAt.IsZero() {
 		finishedAt = time.Now().UTC()
 	}
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'done', lineage_id = ?, step_id = ?, output = ?, finished_at = ?
-		WHERE id = ?`, nullString(lineageID), nullString(stepID), nullString(output), finishedAt, id)
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
+		  AND state = 'running' AND lease_expires_at > ?`,
+		nullString(lineageID), nullString(stepID), nullString(output), finishedAt,
+		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: complete: %w", err)
 	}
@@ -411,20 +410,24 @@ func (r *DelegateJobRepositorySQLite) Complete(ctx context.Context, id string, l
 		return fmt.Errorf("delegate_jobs: complete rows: %w", err)
 	}
 	if n == 0 {
-		return delegate_jobs.ErrNotFound
+		return delegate_jobs.ErrLeaseLost
 	}
 	return nil
 }
 
 // Fail marks a job as failed and records the error and finished_at.
-func (r *DelegateJobRepositorySQLite) Fail(ctx context.Context, id string, errorMessage string, finishedAt time.Time) error {
+// It only succeeds while lease still owns the job.
+func (r *DelegateJobRepositorySQLite) Fail(ctx context.Context, lease delegate_jobs.Lease, errorMessage string, finishedAt time.Time) error {
 	if finishedAt.IsZero() {
 		finishedAt = time.Now().UTC()
 	}
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'failed', error = ?, finished_at = ?
-		WHERE id = ?`, nullString(errorMessage), finishedAt, id)
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
+		  AND state = 'running' AND lease_expires_at > ?`,
+		nullString(errorMessage), finishedAt,
+		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: fail: %w", err)
 	}
@@ -433,16 +436,19 @@ func (r *DelegateJobRepositorySQLite) Fail(ctx context.Context, id string, error
 		return fmt.Errorf("delegate_jobs: fail rows: %w", err)
 	}
 	if n == 0 {
-		return delegate_jobs.ErrNotFound
+		return delegate_jobs.ErrLeaseLost
 	}
 	return nil
 }
 
-func (r *DelegateJobRepositorySQLite) FailProvider(ctx context.Context, id, lineageID, code, message string, finishedAt time.Time) error {
+func (r *DelegateJobRepositorySQLite) FailProvider(ctx context.Context, lease delegate_jobs.Lease, lineageID, code, message string, finishedAt time.Time) error {
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'failed', lineage_id = ?, result_code = ?, error = ?, finished_at = ?
-		WHERE id = ? AND state = 'running'`, nullString(lineageID), code, message, finishedAt, id)
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
+		  AND state = 'running' AND lease_expires_at > ?`,
+		nullString(lineageID), code, message, finishedAt,
+		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: persist provider failure: %w", err)
 	}
@@ -451,12 +457,32 @@ func (r *DelegateJobRepositorySQLite) FailProvider(ctx context.Context, id, line
 		return err
 	}
 	if n == 0 {
-		return delegate_jobs.ErrNotFound
+		return delegate_jobs.ErrLeaseLost
+	}
+	return nil
+}
+
+// ExpireClaimed expires a claimed stale job only while the caller owns its lease.
+func (r *DelegateJobRepositorySQLite) ExpireClaimed(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE delegation_jobs SET state = 'expired', error = ?, finished_at = ?
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ? AND state = 'running' AND lease_expires_at > ?`,
+		nullString(reason), finishedAt, lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: expire claimed: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return delegate_jobs.ErrLeaseLost
 	}
 	return nil
 }
 
 // Expire marks a stale queued job as expired and records the reason and finished_at.
+// It is an administrative transition: it does not require a lease, but it never
+// overwrites a terminal state.
 func (r *DelegateJobRepositorySQLite) Expire(ctx context.Context, id string, reason string, finishedAt time.Time) error {
 	if finishedAt.IsZero() {
 		finishedAt = time.Now().UTC()
@@ -464,7 +490,7 @@ func (r *DelegateJobRepositorySQLite) Expire(ctx context.Context, id string, rea
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'expired', error = ?, finished_at = ?
-		WHERE id = ?`, nullString(reason), finishedAt, id)
+		WHERE id = ? AND state NOT IN ('done','failed','expired','skipped')`, nullString(reason), finishedAt, id)
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: expire: %w", err)
 	}
@@ -479,14 +505,18 @@ func (r *DelegateJobRepositorySQLite) Expire(ctx context.Context, id string, rea
 }
 
 // Skip marks a job as skipped and records the reason and finished_at.
-func (r *DelegateJobRepositorySQLite) Skip(ctx context.Context, id string, reason string, finishedAt time.Time) error {
+// It only succeeds while lease still owns the job.
+func (r *DelegateJobRepositorySQLite) Skip(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
 	if finishedAt.IsZero() {
 		finishedAt = time.Now().UTC()
 	}
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'skipped', error = ?, finished_at = ?
-		WHERE id = ?`, nullString(reason), finishedAt, id)
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
+		  AND state = 'running' AND lease_expires_at > ?`,
+		nullString(reason), finishedAt,
+		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: skip: %w", err)
 	}
@@ -495,11 +525,15 @@ func (r *DelegateJobRepositorySQLite) Skip(ctx context.Context, id string, reaso
 		return fmt.Errorf("delegate_jobs: skip rows: %w", err)
 	}
 	if n == 0 {
-		return delegate_jobs.ErrNotFound
+		return delegate_jobs.ErrLeaseLost
 	}
 	return nil
 }
 
+// findExistingQueued returns the queued job with the same canonical request
+// fingerprint, if any. The fingerprint covers provider, model, skills, phase
+// and execution options, so two requests that only share the task text are not
+// merged.
 func (r *DelegateJobRepositorySQLite) findExistingQueued(ctx context.Context, requestHash, ticketID string) (*project.DelegateJob, error) {
 	// Only ticket-scoped work is reconciled implicitly, as before: identical
 	// independent submissions without a ticket stay separate jobs.
@@ -605,7 +639,8 @@ func (r *DelegateJobRepositorySQLite) FindByIdempotencyKey(ctx context.Context, 
 }
 
 // PauseNeedsInput pauses a running job with a pending question, clears the lease and records question.
-func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, id string, question string, lineageID string, stepID string) error {
+// It only succeeds while lease still owns the job.
+func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, lease delegate_jobs.Lease, question string, lineageID string, stepID string) error {
 	q, err := sdomain.ParseInputQuestion(question)
 	if err != nil {
 		return err
@@ -627,7 +662,9 @@ func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, id st
 		    step_id = coalesce(nullif(?, ''), step_id),
 		    claimed_by = NULL,
 		    lease_expires_at = NULL
-		WHERE id = ? AND state IN ('running','queued')`, details, nullString(question), lineageID, stepID, id)
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
+		  AND state = 'running' AND lease_expires_at > ?`, details, nullString(question), lineageID, stepID,
+		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: pause needs input: %w", err)
 	}
@@ -636,13 +673,14 @@ func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, id st
 		return fmt.Errorf("delegate_jobs: pause needs input rows: %w", err)
 	}
 	if n == 0 {
-		return delegate_jobs.ErrNotFound
+		return delegate_jobs.ErrLeaseLost
 	}
 	return nil
 }
 
 // PauseAwaitingReview pauses a job awaiting review approval, clears the lease, and records output and lineage.
-func (r *DelegateJobRepositorySQLite) PauseAwaitingReview(ctx context.Context, id string, lineageID string, stepID string, output string) error {
+// It only succeeds while lease still owns the job.
+func (r *DelegateJobRepositorySQLite) PauseAwaitingReview(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string) error {
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'awaiting_review_approval',
@@ -651,13 +689,50 @@ func (r *DelegateJobRepositorySQLite) PauseAwaitingReview(ctx context.Context, i
 		    output = coalesce(nullif(?, ''), output),
 		    claimed_by = NULL,
 		    lease_expires_at = NULL
-		WHERE id = ?`, lineageID, stepID, output, id)
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
+		  AND state = 'running' AND lease_expires_at > ?`, lineageID, stepID, output,
+		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: pause awaiting review: %w", err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: pause awaiting review rows: %w", err)
+	}
+	if n == 0 {
+		return delegate_jobs.ErrLeaseLost
+	}
+	return nil
+}
+
+// ResolveSuspendedJob applies the outcome of a resumed review to a suspended
+// job. It is an administrative transition guarded by the expected state, not by
+// a lease: only a job waiting for input or review approval, with no live lease,
+// can be resolved.
+func (r *DelegateJobRepositorySQLite) ResolveSuspendedJob(ctx context.Context, id, lineageID, stepID, output string, awaitingReview bool) error {
+	state := "done"
+	var finishedAt any = time.Now().UTC()
+	if awaitingReview {
+		state = "awaiting_review_approval"
+		finishedAt = nil
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = ?,
+		    lineage_id = coalesce(nullif(?, ''), lineage_id),
+		    step_id = coalesce(nullif(?, ''), step_id),
+		    output = coalesce(nullif(?, ''), output),
+		    finished_at = ?,
+		    claimed_by = NULL,
+		    lease_expires_at = NULL
+		WHERE id = ? AND state IN ('awaiting_review_approval','needs_input')
+		  AND lease_expires_at IS NULL`, state, lineageID, stepID, output, finishedAt, id)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: resolve suspended job: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: resolve suspended job rows: %w", err)
 	}
 	if n == 0 {
 		return delegate_jobs.ErrNotFound
@@ -671,9 +746,10 @@ func (r *DelegateJobRepositorySQLite) ResumeWithAnswer(ctx context.Context, id s
 		UPDATE delegation_jobs
 		SET state = 'queued',
 		    user_answer = ?,
+		    queued_at = ?,
 		    claimed_by = NULL,
 		    lease_expires_at = NULL
-		WHERE id = ? AND state = 'needs_input' AND instr(coalesce(question, ''), ?) != 1`, nullString(answer), id, project.ChildDelegationPrefix)
+		WHERE id = ? AND state = 'needs_input' AND instr(coalesce(question, ''), ?) != 1`, nullString(answer), time.Now().UTC(), id, project.ChildDelegationPrefix)
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: resume with answer: %w", err)
 	}
@@ -688,11 +764,14 @@ func (r *DelegateJobRepositorySQLite) ResumeWithAnswer(ctx context.Context, id s
 }
 
 // Heartbeat renews the lease on a running job.
-func (r *DelegateJobRepositorySQLite) Heartbeat(ctx context.Context, id string, leaseExpiresAt time.Time) error {
+// It only succeeds while lease still owns the job and has not expired.
+func (r *DelegateJobRepositorySQLite) Heartbeat(ctx context.Context, lease delegate_jobs.Lease, leaseExpiresAt time.Time) error {
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
-		SET lease_expires_at = ?
-		WHERE id = ? AND state = 'running'`, leaseExpiresAt, id)
+		SET lease_expires_at = ?, heartbeat_at = ?
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
+		  AND state = 'running' AND lease_expires_at > ?`,
+		leaseExpiresAt, time.Now().UTC(), lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: heartbeat: %w", err)
 	}
@@ -701,23 +780,24 @@ func (r *DelegateJobRepositorySQLite) Heartbeat(ctx context.Context, id string, 
 		return fmt.Errorf("delegate_jobs: heartbeat rows: %w", err)
 	}
 	if n == 0 {
-		return delegate_jobs.ErrNotFound
+		return delegate_jobs.ErrLeaseLost
 	}
 	return nil
 }
 
-// LastHeartbeat returns the lease expiry for a job (proxy for last heartbeat).
+// LastHeartbeat returns the last successful heartbeat of a job.
+// Zero time means no heartbeat was recorded.
 func (r *DelegateJobRepositorySQLite) LastHeartbeat(ctx context.Context, id string) (time.Time, error) {
-	var lease sql.NullTime
-	err := r.db.QueryRowContext(ctx, `SELECT lease_expires_at FROM delegation_jobs WHERE id = ?`, id).Scan(&lease)
+	var heartbeat sql.NullTime
+	err := r.db.QueryRowContext(ctx, `SELECT heartbeat_at FROM delegation_jobs WHERE id = ?`, id).Scan(&heartbeat)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return time.Time{}, delegate_jobs.ErrNotFound
 		}
 		return time.Time{}, fmt.Errorf("delegate_jobs: last_heartbeat: %w", err)
 	}
-	if !lease.Valid {
+	if !heartbeat.Valid {
 		return time.Time{}, nil
 	}
-	return lease.Time, nil
+	return heartbeat.Time, nil
 }

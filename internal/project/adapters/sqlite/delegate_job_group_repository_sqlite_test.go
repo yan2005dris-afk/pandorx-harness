@@ -68,7 +68,7 @@ func TestGroupedJobEventsResumeAcrossStateChangesAndDatabaseReopen(t *testing.T)
 	if err != nil || claimed.ID != job.ID {
 		t.Fatalf("claim = %+v, %v", claimed, err)
 	}
-	if err := repo.Complete(ctx, job.ID, "lin-1", "step-1", "done", time.Now().UTC()); err != nil {
+	if err := repo.Complete(ctx, leaseOf(claimed), "lin-1", "step-1", "done", time.Now().UTC()); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
 	if err := db.Close(); err != nil {

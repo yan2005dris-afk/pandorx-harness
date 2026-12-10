@@ -6,7 +6,6 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	"io"
 	"io/fs"
-	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
@@ -46,13 +45,12 @@ type PDDTaskReader interface {
 // JobStore persists and resumes background delegation jobs.
 type JobStore interface {
 	Enqueue(context.Context, *project.DelegateJob) error
-	Complete(context.Context, string, string, string, string, time.Time) error
 	Get(context.Context, string) (*project.DelegateJob, error)
 	List(context.Context, ...string) ([]project.DelegateJob, error)
 	CountQueued(context.Context) (int, error)
 	ResumeWithAnswer(context.Context, string, string) error
 	FindByIdempotencyKey(context.Context, string) (*project.DelegateJob, error)
-	PauseAwaitingReview(context.Context, string, string, string, string) error
+	ResolveSuspendedJob(context.Context, string, string, string, string, bool) error
 }
 
 // RunnerStart reports whether a background runner was started and its process ID.

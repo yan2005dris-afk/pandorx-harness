@@ -6,6 +6,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"io"
@@ -182,21 +183,23 @@ type Config struct {
 type JobStore interface {
 	Enqueue(ctx context.Context, job *project.DelegateJob) error
 	Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error)
-	Complete(ctx context.Context, id string, lineageID string, stepID string, output string, finishedAt time.Time) error
-	Fail(ctx context.Context, id string, errorMessage string, finishedAt time.Time) error
-	FailProvider(ctx context.Context, id, lineageID, code, message string, finishedAt time.Time) error
+	Complete(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error
+	Fail(ctx context.Context, lease delegate_jobs.Lease, errorMessage string, finishedAt time.Time) error
+	FailProvider(ctx context.Context, lease delegate_jobs.Lease, lineageID, code, message string, finishedAt time.Time) error
 	Expire(ctx context.Context, id string, reason string, finishedAt time.Time) error
-	Skip(ctx context.Context, id string, reason string, finishedAt time.Time) error
+	ExpireClaimed(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error
+	Skip(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error
 	Get(ctx context.Context, id string) (*project.DelegateJob, error)
 	List(ctx context.Context, kind ...string) ([]project.DelegateJob, error)
-	Heartbeat(ctx context.Context, id string, leaseExpiresAt time.Time) error
+	Heartbeat(ctx context.Context, lease delegate_jobs.Lease, leaseExpiresAt time.Time) error
 	LastHeartbeat(ctx context.Context, id string) (time.Time, error)
 	CountQueued(ctx context.Context) (int, error)
 	MaxSeq(ctx context.Context) (int, error)
 	ResumeWithAnswer(ctx context.Context, id string, answer string) error
 	FindByIdempotencyKey(ctx context.Context, key string) (*project.DelegateJob, error)
-	PauseNeedsInput(ctx context.Context, id string, question string, lineageID string, stepID string) error
-	PauseAwaitingReview(ctx context.Context, id string, lineageID string, stepID string, output string) error
+	PauseNeedsInput(ctx context.Context, lease delegate_jobs.Lease, question string, lineageID string, stepID string) error
+	PauseAwaitingReview(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string) error
+	ResolveSuspendedJob(ctx context.Context, id, lineageID, stepID, output string, awaitingReview bool) error
 }
 
 // WorkBoard is the board of the project: the work log read as a board.
