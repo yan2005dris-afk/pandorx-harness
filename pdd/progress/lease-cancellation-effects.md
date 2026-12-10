@@ -6,7 +6,7 @@ Status: progress
 
 Completar los criterios pendientes de #2 (propiedad del job) y #3 (heartbeat): comprobar que la pérdida de lease detiene la ejecución gestionada, evita escrituras obsoletas y deja recuperable el trabajo. Preservar los predicados SQL de propietario, generación, estado y vigencia ya integrados.
 
-Evidencia previa: `executeJob` cancela un contexto ante un error de heartbeat; `cliexec.Run` usa `exec.CommandContext`. Las pruebas existentes comprueban el canal de error y fencing en SQLite, pero no prueban el proceso externo desde el worker. El checkpoint comprueba `context.Cause` antes de iniciarse y después utiliza `cleanupContext`, independiente de la cancelación: existe una ventana durante su ejecución. No se ha demostrado que los procesos descendientes terminen.
+Evidencia previa a PR2: `executeJob` cancela un contexto ante un error de heartbeat; `cliexec.Run` usaba `exec.CommandContext`. Las pruebas de PR1 cubren el canal de error y fencing en SQLite, pero no prueban el proceso externo desde el worker. El checkpoint comprueba `context.Cause` antes de iniciarse y después utiliza `cleanupContext`, independiente de la cancelación: existe una ventana durante su ejecución. La prueba de proceso de PR2 confirmó que el hijo seguía vivo y retenía pipes tras matar solo al padre; el checkpoint permanece fuera de alcance.
 
 Límite del contrato: una comprobación previa de lease y un proceso cancelable no hacen atómicos SQLite y Git ni pueden deshacer una publicación remota ya aceptada. El plan no promete impedir todos los efectos del proveedor: deben documentarse las garantías, los riesgos residuales y la responsabilidad de cada proveedor. No crear una máquina de estados general, gestión integral de cancelación, reintentos ni un aislamiento de efectos externos universal (#7–#14).
 
@@ -55,7 +55,7 @@ Si la evidencia muestra que una corrección exige ampliar el alcance o que un PR
 
 Usar solo bases SQLite y repositorios Git creados en `t.TempDir`; ejecutables falsos locales con proceso hijo controlado. Las pruebas tienen plazos explícitos y cleanup incluso al fallar. No enviar señales por nombre ni a grupos de procesos ajenos; identificar exactamente los procesos creados por cada prueba. No usar datos ni worktrees reales.
 
-`exec.CommandContext` garantiza señalización al proceso directamente gestionado, no demuestra la terminación de descendientes. Revisar carreras de salida, bloqueo de pipes, señales y procesos que se desacoplan; evitar afirmar soporte universal. Verificar que los procesos realmente terminan antes de liberar recursos. Los efectos remotos aceptados no son reversibles mediante fencing local; documentar esta limitación. No se propone migración SQLite ni cambios destructivos de esquema.
+`exec.CommandContext` por sí solo solo señaliza al proceso directo. PR2 crea un grupo privado por comando en Unix y, al cancelar, envía SIGKILL únicamente a ese grupo; descendientes que permanezcan en él terminan junto al padre. Un descendiente que se desacopla creando otro grupo/sesión queda fuera de esa garantía: `WaitDelay` limita a un segundo la espera por pipes, pero no lo mata. En Windows se cancela solo el proceso directo; `WaitDelay` limita el bloqueo por pipes, no garantiza terminar descendientes. No se envían señales por nombre ni a grupos ajenos. Los efectos remotos aceptados no son reversibles mediante fencing local; no se propone migración SQLite ni cambios destructivos de esquema.
 
 ## 7. Archivos afectados
 
@@ -67,7 +67,7 @@ Usar solo bases SQLite y repositorios Git creados en `t.TempDir`; ejecutables fa
 
 ## 8. Evidencia
 
-Plataforma: Linux, Go local, sin ejecución de CI ni artefactos enlazables. Los comandos se ejecutaron desde la raíz del worktree.
+Plataforma: Linux/amd64, Go 1.27.4 local; sin ejecución de CI ni artefactos enlazables. Los builds cruzados de macOS/arm64 y Windows/amd64 se ejecutaron desde la raíz del worktree; no hubo runners nativos de esos sistemas.
 
 - **PR1-C1 — S1; requerido: sí; estado: failed.** Exit 1: el build informó tres asignaciones con seis variables frente a cinco valores del fixture; no se ejecutaron tests. Corregido antes de C2. Enlace: no disponible (salida local).
 
@@ -127,8 +127,82 @@ Plataforma: Linux, Go local, sin ejecución de CI ni artefactos enlazables. Los 
   gofmt -d cmd/pandorx/worker_lease_integration_test.go && git diff --check && git status --short && git diff --numstat -- pdd/progress/lease-cancellation-effects.md && wc -l cmd/pandorx/worker_lease_integration_test.go
   ```
 
-En PR1, la integración demuestra que A recibe `ErrLeaseLost`, el proveedor retorna, B conserva estado/propietario/generación/resultado y A no emite evento terminal de job; también demuestra cancelación por error de heartbeat y finalización exitosa. No se cubren aquí procesos descendientes ni checkpoints, y la evidencia restante de S1 está identificada en C8.
+- **PR2-C0 — S2; requerido: sí; estado: failed.** Reproducción pre-fix intencional; exit 1: el proceso hijo retuvo los pipes y `cliexec.Run` no retornó dentro de 3 s (`cliexec.Run remained blocked after cancellation while a descendant held its pipes`). El cleanup controlado finalizó el hijo. Evidencia local, sin enlace.
+
+  Comando:
+  ```sh
+  go test ./internal/orchestration/adapters/providers/cliexec -run '^TestRunCancellationStopsManagedProcessTree$' -count=1 -v
+  ```
+
+- **PR2-C1 — S2, S5; requerido: sí; estado: passed.** Exit 0: padre e hijo gestionados dejaron de actualizar heartbeats; el descendiente desacoplado siguió activo según el límite documentado, `Run` retornó en 1,20 s y el cleanup cooperativo lo detuvo. `ok .../cliexec 1.507s`. Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  go test ./internal/orchestration/adapters/providers/cliexec -run '^TestRun(CancellationStopsManagedProcessTree|BoundsWaitForDetachedDescendant)$' -count=1 -v
+  ```
+
+- **PR2-C2 — S2, S5; requerido: sí; estado: passed.** Exit 0: todos los tests del paquete cliexec pasaron con detector de carreras; `ok .../cliexec 11.253s`. Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  go test -race ./internal/orchestration/adapters/providers/cliexec -count=1
+  ```
+
+- **PR2-C3 — S2, S5; requerido: sí; estado: passed.** Exit 0: todos los paquetes de providers pasaron (`antigravity`, `claude`, `cliexec`, `codex`, `demuxer`, `gemini`, `junie`, `mcode`, `minimax`, `mock`, `ollama`, `opencode`, `textutil`). Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  go test ./internal/orchestration/adapters/providers/... -count=1
+  ```
+
+- **PR2-C4 — S2, S5; requerido: sí; estado: passed.** Exit 0; build Linux/amd64 de `cmd/pandorx`, sin salida de error. Binario temporal en scratch; sin enlace.
+
+  Comando:
+  ```sh
+  GOOS=linux GOARCH=amd64 go build -o "$JUNIE_TMPDIR/pandorx-linux" ./cmd/pandorx
+  ```
+
+- **PR2-C5 — S2, S5; requerido: sí; estado: passed.** Exit 0; build cruzado macOS/arm64 de `cmd/pandorx`, sin salida de error. Binario temporal en scratch; sin enlace.
+
+  Comando:
+  ```sh
+  GOOS=darwin GOARCH=arm64 go build -o "$JUNIE_TMPDIR/pandorx-darwin" ./cmd/pandorx
+  ```
+
+- **PR2-C6 — S2, S5; requerido: sí; estado: passed.** Exit 0; build cruzado Windows/amd64 de `cmd/pandorx`, sin salida de error. Binario temporal en scratch; sin enlace.
+
+  Comando:
+  ```sh
+  GOOS=windows GOARCH=amd64 go build -o "$JUNIE_TMPDIR/pandorx-windows.exe" ./cmd/pandorx
+  ```
+
+- **PR2-C7 — S2, S5; requerido: sí; estado: passed.** Exit 0; los tests del paquete cliexec compilaron para Darwin/arm64. No se ejecutaron en macOS nativo; binario temporal en scratch, sin enlace.
+
+  Comando:
+  ```sh
+  GOOS=darwin GOARCH=arm64 go test -c -o "$JUNIE_TMPDIR/cliexec-darwin.test" ./internal/orchestration/adapters/providers/cliexec
+  ```
+
+- **PR2-C8 — S2, S5; requerido: sí; estado: passed.** Exit 0; los tests del paquete cliexec compilaron para Windows/amd64. No se ejecutaron en Windows nativo; binario temporal en scratch, sin enlace.
+
+  Comando:
+  ```sh
+  GOOS=windows GOARCH=amd64 go test -c -o "$JUNIE_TMPDIR/cliexec-windows.test.exe" ./internal/orchestration/adapters/providers/cliexec
+  ```
+
+- **PR2-C9 — S2; requerido: sí; estado: not_run.** No se ejecutó la prueba de proceso en macOS nativo; el entorno disponible es Linux y no hay runner local macOS. El test sí compiló para Darwin/arm64 en C7. Comando/CI: ninguno. Sin enlace.
+- **PR2-C10 — S2; requerido: sí; estado: not_run.** No se ejecutó la prueba de proceso en Windows nativo; el entorno disponible es Linux y el workflow CI solo corre tests en Ubuntu. Los tests compilaron para Windows/amd64 en C8. La implementación documenta que solo cancela el proceso directo y no garantiza terminar al descendiente. Comando/CI: ninguno. Sin enlace.
+- **PR2-C11 — S1, S3, S4, S5; requerido: no para PR2; estado: not_run.** No se ejecutó la suite completa de `cmd/pandorx`, ni se implementaron las pruebas de checkpoint/auditoría fuera de S2, conforme al alcance exclusivo PR2/S2. Comando/CI: ninguno. Sin enlace.
+- **PR2-C12 — S2, S5; requerido: sí; estado: passed.** Exit 0: `gofmt -d` y `git diff --check` no emitieron errores; el diff suma 374 líneas contando 94 rastreadas (88 adiciones, 6 eliminaciones) y 280 de cuatro archivos nuevos (<600). Sin enlace (salida local).
+
+  Comandos:
+  ```sh
+  gofmt -d internal/orchestration/adapters/providers/cliexec/cliexec.go internal/orchestration/adapters/providers/cliexec/command_unix.go internal/orchestration/adapters/providers/cliexec/command_windows.go internal/orchestration/adapters/providers/cliexec/command_other.go internal/orchestration/adapters/providers/cliexec/process_tree_unix_test.go && git diff --check && git diff --stat && git diff --numstat && git status --short
+  wc -l internal/orchestration/adapters/providers/cliexec/command_other.go internal/orchestration/adapters/providers/cliexec/command_unix.go internal/orchestration/adapters/providers/cliexec/command_windows.go internal/orchestration/adapters/providers/cliexec/process_tree_unix_test.go && git diff --numstat
+  ```
+
+En PR1, la integración demuestra que A recibe `ErrLeaseLost`, el proveedor retorna, B conserva estado/propietario/generación/resultado y A no emite evento terminal de job; también demuestra cancelación por error de heartbeat y finalización exitosa. PR2 confirma terminación del padre e hijo en el grupo gestionado Unix y retorno acotado ante un descendiente desacoplado. S3 y la evidencia restante de S1 siguen pendientes.
 
 ## 9. Revisión y memoria
 
-Pendiente de revisión. Contrastar cada criterio pendiente de #2 y #3 con pruebas concretas. Si se toma una decisión duradera, registrarla en memoria con referencia verificable y anotar aquí su ID y estado; no cerrar un issue solo por haber completado el plan.
+Pendiente de revisión. Contrastar cada criterio pendiente de #2 y #3 con pruebas concretas. La búsqueda de memoria del proyecto no estuvo disponible en este worktree (`pandorx memory search`: database not found); no se registró memoria. Si se toma una decisión duradera, registrarla con referencia verificable y anotar aquí su ID y estado; no cerrar un issue solo por haber completado el plan.
