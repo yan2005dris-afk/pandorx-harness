@@ -572,9 +572,16 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 			cancelExec(checkErr)
 			return fmt.Errorf("verify lease before checkpoint: %w", checkErr)
 		}
-		if cerr := wt.Checkpoint(ctx, "pandorx: checkpoint before review "+out.LineageID); cerr != nil {
+		checkpointCtx, cancelCheckpoint := context.WithTimeout(ctx, worktreeCleanupTimeout)
+		checkpointErr := wt.Checkpoint(checkpointCtx, "pandorx: checkpoint before review "+out.LineageID)
+		checkpointTimedOut := errors.Is(checkpointCtx.Err(), context.DeadlineExceeded)
+		cancelCheckpoint()
+		if cerr := checkpointErr; cerr != nil {
 			if cause := context.Cause(ctx); cause != nil {
 				return fmt.Errorf("the job stopped during its Git checkpoint: %w", cause)
+			}
+			if checkpointTimedOut {
+				return fmt.Errorf("the Git checkpoint exceeded its %s timeout: %w (Git error: %v)", worktreeCleanupTimeout, context.DeadlineExceeded, cerr)
 			}
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_checkpoint=failed error=%q\n", job.ID, cerr.Error())
 			logJob(job.ID, fmt.Sprintf("job=%s worktree_checkpoint=failed error=%q", job.ID, cerr.Error()))

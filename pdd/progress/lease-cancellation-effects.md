@@ -258,7 +258,7 @@ Plataforma: Linux/amd64, Go 1.27.4 local; sin ejecución de CI ni artefactos enl
   ```
 
 - **PR3-C8 — S3, S5; requerido: no; estado: not_run.** No se ejecutó el test de proceso/checkpoint en Windows nativo; el entorno es Linux y el test con barrera usa wrapper POSIX (se omite explícitamente en Windows). El build cruzado de C7 solo verifica compilación. No hay CI/artifact disponible para esta ejecución; enlace: no aplica.
-- **PR3-C9 — S5; requerido: no; estado: not_run.** No se ejecutó la suite completa `cmd/pandorx`, conforme a la instrucción explícita de esta tarea; el flujo exitoso y escenarios pertinentes se cubren en C2/C4. Comando/CI: ninguno por omisión solicitada; enlace: no aplica.
+- **PR3-C9 — S5; requerido: no; estado: not_run.** No se ejecutó la suite completa `cmd/pandorx`, conforme a la instrucción explícita de esta tarea; el flujo exitoso y escenarios pertinentes se cubren en C2/C4/C16. Comando omitido: `env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -count=1`. No hay exit code, salida ni CI/log por tratarse de una omisión solicitada; enlace: no aplica.
 - **PR3-C10 — S4; requerido: sí; estado: passed.** Auditoría estática mediante `grep_search` en `internal/project/adapters/sqlite` (`SET state =|UPDATE delegation_jobs|INSERT INTO delegation_jobs`, 19 resultados), `cmd/pandorx/worker_cmd.go` (efectos worker, 12 resultados), `internal/orchestration/adapters/delegation` (resumen de transiciones, 7 resultados) y `internal/orchestration/adapters/providers` (contextos de proceso/HTTP, 11 resultados). Se contrastaron los predicados en SQLite y los emisores en el worker; hallazgo no cubierto: `Expire` no usa lease, su SQL permite cualquier estado no terminal aunque el comentario diga “stale queued”, y no se encontraron callsites en `cmd` ni `internal`. Se documenta para revisión futura, sin alterar el alcance. Resultado observado: coincidencias completas en cada búsqueda; no aplica exit code de shell ni enlace.
 - **PR3-C11 — S3, S5; requerido: sí; estado: passed.** Exit 0; repetición final de las suites completas de `delegate_jobs` y SQLite: `delegate_jobs 0.151s`, `sqlite 2.867s`. Sin enlace.
 
@@ -273,6 +273,48 @@ Plataforma: Linux/amd64, Go 1.27.4 local; sin ejecución de CI ni artefactos enl
   test -z "$(gofmt -l cmd/pandorx/worker_cmd.go cmd/pandorx/worker_lease_integration_test.go internal/project/adapters/sqlite/delegate_job_lease_test.go internal/project/adapters/sqlite/delegate_job_repository_sqlite.go internal/project/app/delegate_jobs/service.go)" && git diff --check && git diff --stat && git diff --numstat && git status --short
   ```
 
+- **PR3-C13 — S3, S5; requerido: sí; estado: failed.** Reproducción pre-fix, exit 1 tras 39,22 s: Git bloqueado no se canceló por timeout; al liberarlo, `executeJob` devolvió nil en vez de falla (`executeJob did not bound the blocked Git checkpoint; returned <nil>`), reproduciendo el riesgo de éxito con checkpoint incompleto. Corregido antes de C15. Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  gofmt -w cmd/pandorx/worker_lease_integration_test.go && env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -run '^TestExecuteJobFailsWhenGitCheckpointTimesOut$' -count=1 -v
+  ```
+
+- **PR3-C14 — S3, S5; requerido: sí; estado: failed.** Primera prueba posterior al fix, exit 1 tras 30,23 s. Las aserciones del timeout, estado fallido y patch parcial pasaron, pero el test supuso `worktree/<jobID>` y Git reportó `fatal: invalid object name 'worktree/job-checkpoint-timeout'`; se corrigió para leer el ref del archivo `.branch`. Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  gofmt -w cmd/pandorx/worker_cmd.go cmd/pandorx/worker_lease_integration_test.go && env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -run '^TestExecuteJobFailsWhenGitCheckpointTimesOut$' -count=1 -v
+  ```
+
+- **PR3-C15 — S3, S5; requerido: sí; estado: passed.** Exit 0; test determinista de Git bloqueado completado en 30,20 s. Confirmó lease vigente durante la espera, error `DeadlineExceeded`, estado/evento `failed` y persistencia de los cambios parciales en branch y patch. `ok .../cmd/pandorx 30.206s`. Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  gofmt -w cmd/pandorx/worker_cmd.go cmd/pandorx/worker_lease_integration_test.go && env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -run '^TestExecuteJobFailsWhenGitCheckpointTimesOut$' -count=1 -v
+  ```
+
+- **PR3-C16 — S1, S3, S5; requerido: sí; estado: passed.** Exit 0; los seis escenarios dirigidos de pérdida de lease, heartbeat, éxito, checkpoint antes/después de pérdida y timeout pasaron con `-race`; `ok .../cmd/pandorx 36.918s`. Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  env -u PANDORX_DELEGATED_ROLE go test -race ./cmd/pandorx -run '^(TestExecuteJob(DoesNotCheckpointAfterLeaseIsReclaimed|CancelsGitCheckpointWhenLeaseIsLost|LeaseLossCancelsProviderAndPreservesNewOwner|HeartbeatFailureCancelsProvider|SuccessfulFlowPublishesCompletion|FailsWhenGitCheckpointTimesOut))$' -count=1 -v
+  ```
+
+- **PR3-C17 — S3, S5; requerido: sí; estado: passed.** Exit 0; paquetes de servicio de jobs y SQLite pasaron (`delegate_jobs 0.156s`, `sqlite 3.769s`). Sin enlace (salida local).
+
+  Comando:
+  ```sh
+  go test ./internal/project/app/delegate_jobs ./internal/project/adapters/sqlite -count=1
+  ```
+
+- **PR3-C18 — S3, S5; requerido: sí; estado: passed.** Exit 0; `gofmt -l` no reportó archivos, `git diff --check` no encontró errores y el diff final se mantiene por debajo de 600 líneas en tres archivos; sin enlace (salida local).
+
+  Comando:
+  ```sh
+  test -z "$(gofmt -l cmd/pandorx/worker_cmd.go cmd/pandorx/worker_lease_integration_test.go)" && git diff --check && git diff --stat && git diff --numstat && git status --short
+  ```
+
 ### S4 — Auditoría de transiciones y efectos
 
 | Operación | Protección observada | Efectos/límite |
@@ -280,7 +322,7 @@ Plataforma: Linux/amd64, Go 1.27.4 local; sin ejecución de CI ni artefactos enl
 | `Claim`, `Heartbeat`, `Complete`, `Fail`, `FailProvider`, `Skip`, `ExpireClaimed`, `PauseNeedsInput`, `PauseAwaitingReview` | Mutaciones SQL requieren estado esperado y lease vigente con `claimed_by` y `lease_generation`; `VerifyLease` añade una lectura de los mismos predicados sin renovar. | La lectura previa y Git no forman una transacción común; otro worker puede reclamar justo después de comprobar. |
 | `ResumeWithAnswer`, `ResumeInputCheckpoint`, `ResolveSuspendedJob` | Operaciones administrativas limitadas a `needs_input`/`awaiting_review_approval` y campos de checkpoint; esas pausas limpian `claimed_by`/`lease_expires_at`. | No compiten con una ejecución que tenga lease mientras se mantengan esos predicados de estado/suspensión. |
 | `Expire` | Operación administrativa sin lease y sin llamada en `cmd`/`internal`; el SQL excluye solo estados terminales, por lo que también podría cambiar un job `running`. | Hallazgo pendiente, no corregido aquí: confirmar contratos/callers externos y restringirla a queued o exigir fencing en una unidad aprobada. |
-| Checkpoint, cleanup, eventos y proveedores | El checkpoint usa contexto del worker tras verificar lease; si el contexto se cancela o se pierde lease, se omite/aborta y se conserva el worktree. El resultado terminal se emite solo después de persistencia exitosa; el evento de job antiguo no se emite si falla por lease perdido. | Los logs/progreso pueden preceder a la pérdida; Git y SQLite no son atómicos; no se puede revertir un efecto remoto ya aceptado. Unix cancela el grupo gestionado, pero procesos desacoplados pueden escapar; Windows solo cancela el proceso directo. |
+| Checkpoint, cleanup, eventos y proveedores | El checkpoint verifica lease y deriva un contexto con `worktreeCleanupTimeout`; la causa del contexto del job (incluida pérdida del lease) prevalece. Si el checkpoint vence, el job falla y la estrategia conserva los cambios parciales en branch/patch antes de limpiar según su política; no publica `done`. El resultado terminal se emite solo después de persistencia exitosa; el evento de job antiguo no se emite si falla por lease perdido. | Un timeout puede ocurrir después de un efecto parcial de Git; branch/patch permiten recuperar el cambio, pero SQLite y Git no son atómicos y no se puede revertir un efecto remoto ya aceptado. Los logs/progreso pueden preceder a la pérdida; Unix cancela el grupo gestionado, pero procesos desacoplados pueden escapar; Windows solo cancela el proceso directo. |
 
 En PR1, la integración demuestra que A recibe `ErrLeaseLost`, el proveedor retorna, B conserva estado/propietario/generación/resultado y A no emite evento terminal de job; también demuestra cancelación por error de heartbeat y finalización exitosa. PR2 confirma terminación del padre e hijo en el grupo gestionado Unix y retorno acotado ante un descendiente desacoplado. PR3 verifica propiedad no renovable antes de Git y cancelación/preservación durante Git; no cierra los hallazgos S1 no probados ni la limitación de `Expire`.
 
