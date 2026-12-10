@@ -1,0 +1,63 @@
+package delegate
+
+import sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+
+// Request describes work to delegate or a paused delegation to resume.
+type Request struct {
+	Role                  string
+	Task                  string
+	Phase                 string
+	Ticket                string
+	GroupID               string
+	AuthorizePRReview     *bool
+	BaseBranch            string
+	Resume                bool
+	Skills                []string
+	Background            bool
+	Model                 string
+	RequireReviewApproval *bool
+	ReviewDecision        string
+	ReviewFeedback        string
+	TargetID              string
+	IdempotencyKey        string
+	ResumeLineageID       string
+	ResumeInputLineage    string
+	SelectedOptions       []string
+	Answer                string
+	// Host is the agent that calls (e.g. "claude"); it names the native
+	// subagents available for overflow.
+	Host string
+}
+
+// Result describes the outcome of a delegated run or queued job.
+type Result struct {
+	ResultCode             string                    `json:"result_code,omitempty"`
+	NativeOverflow         *NativeOverflowAssignment `json:"native_overflow,omitempty"`
+	LineageID              string                    `json:"lineage_id"`
+	StepID                 string                    `json:"step_id"`
+	Role                   string                    `json:"role"`
+	Provider               string                    `json:"provider"`
+	Model                  string                    `json:"model"`
+	Output                 string                    `json:"output"`
+	TokensIn               int                       `json:"tokens_in,omitempty"`
+	TokensOut              int                       `json:"tokens_out,omitempty"`
+	CostUSD                float64                   `json:"cost_usd,omitempty"`
+	State                  string                    `json:"state"`
+	AwaitingReviewApproval bool                      `json:"awaiting_review_approval,omitempty"`
+	ReviewPauseReason      string                    `json:"review_pause_reason,omitempty"`
+	NeedsInput             bool                      `json:"needs_input,omitempty"`
+	Question               string                    `json:"question,omitempty"`
+	Options                []sdomain.QuestionOption  `json:"options,omitempty"`
+	MultiSelect            bool                      `json:"multi_select,omitempty"`
+	Corrections            int                       `json:"corrections,omitempty"`
+	ChangedLines           int                       `json:"changed_lines,omitempty"`
+	BudgetLines            int                       `json:"budget_lines,omitempty"`
+	EscalationReason       string                    `json:"escalation_reason,omitempty"`
+	JobID                  string                    `json:"job_id,omitempty"`
+	TicketID               string                    `json:"ticket_id,omitempty"`
+	GroupID                string                    `json:"group_id,omitempty"`
+	Notice                 string                    `json:"notice,omitempty"`
+}
+
+type DelegateInput = Request
+type DelegateOutput = Result

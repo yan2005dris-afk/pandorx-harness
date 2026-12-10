@@ -1,0 +1,31 @@
+package send_message
+
+import (
+	"context"
+
+	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+)
+
+// FlowRunner is the port the chat service uses to invoke the existing
+// run_flow runtime. Wiring it through an interface keeps the chat
+// service free of run_flow internals and lets tests substitute a fake.
+type FlowRunner interface {
+	Run(ctx context.Context, req run_flow.RunFlowRequest) (*run_flow.RunFlowResult, error)
+}
+
+// ChatRepository defines the storage operations required for sending and listing messages.
+type ChatRepository interface {
+	// SaveMessage persists a chat message. The implementation is responsible
+	// for filling in zero CreatedAt / Schema values before storage.
+	SaveMessage(ctx context.Context, msg *chat.ChatMessage) error
+
+	// ListMessages returns up to limit messages from the given session,
+	// ordered by created_at ascending. If limit <= 0, all messages are
+	// returned.
+	ListMessages(ctx context.Context, sessionID string, limit int) ([]chat.ChatMessage, error)
+
+	// GetSession returns the ChatSession with the given ID, or (nil, nil)
+	// if no such session exists. Used to resolve workspace directory when omitted.
+	GetSession(ctx context.Context, sessionID string) (*chat.ChatSession, error)
+}

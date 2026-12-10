@@ -1,0 +1,323 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/yan2005dris-afk/pandorx/internal/chat/app/manage_session"
+	"github.com/yan2005dris-afk/pandorx/internal/chat/app/send_message"
+	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+)
+
+// ChatRepositorySQLite is the SQLite-backed implementation of send_message.ChatRepository
+// and manage_session.SessionRepository.
+type ChatRepositorySQLite struct {
+	db *platsqlite.DB
+}
+
+// Ensure compile-time interface satisfaction per ADR 0020.
+var (
+	_ send_message.ChatRepository      = (*ChatRepositorySQLite)(nil)
+	_ manage_session.SessionRepository = (*ChatRepositorySQLite)(nil)
+)
+
+// NewChatRepositorySQLite wires a chat repository to an existing SQLite DB.
+func NewChatRepositorySQLite(db *platsqlite.DB) *ChatRepositorySQLite {
+	return &ChatRepositorySQLite{db: db}
+}
+
+// SaveMessage persists a chat message and updates the owning session atomically.
+func (r *ChatRepositorySQLite) SaveMessage(ctx context.Context, msg *chat.ChatMessage) error {
+	if msg == nil {
+		return fmt.Errorf("chat repository: message is nil")
+	}
+	if msg.CreatedAt.IsZero() {
+		msg.CreatedAt = time.Now().UTC()
+	}
+	if msg.Schema == "" {
+		msg.Schema = chat.ChatSchema
+	}
+	if err := msg.Validate(); err != nil {
+		return err
+	}
+
+	payload, err := json.Marshal(msg)
+	if err != nil {
+		return fmt.Errorf("chat repository: marshal message: %w", err)
+	}
+
+	return r.db.WithTx(ctx, func(tx *sql.Tx) error {
+		const upsertMsg = `
+INSERT INTO chat_messages (session_id, id, created_at, payload)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(session_id, id) DO UPDATE SET
+	created_at = excluded.created_at,
+	payload = excluded.payload;
+`
+		if _, err := tx.ExecContext(ctx, upsertMsg, msg.SessionID, msg.ID, msg.CreatedAt, string(payload)); err != nil {
+			return fmt.Errorf("chat repository: put message: %w", err)
+		}
+
+		var raw string
+		err := tx.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", msg.SessionID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			sess := &chat.ChatSession{
+				Schema:       chat.ChatSchema,
+				ID:           msg.SessionID,
+				WorkspaceDir: "",
+				UpdatedAt:    msg.CreatedAt,
+				MessageCount: 1,
+			}
+			sessPayload, err := json.Marshal(sess)
+			if err != nil {
+				return fmt.Errorf("chat repository: marshal session: %w", err)
+			}
+			_, err = tx.ExecContext(ctx, "INSERT INTO chat_sessions (id, payload, updated_at) VALUES (?, ?, ?);",
+				msg.SessionID, string(sessPayload), sess.UpdatedAt)
+			return err
+		} else if err != nil {
+			return fmt.Errorf("chat repository: get session: %w", err)
+		}
+
+		var sess chat.ChatSession
+		if err := json.Unmarshal([]byte(raw), &sess); err != nil {
+			return fmt.Errorf("chat repository: decode session: %w", err)
+		}
+		if msg.CreatedAt.After(sess.UpdatedAt) {
+			sess.UpdatedAt = msg.CreatedAt
+		}
+		sess.MessageCount++
+		updated, err := json.Marshal(&sess)
+		if err != nil {
+			return fmt.Errorf("chat repository: marshal session: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE chat_sessions SET payload = ?, updated_at = ? WHERE id = ?;",
+			string(updated), sess.UpdatedAt, msg.SessionID)
+		return err
+	})
+}
+
+// ListMessages returns up to limit messages from sessionID, ordered by CreatedAt ascending.
+func (r *ChatRepositorySQLite) ListMessages(ctx context.Context, sessionID string, limit int) ([]chat.ChatMessage, error) {
+	if sessionID == "" {
+		return nil, fmt.Errorf("chat repository: sessionID is required")
+	}
+
+	rows, err := r.db.QueryContext(ctx, "SELECT payload FROM chat_messages WHERE session_id = ?;", sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []chat.ChatMessage
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var msg chat.ChatMessage
+		if err := json.Unmarshal([]byte(raw), &msg); err != nil {
+			return nil, fmt.Errorf("chat repository: decode message: %w", err)
+		}
+		out = append(out, msg)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
+}
+
+// ClearSession removes every message belonging to sessionID and resets its MessageCount to zero.
+func (r *ChatRepositorySQLite) ClearSession(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return fmt.Errorf("chat repository: sessionID is required")
+	}
+
+	return r.db.WithTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM chat_messages WHERE session_id = ?;", sessionID); err != nil {
+			return fmt.Errorf("chat repository: delete messages: %w", err)
+		}
+
+		var raw string
+		err := tx.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", sessionID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+
+		var sess chat.ChatSession
+		if err := json.Unmarshal([]byte(raw), &sess); err != nil {
+			return fmt.Errorf("chat repository: decode session: %w", err)
+		}
+		sess.MessageCount = 0
+		sess.UpdatedAt = time.Now().UTC()
+		updated, err := json.Marshal(&sess)
+		if err != nil {
+			return fmt.Errorf("chat repository: marshal session: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE chat_sessions SET payload = ?, updated_at = ? WHERE id = ?;",
+			string(updated), sess.UpdatedAt, sessionID)
+		return err
+	})
+}
+
+// EnsureSession creates the chat.ChatSession if it does not exist yet, or touches its UpdatedAt if it does.
+func (r *ChatRepositorySQLite) EnsureSession(ctx context.Context, sess *chat.ChatSession) error {
+	if sess == nil {
+		return fmt.Errorf("chat repository: session is nil")
+	}
+	if err := sess.Validate(); err != nil {
+		return err
+	}
+	if sess.Schema == "" {
+		sess.Schema = chat.ChatSchema
+	}
+
+	return r.db.WithTx(ctx, func(tx *sql.Tx) error {
+		var raw string
+		err := tx.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", sess.ID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			sess.UpdatedAt = time.Now().UTC()
+			payload, err := json.Marshal(sess)
+			if err != nil {
+				return fmt.Errorf("chat repository: marshal session: %w", err)
+			}
+			_, err = tx.ExecContext(ctx, "INSERT INTO chat_sessions (id, payload, updated_at) VALUES (?, ?, ?);",
+				sess.ID, string(payload), sess.UpdatedAt)
+			return err
+		} else if err != nil {
+			return err
+		}
+
+		var existing chat.ChatSession
+		if err := json.Unmarshal([]byte(raw), &existing); err != nil {
+			return fmt.Errorf("chat repository: decode session: %w", err)
+		}
+		existing.UpdatedAt = time.Now().UTC()
+		if existing.WorkspaceDir == "" {
+			existing.WorkspaceDir = sess.WorkspaceDir
+		}
+		payload, err := json.Marshal(&existing)
+		if err != nil {
+			return fmt.Errorf("chat repository: marshal session: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE chat_sessions SET payload = ?, updated_at = ? WHERE id = ?;",
+			string(payload), existing.UpdatedAt, sess.ID)
+		return err
+	})
+}
+
+// GetSession returns the chat.ChatSession with the given ID, or (nil, nil) when it does not exist.
+func (r *ChatRepositorySQLite) GetSession(ctx context.Context, sessionID string) (*chat.ChatSession, error) {
+	if sessionID == "" {
+		return nil, fmt.Errorf("chat repository: sessionID is required")
+	}
+
+	var raw string
+	err := r.db.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", sessionID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+
+	var sess chat.ChatSession
+	if err := json.Unmarshal([]byte(raw), &sess); err != nil {
+		return nil, fmt.Errorf("chat repository: decode session: %w", err)
+	}
+	return &sess, nil
+}
+
+// ListSessions returns all existing chat sessions ordered by updated_at descending.
+func (r *ChatRepositorySQLite) ListSessions(ctx context.Context) ([]chat.ChatSession, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT payload FROM chat_sessions ORDER BY updated_at DESC;")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []chat.ChatSession
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var sess chat.ChatSession
+		if err := json.Unmarshal([]byte(raw), &sess); err != nil {
+			return nil, fmt.Errorf("chat repository: decode session: %w", err)
+		}
+		out = append(out, sess)
+	}
+	return out, rows.Err()
+}
+
+// DeleteSession removes a chat session and its messages.
+func (r *ChatRepositorySQLite) DeleteSession(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return fmt.Errorf("chat repository: sessionID is required")
+	}
+
+	return r.db.WithTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM chat_messages WHERE session_id = ?;", sessionID); err != nil {
+			return fmt.Errorf("chat repository: delete messages: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM chat_sessions WHERE id = ?;", sessionID); err != nil {
+			return fmt.Errorf("chat repository: delete session: %w", err)
+		}
+		return nil
+	})
+}
+
+// GetProviderSessionID returns the provider-owned session handle stored for the chat session.
+func (r *ChatRepositorySQLite) GetProviderSessionID(ctx context.Context, sessionID string) (string, error) {
+	sess, err := r.GetSession(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	if sess == nil {
+		return "", nil
+	}
+	return sess.ProviderSessionID, nil
+}
+
+// SetProviderSessionID stores the provider-owned session handle for the chat session.
+func (r *ChatRepositorySQLite) SetProviderSessionID(ctx context.Context, sessionID, providerSessionID string) error {
+	if sessionID == "" {
+		return fmt.Errorf("chat repository: sessionID is required")
+	}
+
+	return r.db.WithTx(ctx, func(tx *sql.Tx) error {
+		var raw string
+		err := tx.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", sessionID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("chat repository: session %q not found", sessionID)
+		} else if err != nil {
+			return err
+		}
+
+		var sess chat.ChatSession
+		if err := json.Unmarshal([]byte(raw), &sess); err != nil {
+			return fmt.Errorf("chat repository: decode session: %w", err)
+		}
+		sess.ProviderSessionID = providerSessionID
+		payload, err := json.Marshal(&sess)
+		if err != nil {
+			return fmt.Errorf("chat repository: marshal session: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE chat_sessions SET payload = ?, updated_at = ? WHERE id = ?;",
+			string(payload), sess.UpdatedAt, sessionID)
+		return err
+	})
+}

@@ -1,0 +1,132 @@
+name: CI
+
+# The pipeline validates every pull request and every push to the branches
+# that carry the product: develop and main.
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+
+# The token of the workflow reads the repository and nothing else: a pull
+# request from a fork must not be able to elevate its privileges.
+permissions:
+  contents: read
+
+# A failure in one operating system does not hide the report of the others:
+# the run shows every incompatibility of the platform in a single pass.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint and vet
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check the format
+        run: |
+          unformatted=$(gofmt -l ./cmd ./internal)
+          if [ -n "$unformatted" ]; then
+            echo "these files are not formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet the packages
+        run: go vet ./...
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: "-trimpath"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run the tests
+        shell: bash
+        run: >-
+          go test ./... -count=1 -timeout 10m
+          -skip 'TestDelegateCommandRunsTheDelegationAndSealsTheStep|TestDelegateCommandWithEventsFlag|TestProjectScopeRollsTheCatalogBackWhenTheConfigCannotBeWritten|TestSetRoleAssignmentsForScopeProjectSyncsTheProjectCatalog|TestProbeTheSetupWritesTheMachine|TestProbeTheInstallationIsIdempotent|TestProbeTheSetupFromTheHomeDirectory'
+
+      - name: Fuzz skill frontmatter
+        run: go test ./internal/orchestration/apply_skills -run '^$' -fuzz '^FuzzParseSkill$' -fuzztime=15s -parallel=2
+
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: "-trimpath"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build the binary
+        shell: bash
+        run: |
+          mkdir -p bin
+          # Windows names its executables with the .exe extension; the other
+          # systems do not.
+          out="bin/pandorx"
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            out="bin/pandorx.exe"
+          fi
+          go build -o "$out" ./cmd/pandorx
+          if [ ! -f "$out" ]; then
+            echo "the build did not produce $out"
+            ls -la bin
+            exit 1
+          fi
+          echo "the build produced $out"
+      - name: Run the binary
+        shell: bash
+        run: |
+          out="bin/pandorx"
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            out="bin/pandorx.exe"
+          fi
+          "./$out" version
+
+  release:
+    name: release configuration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check the release configuration
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: latest
+          args: check

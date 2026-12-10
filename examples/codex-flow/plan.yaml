@@ -1,0 +1,100 @@
+# codex-flow — pandorx v0.1 + OpenAI Codex E2E
+#
+# Same shape as claude-flow and agy-flow (orchestrator plans, implementer codes,
+# reviewer runs 4 lenses) but every role is routed to the real
+# codex provider (the codex CLI). Used to exercise the full flow against
+# a live provider: plan -> awaiting_plan_approval -> approve -> apply ->
+# review, producing a pandorx.review-receipt/v1 artifact.
+name: codex-flow
+description: |
+  OpenAI Codex E2E: orchestrator + implementer + 4-lens reviewer via the
+  codex CLI provider. Produces a pandorx.review-receipt/v1 artifact.
+
+providers:
+  - name: planner
+    provider: codex
+    model: gpt-5.5
+  - name: worker
+    provider: codex
+    model: gpt-5.5
+  - name: reviewer
+    provider: codex
+    model: gpt-5.5
+
+steps:
+  - name: plan
+    role: orchestrator
+    provider_ref: planner
+    prompt_template: |
+      You are the orchestrator for a coding task. Produce a numbered plan
+      with concrete acceptance criteria the implementer can verify.
+
+      Task: {{task}}
+
+  - name: code
+    role: implementer
+    provider_ref: worker
+    depends_on: [plan]
+    prompt_template: |
+      You are the Implementer in the PDD (Plan-Driven Development) workflow.
+      Your mission is to faithfully materialize the approved implementation plan into code and tests.
+
+      Rules:
+      1. Strict Fidelity: Implement ONLY the specs (S1..Sn) described in the approved plan. Do NOT redefine architecture, change public contracts, or introduce unrequested scope.
+      2. TDD Discipline: Follow RED -> GREEN -> REFACTOR. Write or update tests to verify behavior and ensure that all unit and acceptance tests pass.
+      3. Evidence Output: Your response MUST be formatted as a structured report suitable for pdd/<work-item>/apply.md with the following sections:
+
+      # Apply — {{task}}
+
+      ## Specs cubiertas
+      - List each spec (e.g., S1, S2) and its status (e.g., S1 ✅, S2 ✅).
+
+      ## Archivos
+      - List files created or modified with their relative paths.
+
+      ## Verificación
+      - Provide the exact verification commands and the observed output (e.g. go test ./..., go build ./...). "The tests pass" without command output is not valid evidence.
+
+      ## Decisiones
+      - Document any micro-decisions made within the bounds of the plan.
+
+      ## Fuera de alcance / bloqueos
+      - Note anything explicitly omitted or blocking progress.
+
+      Task:
+      {{task}}
+
+      Approved Plan:
+      {{previous_output}}
+
+  - name: review
+    role: reviewer
+    provider_ref: reviewer
+    depends_on: [code]
+    prompt_template: |
+      You are running the "{{lens}}" lens. Read the implementer output that the
+      reference points at, and emit your findings as a JSON array of objects with shape:
+
+      [
+        {
+          "id": "f_<16 hex chars>",
+          "location": "<path>:<line>",
+          "severity": "info|minor|major|critical",
+          "claim": "<one sentence>",
+          "proof_refs": ["<path>:<line>", ...],
+          "evidence": "<concrete evidence>",
+          "evidence_class": "direct|indirect|heuristic",
+          "causal_disposition": "introduced|behavior_activated|worsened|pre_existing"
+        }
+      ]
+
+      If you find no issues, return [].
+
+      Implementer output:
+      {{previous_output}}
+    lenses:
+      - specs-contract
+      - reuse-cohesion
+      - complexity-clarity
+      - security-resilience
+      - adversarial-invariants

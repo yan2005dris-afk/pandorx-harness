@@ -1,0 +1,336 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/minimax"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+)
+
+// conversationalResponseMsg delivers the answer of the conversational
+// orchestrator.
+type conversationalResponseMsg struct {
+	Response string
+	Err      error
+	// Turn is the provenance of the answer: who answered, and what it
+	// cost.
+	Turn TurnProvenance
+	// SessionID is the orchestrator session the answer belongs to. It is
+	// empty when the provider keeps no session.
+	SessionID string
+	// PersistErr is the failure of saving the conversation. The answer is
+	// delivered anyway: a store that cannot be written does not un-say
+	// what the orchestrator answered.
+	PersistErr error
+	// SessionDropped reports that the session that did not answer was
+	// dropped: the next turn starts a new one instead of failing the same
+	// way.
+	SessionDropped bool
+	// Truncated reports that the bound cut the history that was replayed.
+	Truncated bool
+}
+
+// defaultConversationHistoryLimit is how many messages the chat replays when
+// the provider keeps no session of its own.
+//
+// The replay is bounded on purpose: a provider that forgets would otherwise
+// pay for the whole conversation on every turn, and nobody would notice.
+const defaultConversationHistoryLimit = 20
+
+// conversationalPrompt is what the orchestrator reads to answer the person.
+//
+// The instruction is the same in every turn: a provider that keeps no session
+// of its own only sees the last turn, and the one that keeps one is told the
+// same thing every time.
+//
+// What the provider can do is NOT said here: the chat does not know it, and
+// the orchestrator adapter does. It appends the capability it knows, so the
+// model is never told it can read the project when it cannot.
+func conversationalPrompt(input string) string {
+	return fmt.Sprintf("Eres el Orquestador de pandorx. Conversas con la persona y coordinas; el Planner prepara el plan, el Implementer ejecuta solo tras aprobación explícita y el Reviewer revisa. El Verifier de sandbox es una evaluación externa, no un rol del producto. Si el usuario plantea una idea, ayúdalo a madurarla y, cuando esté lista, pídele que la formalice como 'REQ-XX: <pedido>'.\n\nMensaje del usuario: %s", input)
+}
+
+// conversationHistory returns the prior turns of the conversation, bounded.
+//
+// A provider with a session of its own ignores the history and continues its
+// own; one without it needs the history to keep the thread, and it must not
+// cost more than the conversation is worth.
+//
+// The second result reports that the bound cut the thread: the person is told,
+// because a model that forgot answers wrong.
+func (m Model) conversationHistory() ([]run_flow.Turn, bool) {
+	limit := m.ConversationHistoryLimit
+	if limit <= 0 {
+		limit = defaultConversationHistoryLimit
+	}
+	messages := m.Chat.Messages
+	truncated := len(messages) > limit
+	if truncated {
+		messages = messages[len(messages)-limit:]
+	}
+	turns := make([]run_flow.Turn, 0, len(messages))
+	for _, msg := range messages {
+		role := "user"
+		if msg.Role == "assistant" {
+			role = "assistant"
+		}
+		turns = append(turns, run_flow.Turn{Role: role, Content: msg.Content})
+	}
+	return turns, truncated
+}
+
+// orchestratorStatus describes the turn that just happened: who answered,
+// whether the thread survived, what the provider can do, and what it cost.
+func orchestratorStatus(turn TurnProvenance, sessionID string, truncated bool) string {
+	who := "orchestrator"
+	if turn.Provider != "" {
+		who = turn.Provider
+	}
+	if turn.Model != "" {
+		who += " · " + turn.Model
+	}
+	session := "sesión: sin sesión (el hilo se reenvía)"
+	switch {
+	case turn.SessionResumed:
+		session = "sesión: viva"
+	case sessionID != "":
+		session = "sesión: abierta"
+	}
+	workspace := "workspace: no"
+	if turn.Workspace {
+		workspace = "workspace: sí"
+	}
+	status := fmt.Sprintf("%s · %s · %s\n%d/%d tokens · $%.4f · %dms",
+		who, session, workspace, turn.TokensIn, turn.TokensOut, turn.CostUSD, turn.DurationMs)
+	if truncated {
+		status += " · historial recortado"
+	}
+	return status
+}
+
+// runConversationalChatCmd asks the orchestrator to answer the person, in the
+// session the conversation shares, and persists what the turn produced.
+//
+// The session is read from the store when the chat does not hold one yet:
+// that is how a reopened chat resumes the thread it left.
+func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, truncated bool) tea.Cmd {
+	orchestrator := m.Orchestrator
+	conversations := m.Conversations
+	session := m.Chat.ProviderSessionID
+	return func() tea.Msg {
+		if orchestrator == nil {
+			return conversationalResponseMsg{Err: fmt.Errorf("no hay un orquestador conversacional configurado")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+
+		var persistErr error
+		chatSessionID := ""
+		if conversations != nil {
+			id, err := conversations.SessionID(ctx)
+			if err != nil {
+				return conversationalResponseMsg{Err: fmt.Errorf("la conversación del workspace: %w", err)}
+			}
+			chatSessionID = id
+			if session == "" {
+				stored, err := conversations.ProviderSessionID(ctx, chatSessionID)
+				if err != nil {
+					return conversationalResponseMsg{Err: fmt.Errorf("la sesión del orquestador: %w", err)}
+				}
+				session = stored
+			}
+			if err := conversations.SaveMessage(ctx, chatSessionID, ChatMessage{Role: "user", Content: input}, TurnProvenance{}); err != nil {
+				persistErr = fmt.Errorf("no se pudo guardar el mensaje: %w", err)
+			}
+		}
+
+		turn, err := orchestrator.Complete(ctx, run_flow.ProviderRequest{
+			Prompt:    conversationalPrompt(input),
+			SessionID: session,
+			History:   history,
+		})
+		if err != nil {
+			// A session that does not answer is worse than no session: the
+			// next turn would fail exactly the same way, forever. The
+			// session is dropped and the person is told.
+			if session != "" {
+				if conversations != nil && chatSessionID != "" {
+					if dropErr := conversations.SetProviderSessionID(ctx, chatSessionID, ""); dropErr != nil {
+						persistErr = fmt.Errorf("no se pudo soltar la sesión: %w", dropErr)
+					}
+				}
+				return conversationalResponseMsg{Err: err, PersistErr: persistErr, SessionDropped: true}
+			}
+			return conversationalResponseMsg{Err: err, PersistErr: persistErr}
+		}
+
+		provenance := TurnProvenance{
+			Provider: turn.Provider, Model: turn.Model,
+			TokensIn: turn.Response.TokensIn, TokensOut: turn.Response.TokensOut,
+			CostUSD: turn.Response.CostUSD, DurationMs: turn.Response.DurationMs,
+			SessionResumed: turn.Response.SessionResumed,
+			Workspace:      turn.Workspace,
+		}
+		// A provider that keeps no session answers without one: the thread
+		// is kept by replaying the history.
+		sessionID := turn.Response.SessionID
+
+		if conversations != nil && chatSessionID != "" {
+			if sessionID != session {
+				// An empty id clears the stored handle: a provider that
+				// stops answering with one must not leave a stale one
+				// behind, or the next turn would send it again.
+				if err := conversations.SetProviderSessionID(ctx, chatSessionID, sessionID); err != nil {
+					persistErr = fmt.Errorf("no se pudo guardar la sesión: %w", err)
+				}
+			}
+			if err := conversations.SaveMessage(ctx, chatSessionID, ChatMessage{Role: "assistant", Content: turn.Response.Output}, provenance); err != nil {
+				persistErr = fmt.Errorf("no se pudo guardar la respuesta: %w", err)
+			}
+		}
+
+		return conversationalResponseMsg{
+			Response:   turn.Response.Output,
+			Turn:       provenance,
+			SessionID:  sessionID,
+			PersistErr: persistErr,
+			Truncated:  truncated,
+		}
+	}
+}
+
+// conversationLoadedMsg carries the conversation the chat shows when it
+// opens.
+type conversationLoadedMsg struct {
+	messages    []ChatMessage
+	pendingPlan *PendingPlan
+	err         error
+}
+
+// loadConversationCmd reads the persisted conversation of the workspace, so
+// a chat that was closed and reopened shows the thread it left.
+//
+// A chat that is already talking keeps what it has: the load happens once,
+// when the screen opens.
+func (m Model) loadConversationCmd() tea.Cmd {
+	conversations := m.Conversations
+	if conversations == nil || len(m.Chat.Messages) > 0 {
+		return nil
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		sessionID, err := conversations.SessionID(ctx)
+		if err != nil {
+			return conversationLoadedMsg{err: err}
+		}
+		messages, err := conversations.Messages(ctx, sessionID)
+		if err != nil {
+			return conversationLoadedMsg{err: err}
+		}
+		var pending *PendingPlan
+		if m.Requirements != nil {
+			if p, err := m.Requirements.PendingCheckpoint(ctx); err == nil && p != nil {
+				pending = p
+			}
+		}
+		return conversationLoadedMsg{messages: messages, pendingPlan: pending}
+	}
+}
+
+// runRequirementCmd delegates formal requirements and plan decisions to the
+// configured PDD flow runner. It never fabricates a successful execution.
+func (m Model) runRequirementCmd(request RequirementRequest) tea.Cmd {
+	runner := m.Requirements
+	return func() tea.Msg {
+		if runner == nil {
+			return flowCompletedMsg{Err: fmt.Errorf("PDD flow runner is not configured")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		result, err := runner.RunRequirement(ctx, request)
+		if err != nil {
+			return flowCompletedMsg{Err: err}
+		}
+		return flowCompletedMsg{
+			Summary: result.Summary, LineageID: result.LineageID, State: result.State,
+			Plan: result.Plan, PlanRevision: result.PlanRevision,
+			AwaitingPlanApproval: result.AwaitingPlanApproval,
+			PlanReview:           result.PlanReview,
+			Task:                 request.Task,
+			PlanDecision:         request.PlanDecision,
+		}
+	}
+}
+
+// summarizeWizardProfileCmd sends the complete 8-stage profile to MiniMax/LLM to produce the refined plan.
+func (m Model) summarizeWizardProfileCmd() tea.Cmd {
+	config := m.Config
+	answers := m.Chat.Wizard.Answers
+	return func() tea.Msg {
+		var minimaxKey string
+		if config != nil {
+			minimaxKey, _ = config.GetAPIKey(context.Background(), "minimax")
+		}
+
+		profileText := "Perfil de Onboarding de las 8 Etapas recolectadas:\n"
+		for k, v := range answers {
+			profileText += fmt.Sprintf("- %s: %s\n", k, v)
+		}
+
+		if minimaxKey != "" {
+			provider := minimax.NewProvider(minimaxKey)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+
+			prompt := fmt.Sprintf("Eres el Orquestador y Arquitecto Senior de pandorx. El usuario completó el Wizard de Onboarding de 8 etapas. Analiza sus respuestas y genera un reporte ejecutivo de afinamiento de arquitectura, destacando: 1. Entidades de Dominio Core, 2. Bounded Contexts y límites del sistema, 3. El primer ciclo vertical prioritario a implementar con pandorx.\n\n%s", profileText)
+			resp, err := provider.Complete(ctx, run_flow.ProviderRequest{
+				Model:  wizardSummaryModel(ctx, config),
+				Prompt: prompt,
+			})
+			if err != nil {
+				return conversationalResponseMsg{
+					Err: fmt.Errorf("minimax wizard summary: %w", err),
+				}
+			}
+			return conversationalResponseMsg{
+				Response: resp.Output,
+			}
+		}
+
+		return conversationalResponseMsg{
+			Response: "Perfil de arquitectura consolidado:\n" + profileText + "\nListo para formalizar el primer ciclo con REQ-XX: <pedido>.",
+		}
+	}
+}
+
+// wizardSummaryModel is the model the summary of the wizard runs on.
+//
+// The wizard talks to MiniMax, so the model has to be one MiniMax serves.
+// The model of the orchestrator is used when it is one of them, and the
+// adapter decides otherwise: the id that was written here was retired by
+// the provider, and the failure arrived at the API with a message nobody
+// could act on.
+func wizardSummaryModel(ctx context.Context, config Configurator) string {
+	if config == nil {
+		return ""
+	}
+	assignments, err := config.GetRoleAssignments(ctx)
+	if err != nil {
+		return ""
+	}
+	catalog, err := config.GetCombinedCatalog(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range catalog {
+		if entry.ID == assignments.OrchestratorModel && entry.Provider == governance.ProviderMiniMax {
+			return entry.ID
+		}
+	}
+	return ""
+}

@@ -1,0 +1,63 @@
+package delegate
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestResolveTicketAcceptsPDDSlugAndPathAcrossColumns(t *testing.T) {
+	tests := []struct {
+		name      string
+		column    string
+		reference string
+	}{
+		{name: "slug in plan", column: "plan", reference: "pdd-kanban-canonical-columns"},
+		{name: "path in progress", column: "progress", reference: "pdd/progress/pdd-kanban-canonical-columns.md"},
+		{name: "path in review", column: "review", reference: "pdd/review/pdd-kanban-canonical-columns.md"},
+		{name: "path in archive", column: "archive", reference: "pdd/archive/pdd-kanban-canonical-columns.md"},
+		{name: "legacy active path", column: "active", reference: "pdd/active/pdd-kanban-canonical-columns.md"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "pdd", test.column, "pdd-kanban-canonical-columns.md")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			const content = "# Plan: Canonical columns\n\nS1: one living document\n\n## 7. Archivos afectados\n- internal/allowed/\n"
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			config := Config{WorkspaceDir: root, WorkspaceFiles: workspaceFilesOS{}}
+			ticket, policy, _, err := resolveTicket(t.Context(), config, Request{Ticket: test.reference})
+			if err != nil {
+				t.Fatalf("resolveTicket(%q): %v", test.reference, err)
+			}
+			if ticket == nil || !strings.Contains(ticket.Body, "S1: one living document") {
+				t.Fatalf("resolved ticket = %+v, want full PDD document", ticket)
+			}
+			if policy == nil || len(policy.DeclaredFiles) != 1 || policy.DeclaredFiles[0] != "internal/allowed" {
+				t.Errorf("PDD gate policy = %+v, want the Section 7 declaration", policy)
+			}
+		})
+	}
+}
+
+func TestResolveTicketReportsUnavailableWorkspaceFilesForPDDReference(t *testing.T) {
+	_, _, _, err := resolveTicket(t.Context(), Config{WorkspaceDir: t.TempDir()}, Request{Ticket: "pdd/plan/example.md"})
+	if !errors.Is(err, ErrPortUnavailable) {
+		t.Fatalf("resolveTicket() error = %v, want ErrPortUnavailable", err)
+	}
+}
+
+func TestResolveTicketReportsUnavailableWorkspaceForPDDReference(t *testing.T) {
+	_, _, _, err := resolveTicket(t.Context(), Config{WorkspaceFiles: workspaceFilesOS{}}, Request{Ticket: "pdd/plan/example.md"})
+	if !errors.Is(err, ErrPortUnavailable) {
+		t.Fatalf("resolveTicket() error = %v, want ErrPortUnavailable", err)
+	}
+}

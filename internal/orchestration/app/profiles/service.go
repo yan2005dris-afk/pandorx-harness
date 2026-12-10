@@ -1,0 +1,84 @@
+package profiles
+
+import (
+	"context"
+	"fmt"
+
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+)
+
+// DefaultProfile is applied when nothing is detected and nothing is
+// overridden. It reproduces the behavior pandorx had before profiles
+// existed, so existing projects do not regress.
+const DefaultProfile = "backend-go"
+
+// Request describes what is known about a workspace. Override carries the
+// explicit `profile:` names from a flow or project config; Signals and
+// Dependencies come from internal/project/app/inspect.
+type Request struct {
+	Override     []string
+	Signals      []string
+	Dependencies []string
+}
+
+// Service selects profiles.
+type Service struct{ catalog Catalog }
+
+// NewService builds a Service over a Catalog.
+func NewService(c Catalog) *Service { return &Service{catalog: c} }
+
+// Select returns the profiles that apply. An explicit override wins and keeps
+// its order; otherwise every profile whose detect rules match is returned
+// (several for a monorepo), in catalog order; with no match the default
+// profile is returned.
+func (s *Service) Select(ctx context.Context, req Request) ([]orchestration.Profile, error) {
+	all, err := s.catalog.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("profiles: list: %w", err)
+	}
+	byName := make(map[string]orchestration.Profile, len(all))
+	for _, p := range all {
+		byName[p.Name] = p
+	}
+	if len(req.Override) > 0 {
+		out := make([]orchestration.Profile, 0, len(req.Override))
+		for _, n := range req.Override {
+			p, ok := byName[n]
+			if !ok {
+				return nil, fmt.Errorf("profiles: unknown profile %q", n)
+			}
+			out = append(out, p)
+		}
+		return out, nil
+	}
+	var out []orchestration.Profile
+	for _, p := range all {
+		if p.Matches(req.Signals, req.Dependencies) {
+			out = append(out, p)
+		}
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	p, ok := byName[DefaultProfile]
+	if !ok {
+		return nil, fmt.Errorf("profiles: default profile %q is not in the catalog", DefaultProfile)
+	}
+	return []orchestration.Profile{p}, nil
+}
+
+// FromInspection builds a Request from the result of a workspace inspection
+// (internal/project/app/inspect), so init can propose a profile from the same
+// signals it already reads. A nil inspection yields only the override.
+func FromInspection(in *project.Inspection, override []string) Request {
+	req := Request{Override: override}
+	if in == nil {
+		return req
+	}
+	for _, s := range in.Signals {
+		req.Signals = append(req.Signals, s.Name)
+	}
+	req.Dependencies = append(req.Dependencies, in.Dependencies...)
+	return req
+}

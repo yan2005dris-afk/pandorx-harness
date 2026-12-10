@@ -1,0 +1,330 @@
+package sqlite
+
+// workspaceSchemaDDL contains the DDL for the Workspace SQLite database.
+// Tables: lineages, step_records, receipts, delegation_jobs, project_decisions,
+// project_inspection, chat_sessions, chat_messages. Dead tables (project_state,
+// project_work_log) are excluded.
+var workspaceSchemaDDL = `
+CREATE TABLE IF NOT EXISTS lineages (
+    id TEXT PRIMARY KEY,
+    flow_name TEXT NOT NULL,
+    task TEXT NOT NULL,
+    state TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    completed_at TIMESTAMP,
+    payload TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS step_records (
+    step_id TEXT PRIMARY KEY,
+    lineage_id TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    lens TEXT,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    identity TEXT NOT NULL,
+    started_at TIMESTAMP NOT NULL,
+    sealed_at TIMESTAMP NOT NULL,
+    payload TEXT NOT NULL,
+    FOREIGN KEY(lineage_id) REFERENCES lineages(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_step_records_lineage ON step_records(lineage_id, sequence);
+
+CREATE TABLE IF NOT EXISTS receipts (
+    lineage_id TEXT PRIMARY KEY,
+    schema TEXT NOT NULL,
+    terminal_state TEXT NOT NULL,
+    risk_level TEXT,
+    payload TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS capabilities (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (kind, id)
+);
+
+CREATE TABLE IF NOT EXISTS project_decisions (
+    id TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    stage TEXT,
+    title TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_decisions_stage ON project_decisions(stage);
+CREATE INDEX IF NOT EXISTS idx_project_decisions_category ON project_decisions(category);
+
+CREATE TABLE IF NOT EXISTS project_inspection (
+    id TEXT PRIMARY KEY,
+    root TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS project_decisions_fts USING fts5(
+    id UNINDEXED,
+    title,
+    content
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_project_decisions_ai AFTER INSERT ON project_decisions BEGIN
+    DELETE FROM project_decisions_fts WHERE id = NEW.id;
+    INSERT INTO project_decisions_fts(id, title, content)
+    VALUES (NEW.id, NEW.title, CASE WHEN json_valid(NEW.payload) THEN coalesce(json_extract(NEW.payload, '$.content'), '') ELSE '' END);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_project_decisions_au AFTER UPDATE ON project_decisions BEGIN
+    DELETE FROM project_decisions_fts WHERE id = OLD.id;
+    INSERT INTO project_decisions_fts(id, title, content)
+    VALUES (NEW.id, NEW.title, CASE WHEN json_valid(NEW.payload) THEN coalesce(json_extract(NEW.payload, '$.content'), '') ELSE '' END);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_project_decisions_ad AFTER DELETE ON project_decisions BEGIN
+    DELETE FROM project_decisions_fts WHERE id = OLD.id;
+END;
+
+CREATE TABLE IF NOT EXISTS project_record_index (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    path TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (kind, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_record_index_path ON project_record_index(path);
+
+CREATE TABLE IF NOT EXISTS project_relations (
+    source_kind TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    relation_type TEXT NOT NULL,
+    target_scope TEXT NOT NULL CHECK (target_scope IN ('project', 'knowledge', 'external')),
+    target_kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    provenance TEXT NOT NULL CHECK (provenance IN ('user', 'agent')),
+    evidence TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (source_kind, source_id, relation_type, target_scope, target_kind, target_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_relations_source ON project_relations(source_kind, source_id);
+CREATE INDEX IF NOT EXISTS idx_project_relations_target ON project_relations(target_scope, target_kind, target_id);
+
+CREATE TABLE IF NOT EXISTS project_work_log (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_work_log_kind_seq ON project_work_log(kind, seq DESC);
+
+CREATE TABLE IF NOT EXISTS project_state (
+    id TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS delegation_jobs (
+    id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    task TEXT NOT NULL,
+    phase TEXT NOT NULL DEFAULT '',
+    ticket_id TEXT,
+    group_id TEXT,
+    base_branch TEXT,
+    resume INTEGER NOT NULL DEFAULT 0,
+    skills TEXT NOT NULL DEFAULT '[]',
+    idempotency_key TEXT,
+    state TEXT NOT NULL DEFAULT 'queued',
+    question TEXT,
+    user_answer TEXT,
+    require_review_approval INTEGER,
+    result_code TEXT,
+    question_details TEXT,
+    lineage_id TEXT,
+    step_id TEXT,
+    output TEXT,
+    error TEXT,
+    created_at TIMESTAMP NOT NULL,
+    claimed_by TEXT,
+    lease_expires_at TIMESTAMP,
+    finished_at TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_delegation_jobs_state_seq ON delegation_jobs(state, seq ASC);
+CREATE INDEX IF NOT EXISTS idx_delegation_jobs_idempotency ON delegation_jobs(idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_delegation_jobs_group_seq ON delegation_jobs(group_id, seq ASC) WHERE group_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS delegation_child_decisions (
+    batch_id TEXT PRIMARY KEY,
+    parent_job_id TEXT NOT NULL,
+    parent_step_id TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('approve', 'reject')),
+    decided_at TIMESTAMP NOT NULL,
+    UNIQUE (parent_job_id, parent_step_id)
+);
+
+CREATE TABLE IF NOT EXISTS delegation_job_groups (
+    id TEXT PRIMARY KEY,
+    authorize_pr_review INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS delegation_group_events (
+    cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    job_id TEXT,
+    ticket_id TEXT,
+    state TEXT,
+    lineage_id TEXT,
+    repository TEXT,
+    pr_number INTEGER,
+    pr_sha TEXT,
+    pr_url TEXT,
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_delegation_group_events_group_cursor ON delegation_group_events(group_id, cursor);
+
+CREATE TABLE IF NOT EXISTS delegation_group_pr_events (
+    repository TEXT NOT NULL,
+    pr_number INTEGER NOT NULL,
+    sha TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    url TEXT,
+    created_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (repository, pr_number, sha)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_delegation_group_job_insert
+AFTER INSERT ON delegation_jobs
+WHEN NEW.group_id IS NOT NULL AND NEW.group_id != ''
+BEGIN
+    INSERT INTO delegation_group_events (group_id, kind, job_id, ticket_id, state, lineage_id, created_at)
+    VALUES (NEW.group_id, 'job_state', NEW.id, NEW.ticket_id, NEW.state, NEW.lineage_id, CURRENT_TIMESTAMP);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_delegation_group_job_state
+AFTER UPDATE OF state ON delegation_jobs
+WHEN NEW.group_id IS NOT NULL AND NEW.group_id != '' AND NEW.state != OLD.state
+BEGIN
+    INSERT INTO delegation_group_events (group_id, kind, job_id, ticket_id, state, lineage_id, created_at)
+    VALUES (NEW.group_id, 'job_state', NEW.id, NEW.ticket_id, NEW.state, NEW.lineage_id, CURRENT_TIMESTAMP);
+END;
+
+CREATE TABLE IF NOT EXISTS native_fallback_attempts (
+    id TEXT PRIMARY KEY,
+    unit TEXT NOT NULL UNIQUE,
+    session TEXT NOT NULL,
+    runtime TEXT NOT NULL,
+    cause TEXT NOT NULL,
+    state TEXT NOT NULL,
+    agent_id TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '[]'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_native_fallback_active_session
+    ON native_fallback_attempts(session) WHERE state IN ('reserved', 'indeterminate');
+
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    id TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    session_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (session_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS workspace_symbols (
+    file_path TEXT NOT NULL,
+    symbol_name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    receiver TEXT NOT NULL DEFAULT '',
+    signature TEXT NOT NULL,
+    start_line INTEGER NOT NULL,
+    end_line INTEGER NOT NULL,
+    file_sha256 TEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (file_path, kind, receiver, symbol_name, start_line)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_symbols_file ON workspace_symbols(file_path, file_sha256);
+
+CREATE TABLE IF NOT EXISTS agent_spans (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    trace_id TEXT NOT NULL,
+    span_id TEXT NOT NULL UNIQUE,
+    parent_span_id TEXT NOT NULL DEFAULT '',
+    span_kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'UNSET',
+    summary TEXT NOT NULL DEFAULT '',
+    input_text TEXT NOT NULL DEFAULT '',
+    output_text TEXT NOT NULL DEFAULT '',
+    input_hash TEXT NOT NULL DEFAULT '',
+    output_hash TEXT NOT NULL DEFAULT '',
+    truncated INTEGER NOT NULL DEFAULT 0,
+    attributes_json TEXT NOT NULL DEFAULT '{}',
+    started_at TIMESTAMP NOT NULL,
+    ended_at TIMESTAMP,
+    duration_ms INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_spans_trace ON agent_spans(trace_id, seq);
+CREATE INDEX IF NOT EXISTS idx_agent_spans_parent ON agent_spans(parent_span_id);
+
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    plan_markdown TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'plan',
+    chat_session_id TEXT NOT NULL DEFAULT '',
+    lineage_id TEXT NOT NULL DEFAULT '',
+    review_verdict TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS subtasks (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'implementer',
+    status TEXT NOT NULL DEFAULT 'pending',
+    job_id TEXT NOT NULL DEFAULT '',
+    step_id TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id, seq);
+
+`

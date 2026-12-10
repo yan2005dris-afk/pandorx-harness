@@ -1,0 +1,48 @@
+{
+  "servers": [
+    {
+      "id": "dbhub",
+      "version": "0.1.0",
+      "description": "Database queries for relational databases: PostgreSQL, MySQL, SQLite.",
+      "source": "@bytebase/dbhub",
+      "transport": "stdio",
+      "binary": "dbhub",
+      "dependencies": ["npm"],
+      "install_command": "npm install -g @bytebase/dbhub",
+      "command": ["pandorx", "mcp", "dbhub"],
+      "capabilities": ["dbhub_query", "dbhub_tables"]
+    },
+    {
+      "id": "deepwiki",
+      "version": "1.0.0",
+      "description": "A wiki generated from the code of a public repository: it navigates, it is not the authority.",
+      "source": "mcp.deepwiki.com",
+      "transport": "http",
+      "url": "https://mcp.deepwiki.com/mcp",
+      "capabilities": ["read_wiki_structure", "read_wiki_contents", "ask_question"]
+    },
+    {
+      "id": "codegraph",
+      "version": "1.6.2",
+      "description": "The index of your code: the symbols, who calls them and what they touch.",
+      "source": "codegraph",
+      "recommended": true,
+      "transport": "stdio",
+      "binary": "codegraph",
+      "dependencies": ["npm"],
+      "install_command": "npm install -g @colbymchenry/codegraph",
+      "command": ["codegraph", "serve", "--mcp"],
+      "capabilities": ["codegraph_explore"]
+    },
+    {
+      "id": "context7",
+      "version": "4.4.4",
+      "description": "The documentation of the libraries, versioned: the example is the one of the version you use.",
+      "source": "npm:@upstash/context7-mcp",
+      "recommended": true,
+      "transport": "http",
+      "url": "https://mcp.context7.com/mcp",
+      "capabilities": ["resolve-library-id", "query-docs"]
+    }
+  ]
+}

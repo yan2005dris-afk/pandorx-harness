@@ -1,0 +1,186 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"github.com/spf13/cobra"
+	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
+	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+)
+
+func newJobChildrenCmd() *cobra.Command {
+	var workspaceFlag, approval, rejection, resume, nativeResults string
+	cmd := &cobra.Command{
+		Use:   "children <parent-job-id>",
+		Short: "Inspect, authorize, or return the results of a proposed child batch",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireParentOrchestrator("job children"); err != nil {
+				return err
+			}
+			if nativeResults != "" && resume == "" {
+				return fmt.Errorf("--native-results requires --resume")
+			}
+			ctx := cmd.Context()
+			workspace, err := resolveJobWorkspace(workspaceFlag)
+			if err != nil {
+				return err
+			}
+			dbPath := workerDBPath(workspace)
+			db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+			parent, err := repo.Get(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			if parent.State != string(project.DelegateJobNeedsInput) {
+				return fmt.Errorf("parent job %q is %s; expected needs_input", parent.ID, parent.State)
+			}
+			proposal, batch, err := parent.ChildProposal()
+			if err != nil {
+				return err
+			}
+			for _, supplied := range []string{approval, rejection, resume} {
+				if supplied != "" && supplied != batch {
+					return fmt.Errorf("batch ID does not match the parent's current proposal")
+				}
+			}
+			runner := orchprocess.NewWorkerSpawnerExec(workspace, dbPath)
+			switch {
+			case rejection != "":
+				if err := repo.DecideChildBatch(ctx, parent, batch, "reject"); err != nil {
+					return err
+				}
+				if err := repo.ResumeInputCheckpoint(ctx, parent, "Child delegation batch "+batch+" was rejected. Report the blocker or propose an adjusted batch."); err != nil {
+					return err
+				}
+				_, err := runner.EnsureRunner(ctx, 1)
+				return err
+			case resume != "":
+				if err := repo.CheckChildBatchDecision(ctx, batch, "approve"); err != nil {
+					return err
+				}
+				var results []byte
+				if proposal.Mode == "native" {
+					results, err = readNativeChildResults(nativeResults, proposal)
+				} else {
+					results, err = sealedChildResults(repo, cmd, batch, len(proposal.Units))
+				}
+				if err != nil {
+					return err
+				}
+				if err := repo.ResumeInputCheckpoint(ctx, parent, "Authorized child batch "+batch+" results: "+string(results)); err != nil {
+					return err
+				}
+				_, err := runner.EnsureRunner(ctx, 1)
+				return err
+			case approval != "":
+				if err := repo.DecideChildBatch(ctx, parent, batch, "approve"); err != nil {
+					return err
+				}
+				if proposal.Mode == "native" {
+					return writeJSON(cmd, map[string]any{"batch_id": batch, "parent_job_id": parent.ID, "proposal": proposal, "state": "approved_for_native_host"})
+				}
+				cfg, closeConfig, err := commandDelegationConfig(cmd, workspace, "pandorx job children")
+				if err != nil {
+					return err
+				}
+				defer closeConfig()
+				cfg.Runner = runner
+				service := orchdelegation.DelegationService(cfg)
+				results := make([]delegate.Result, 0, len(proposal.Units))
+				for index, unit := range proposal.Units {
+					task := unit.Task
+					if task == "" {
+						task = "Execute approved PDD item " + unit.Ticket + " as " + unit.Role
+					}
+					result, err := service.Execute(ctx, delegate.Request{
+						Role: unit.Role, Task: task, Ticket: unit.Ticket, Background: true, GroupID: batch,
+						IdempotencyKey: fmt.Sprintf("%s-%d", batch, index+1),
+					})
+					if err != nil {
+						return fmt.Errorf("enqueue child %d of %s: %w", index+1, batch, err)
+					}
+					results = append(results, result)
+				}
+				return writeJSON(cmd, map[string]any{"batch_id": batch, "parent_job_id": parent.ID, "jobs": results})
+			default:
+				return writeJSON(cmd, map[string]any{"batch_id": batch, "parent_job_id": parent.ID, "parent_lineage_id": parent.LineageID, "max_concurrency": len(proposal.Units), "proposal": proposal})
+			}
+		},
+	}
+	cmd.Flags().StringVar(&workspaceFlag, "workspace", "", "project directory")
+	cmd.Flags().StringVar(&approval, "approve", "", "approve and dispatch this exact batch ID")
+	cmd.Flags().StringVar(&rejection, "reject", "", "reject this exact batch ID")
+	cmd.Flags().StringVar(&resume, "resume", "", "return the completed batch results to the parent job")
+	cmd.Flags().StringVar(&nativeResults, "native-results", "", "JSON results from the authorized native host")
+	cmd.MarkFlagsMutuallyExclusive("approve", "reject", "resume")
+	return cmd
+}
+
+type childResult struct {
+	Ticket  string `json:"ticket"`
+	ID      string `json:"id"`
+	Lineage string `json:"lineage_id,omitempty"`
+	State   string `json:"state"`
+	Output  string `json:"output,omitempty"`
+}
+
+func sealedChildResults(repo *projectsqlite.DelegateJobRepositorySQLite, cmd *cobra.Command, batch string, expected int) ([]byte, error) {
+	jobs, err := repo.ListGroup(cmd.Context(), batch)
+	if err != nil {
+		return nil, err
+	}
+	if len(jobs) != expected {
+		return nil, fmt.Errorf("batch %s has %d of %d expected jobs; retry approval to dispatch missing jobs", batch, len(jobs), expected)
+	}
+	results := make([]childResult, 0, len(jobs))
+	for _, job := range jobs {
+		switch project.DelegateJobState(job.State) {
+		case project.DelegateJobDone, project.DelegateJobFailed, project.DelegateJobExpired, project.DelegateJobSkipped:
+			output := job.Output
+			if job.Error != "" {
+				output = job.Error
+			}
+			results = append(results, childResult{Ticket: job.TicketID, ID: job.ID, Lineage: job.LineageID, State: job.State, Output: output})
+		default:
+			return nil, fmt.Errorf("child job %s is %s; finish or review it before resuming the parent", job.ID, job.State)
+		}
+	}
+	return json.Marshal(results)
+}
+
+func readNativeChildResults(path string, proposal project.ChildDelegationProposal) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read --native-results: %w", err)
+	}
+	var results []childResult
+	if err := json.Unmarshal(raw, &results); err != nil {
+		return nil, err
+	}
+	if len(results) != len(proposal.Units) {
+		return nil, fmt.Errorf("expected one native result per approved unit")
+	}
+	remaining := make(map[string]bool)
+	for _, unit := range proposal.Units {
+		remaining[unit.Ticket] = true
+	}
+	for _, result := range results {
+		if !remaining[result.Ticket] || result.ID == "" || (result.State != "done" && result.State != "failed" && result.State != "skipped") {
+			return nil, fmt.Errorf("invalid native result for ticket %q", result.Ticket)
+		}
+		delete(remaining, result.Ticket)
+	}
+	return json.Marshal(results)
+}

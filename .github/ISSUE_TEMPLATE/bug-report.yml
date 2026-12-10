@@ -1,0 +1,29 @@
+name: Reporte de error
+description: Reporta un fallo reproducible en Pandorx.
+title: "fix: "
+body:
+  - type: textarea
+    id: observed_behavior
+    attributes:
+      label: Comportamiento observado
+      description: Describe el fallo y cómo afecta tu trabajo. Si incluyes logs, elimina credenciales y datos privados.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_behavior
+    attributes:
+      label: Comportamiento esperado
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction_steps
+    attributes:
+      label: Pasos para reproducirlo
+      description: Incluye los comandos y la configuración mínima que hacen aparecer el fallo.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Entorno
+      description: Indica la versión o el commit de Pandorx, el sistema operativo y el proveedor o CLI si aplica.

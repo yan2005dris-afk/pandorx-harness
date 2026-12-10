@@ -1,0 +1,7 @@
+.git
+bin/
+.pandorx/
+.agents/
+node_modules/
+*.log
+tmp/

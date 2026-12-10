@@ -1,0 +1,727 @@
+package domain
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+)
+
+// LineageStatus is the persisted lifecycle marker. Pandorx stores only the
+// terminal state of the lineage in durable storage; in-memory, the state
+// machine in state.go tracks the richer transitions.
+type LineageStatus string
+
+const (
+	StatusInProgress  LineageStatus = "in_progress"
+	StatusApproved    LineageStatus = "approved"
+	StatusEscalated   LineageStatus = "escalated"
+	StatusInvalidated LineageStatus = "invalidated"
+)
+
+// Lineage is the ordered chain of StepRecords produced by a single flow
+// run. Lineage is mutated only through AppendStep, Transition, and
+// Finalize; the steps slice is never exposed for direct write.
+//
+// A Lineage is the v0.1 pandorx-native container for in-flight state. At
+// terminal time it produces a Pandorx-native Receipt.
+type Lineage struct {
+	mu sync.Mutex
+
+	ID          string        `json:"id"`
+	FlowName    string        `json:"flow_name"`
+	Task        string        `json:"task"`
+	State       sdomain.State `json:"state"`
+	Status      LineageStatus `json:"status"`
+	StartedAt   time.Time     `json:"started_at"`
+	CompletedAt time.Time     `json:"completed_at,omitempty"`
+
+	// PlanRevisions make the human approval checkpoint durable and auditable.
+	PlanRevisions []PlanRevision `json:"plan_revisions,omitempty"`
+
+	// Steps is the ordered chain of StepRecord. The slice is exported so
+	// the JSON encoder can serialize it for persistence, but all mutations
+	// MUST go through AppendStep and AppendLensResult; the mu protects
+	// concurrent access.
+	Steps []*StepRecord `json:"steps"`
+
+	// Counters are updated as steps append; Finalize copies them into
+	// the Receipt.
+	Counters Counters `json:"counters"`
+
+	// CorrectionChangedLines tracks the running budget for corrections.
+	CorrectionChangedLines int `json:"correction_changed_lines"`
+
+	// CorrectionBudgetLines is the cap of the correction cycle of this run,
+	// in changed lines. Zero means the default of the engine. It travels with
+	// the work: the ticket of a delegated work carries the cap, and the
+	// lineage records the one that was in force.
+	//
+	// The receipt does not carry it: the cap is visible in the lineage.
+	CorrectionBudgetLines int `json:"correction_budget_lines,omitempty"`
+
+	// PDDGatePolicy records the policy used to gate a delegated PDD work item.
+	// It is nil for ad hoc and work-log-only delegations.
+	PDDGatePolicy *PDDGatePolicy `json:"pdd_gate_policy,omitempty"`
+
+	// SQLitePlanSlug lets a resumed review read the plan from the project board.
+	SQLitePlanSlug string `json:"sqlite_plan_slug,omitempty"`
+
+	// DesignHeadSHA pins the Markdown revision presented for initial-design approval.
+	DesignHeadSHA string `json:"design_head_sha,omitempty"`
+
+	// CorrectionAttempts is the number of correction implementer reruns
+	// executed so far.
+	CorrectionAttempts int `json:"correction_attempts"`
+
+	// SelectedLenses is the set of lenses configured for review; filled
+	// when the first lens step is appended.
+	selectedLenses []Lens
+
+	// LensResults accumulates one entry per review pass as lens steps
+	// complete. Exported so JSON serialization preserves the list.
+	LensResults []LensResult `json:"lens_results"`
+
+	// ResolvedCapabilities records each profile used by the flow in provider
+	// declaration order. It is provenance, not a mutable runtime configuration.
+	ResolvedCapabilities []governance.ResolvedCapabilities `json:"resolved_capabilities,omitempty"`
+
+	// CurrentStep represents the step currently executing, before being sealed into Steps.
+	CurrentStep *CurrentStep `json:"current_step,omitempty"`
+
+	// ReviewPauseReason records why a delegated review needs another attempt.
+	ReviewPauseReason string `json:"review_pause_reason,omitempty"`
+	InputBaseSHA      string `json:"input_base_sha,omitempty"`
+	InputBranch       string `json:"input_branch,omitempty"`
+	ReviewWorktree    string `json:"review_worktree,omitempty"`
+	ReviewJobID       string `json:"review_job_id,omitempty"`
+
+	// PracticeRefs records the practice guidelines referenced during this run.
+	PracticeRefs []PracticeRef `json:"practice_refs,omitempty"`
+
+	// MemoryRecallEvents records the approved memories injected into prompts,
+	// or a best-effort retrieval failure, as structured lineage provenance.
+	MemoryRecallEvents []MemoryRecallEvent `json:"memory_recall_events,omitempty"`
+}
+
+// MemoryRecall identifies one project memory injected into an agent prompt.
+type MemoryRecall struct {
+	ID    string  `json:"id"`
+	Score float64 `json:"score"`
+}
+
+// MemoryRecallEvent records either selected memory IDs and scores or a failure.
+type MemoryRecallEvent struct {
+	Event  string    `json:"event"`
+	IDs    []string  `json:"ids,omitempty"`
+	Scores []float64 `json:"scores,omitempty"`
+	Reason string    `json:"reason,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// RecordMemoryRecall appends the selected memory IDs and scores.
+func (l *Lineage) RecordMemoryRecall(used []MemoryRecall) {
+	if l == nil || len(used) == 0 {
+		return
+	}
+	event := MemoryRecallEvent{Event: "memory_recalled", At: time.Now().UTC()}
+	for _, item := range used {
+		if item.ID == "" {
+			continue
+		}
+		event.IDs = append(event.IDs, item.ID)
+		event.Scores = append(event.Scores, item.Score)
+	}
+	if len(event.IDs) == 0 {
+		return
+	}
+	l.mu.Lock()
+	l.MemoryRecallEvents = append(l.MemoryRecallEvents, event)
+	l.mu.Unlock()
+}
+
+// RecordMemoryRecallFailure appends a non-fatal retrieval failure reason.
+func (l *Lineage) RecordMemoryRecallFailure(reason string) {
+	if l == nil || strings.TrimSpace(reason) == "" {
+		return
+	}
+	l.mu.Lock()
+	l.MemoryRecallEvents = append(l.MemoryRecallEvents, MemoryRecallEvent{
+		Event: "memory_recall_failed", Reason: reason, At: time.Now().UTC(),
+	})
+	l.mu.Unlock()
+}
+
+// RecordMemoryAccessFailure records a best-effort usage-counter write failure.
+func (l *Lineage) RecordMemoryAccessFailure(reason string) {
+	if l == nil || strings.TrimSpace(reason) == "" {
+		return
+	}
+	l.mu.Lock()
+	l.MemoryRecallEvents = append(l.MemoryRecallEvents, MemoryRecallEvent{
+		Event: "memory_access_record_failed", Reason: reason, At: time.Now().UTC(),
+	})
+	l.mu.Unlock()
+}
+
+// CurrentStep represents an unsealed step currently in-flight.
+type CurrentStep struct {
+	StepID    string    `json:"step_id"`
+	Kind      StepKind  `json:"kind"`
+	Lens      Lens      `json:"lens,omitempty"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// PlanRevision records one immutable Planner output and its human decision.
+type PlanRevision struct {
+	Revision          int       `json:"revision"`
+	StepID            string    `json:"step_id"`
+	OutputHash        string    `json:"output_hash"`
+	ProviderSessionID string    `json:"provider_session_id,omitempty"`
+	Decision          string    `json:"decision,omitempty"`
+	Feedback          string    `json:"feedback,omitempty"`
+	DecidedAt         time.Time `json:"decided_at,omitempty"`
+
+	// Early review fields (S3).
+	// PlanReviewStepID is the step ID of the early plan review, when one ran.
+	PlanReviewStepID string `json:"plan_review_step_id,omitempty"`
+	// PlanReview holds the structured findings from the early review.
+	// Nil when review_plan is disabled or the review hasn't run yet.
+	PlanReview *PlanReviewResult `json:"plan_review,omitempty"`
+}
+
+// RecordPlanRevision appends a Planner result to the lineage.
+func (l *Lineage) RecordPlanRevision(stepID, outputHash, providerSessionID string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	revision := len(l.PlanRevisions) + 1
+	l.PlanRevisions = append(l.PlanRevisions, PlanRevision{
+		Revision:          revision,
+		StepID:            stepID,
+		OutputHash:        outputHash,
+		ProviderSessionID: providerSessionID,
+	})
+	return revision
+}
+
+// RecordPlanReview attaches the early review result to the current plan revision.
+func (l *Lineage) RecordPlanReview(revision int, reviewStepID string, result PlanReviewResult) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.PlanRevisions) == 0 || revision != len(l.PlanRevisions) {
+		return fmt.Errorf("lineage: plan revision %d is not current", revision)
+	}
+	if err := result.Validate(); err != nil {
+		return fmt.Errorf("lineage: plan review result invalid: %w", err)
+	}
+	checkpoint := &l.PlanRevisions[len(l.PlanRevisions)-1]
+	checkpoint.PlanReviewStepID = reviewStepID
+	checkpoint.PlanReview = &result
+	return nil
+}
+
+// DecidePlan records a human decision against the current plan revision.
+func (l *Lineage) DecidePlan(revision int, decision, feedback string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.PlanRevisions) == 0 || revision != len(l.PlanRevisions) {
+		return fmt.Errorf("lineage: plan revision %d is not current", revision)
+	}
+	if decision != "approve" && decision != "request_changes" && decision != "reject" {
+		return fmt.Errorf("lineage: invalid plan decision %q", decision)
+	}
+	checkpoint := &l.PlanRevisions[len(l.PlanRevisions)-1]
+	if checkpoint.Decision != "" {
+		return fmt.Errorf("lineage: plan revision %d already has decision %q", revision, checkpoint.Decision)
+	}
+	checkpoint.Decision = decision
+	checkpoint.Feedback = feedback
+	checkpoint.DecidedAt = time.Now().UTC()
+	return nil
+}
+
+// NewLineage constructs an empty Lineage in sdomain.StatePlanning. The caller
+// must assign ID before publishing.
+func NewLineage(id, flowName, task string) *Lineage {
+	return &Lineage{
+		ID:        id,
+		FlowName:  flowName,
+		Task:      task,
+		State:     sdomain.StatePlanning,
+		Status:    StatusInProgress,
+		StartedAt: time.Now().UTC(),
+	}
+}
+
+// RegisterResolvedCapabilities records the profiles selected for this run.
+// The caller supplies them in stable flow declaration order.
+func (l *Lineage) RegisterResolvedCapabilities(capabilities []governance.ResolvedCapabilities) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.ResolvedCapabilities) != 0 {
+		panic("lineage: RegisterResolvedCapabilities called twice")
+	}
+	l.ResolvedCapabilities = append([]governance.ResolvedCapabilities(nil), capabilities...)
+}
+
+// RecordPracticeRefs records the practices used in this run.
+func (l *Lineage) RecordPracticeRefs(refs []PracticeRef) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.PracticeRefs = append([]PracticeRef(nil), refs...)
+}
+
+// SetCurrentStep records an in-flight step that is currently running.
+func (l *Lineage) SetCurrentStep(stepID string, kind StepKind, lens Lens, startedAt time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if startedAt.IsZero() {
+		startedAt = time.Now().UTC()
+	}
+	l.CurrentStep = &CurrentStep{
+		StepID:    stepID,
+		Kind:      kind,
+		Lens:      lens,
+		StartedAt: startedAt,
+	}
+}
+
+// ClearCurrentStep removes the in-flight step record.
+func (l *Lineage) ClearCurrentStep() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.CurrentStep = nil
+}
+
+// CurrentStepInfo returns a defensive copy of the in-flight step, or nil if none.
+func (l *Lineage) CurrentStepInfo() *CurrentStep {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.CurrentStep == nil {
+		return nil
+	}
+	cp := *l.CurrentStep
+	return &cp
+}
+
+// AppendStep seals s and inserts it as the next step in the lineage.
+// AppendStep enforces:
+//
+//   - s.LineageID must equal lineage.ID
+//   - s.ParentStepID must equal the StepID of the previous step, or be
+//     empty for the first step
+//   - s.Sequence must equal len(steps)
+//   - the StepRecord must Verify() after Seal()
+//   - lens steps must reference a Lens already in SelectedLenses (callers
+//     populate SelectedLenses via RegisterLenses before any lens step)
+func (l *Lineage) AppendStep(s *StepRecord) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if s.LineageID != l.ID {
+		return fmt.Errorf("step lineage %q does not match %q", s.LineageID, l.ID)
+	}
+
+	expectedParent := ""
+	expectedSeq := 0
+	if n := len(l.Steps); n > 0 {
+		last := l.Steps[n-1]
+		expectedParent = last.StepID
+		expectedSeq = last.Sequence + 1
+	}
+
+	if s.ParentStepID != expectedParent {
+		return fmt.Errorf("step parent mismatch: got %q want %q",
+			s.ParentStepID, expectedParent)
+	}
+	if s.Sequence != expectedSeq {
+		return fmt.Errorf("step sequence mismatch: got %d want %d",
+			s.Sequence, expectedSeq)
+	}
+	if s.Kind == StepKindLens && !lensIn(l.selectedLenses, s.Lens) {
+		return fmt.Errorf("step lens %q not registered in lineage", s.Lens)
+	}
+
+	s.Seal()
+	if err := s.Verify(); err != nil {
+		return fmt.Errorf("sealed step failed verify: %w", err)
+	}
+
+	l.Steps = append(l.Steps, s)
+	l.CurrentStep = nil
+	l.updateCountersLocked(s)
+	return nil
+}
+
+// RestoreReviewLenses reconstructs the in-memory lens set after loading a checkpoint.
+func (l *Lineage) RestoreReviewLenses(lenses []Lens) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.selectedLenses) == 0 {
+		l.selectedLenses = append([]Lens(nil), lenses...)
+	}
+}
+
+// RegisterLenses sets the lens set the lineage will run. Must be called
+// before any lens step is appended; subsequent calls panic to make a
+// duplicate registration impossible to miss.
+func (l *Lineage) RegisterLenses(lenses []Lens) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.selectedLenses) > 0 {
+		panic("lineage: RegisterLenses called twice")
+	}
+	clone := make([]Lens, len(lenses))
+	copy(clone, lenses)
+	l.selectedLenses = clone
+	l.Counters.LensesSelected = len(clone)
+}
+
+// SelectedLenses returns a defensive copy of the registered lens set.
+func (l *Lineage) SelectedLenses() []Lens {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]Lens, len(l.selectedLenses))
+	copy(out, l.selectedLenses)
+	return out
+}
+
+// LensResultsList returns a defensive copy of the accumulated lens
+// results. The exported field LensResults is the canonical storage;
+// callers that want to iterate without taking a copy should use
+// LensResults directly.
+func (l *Lineage) LensResultsList() []LensResult {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]LensResult, len(l.LensResults))
+	copy(out, l.LensResults)
+	return out
+}
+
+// StepsList returns a defensive copy of the Steps slice. The exported
+// field Steps is the canonical storage; callers that want to iterate
+// without taking a copy should use Steps directly.
+func (l *Lineage) StepsList() []*StepRecord {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]*StepRecord, len(l.Steps))
+	copy(out, l.Steps)
+	return out
+}
+
+// Last returns the most recent step, or nil if the lineage is empty.
+func (l *Lineage) Last() *StepRecord {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.Steps) == 0 {
+		return nil
+	}
+	return l.Steps[len(l.Steps)-1]
+}
+
+// AppendLensResult records a completed lens step's findings and updates the
+// cumulative Counters from the severity breakdown. Callers pass the
+// LensResult that matches the lens step just appended.
+//
+// This is the single owner of the findings counters: there is one LensResult
+// per review pass, so each finding is counted exactly once. The lens step
+// itself carries the same findings and does not count them again.
+func (l *Lineage) AppendLensResult(lr LensResult) error {
+	if err := lr.Validate(); err != nil {
+		return fmt.Errorf("lineage: append lens result: %w", err)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.LensResults = append(l.LensResults, lr)
+	for _, f := range lr.Findings {
+		l.Counters.FindingsTotal++
+		switch f.Severity {
+		case SeverityCritical:
+			l.Counters.FindingsCritical++
+		case SeverityMajor:
+			l.Counters.FindingsMajor++
+		case SeverityMinor:
+			l.Counters.FindingsMinor++
+		case SeverityInfo:
+			l.Counters.FindingsInfo++
+		}
+	}
+	return nil
+}
+
+// Transition validates and applies a state transition. Returns the new
+// state on success or an error if the transition is not permitted.
+func (l *Lineage) Transition(to sdomain.State) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.State == sdomain.StateAwaitingPlanApproval && to == sdomain.StateApproved &&
+		l.DesignHeadSHA != "" && l.PDDGatePolicy != nil && l.PDDGatePolicy.PlanningOnly &&
+		len(l.PlanRevisions) > 0 && l.PlanRevisions[len(l.PlanRevisions)-1].Decision == "approve" {
+		l.State = to
+		return nil
+	}
+	if err := sdomain.AllowedTransition(l.State, to); err != nil {
+		return err
+	}
+	l.State = to
+	return nil
+}
+
+// ReopenForReview returns the lineage to the reviewing state so that a
+// review can run again over work that already reached a terminal state.
+//
+// The state machine is closed: a terminal lineage cannot transition, and
+// that is what keeps a sealed lineage read-only. An explicit re-review is
+// the one case where the harness opens a sealed lineage again, and it opens
+// it loudly: the status returns to in_progress and the completion timestamp
+// is cleared, so the audit shows the lineage is open until the new review
+// seals it.
+func (l *Lineage) ReopenForReview() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.State = sdomain.StateReviewing
+	l.Status = StatusInProgress
+	l.CompletedAt = time.Time{}
+	l.CurrentStep = nil
+}
+
+// Finalize marks the lineage as terminal and builds the Receipt. The
+// returned Receipt uses the Pandorx-native receipt schema.
+//
+// After Finalize, the lineage is read-only; further AppendStep or
+// Transition calls fail with an error.
+func (l *Lineage) Finalize() (Receipt, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch l.State {
+	case sdomain.StateApproved, sdomain.StateEscalated, sdomain.StateInvalidated:
+		// ok
+	default:
+		return Receipt{}, fmt.Errorf("lineage: cannot finalize non-terminal state %q", l.State)
+	}
+	l.Status = stateToStatus(l.State)
+	l.CompletedAt = time.Now().UTC()
+	l.CurrentStep = nil
+	receipt := l.buildReceiptLocked()
+	if err := receipt.Seal(); err != nil {
+		return Receipt{}, fmt.Errorf("lineage: seal receipt: %w", err)
+	}
+	return receipt, nil
+}
+
+// buildReceiptLocked composes the Pandorx-native Receipt. Caller
+// must hold l.mu.
+func (l *Lineage) buildReceiptLocked() Receipt {
+	lensStrings := make([]string, len(l.selectedLenses))
+	for i, ln := range l.selectedLenses {
+		lensStrings[i] = string(ln)
+	}
+	return Receipt{
+		Schema:                SchemaReceipt,
+		LineageID:             l.ID,
+		Generation:            1,
+		PathsDigest:           digestStrings(collectPaths(l.Steps)),
+		FixDeltaHash:          digestStepOutputs(l.Steps, StepKindCorrection),
+		PolicyHash:            digestFlowName(l.FlowName),
+		LedgerHash:            digestStepIdentities(l.Steps),
+		EvidenceHash:          digestLensResults(l.LensResults),
+		Counters:              l.Counters,
+		RiskLevel:             deriveRiskLevel(l.Counters),
+		SelectedLenses:        lensStrings,
+		LensResults:           append([]LensResult(nil), l.LensResults...),
+		ResolvedCapabilities:  append([]governance.ResolvedCapabilities(nil), l.ResolvedCapabilities...),
+		TerminalState:         l.State,
+		CorrectionAttempts:    l.CorrectionAttempts,
+		ChangedLines:          l.CorrectionChangedLines,
+		PracticeRefs:          append([]PracticeRef(nil), l.PracticeRefs...),
+		PracticesDigest:       digestPracticeRefs(l.PracticeRefs),
+		OrchestratorCostUSD:   l.Counters.OrchestratorCostUSD,
+		OrchestratorTokensIn:  l.Counters.OrchestratorTokensIn,
+		OrchestratorTokensOut: l.Counters.OrchestratorTokensOut,
+	}
+}
+
+// updateCountersLocked refreshes Counters from the just-appended step.
+// Caller must hold l.mu.
+//
+// The findings counters are NOT touched here. They belong to
+// AppendLensResult, which records one LensResult per review pass, so each
+// finding is counted exactly once. A lens step carries the same findings as
+// the LensResult that follows it, so counting them here too would double
+// count every finding of the review.
+//
+// What remains here is the correction bookkeeping: a kind=correction step
+// adds one correction attempt and its changed lines.
+func (l *Lineage) updateCountersLocked(s *StepRecord) {
+	if s.Kind == StepKindCorrection {
+		l.CorrectionAttempts++
+		l.CorrectionChangedLines += s.ChangedLines
+		l.Counters.CorrectionAttempts = l.CorrectionAttempts
+		l.Counters.CorrectionChangedLines = l.CorrectionChangedLines
+	}
+	if s.Kind == StepKindOrchestrator {
+		l.Counters.OrchestratorTokensIn += s.TokensIn
+		l.Counters.OrchestratorTokensOut += s.TokensOut
+		l.Counters.OrchestratorCostUSD += s.CostUSD
+	}
+}
+
+// helpers
+
+func stateToStatus(s sdomain.State) LineageStatus {
+	switch s {
+	case sdomain.StateApproved:
+		return StatusApproved
+	case sdomain.StateEscalated:
+		return StatusEscalated
+	case sdomain.StateInvalidated:
+		return StatusInvalidated
+	}
+	return StatusInProgress
+}
+
+func lensIn(set []Lens, target Lens) bool {
+	for _, l := range set {
+		if l == target {
+			return true
+		}
+	}
+	return false
+}
+
+func collectPaths(steps []*StepRecord) []string {
+	seen := make(map[string]struct{})
+	var out []string
+	for _, s := range steps {
+		if s.Kind != StepKindLens {
+			continue
+		}
+		for _, f := range s.Findings {
+			loc := f.Location
+			if idx := strings.IndexByte(loc, ':'); idx > 0 {
+				loc = loc[:idx]
+			}
+			if _, dup := seen[loc]; dup {
+				continue
+			}
+			seen[loc] = struct{}{}
+			out = append(out, loc)
+		}
+	}
+	return out
+}
+
+func digestStrings(parts []string) string {
+	if len(parts) == 0 {
+		sum := sha256Empty()
+		return "sha256:" + hex.EncodeToString(sum[:])
+	}
+	h := sha256.New()
+	for _, p := range parts {
+		h.Write([]byte(p))
+		h.Write([]byte{0})
+	}
+	sum := h.Sum(nil)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func digestStepOutputs(steps []*StepRecord, kind StepKind) string {
+	h := sha256.New()
+	for _, s := range steps {
+		if s.Kind != kind {
+			continue
+		}
+		h.Write([]byte(s.OutputHash))
+	}
+	sum := h.Sum(nil)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func digestFlowName(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func digestStepIdentities(steps []*StepRecord) string {
+	h := sha256.New()
+	for _, s := range steps {
+		h.Write([]byte(s.StepID))
+		h.Write([]byte{0})
+		h.Write([]byte(s.Identity))
+		h.Write([]byte{0})
+	}
+	sum := h.Sum(nil)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func digestLensResults(results []LensResult) string {
+	if len(results) == 0 {
+		sum := sha256Empty()
+		return "sha256:" + hex.EncodeToString(sum[:])
+	}
+	h := sha256.New()
+	for _, lr := range results {
+		h.Write([]byte(lr.Lens))
+		for _, f := range lr.Findings {
+			h.Write([]byte(f.ID))
+		}
+	}
+	sum := h.Sum(nil)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func sha256Empty() [32]byte {
+	return sha256.Sum256(nil)
+}
+
+func digestPracticeRefs(refs []PracticeRef) string {
+	if len(refs) == 0 {
+		sum := sha256Empty()
+		return "sha256:" + hex.EncodeToString(sum[:])
+	}
+	h := sha256.New()
+	for _, r := range refs {
+		h.Write([]byte(r.ID))
+		h.Write([]byte(r.Hash))
+	}
+	sum := h.Sum(nil)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func deriveRiskLevel(c Counters) RiskLevel {
+	if c.FindingsCritical > 0 {
+		return RiskLevelCritical
+	}
+	if c.FindingsMajor > 0 {
+		return RiskLevelHigh
+	}
+	if c.FindingsMinor > 0 {
+		return RiskLevelMedium
+	}
+	return RiskLevelLow
+}
+
+// NewLineageID returns 16 random hex chars.
+func NewLineageID() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+// NewStepID returns a unique step identifier with the "s_" prefix
+// convention (matching gentle-ai's "f_" prefix for findings).
+func NewStepID() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return "s_" + hex.EncodeToString(b[:]), nil
+}

@@ -1,0 +1,688 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"strings"
+	"time"
+
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+)
+
+// DelegateJobRepositorySQLite implements JobRepository using SQLite.
+type DelegateJobRepositorySQLite struct {
+	db *sql.DB
+}
+
+// NewDelegateJobRepositorySQLite creates a new SQLite-backed JobRepository.
+func NewDelegateJobRepositorySQLite(db *sql.DB) *DelegateJobRepositorySQLite {
+	return &DelegateJobRepositorySQLite{db: db}
+}
+
+// Ensure the JobRepository interface is satisfied at compile time.
+var _ delegate_jobs.JobRepository = (*DelegateJobRepositorySQLite)(nil)
+
+const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details`
+
+func scanDelegateJob(row interface {
+	Scan(dest ...any) error
+}) (*project.DelegateJob, error) {
+	var job project.DelegateJob
+	var skillsRaw, details sql.NullString
+	var ticketID, groupID, baseBranch, idempotencyKey, question, userAnswer, lineageID, stepID, output, errMsg, claimedBy, resultCode sql.NullString
+	var leaseExpiresAt, finishedAt sql.NullTime
+	var createdAt time.Time
+	err := row.Scan(
+		&job.ID, &job.Seq, &job.Role, &job.Provider, &job.Model, &job.Task, &job.Phase,
+		&ticketID, &groupID, &baseBranch, &job.Resume, &skillsRaw, &idempotencyKey, &job.State, &question, &userAnswer, &job.RequireReviewApproval,
+		&lineageID, &stepID, &output, &errMsg, &createdAt, &claimedBy, &leaseExpiresAt, &finishedAt, &resultCode, &details,
+	)
+	if err != nil {
+		return nil, err
+	}
+	job.TicketID = ticketID.String
+	job.GroupID = groupID.String
+	job.BaseBranch = baseBranch.String
+	job.IdempotencyKey = idempotencyKey.String
+	job.Question = question.String
+	job.HasInputCheckpoint = details.Valid
+	if details.Valid {
+		var q sdomain.InputQuestion
+		if err := json.Unmarshal([]byte(details.String), &q); err != nil {
+			return nil, err
+		}
+		job.Options, job.MultiSelect = q.Options, q.MultiSelect
+	}
+	job.UserAnswer = userAnswer.String
+	job.LineageID = lineageID.String
+	job.StepID = stepID.String
+	job.Output = output.String
+	job.Error = errMsg.String
+	job.ResultCode = resultCode.String
+	job.ClaimedBy = claimedBy.String
+	job.CreatedAt = createdAt
+	if leaseExpiresAt.Valid {
+		job.LeaseExpiresAt = leaseExpiresAt.Time
+	}
+	if finishedAt.Valid {
+		job.FinishedAt = finishedAt.Time
+	}
+	if skillsRaw.Valid && strings.TrimSpace(skillsRaw.String) != "" && strings.TrimSpace(skillsRaw.String) != "[]" {
+		var skills []string
+		if err := json.Unmarshal([]byte(skillsRaw.String), &skills); err != nil {
+			// Legacy: if skills stored as plain string (should not happen), keep empty.
+			return nil, fmt.Errorf("delegate_jobs: decode skills: %w", err)
+		}
+		job.Skills = skills
+	} else {
+		job.Skills = nil
+	}
+	return &job, nil
+}
+
+func marshalSkills(skills []string) (string, error) {
+	if len(skills) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal(skills)
+	if err != nil {
+		return "", fmt.Errorf("delegate_jobs: encode skills: %w", err)
+	}
+	return string(b), nil
+}
+
+func nullString(s string) sql.NullString {
+	if s == "" {
+		return sql.NullString{Valid: false}
+	}
+	return sql.NullString{String: s, Valid: true}
+}
+
+func nullTime(t time.Time) sql.NullTime {
+	if t.IsZero() {
+		return sql.NullTime{Valid: false}
+	}
+	return sql.NullTime{Time: t, Valid: true}
+}
+
+// MaxSeq returns the maximum sequence number used.
+func (r *DelegateJobRepositorySQLite) MaxSeq(ctx context.Context) (int, error) {
+	var max sql.NullInt64
+	err := r.db.QueryRowContext(ctx, "SELECT MAX(seq) FROM delegation_jobs").Scan(&max)
+	if err != nil {
+		return 0, fmt.Errorf("delegate_jobs: max seq: %w", err)
+	}
+	if !max.Valid {
+		return 0, nil
+	}
+	return int(max.Int64), nil
+}
+
+// CountQueued returns the number of queued jobs.
+func (r *DelegateJobRepositorySQLite) CountQueued(ctx context.Context) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM delegation_jobs WHERE state = 'queued'").Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("delegate_jobs: count queued: %w", err)
+	}
+	return n, nil
+}
+
+// Enqueue writes a new job row before the tool responds, so a work enqueued
+// survives the death of the client.
+func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.DelegateJob) error {
+	if job == nil {
+		return fmt.Errorf("delegate_jobs: job is nil")
+	}
+	skillsJSON, err := marshalSkills(job.Skills)
+	if err != nil {
+		return err
+	}
+	createdAt := job.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = time.Now().UTC()
+		job.CreatedAt = createdAt
+	}
+	if job.State == "" {
+		job.State = string(project.DelegateJobQueued)
+	}
+	job.GroupID = strings.TrimSpace(job.GroupID)
+	job.IdempotencyKey = strings.TrimSpace(job.IdempotencyKey)
+	if job.IdempotencyKey != "" {
+		stored, err := r.FindByIdempotencyKey(ctx, job.IdempotencyKey)
+		if err == nil && stored != nil {
+			if stored.GroupID == job.GroupID && job.GroupID != "" {
+				if err := r.ensureGroup(ctx, job); err != nil {
+					return err
+				}
+			}
+			*job = *stored
+			return nil
+		}
+		if err != nil && !errors.Is(err, delegate_jobs.ErrNotFound) {
+			return err
+		}
+	}
+	// A keyed request must create or recover its own durable identity, even
+	// when a different request happens to have the same task text.
+	if job.IdempotencyKey == "" && job.State == string(project.DelegateJobQueued) {
+		existing, err := r.findExistingQueued(ctx, job.Role, job.Task, job.TicketID, job.GroupID, job.BaseBranch, job.Resume, job.ReviewApprovalRequired())
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			if job.GroupID != "" {
+				if err := r.ensureGroup(ctx, job); err != nil {
+					return err
+				}
+			}
+			*job = *existing
+			return nil
+		}
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: begin enqueue: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := r.ensureGroupTx(ctx, tx, job); err != nil {
+		return err
+	}
+	// INSERT ... SELECT acquires SQLite's write lock before inspecting the
+	// key and sequence, so concurrent processes cannot insert the same key.
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO delegation_jobs (
+			id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state,
+			question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by,
+			lease_expires_at, finished_at
+		)
+		SELECT ?, COALESCE(NULLIF(?, 0), (SELECT COALESCE(MAX(seq), 0) + 1 FROM delegation_jobs)),
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM delegation_jobs WHERE idempotency_key = ?)`,
+		job.ID, job.Seq, job.Role, job.Provider, job.Model, job.Task, job.Phase,
+		nullString(job.TicketID), nullString(job.GroupID), nullString(job.BaseBranch), job.Resume, skillsJSON, nullString(job.IdempotencyKey), job.State,
+		nullString(job.Question), nullString(job.UserAnswer), job.RequireReviewApproval,
+		nullString(job.LineageID), nullString(job.StepID), nullString(job.Output), nullString(job.Error),
+		createdAt, nullString(job.ClaimedBy), nullTime(job.LeaseExpiresAt), nullTime(job.FinishedAt),
+		job.IdempotencyKey, job.IdempotencyKey,
+	)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: enqueue: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		if err := tx.Rollback(); err != nil {
+			return fmt.Errorf("delegate_jobs: rollback duplicate enqueue: %w", err)
+		}
+		stored, err := r.FindByIdempotencyKey(ctx, job.IdempotencyKey)
+		if err != nil {
+			return err
+		}
+		*job = *stored
+		return nil
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("delegate_jobs: commit enqueue: %w", err)
+	}
+	if job.Seq == 0 {
+		stored, err := r.Get(ctx, job.ID)
+		if err != nil {
+			return err
+		}
+		*job = *stored
+	}
+	return nil
+}
+
+// claimAttempts is how many times a worker retries a claim before it starts
+// a new round. Every retry moves to a different job, so the budget only has
+// to be large enough to cover the jobs a worker can lose in a row.
+const claimAttempts = 64
+
+// Claim atomically claims a queued job (or running with expired lease), marks it
+// running with claimed_by and lease_expires_at, and returns it.
+//
+// The claim is a compare-and-set: the UPDATE carries the predicate, so SQLite
+// decides the winner and two workers can never own the same job. A worker
+// that loses the race retries with the row it lost excluded, so it always
+// moves to another job instead of fighting over the same one until it gives
+// up and leaves the job queued for nobody.
+func (r *DelegateJobRepositorySQLite) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error) {
+	if strings.TrimSpace(claimedBy) == "" {
+		claimedBy = fmt.Sprintf("worker-%d", time.Now().Unix())
+	}
+	if leaseTTL <= 0 {
+		leaseTTL = 30 * time.Minute
+	}
+	// lost is the row this worker lost the race for.
+	lost := ""
+	for {
+		for attempt := 0; attempt < claimAttempts; attempt++ {
+			job, lostID, err := r.claimOnce(ctx, claimedBy, leaseTTL, lost)
+			if err != nil {
+				if errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+					if lost != "" {
+						// The excluded row may have become claimable again
+						// (its lease expired): start a new round without it.
+						lost = ""
+						continue
+					}
+					return nil, delegate_jobs.ErrNoQueuedJob
+				}
+				// Busy/locked under contention: retry briefly instead of
+				// failing the claim.
+				if strings.Contains(err.Error(), "locked") || strings.Contains(err.Error(), "busy") {
+					time.Sleep(20 * time.Millisecond)
+					continue
+				}
+				return nil, err
+			}
+			if lostID != "" {
+				lost = lostID
+				continue
+			}
+			return job, nil
+		}
+		// The round ran out of attempts. The queue is only empty when there
+		// is nothing left to claim; otherwise the work is still there and
+		// this worker waits for it instead of reporting an empty queue.
+		n, err := r.CountQueued(ctx)
+		if err != nil || n == 0 {
+			return nil, delegate_jobs.ErrNoQueuedJob
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+		lost = ""
+	}
+}
+
+// claimOnce performs one compare-and-set claim. It returns the claimed job,
+// or the identifier of the row it lost the race for, so the caller can retry
+// with that row excluded.
+//
+// The claim is deliberately not wrapped in a transaction: the UPDATE carries
+// the predicate, so SQLite decides the winner. A transaction would make the
+// SELECT read a snapshot that the winner's commit invalidates, and the
+// UPDATE would fail with a stale snapshot instead of simply losing the race.
+func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy string, leaseTTL time.Duration, excludeID string) (*project.DelegateJob, string, error) {
+	now := time.Now().UTC()
+	leaseExpiresAt := now.Add(leaseTTL)
+
+	query := `
+		SELECT ` + delegateJobColumns + `
+		FROM delegation_jobs
+		WHERE ((state = 'queued' AND (lease_expires_at IS NULL OR lease_expires_at < ?))
+		   OR (state = 'running' AND lease_expires_at < ?))`
+	args := []any{now, now}
+	if excludeID != "" {
+		query += ` AND id != ?`
+		args = append(args, excludeID)
+	}
+	query += ` ORDER BY seq ASC LIMIT 1`
+
+	selected, err := scanDelegateJob(r.db.QueryRowContext(ctx, query, args...))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, "", delegate_jobs.ErrNoQueuedJob
+		}
+		return nil, "", fmt.Errorf("delegate_jobs: claim select: %w", err)
+	}
+
+	// Conditional UPDATE: only the worker whose UPDATE still finds the row
+	// in a claimable state wins. A concurrent winner moves the row to
+	// running with a fresh lease, so the loser's predicate fails.
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = 'running', claimed_by = ?, lease_expires_at = ?
+		WHERE id = ?
+		  AND ((state = 'queued' AND (lease_expires_at IS NULL OR lease_expires_at < ?))
+		    OR (state = 'running' AND lease_expires_at < ?))`, claimedBy, leaseExpiresAt, selected.ID, now, now)
+	if err != nil {
+		return nil, "", fmt.Errorf("delegate_jobs: claim update: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, "", fmt.Errorf("delegate_jobs: claim rows: %w", err)
+	}
+	if n != 1 {
+		// Another worker claimed this row first: signal a retry so the
+		// caller selects the next claimable job instead of reporting the
+		// queue empty.
+		return nil, selected.ID, nil
+	}
+
+	selected.State = string(project.DelegateJobRunning)
+	selected.ClaimedBy = claimedBy
+	selected.LeaseExpiresAt = leaseExpiresAt
+	return selected, "", nil
+}
+
+// Complete marks a job as done and records its lineage_id, step_id, output and finished_at.
+func (r *DelegateJobRepositorySQLite) Complete(ctx context.Context, id string, lineageID string, stepID string, output string, finishedAt time.Time) error {
+	if finishedAt.IsZero() {
+		finishedAt = time.Now().UTC()
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = 'done', lineage_id = ?, step_id = ?, output = ?, finished_at = ?
+		WHERE id = ?`, nullString(lineageID), nullString(stepID), nullString(output), finishedAt, id)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: complete: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: complete rows: %w", err)
+	}
+	if n == 0 {
+		return delegate_jobs.ErrNotFound
+	}
+	return nil
+}
+
+// Fail marks a job as failed and records the error and finished_at.
+func (r *DelegateJobRepositorySQLite) Fail(ctx context.Context, id string, errorMessage string, finishedAt time.Time) error {
+	if finishedAt.IsZero() {
+		finishedAt = time.Now().UTC()
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = 'failed', error = ?, finished_at = ?
+		WHERE id = ?`, nullString(errorMessage), finishedAt, id)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: fail: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: fail rows: %w", err)
+	}
+	if n == 0 {
+		return delegate_jobs.ErrNotFound
+	}
+	return nil
+}
+
+func (r *DelegateJobRepositorySQLite) FailProvider(ctx context.Context, id, lineageID, code, message string, finishedAt time.Time) error {
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = 'failed', lineage_id = ?, result_code = ?, error = ?, finished_at = ?
+		WHERE id = ? AND state = 'running'`, nullString(lineageID), code, message, finishedAt, id)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: persist provider failure: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return delegate_jobs.ErrNotFound
+	}
+	return nil
+}
+
+// Expire marks a stale queued job as expired and records the reason and finished_at.
+func (r *DelegateJobRepositorySQLite) Expire(ctx context.Context, id string, reason string, finishedAt time.Time) error {
+	if finishedAt.IsZero() {
+		finishedAt = time.Now().UTC()
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = 'expired', error = ?, finished_at = ?
+		WHERE id = ?`, nullString(reason), finishedAt, id)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: expire: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: expire rows: %w", err)
+	}
+	if n == 0 {
+		return delegate_jobs.ErrNotFound
+	}
+	return nil
+}
+
+// Skip marks a job as skipped and records the reason and finished_at.
+func (r *DelegateJobRepositorySQLite) Skip(ctx context.Context, id string, reason string, finishedAt time.Time) error {
+	if finishedAt.IsZero() {
+		finishedAt = time.Now().UTC()
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = 'skipped', error = ?, finished_at = ?
+		WHERE id = ?`, nullString(reason), finishedAt, id)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: skip: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: skip rows: %w", err)
+	}
+	if n == 0 {
+		return delegate_jobs.ErrNotFound
+	}
+	return nil
+}
+
+func (r *DelegateJobRepositorySQLite) findExistingQueued(ctx context.Context, role, task, ticketID, groupID, baseBranch string, resume, reviewApproval bool) (*project.DelegateJob, error) {
+	if strings.TrimSpace(ticketID) == "" {
+		return nil, nil
+	}
+	row := r.db.QueryRowContext(ctx, `
+		SELECT `+delegateJobColumns+`
+		FROM delegation_jobs
+		WHERE state = 'queued'
+		  AND role = ?
+		  AND task = ?
+		  AND ticket_id = ?
+		  AND COALESCE(group_id, '') = ?
+		  AND COALESCE(base_branch, '') = ?
+		  AND COALESCE(resume, 0) = ?
+		  AND COALESCE(require_review_approval, 1) = ?
+		ORDER BY seq ASC
+		LIMIT 1`, role, task, ticketID, groupID, baseBranch, resume, reviewApproval)
+	job, err := scanDelegateJob(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("delegate_jobs: find existing queued: %w", err)
+	}
+	return job, nil
+}
+
+// Get returns the job with the given ID, or ErrNotFound.
+func (r *DelegateJobRepositorySQLite) Get(ctx context.Context, id string) (*project.DelegateJob, error) {
+	row := r.db.QueryRowContext(ctx, `
+		SELECT `+delegateJobColumns+`
+		FROM delegation_jobs
+		WHERE id = ?`, id)
+	job, err := scanDelegateJob(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, delegate_jobs.ErrNotFound
+		}
+		return nil, fmt.Errorf("delegate_jobs: get: %w", err)
+	}
+	return job, nil
+}
+
+// List returns all jobs matching an optional state filter, ordered by seq.
+func (r *DelegateJobRepositorySQLite) List(ctx context.Context, kind ...string) ([]project.DelegateJob, error) {
+	query := `SELECT ` + delegateJobColumns + ` FROM delegation_jobs`
+	args := []any{}
+	if len(kind) > 0 && strings.TrimSpace(kind[0]) != "" {
+		query += " WHERE state = ?"
+		args = append(args, strings.TrimSpace(kind[0]))
+	}
+	query += " ORDER BY seq ASC"
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("delegate_jobs: list: %w", err)
+	}
+	defer rows.Close()
+
+	var jobs []project.DelegateJob
+	for rows.Next() {
+		job, err := scanDelegateJob(rows)
+		if err != nil {
+			return nil, fmt.Errorf("delegate_jobs: list scan: %w", err)
+		}
+		jobs = append(jobs, *job)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("delegate_jobs: list rows: %w", err)
+	}
+	return jobs, nil
+}
+
+// FindByIdempotencyKey searches for an existing job with the matching idempotency key.
+func (r *DelegateJobRepositorySQLite) FindByIdempotencyKey(ctx context.Context, key string) (*project.DelegateJob, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return nil, delegate_jobs.ErrNotFound
+	}
+	row := r.db.QueryRowContext(ctx, `
+		SELECT `+delegateJobColumns+`
+		FROM delegation_jobs
+		WHERE idempotency_key = ?
+		ORDER BY seq DESC
+		LIMIT 1`, key)
+	job, err := scanDelegateJob(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, delegate_jobs.ErrNotFound
+		}
+		return nil, fmt.Errorf("delegate_jobs: find by idempotency key: %w", err)
+	}
+	return job, nil
+}
+
+// PauseNeedsInput pauses a running job with a pending question, clears the lease and records question.
+func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, id string, question string, lineageID string, stepID string) error {
+	q, err := sdomain.ParseInputQuestion(question)
+	if err != nil {
+		return err
+	}
+	var details any
+	if q != nil {
+		raw, err := json.Marshal(q)
+		if err != nil {
+			return err
+		}
+		details = string(raw)
+		question = q.Question
+	}
+	res, err := r.db.ExecContext(ctx, `
+  UPDATE delegation_jobs
+  SET state = 'needs_input', question_details=?,user_answer=NULL,
+		    question = ?,
+		    lineage_id = coalesce(nullif(?, ''), lineage_id),
+		    step_id = coalesce(nullif(?, ''), step_id),
+		    claimed_by = NULL,
+		    lease_expires_at = NULL
+		WHERE id = ? AND state IN ('running','queued')`, details, nullString(question), lineageID, stepID, id)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: pause needs input: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: pause needs input rows: %w", err)
+	}
+	if n == 0 {
+		return delegate_jobs.ErrNotFound
+	}
+	return nil
+}
+
+// PauseAwaitingReview pauses a job awaiting review approval, clears the lease, and records output and lineage.
+func (r *DelegateJobRepositorySQLite) PauseAwaitingReview(ctx context.Context, id string, lineageID string, stepID string, output string) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = 'awaiting_review_approval',
+		    lineage_id = coalesce(nullif(?, ''), lineage_id),
+		    step_id = coalesce(nullif(?, ''), step_id),
+		    output = coalesce(nullif(?, ''), output),
+		    claimed_by = NULL,
+		    lease_expires_at = NULL
+		WHERE id = ?`, lineageID, stepID, output, id)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: pause awaiting review: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: pause awaiting review rows: %w", err)
+	}
+	if n == 0 {
+		return delegate_jobs.ErrNotFound
+	}
+	return nil
+}
+
+// ResumeWithAnswer transitions a job paused in needs_input to queued, attaching the user answer.
+func (r *DelegateJobRepositorySQLite) ResumeWithAnswer(ctx context.Context, id string, answer string) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = 'queued',
+		    user_answer = ?,
+		    claimed_by = NULL,
+		    lease_expires_at = NULL
+		WHERE id = ? AND state = 'needs_input' AND instr(coalesce(question, ''), ?) != 1`, nullString(answer), id, project.ChildDelegationPrefix)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: resume with answer: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: resume with answer rows: %w", err)
+	}
+	if n == 0 {
+		return delegate_jobs.ErrNotFound
+	}
+	return nil
+}
+
+// Heartbeat renews the lease on a running job.
+func (r *DelegateJobRepositorySQLite) Heartbeat(ctx context.Context, id string, leaseExpiresAt time.Time) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE delegation_jobs
+		SET lease_expires_at = ?
+		WHERE id = ? AND state = 'running'`, leaseExpiresAt, id)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: heartbeat: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: heartbeat rows: %w", err)
+	}
+	if n == 0 {
+		return delegate_jobs.ErrNotFound
+	}
+	return nil
+}
+
+// LastHeartbeat returns the lease expiry for a job (proxy for last heartbeat).
+func (r *DelegateJobRepositorySQLite) LastHeartbeat(ctx context.Context, id string) (time.Time, error) {
+	var lease sql.NullTime
+	err := r.db.QueryRowContext(ctx, `SELECT lease_expires_at FROM delegation_jobs WHERE id = ?`, id).Scan(&lease)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return time.Time{}, delegate_jobs.ErrNotFound
+		}
+		return time.Time{}, fmt.Errorf("delegate_jobs: last_heartbeat: %w", err)
+	}
+	if !lease.Valid {
+		return time.Time{}, nil
+	}
+	return lease.Time, nil
+}

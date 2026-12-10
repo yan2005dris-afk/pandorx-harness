@@ -1,0 +1,175 @@
+package delegate
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+)
+
+type deniedAuthorization struct{}
+
+func (deniedAuthorization) DelegationAllowed(context.Context) (bool, error) {
+	return false, nil
+}
+
+type allowedAuthorization struct{}
+
+func (allowedAuthorization) DelegationAllowed(context.Context) (bool, error) {
+	return true, nil
+}
+
+type unusedCatalog struct{}
+
+func (unusedCatalog) ListSkills(context.Context) ([]governance.Skill, error) {
+	return nil, nil
+}
+
+func (unusedCatalog) ListMCPServers(context.Context) ([]governance.MCPServer, error) {
+	return nil, nil
+}
+
+func (unusedCatalog) ListAgentProfiles(context.Context) ([]governance.AgentProfile, error) {
+	return nil, nil
+}
+
+func (unusedCatalog) GetAgentProfile(context.Context, string) (governance.AgentProfile, error) {
+	return governance.AgentProfile{}, nil
+}
+
+type unusedLineageSink struct{}
+
+func (unusedLineageSink) Save(context.Context, *orchdomain.Lineage) error {
+	return nil
+}
+
+func (unusedLineageSink) Load(context.Context, string) (*orchdomain.Lineage, error) {
+	return nil, nil
+}
+
+func TestServiceExecuteFailsClosedWhenDelegationIsUnauthorized(t *testing.T) {
+	tests := []struct {
+		name    string
+		service *Service
+		request Request
+		wantErr string
+		wantIs  error
+	}{
+		{
+			name: "unauthorized",
+			service: NewService(Config{
+				Catalog:       unusedCatalog{},
+				Sink:          unusedLineageSink{},
+				Authorization: deniedAuthorization{},
+			}),
+			request: Request{Role: "implementer", Task: "make a change"},
+			wantErr: "not authorized",
+			wantIs:  ErrNotAuthorized,
+		},
+		{name: "missing service", wantErr: "service is not configured", wantIs: ErrServiceNotConfigured},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := test.service.Execute(context.Background(), test.request)
+			if err == nil {
+				t.Fatalf("Execute() error = nil, want %q", test.wantErr)
+			}
+			if !strings.Contains(err.Error(), test.wantErr) {
+				t.Fatalf("Execute() error = %q, want it to contain %q", err, test.wantErr)
+			}
+			if !errors.Is(err, test.wantIs) {
+				t.Fatalf("Execute() error = %v, want errors.Is(_, %v)", err, test.wantIs)
+			}
+		})
+	}
+}
+
+func TestServiceExecuteReturnsStablePortErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		config  Config
+		request Request
+	}{
+		{
+			name:    "missing job store",
+			config:  Config{Authorization: allowedAuthorization{}},
+			request: Request{Role: "implementer", Task: "make a change", Background: true},
+		},
+		{
+			name:    "missing catalog",
+			config:  Config{Authorization: allowedAuthorization{}},
+			request: Request{Role: "implementer", Task: "make a change"},
+		},
+		{
+			name:    "missing lineage sink",
+			config:  Config{Authorization: allowedAuthorization{}, Catalog: unusedCatalog{}},
+			request: Request{Role: "implementer", Task: "make a change"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := NewService(test.config).Execute(context.Background(), test.request)
+			if !errors.Is(err, ErrPortUnavailable) {
+				t.Fatalf("Execute() error = %v, want ErrPortUnavailable", err)
+			}
+		})
+	}
+}
+
+func TestServiceExecuteDenialStopsBeforeOtherPorts(t *testing.T) {
+	catalog := &recordingCatalog{}
+	sink := &recordingLineageSink{}
+	service := NewService(Config{
+		Catalog:       catalog,
+		Sink:          sink,
+		Authorization: deniedAuthorization{},
+	})
+
+	_, err := service.Execute(context.Background(), Request{Role: "implementer", Task: "make a change"})
+	if !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("Execute() error = %v, want ErrNotAuthorized", err)
+	}
+	if catalog.calls != 0 {
+		t.Errorf("catalog calls = %d, want 0 after authorization denial", catalog.calls)
+	}
+	if sink.loads != 0 || sink.saves != 0 {
+		t.Errorf("lineage calls = load %d/save %d, want none after authorization denial", sink.loads, sink.saves)
+	}
+}
+
+type recordingCatalog struct{ calls int }
+
+func (c *recordingCatalog) ListSkills(context.Context) ([]governance.Skill, error) {
+	c.calls++
+	return nil, nil
+}
+
+func (c *recordingCatalog) ListMCPServers(context.Context) ([]governance.MCPServer, error) {
+	c.calls++
+	return nil, nil
+}
+
+func (c *recordingCatalog) ListAgentProfiles(context.Context) ([]governance.AgentProfile, error) {
+	c.calls++
+	return nil, nil
+}
+
+func (c *recordingCatalog) GetAgentProfile(context.Context, string) (governance.AgentProfile, error) {
+	c.calls++
+	return governance.AgentProfile{}, nil
+}
+
+type recordingLineageSink struct{ loads, saves int }
+
+func (s *recordingLineageSink) Save(context.Context, *orchdomain.Lineage) error {
+	s.saves++
+	return nil
+}
+
+func (s *recordingLineageSink) Load(context.Context, string) (*orchdomain.Lineage, error) {
+	s.loads++
+	return nil, nil
+}

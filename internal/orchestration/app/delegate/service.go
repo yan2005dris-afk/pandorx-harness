@@ -1,0 +1,1499 @@
+package delegate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+)
+
+// delegateInput and delegateOutput keep internal helper signatures concise.
+type delegateInput = Request
+type delegateOutput = Result
+
+func delegateUnavailable(profile governance.AgentProfile, available []string) (DelegateOutput, error) {
+	out := DelegateOutput{
+		Role: profile.ID, Provider: profile.Provider, Model: profile.Model,
+		State: string(project.DelegateJobFailed), ResultCode: orchdomain.NativeCauseUnavailable,
+		Output: fmt.Sprintf("delegate: the role %q names the provider %q, which this server does not run; it runs: %s",
+			profile.ID, profile.Provider, strings.Join(available, ", ")),
+	}
+	return out, errors.New(out.Output)
+}
+
+func delegatePDDGateFailure(result *run_flow.DelegatedRunResult, err error, profile governance.AgentProfile) (DelegateOutput, bool) {
+	if result == nil || result.Lineage == nil {
+		return DelegateOutput{}, false
+	}
+	resultCode := ""
+	var scopeErr *run_flow.ErrScopeViolation
+	var budgetErr *run_flow.ErrDiffBudgetExceeded
+	switch {
+	case errors.As(err, &scopeErr):
+		resultCode = "scope_gate_violation"
+	case errors.As(err, &budgetErr):
+		resultCode = "diff_budget_exceeded"
+	default:
+		return DelegateOutput{}, false
+	}
+	return DelegateOutput{
+		ResultCode:   resultCode,
+		LineageID:    result.Lineage.ID,
+		StepID:       result.WorkStepID,
+		Role:         profile.ID,
+		Provider:     profile.Provider,
+		Model:        profile.Model,
+		Output:       err.Error(),
+		State:        string(result.TerminalState),
+		Corrections:  result.Corrections,
+		ChangedLines: result.ChangedLines,
+		BudgetLines:  result.BudgetLines,
+	}, true
+}
+
+func reconcileDelegateJob(in DelegateInput, job *project.DelegateJob) (DelegateOutput, error) {
+	reviewApproval := in.RequireReviewApproval == nil || *in.RequireReviewApproval
+	model := strings.TrimSpace(in.Model)
+	if job.Role != in.Role || job.Task != in.Task || job.Phase != in.Phase || job.ReviewApprovalRequired() != reviewApproval ||
+		job.TicketID != strings.TrimSpace(in.Ticket) ||
+		job.GroupID != strings.TrimSpace(in.GroupID) ||
+		job.BaseBranch != ticketBaseBranch(in) || job.Resume != in.Resume ||
+		(job.IdempotencyKey != "" && model != "" && model != job.Model && model != job.Provider+"/"+job.Model) ||
+		(job.IdempotencyKey != "" && !slices.Equal(job.Skills, in.Skills)) {
+		return DelegateOutput{}, fmt.Errorf("delegate: idempotency key belongs to another request")
+	}
+	return DelegateOutput{
+		Role: job.Role, Provider: job.Provider, Model: job.Model, State: job.State,
+		JobID: job.ID, TicketID: job.TicketID, GroupID: job.GroupID, LineageID: job.LineageID, NeedsInput: job.State == string(project.DelegateJobNeedsInput), Question: job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
+	}, nil
+}
+
+func ticketBaseBranch(in DelegateInput) string {
+	return strings.TrimSpace(in.BaseBranch)
+}
+
+// Delegate runs the work of a role and seals the step that proves it.
+//
+// The work passes through pandorx on purpose. An orchestrator that called the
+// other agent directly would leave the lineage without a sealed step, and the
+// receipt with a hole.
+//
+// The delegation opens its own lineage: the caller cannot know which flow, if
+// any, the caller belongs to, and a client that named a lineage would be
+// naming the record it writes into.
+//
+// The lineage holds the work and the review of it, and it ends where the
+// review says: approved when there was nothing to fix, escalated when the
+// review found something critical or the cap of the work ran out.
+func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput, error) {
+	requestedGroupID := in.GroupID
+	in.GroupID = strings.TrimSpace(in.GroupID)
+	if requestedGroupID != "" && in.GroupID == "" {
+		return DelegateOutput{}, fmt.Errorf("delegate: group id must not be empty")
+	}
+	if in.GroupID != "" && !in.Background {
+		return DelegateOutput{}, fmt.Errorf("delegate: --group requires background mode")
+	}
+	if in.AuthorizePRReview != nil && (in.GroupID == "" || !in.Background) {
+		return DelegateOutput{}, fmt.Errorf("delegate: PR review authorization requires a background group")
+	}
+	hasAnswer := in.Answer != "" || in.SelectedOptions != nil
+	if in.ResumeLineageID != "" && strings.TrimSpace(in.ResumeLineageID) == "" {
+		return DelegateOutput{}, fmt.Errorf("delegate: --resume lineage ID must not be empty")
+	}
+	if resumeLineageID := strings.TrimSpace(in.ResumeLineageID); resumeLineageID != "" {
+		if in.Background {
+			return DelegateOutput{}, fmt.Errorf("delegate: --resume lineage is only supported for foreground execution")
+		}
+		if hasAnswer || strings.TrimSpace(in.ReviewDecision) != "" || strings.TrimSpace(in.TargetID) != "" || in.ResumeInputLineage != "" {
+			return DelegateOutput{}, fmt.Errorf("delegate: --resume lineage cannot be combined with another resume or answer operation")
+		}
+	}
+	if hasAnswer && (strings.TrimSpace(in.TargetID) == "" || in.Background || in.ReviewDecision != "" || in.Answer != "" && in.SelectedOptions != nil) {
+		return DelegateOutput{}, fmt.Errorf("answer requires one response and a target job")
+	}
+	if strings.TrimSpace(in.ReviewDecision) != "" {
+		if strings.TrimSpace(in.TargetID) == "" || in.Background || in.Answer != "" {
+			return DelegateOutput{}, fmt.Errorf("delegate: review decision requires a target lineage and foreground execution")
+		}
+		return resumeDelegatedReview(ctx, cfg, in)
+	}
+	if strings.TrimSpace(in.Ticket) == "" && (strings.TrimSpace(in.BaseBranch) != "" || in.Resume) {
+		return DelegateOutput{}, fmt.Errorf("delegate: --base and --resume-ticket require --ticket")
+	}
+
+	planningReason := ""
+	if in.Phase == "" && in.Role == "orchestrator" && in.Ticket == "" && in.ResumeLineageID == "" && cfg.ReviewJobID == "" {
+		reason, clarify := run_flow.PlanningIntent(projectWorkspace(cfg), in.Task)
+		if clarify {
+			return DelegateOutput{Notice: run_flow.PlanningClarification + " " + reason}, nil
+		}
+		if reason != "" {
+			planningReason = reason
+			in.Phase = "planning"
+			in.Background = true
+		}
+	}
+	if in.Phase != "" {
+		if in.Phase != "planning" || in.Role != "orchestrator" {
+			return DelegateOutput{}, fmt.Errorf("delegate: the planning phase is only available for the orchestrator role")
+		}
+		if in.RequireReviewApproval != nil && !*in.RequireReviewApproval {
+			return DelegateOutput{}, fmt.Errorf("delegate: the planning phase requires human review approval")
+		}
+		if !in.Background && (cfg.ReviewJobID == "" || cfg.InputBaseSHA == "") {
+			return DelegateOutput{}, fmt.Errorf("delegate: planning requires a background job in an isolated Git worktree")
+		}
+		if in.Ticket != "" || in.ResumeLineageID != "" {
+			return DelegateOutput{}, fmt.Errorf("delegate: planning starts without an implementation ticket or a lineage override")
+		}
+	}
+
+	// Background mode: enqueue the job and return immediately.
+	if in.Background {
+		// If no job store is configured, return an error.
+		if cfg.Jobs == nil {
+			return DelegateOutput{}, missingPort("delegate: the server has no job store configured for background delegation")
+		}
+		if strings.TrimSpace(in.Role) == "" {
+			return DelegateOutput{}, fmt.Errorf("delegate: a role is required")
+		}
+		if strings.TrimSpace(in.Task) == "" {
+			return DelegateOutput{}, fmt.Errorf("delegate: a task is required")
+		}
+		// Validate authorization even for background mode.
+		allowed, err := delegationAuthorized(ctx, cfg)
+		if err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: read the authorization: %w", err)
+		}
+		if !allowed {
+			return DelegateOutput{}, ErrNotAuthorized
+		}
+
+		if key := strings.TrimSpace(in.IdempotencyKey); key != "" {
+			job, err := cfg.Jobs.FindByIdempotencyKey(ctx, key)
+			switch {
+			case err == nil && job != nil:
+				if in.AuthorizePRReview != nil {
+					groups, ok := cfg.Jobs.(delegate_jobs.GroupRepository)
+					if !ok {
+						return DelegateOutput{}, missingPort("delegate: the job store cannot read group authorization")
+					}
+					group, err := groups.Group(ctx, in.GroupID)
+					if err != nil {
+						return DelegateOutput{}, fmt.Errorf("delegate: read group authorization: %w", err)
+					}
+					if group.AuthorizePRReview != *in.AuthorizePRReview {
+						return DelegateOutput{}, fmt.Errorf("delegate: idempotency key belongs to a request with different group authorization")
+					}
+				}
+				return reconcileDelegateJob(in, job)
+			case err != nil && !errors.Is(err, delegate_jobs.ErrNotFound):
+				return DelegateOutput{}, fmt.Errorf("delegate: reconcile job: %w", err)
+			}
+		}
+
+		// Every external slot is taken: with the project's authorization the
+		// work goes to the caller's native subagent instead of waiting.
+		if in.Phase == "" && cfg.NativeOverflow != nil && strings.TrimSpace(in.Host) != "" && externalSaturated(ctx, cfg.Jobs) {
+			assignment, ok, err := cfg.NativeOverflow.Divert(ctx, OverflowRequest{
+				Host: strings.TrimSpace(in.Host), Role: in.Role, Task: in.Task,
+				Ticket: in.Ticket, IdempotencyKey: strings.TrimSpace(in.IdempotencyKey),
+			})
+			if err != nil {
+				return DelegateOutput{}, fmt.Errorf("delegate: native overflow: %w", err)
+			}
+			if ok {
+				return DelegateOutput{
+					ResultCode: ResultCapacitySaturated, Role: in.Role, State: ResultCapacitySaturated,
+					NativeOverflow: &assignment,
+					Output: fmt.Sprintf("external workers are saturated (%d slots): spawn the native subagent %q once as a leaf agent, then close fallback %s with `pandorx delegation native-fallback finish`",
+						WorkerConcurrencyCeiling(), assignment.Agent, assignment.FallbackID),
+				}, nil
+			}
+		}
+
+		if cfg.Catalog == nil {
+			return DelegateOutput{}, missingPort("delegate: the server has no catalog to resolve the role against")
+		}
+		// Enforce max-queued limit (S9).
+		if cfg.MaxQueued > 0 {
+			if n, err := cfg.Jobs.CountQueued(ctx); err == nil && n >= cfg.MaxQueued {
+				return DelegateOutput{}, fmt.Errorf("delegate: too many queued jobs (%d): maximum is %d", n, cfg.MaxQueued)
+			}
+		}
+
+		// A broken catalog is not an absent role. The roles are listed first, so
+		// a store that cannot answer says so, with its own cause, instead of
+		// being read as a catalog that holds nothing.
+		available, err := roleIDs(ctx, cfg)
+		if err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: read the catalog: %w", err)
+		}
+		profile, err := resolveProfile(ctx, cfg, in.Role)
+		if err != nil {
+			if !contains(available, in.Role) {
+				return DelegateOutput{}, unknownRole(available, in.Role)
+			}
+			return DelegateOutput{}, fmt.Errorf("delegate: read the role %q: %w", in.Role, err)
+		}
+
+		if profile.ID == string(orchdomain.StepKindLens) {
+			return DelegateOutput{}, fmt.Errorf("delegate: the role %q cannot be delegated: %q is the kind of a review lens, and a delegated step is not one", profile.ID, profile.ID)
+		}
+
+		if err := applyModelOverride(cfg, &profile, in.Model); err != nil {
+			return DelegateOutput{}, err
+		}
+
+		if _, ok := cfg.Providers[profile.Provider]; !ok {
+			return delegateUnavailable(profile, providerNames(cfg))
+		}
+
+		// Assign the sequence number and write the job to the store.
+		now := time.Now().UTC()
+		ticket, _, _, err := resolveTicket(ctx, cfg, in)
+		if err != nil {
+			return DelegateOutput{}, err
+		}
+		ticketID := ""
+		if ticket != nil {
+			ticketID = ticket.ID
+		}
+
+		// Create the delegation job.
+		job := &project.DelegateJob{
+			ID:                    generateJobID(),
+			Role:                  in.Role,
+			Provider:              profile.Provider,
+			Model:                 profile.Model,
+			Task:                  in.Task,
+			Phase:                 in.Phase,
+			TicketID:              ticketID,
+			GroupID:               in.GroupID,
+			AuthorizePRReview:     in.AuthorizePRReview,
+			BaseBranch:            ticketBaseBranch(in),
+			Resume:                in.Resume,
+			Skills:                in.Skills,
+			IdempotencyKey:        strings.TrimSpace(in.IdempotencyKey),
+			RequireReviewApproval: in.RequireReviewApproval,
+			State:                 string(project.DelegateJobQueued),
+			CreatedAt:             now,
+		}
+
+		if err := cfg.Jobs.Enqueue(ctx, job); err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: enqueue job: %w", err)
+		}
+		out, err := reconcileDelegateJob(in, job)
+		if err != nil {
+			return DelegateOutput{}, err
+		}
+		// S8 & S3: truth about the runner and autostart.
+		// If no runner is alive, or if queued jobs are waiting beyond a single
+		// task while spare capacity exists, ensure a runner is spawned.
+		queuedCount := 1
+		if n, err := cfg.Jobs.CountQueued(ctx); err == nil {
+			queuedCount = n
+		}
+		alive := runnerAlive(ctx, cfg.Jobs)
+		if !alive || (queuedCount > 1 && !runnerAtCapacity(ctx, cfg.Jobs)) {
+			if cfg.Runner != nil {
+				start, err := cfg.Runner.EnsureRunner(ctx, queuedCount)
+				if err != nil {
+					if !alive {
+						out.Notice = fmt.Sprintf("queued, waiting for runner: %v", err)
+					}
+				} else if start.Started {
+					out.Notice = fmt.Sprintf("queued; started a worker (pid %d)", start.PID)
+				} else if !alive {
+					out.Notice = "queued, waiting for runner"
+				}
+			} else if !alive {
+				out.Notice = "queued, waiting for runner"
+			}
+		}
+		if planningReason != "" {
+			out.Notice = strings.TrimSpace("Fase de planificación: " + planningReason + ". " + out.Notice)
+		}
+		return out, nil
+	}
+
+	if hasAnswer {
+		if cfg.Jobs == nil {
+			return DelegateOutput{}, missingPort("delegate: the server has no job store configured to resume jobs")
+		}
+		targetID := strings.TrimSpace(in.TargetID)
+		answer := strings.TrimSpace(in.Answer)
+		if in.SelectedOptions != nil {
+			job, err := cfg.Jobs.Get(ctx, targetID)
+			if err != nil {
+				return DelegateOutput{}, err
+			}
+			answer, err = (sdomain.InputQuestion{Options: job.Options, MultiSelect: job.MultiSelect}).Selection(in.SelectedOptions)
+			if err != nil {
+				return DelegateOutput{}, err
+			}
+		}
+		if answer == "" {
+			return DelegateOutput{}, fmt.Errorf("empty answer")
+		}
+		if err := cfg.Jobs.ResumeWithAnswer(ctx, targetID, answer); err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: resume job with answer: %w", err)
+		}
+		job, err := cfg.Jobs.Get(ctx, targetID)
+		if err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: get resumed job: %w", err)
+		}
+		out := DelegateOutput{
+			Role:     job.Role,
+			Provider: job.Provider,
+			Model:    job.Model,
+			State:    job.State,
+			JobID:    job.ID,
+			TicketID: job.TicketID,
+			GroupID:  job.GroupID,
+			Notice:   "resumed with answer, queued for runner",
+		}
+		if cfg.Runner != nil && !runnerAlive(ctx, cfg.Jobs) {
+			_, _ = cfg.Runner.EnsureRunner(ctx, 1)
+		}
+		return out, nil
+	}
+
+	if in.TargetID != "" && in.ReviewDecision == "" {
+		return DelegateOutput{}, fmt.Errorf("delegate: naming a target is not allowed when starting a delegation")
+	}
+
+	if strings.TrimSpace(in.Role) == "" {
+		return DelegateOutput{}, fmt.Errorf("delegate: a role is required")
+	}
+	if strings.TrimSpace(in.Task) == "" {
+		return DelegateOutput{}, fmt.Errorf("delegate: a task is required")
+	}
+	if cfg.Catalog == nil {
+		return DelegateOutput{}, missingPort("delegate: the server has no catalog to resolve the role against")
+	}
+	if cfg.Sink == nil {
+		return DelegateOutput{}, missingPort("delegate: the server has no lineage sink to seal the step into")
+	}
+	// The delegation is authorized or it does not run. The server fails
+	// closed, and so does the CLI: a caller that reaches this far without
+	// the authorization is refused the same way.
+	allowed, err := delegationAuthorized(ctx, cfg)
+	if err != nil {
+		return DelegateOutput{}, fmt.Errorf("delegate: read the authorization: %w", err)
+	}
+	if !allowed {
+		return DelegateOutput{}, ErrNotAuthorized
+	}
+
+	// A broken catalog is not an absent role. The roles are listed first, so
+	// a store that cannot answer says so, with its own cause, instead of
+	// being read as a catalog that holds nothing.
+	available, err := roleIDs(ctx, cfg)
+	if err != nil {
+		return DelegateOutput{}, fmt.Errorf("delegate: read the catalog: %w", err)
+	}
+	profile, err := resolveProfile(ctx, cfg, in.Role)
+	if err != nil {
+		if !contains(available, in.Role) {
+			return DelegateOutput{}, unknownRole(available, in.Role)
+		}
+		return DelegateOutput{}, fmt.Errorf("delegate: read the role %q: %w", in.Role, err)
+	}
+
+	if profile.ID == string(orchdomain.StepKindLens) {
+		return DelegateOutput{}, fmt.Errorf("delegate: the role %q cannot be delegated: %q is the kind of a review lens, and a delegated step is not one", profile.ID, profile.ID)
+	}
+
+	if err := applyModelOverride(cfg, &profile, in.Model); err != nil {
+		return DelegateOutput{}, err
+	}
+
+	if _, ok := cfg.Providers[profile.Provider]; !ok {
+		return delegateUnavailable(profile, providerNames(cfg))
+	}
+
+	if len(in.Skills) > 0 {
+		for _, sk := range in.Skills {
+			if !contains(profile.SkillIDs, sk) {
+				profile.SkillIDs = append(profile.SkillIDs, sk)
+			}
+		}
+	}
+
+	records, resolved, err := capabilities(ctx, cfg, profile)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+
+	// The review is not optional. A delegation that nobody reviews is a
+	// step nobody checked, and the cap of the corrections would travel to
+	// nowhere.
+	reviewer, err := reviewerRole(ctx, cfg, profile.ID)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+	reviewerRecords, reviewerResolved, err := capabilities(ctx, cfg, reviewer)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+
+	ticket, pddGatePolicy, sqlitePlan, err := resolveTicket(ctx, cfg, in)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+	if ticket != nil && ticketBaseBranch(in) != "" && cfg.InputBaseSHA == "" {
+		if cfg.TicketWorktrees == nil {
+			return DelegateOutput{}, missingPort("delegate: no ticket worktree factory is configured")
+		}
+		worktree, err := cfg.TicketWorktrees.CreateTicketWorktree(ctx, TicketWorktreeRequest{
+			WorkspaceDir: cfg.WorkspaceDir,
+			TicketSlug:   ticket.ID,
+			Task:         in.Task,
+			BaseBranch:   ticketBaseBranch(in),
+			Resume:       in.Resume,
+		})
+		if err != nil {
+			return DelegateOutput{}, err
+		}
+		cfg.WorkspaceDir = worktree.Dir
+		cfg.InputBranch, cfg.InputBaseSHA, cfg.ReviewWorktree = worktree.Branch, worktree.BaseSHA, worktree.Dir
+	}
+
+	materializer, err := newMaterializer(cfg, cfg.WorkspaceDir)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+	ticketPath := ""
+	if ticket != nil && !sqlitePlan {
+		ticketPath, err = materializer.MaterializeTicket(ticket.ID, renderTicket(ticket))
+		if err != nil {
+			return DelegateOutput{}, err
+		}
+	}
+
+	// The budget travels with the work: the cap the ticket declares is the
+	// cap the delegation corrects itself under.
+	budget := 0
+	if ticket != nil {
+		budget = ticket.CorrectionBudgetLines
+	}
+
+	learningsSlug := profile.ID
+	if ticket != nil && ticket.ID != "" {
+		learningsSlug = ticket.ID
+	}
+
+	flowSvc := run_flow.NewService()
+	if cfg.ContextRetriever != nil && !sqlitePlan {
+		flowSvc = flowSvc.WithContextRetriever(cfg.ContextRetriever)
+	}
+	if cfg.DecisionRecorder != nil {
+		flowSvc = flowSvc.WithDecisionRecorder(cfg.DecisionRecorder)
+	}
+	if cfg.WorkLogRecorder != nil {
+		flowSvc = flowSvc.WithWorkLogRecorder(cfg.WorkLogRecorder)
+	}
+
+	effectiveApproval := true
+	if in.RequireReviewApproval != nil {
+		effectiveApproval = *in.RequireReviewApproval
+	}
+
+	contextFiles := cfg.WorkspaceFiles
+	planSlug := ""
+	if sqlitePlan {
+		contextFiles = nil
+		planSlug = ticket.ID
+	}
+	workPrompt := delegatePrompt(profile, in.Task, ticketPath, cfg.WorkspaceDir, contextFiles)
+	if profile.ID == "orchestrator" && in.Phase == "" && cfg.ReviewJobID != "" {
+		workPrompt += "\n\nFor a new child batch, ask the parent for approval using PANDORX_NEEDS_INPUT. Set question to " + project.ChildDelegationPrefix +
+			`followed by JSON {"mode":"pandorx","units":[{"role":"implementer","ticket":"approved-ticket-slug","task":"optional extra instruction"}]}. Use mode "native" when requesting the parent's native host. The parent will send the decision or results through this job; release your worker slot by returning the question and waiting for resume.`
+	}
+	if in.Phase == "planning" {
+		workPrompt = run_flow.PlanningScopeInstructions + "\n\n" + workPrompt
+		pddGatePolicy = &orchdomain.PDDGatePolicy{DeclaredFiles: []string{"docs/plan/**.md"}, PlanningOnly: true}
+	}
+	if sqlitePlan {
+		workPrompt = sqlitePlanInstructions(cfg, planSlug) + "\n\n" + workPrompt
+	}
+	if !sqlitePlan {
+		symbolSlug := extractActivePlanSlug(in.Task, learningsSlug)
+		if symMap := resolvePlanSymbolMap(ctx, cfg.PlanSymbolMap, cfg.WorkspaceDir, symbolSlug); symMap != "" {
+			workPrompt += "\n\n## Workspace AST Symbols (Section 7)\n" + symMap
+		}
+	}
+	canRead := run_flow.ProviderReadsWorkspace(cfg.Providers[reviewer.Provider])
+	reviewPrompt := delegateReviewPrompt(ticketPath, cfg.Observer != nil && (profile.ID != "orchestrator" || pddGatePolicy != nil), cfg.WorkspaceDir, contextFiles, canRead)
+	correctionPrompt := delegateCorrectionPrompt(ticketPath)
+	if sqlitePlan {
+		reviewPrompt = sqliteReviewPrompt(cfg, ticket, canRead) + "\n\n" + reviewPrompt
+		correctionPrompt = sqlitePlanInstructions(cfg, planSlug) + "\n\n" + correctionPrompt
+	}
+
+	var resume *orchdomain.Lineage
+	if in.ResumeInputLineage != "" {
+		resume, err = cfg.Sink.Load(ctx, in.ResumeInputLineage)
+		if err != nil || resume == nil || resume.State != sdomain.StateNeedsInput {
+			return DelegateOutput{}, fmt.Errorf("cannot load input checkpoint %s", in.ResumeInputLineage)
+		}
+	}
+	result, err := flowSvc.RunDelegated(ctx, run_flow.DelegatedRunRequest{
+		ResumeLineage:            resume,
+		ResumeLineageID:          strings.TrimSpace(in.ResumeLineageID),
+		WorkspaceDir:             cfg.WorkspaceDir,
+		Observer:                 cfg.Observer,
+		Task:                     in.Task,
+		LineageName:              "delegate:" + profile.ID,
+		BudgetLines:              budget,
+		Worker:                   run_flow.DelegatedRole{Profile: profile, Ref: workerRef},
+		Reviewer:                 run_flow.DelegatedRole{Profile: reviewer, Ref: reviewerRef},
+		Lenses:                   orchdomain.NativeLenses(),
+		WorkPrompt:               workPrompt,
+		ReviewPromptTemplate:     reviewPrompt,
+		CorrectionPromptTemplate: correctionPrompt,
+		SQLitePlanSlug:           planSlug,
+		WorkerProvider:           cfg.Providers[profile.Provider],
+		ReviewerProvider:         cfg.Providers[reviewer.Provider],
+		Sink:                     cfg.Sink,
+		Events:                   cfg.Events,
+		Materializer:             materializer,
+		LearningsSink:            cfg.LearningsSink,
+		LearningsSlug:            learningsSlug,
+		Capabilities: map[string]governance.ResolvedCapabilities{
+			workerRef:   resolved,
+			reviewerRef: reviewerResolved,
+		},
+		CapabilityRecords:     delegatedCapabilityRecords(profile.ID, records, reviewer.ID, reviewerRecords),
+		RequireReviewApproval: effectiveApproval,
+		ReviewJobID:           cfg.ReviewJobID,
+		InputBranch:           cfg.InputBranch, InputBaseSHA: cfg.InputBaseSHA, ReviewWorktree: cfg.ReviewWorktree,
+		ReviewDecision: in.ReviewDecision,
+		ReviewFeedback: in.ReviewFeedback,
+		PDDGatePolicy:  pddGatePolicy,
+		LiveWriter:     cfg.LiveWriter,
+	})
+	if err != nil {
+		var failure *run_flow.ProviderFailure
+		if result != nil && result.Lineage != nil && errors.As(err, &failure) {
+			return DelegateOutput{
+				LineageID: result.Lineage.ID,
+				Role:      profile.ID, Provider: profile.Provider, Model: profile.Model,
+				State: string(project.DelegateJobFailed), ResultCode: failure.Code,
+				Output: failure.Message,
+			}, nil
+		}
+		if gateFailure, ok := delegatePDDGateFailure(result, err, profile); ok {
+			return gateFailure, err
+		}
+		return DelegateOutput{}, err
+	}
+
+	return DelegateOutput{
+		LineageID:  result.Lineage.ID,
+		StepID:     result.WorkStepID,
+		Role:       profile.ID,
+		Provider:   profile.Provider,
+		Model:      profile.Model,
+		NeedsInput: result.TerminalState == sdomain.StateNeedsInput, Question: result.InputQuestion.Question, Options: result.InputQuestion.Options, MultiSelect: result.InputQuestion.MultiSelect,
+		Output:       result.Output,
+		TokensIn:     result.TokensIn,
+		TokensOut:    result.TokensOut,
+		CostUSD:      result.CostUSD,
+		State:        string(result.TerminalState),
+		Corrections:  result.Corrections,
+		ChangedLines: result.ChangedLines,
+		BudgetLines:  result.BudgetLines,
+
+		AwaitingReviewApproval: result.AwaitingReviewApproval,
+		ReviewPauseReason:      result.Lineage.ReviewPauseReason,
+		EscalationReason:       result.EscalationReason,
+	}, nil
+}
+
+// resumeDelegatedReview resumes a paused delegated review from its checkpoint.
+//
+// When a delegation is paused at awaiting_review_approval, the user calls
+// delegate again with ReviewDecision and TargetID. This function loads the
+// existing lineage, validates the decision, and either rejects it, runs the
+// reviewer lenses on the saved work, or starts a correction cycle.
+//
+// The lineage ID is always preserved: the resumed work continues on the same
+// lineage, not a new one.
+func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (delegateOutput, error) {
+	decision := strings.TrimSpace(in.ReviewDecision)
+	targetID := strings.TrimSpace(in.TargetID)
+
+	// S4: Validate the decision is one of the allowed values.
+	switch decision {
+	case "approve", "reject", "request_changes":
+		// valid
+	default:
+		return DelegateOutput{}, fmt.Errorf("delegate: review decision %q is not valid; must be one of: approve, reject, request_changes", decision)
+	}
+
+	// S3: request_changes requires feedback.
+	if decision == "request_changes" {
+		feedback := strings.TrimSpace(in.ReviewFeedback)
+		if feedback == "" {
+			return DelegateOutput{}, fmt.Errorf("delegate: request_changes requires review_feedback")
+		}
+	}
+
+	// Blocker 1: Check authorization before proceeding, just like the main
+	// delegate path does. The server fails closed without an authorizer.
+	allowed, err := delegationAuthorized(ctx, cfg)
+	if err != nil {
+		return DelegateOutput{}, fmt.Errorf("delegate: read the authorization: %w", err)
+	}
+	if !allowed {
+		return DelegateOutput{}, fmt.Errorf("delegate: the delegation is not authorized")
+	}
+
+	// S1: Load the existing lineage from the sink.
+	if cfg.Sink == nil {
+		return DelegateOutput{}, missingPort("delegate: the server has no lineage sink to load the target")
+	}
+	lineage, err := cfg.Sink.Load(ctx, targetID)
+	if err != nil {
+		return DelegateOutput{}, fmt.Errorf("delegate: load the target lineage %q: %w", targetID, err)
+	}
+
+	if lineage == nil || lineage.ID != targetID {
+		return DelegateOutput{}, fmt.Errorf("delegate: lineage %q not found", targetID)
+	}
+	if strings.TrimSpace(in.Role) == "" || lineage.FlowName != "delegate:"+in.Role {
+		return DelegateOutput{}, fmt.Errorf("delegate: lineage %q flow %q does not match delegated role %q", targetID, lineage.FlowName, in.Role)
+	}
+
+	// Blocker 3: Verify step integrity on every sealed step.
+	for _, step := range lineage.StepsList() {
+		if err := step.Verify(); err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: lineage %q step %q integrity check failed: %w", targetID, step.StepID, err)
+		}
+	}
+
+	// S1: Validate the lineage is in awaiting_review_approval state.
+	if lineage.State != sdomain.StateAwaitingReviewApproval {
+		return DelegateOutput{}, fmt.Errorf("delegate: lineage %q is in state %q, not awaiting_review_approval", targetID, lineage.State)
+	}
+
+	// S4: Reject repeated decisions on terminal states (already covered by
+	// the state check above, but also check if the lineage was already sealed).
+	if lineage.Status == orchdomain.StatusApproved || lineage.Status == orchdomain.StatusEscalated || lineage.Status == orchdomain.StatusInvalidated {
+		return DelegateOutput{}, fmt.Errorf("delegate: lineage %q is already in terminal status %q", targetID, lineage.Status)
+	}
+
+	// S1: Validate the lineage has a task (objective).
+	if strings.TrimSpace(lineage.Task) == "" {
+		return DelegateOutput{}, fmt.Errorf("delegate: lineage %q has no task objective", targetID)
+	}
+
+	// Find the work step output from the sealed steps.
+	var workStepID string
+	var workOutput string
+	for _, step := range slices.Backward(lineage.StepsList()) {
+		if step.Kind == orchdomain.StepKind(in.Role) || step.Kind == orchdomain.StepKindCorrection {
+			workStepID = step.StepID
+			workOutput = step.Output
+			break
+		}
+	}
+	if workStepID == "" {
+		return DelegateOutput{}, fmt.Errorf("delegate: lineage %q has no implementer step to resume", targetID)
+	}
+
+	// S2: "reject" transitions to invalidated without invoking any provider.
+	if decision == "reject" {
+		if err := lineage.Transition(sdomain.StateInvalidated); err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: reject the lineage %q: %w", targetID, err)
+		}
+		lineage.ClearCurrentStep()
+		lineage.ReviewPauseReason = ""
+		if _, err := lineage.Finalize(); err != nil {
+			return DelegateOutput{}, err
+		}
+		if err := cfg.Sink.Save(ctx, lineage); err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: persist the rejected lineage: %w", err)
+		}
+		if err := updateRecoveryJob(ctx, cfg.Jobs, lineage, workStepID, workOutput); err != nil {
+			return DelegateOutput{}, err
+		}
+		return DelegateOutput{
+			LineageID: lineage.ID,
+			StepID:    workStepID,
+			Role:      in.Role,
+			State:     string(lineage.State),
+			Output:    workOutput,
+		}, nil
+	}
+
+	// For "approve" and "request_changes", we need the full delegated run
+	// machinery to run reviewer lenses or corrections on the existing lineage.
+	// Resolve the roles and providers.
+	if cfg.Catalog == nil {
+		return DelegateOutput{}, missingPort("delegate: the server has no catalog to resolve the role against")
+	}
+	profile, err := resolveProfile(ctx, cfg, in.Role)
+	if err != nil {
+		return DelegateOutput{}, fmt.Errorf("delegate: read the role %q: %w", in.Role, err)
+	}
+	reviewer, err := reviewerRole(ctx, cfg, profile.ID)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+	if _, ok := cfg.Providers[profile.Provider]; !ok {
+		return DelegateOutput{}, fmt.Errorf("delegate: the role %q names the provider %q, which this server does not run", profile.ID, profile.Provider)
+	}
+	if _, ok := cfg.Providers[reviewer.Provider]; !ok {
+		return DelegateOutput{}, fmt.Errorf("delegate: the reviewer names the provider %q, which this server does not run", reviewer.Provider)
+	}
+
+	// Resolve capabilities.
+	records, resolved, err := capabilities(ctx, cfg, profile)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+	reviewerRecords, reviewerResolved, err := capabilities(ctx, cfg, reviewer)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+
+	var sqliteTicket *project.WorkLogEntry
+	if lineage.SQLitePlanSlug != "" {
+		if cfg.PDDTasks == nil {
+			return DelegateOutput{}, missingPort("delegate: no SQLite PDD board configured for review")
+		}
+		plan, err := cfg.PDDTasks.GetTaskBySlug(ctx, lineage.SQLitePlanSlug)
+		if err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: read SQLite PDD plan for review: %w", err)
+		}
+		if strings.TrimSpace(plan.PlanMarkdown) == "" {
+			return DelegateOutput{}, fmt.Errorf("delegate: missing SQLite PDD plan %q for review", lineage.SQLitePlanSlug)
+		}
+		sqliteTicket = &project.WorkLogEntry{ID: plan.Slug, Body: plan.PlanMarkdown}
+	}
+	if lineage.ReviewWorktree != "" {
+		cfg.WorkspaceDir = lineage.ReviewWorktree
+	}
+	materializer, err := newMaterializer(cfg, cfg.WorkspaceDir)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+
+	flowSvc := run_flow.NewService()
+	if cfg.ContextRetriever != nil && sqliteTicket == nil {
+		flowSvc = flowSvc.WithContextRetriever(cfg.ContextRetriever)
+	}
+	if cfg.DecisionRecorder != nil {
+		flowSvc = flowSvc.WithDecisionRecorder(cfg.DecisionRecorder)
+	}
+	if cfg.WorkLogRecorder != nil {
+		flowSvc = flowSvc.WithWorkLogRecorder(cfg.WorkLogRecorder)
+	}
+
+	canRead := run_flow.ProviderReadsWorkspace(cfg.Providers[reviewer.Provider])
+	contextFiles := cfg.WorkspaceFiles
+	if sqliteTicket != nil {
+		contextFiles = nil
+	}
+	reviewPrompt := delegateReviewPrompt("", cfg.Observer != nil && (profile.ID != "orchestrator" || lineage.PDDGatePolicy != nil), cfg.WorkspaceDir, contextFiles, canRead)
+	correctionPrompt := delegateCorrectionPrompt("")
+	if sqliteTicket != nil {
+		reviewPrompt = sqliteReviewPrompt(cfg, sqliteTicket, canRead) + "\n\n" + reviewPrompt
+		correctionPrompt = sqlitePlanInstructions(cfg, sqliteTicket.ID) + "\n\n" + correctionPrompt
+	}
+
+	result, err := flowSvc.RunDelegated(ctx, run_flow.DelegatedRunRequest{
+		ResumeLineage:            lineage,
+		WorkspaceDir:             cfg.WorkspaceDir,
+		Task:                     lineage.Task,
+		BudgetLines:              lineage.CorrectionBudgetLines,
+		Worker:                   run_flow.DelegatedRole{Profile: profile, Ref: workerRef},
+		Reviewer:                 run_flow.DelegatedRole{Profile: reviewer, Ref: reviewerRef},
+		Lenses:                   orchdomain.NativeLenses(),
+		ReviewPromptTemplate:     reviewPrompt,
+		CorrectionPromptTemplate: correctionPrompt,
+		WorkerProvider:           cfg.Providers[profile.Provider],
+		ReviewerProvider:         cfg.Providers[reviewer.Provider],
+		Sink:                     cfg.Sink,
+		Events:                   cfg.Events,
+		Materializer:             materializer,
+		Observer:                 cfg.Observer,
+		Capabilities: map[string]governance.ResolvedCapabilities{
+			workerRef:   resolved,
+			reviewerRef: reviewerResolved,
+		},
+		CapabilityRecords: delegatedCapabilityRecords(profile.ID, records, reviewer.ID, reviewerRecords),
+		ReviewDecision:    decision,
+		ReviewFeedback:    in.ReviewFeedback,
+	})
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+
+	if err := updateRecoveryJob(ctx, cfg.Jobs, result.Lineage, result.WorkStepID, result.Output); err != nil {
+		return DelegateOutput{}, err
+	}
+	return DelegateOutput{
+		AwaitingReviewApproval: result.AwaitingReviewApproval,
+		ReviewPauseReason:      result.Lineage.ReviewPauseReason,
+		LineageID:              result.Lineage.ID,
+		StepID:                 result.WorkStepID,
+		Role:                   profile.ID,
+		Provider:               profile.Provider,
+		Model:                  profile.Model,
+		Output:                 result.Output,
+		TokensIn:               result.TokensIn,
+		TokensOut:              result.TokensOut,
+		CostUSD:                result.CostUSD,
+		State:                  string(result.TerminalState),
+		Corrections:            result.Corrections,
+		ChangedLines:           result.ChangedLines,
+		BudgetLines:            result.BudgetLines,
+		EscalationReason:       result.EscalationReason,
+	}, nil
+}
+
+func updateRecoveryJob(ctx context.Context, jobs JobStore, lineage *orchdomain.Lineage, stepID, output string) error {
+	if jobs == nil || lineage.ReviewJobID == "" {
+		return nil
+	}
+	if lineage.State == sdomain.StateAwaitingReviewApproval {
+		if lineage.ReviewPauseReason != "" {
+			output = lineage.ReviewPauseReason + "\n\n" + output
+		}
+		return jobs.PauseAwaitingReview(ctx, lineage.ReviewJobID, lineage.ID, stepID, output)
+	}
+	return jobs.Complete(ctx, lineage.ReviewJobID, lineage.ID, stepID, output, time.Now().UTC())
+}
+
+// resolveProfile reads the role from the catalog and applies the model the
+// machine assigned to it.
+func resolveProfile(ctx context.Context, cfg Config, role string) (governance.AgentProfile, error) {
+	profile, err := cfg.Catalog.GetAgentProfile(ctx, role)
+	if err != nil {
+		return governance.AgentProfile{}, err
+	}
+	return applyRoleAssignment(cfg, profile, role), nil
+}
+
+// applyRoleAssignment lets the role assignments choose the provider and model.
+//
+// The catalog profile still carries the skills, permissions and MCP servers of
+// the role. The assignment is the single source of truth for what runs, so a
+// role changed in the setup changes what the delegation executes.
+func applyRoleAssignment(cfg Config, profile governance.AgentProfile, role string) governance.AgentProfile {
+	model := assignedModelForRole(cfg.RoleAssignments, role)
+	if model == "" {
+		return profile
+	}
+	provider := cfg.ModelProviders[model]
+	if provider == "" {
+		if cfg.Warn != nil {
+			cfg.Warn(fmt.Sprintf("delegate: role %q names model %q, which the catalog does not know; the profile keeps %s/%s",
+				role, model, profile.Provider, profile.Model))
+		}
+		return profile
+	}
+	if provider == profile.Provider && model == profile.Model {
+		return profile
+	}
+	if cfg.Warn != nil {
+		cfg.Warn(fmt.Sprintf("delegate: role %q runs %s/%s from role_assignments instead of %s/%s from the catalog profile",
+			role, provider, model, profile.Provider, profile.Model))
+	}
+	profile.Provider, profile.Model = provider, model
+	return profile
+}
+
+// assignedModelForRole returns the model the machine assigned to a role.
+func assignedModelForRole(assignments governance.RoleAssignments, role string) string {
+	switch role {
+	case "orchestrator":
+		return strings.TrimSpace(assignments.OrchestratorModel)
+	case "planner":
+		return strings.TrimSpace(assignments.PlannerModel)
+	case "implementer":
+		return strings.TrimSpace(assignments.ImplementerModel)
+	case "reviewer":
+		return strings.TrimSpace(assignments.ReviewerModel)
+	default:
+		return ""
+	}
+}
+
+// reviewerRoleID is the role that reviews the delegated work.
+//
+// It is the convention the flow already uses: the roles of the state machine
+// are orchestrator, implementer and reviewer, and the catalog holds them.
+const reviewerRoleID = "reviewer"
+
+// workerRef and reviewerRef are the names the two roles are known by inside
+// the delegated run.
+const (
+	workerRef   = "worker"
+	reviewerRef = "reviewer"
+)
+
+// delegatedCapabilityRecords holds the records of the roles that carry
+// something to materialize.
+//
+// A role with no skill and no MCP server materializes nothing: a provider
+// that receives empty records still creates its materialization directory, and
+// a delegation with no capability must not leave one behind.
+func delegatedCapabilityRecords(
+	workerID string, worker run_flow.CapabilityRecords,
+	reviewerID string, reviewer run_flow.CapabilityRecords,
+) map[string]run_flow.CapabilityRecords {
+	out := map[string]run_flow.CapabilityRecords{}
+	if len(worker.Skills) > 0 || len(worker.MCPServers) > 0 {
+		out[workerID] = worker
+	}
+	if len(reviewer.Skills) > 0 || len(reviewer.MCPServers) > 0 {
+		out[reviewerID] = reviewer
+	}
+	return out
+}
+
+// reviewerRole resolves the role that reviews the delegated work.
+//
+// The work may not review itself: a work that reviews itself is not
+// reviewed. And the catalog must hold the reviewer: a delegation without a
+// reviewer is refused instead of going unchecked, because the delegation
+// exists to hand work over to somebody else.
+func reviewerRole(ctx context.Context, cfg Config, workerID string) (governance.AgentProfile, error) {
+	if workerID == reviewerRoleID {
+		return governance.AgentProfile{}, fmt.Errorf("delegate: the role %q cannot review its own work", workerID)
+	}
+	profile, err := resolveProfile(ctx, cfg, reviewerRoleID)
+	if err != nil {
+		return governance.AgentProfile{}, fmt.Errorf("delegate: the catalog holds no %q role to review the work with: %w", reviewerRoleID, err)
+	}
+	if _, ok := cfg.Providers[profile.Provider]; !ok {
+		return governance.AgentProfile{}, fmt.Errorf("delegate: the %q role names the provider %q, which this server does not run; it runs: %s",
+			reviewerRoleID, profile.Provider, strings.Join(providerNames(cfg), ", "))
+	}
+	return profile, nil
+}
+
+// resolveTicket finds the ticket of the work log the delegation comes from.
+//
+// The ticket decides the role: a ticket that names a role is delegated to that
+// role, and a caller that names another one is refused. The server knows which
+// role the work needs, and the caller does not have to repeat it.
+func resolveTicket(ctx context.Context, cfg Config, in DelegateInput) (*project.WorkLogEntry, *orchdomain.PDDGatePolicy, bool, error) {
+	if strings.TrimSpace(in.Ticket) == "" {
+		return nil, nil, false, nil
+	}
+	slug, _, valid := pddTicketCandidates(strings.TrimSpace(in.Ticket))
+	if cfg.PDDTasks != nil && valid {
+		plan, err := cfg.PDDTasks.GetTaskBySlug(ctx, slug)
+		if err != nil && !errors.Is(err, board.ErrTaskNotFound) {
+			return nil, nil, false, fmt.Errorf("delegate: read PDD plan %q from SQLite: %w", slug, err)
+		}
+		if err == nil && strings.TrimSpace(plan.PlanMarkdown) != "" {
+			if plan.Status != board.TaskStatusPlan && plan.Status != board.TaskStatusProgress {
+				return nil, nil, false, fmt.Errorf("delegate: SQLite PDD plan %q has status %q; expected plan or progress", slug, plan.Status)
+			}
+			ticket := &project.WorkLogEntry{
+				ID: slug, Kind: project.WorkKindTask, Title: plan.Title, Body: plan.PlanMarkdown, Status: project.WorkStatusOpen,
+			}
+			return ticket, gates.PDDGatePolicyFromPlan(ticket.Body), true, nil
+		}
+	}
+	if cfg.Board != nil {
+		board, err := cfg.Board.Board(ctx)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("delegate: read the board: %w", err)
+		}
+		for _, ticket := range board.Tickets {
+			if ticket.Entry.ID != in.Ticket {
+				continue
+			}
+			if ticket.Entry.Role != "" && ticket.Entry.Role != in.Role {
+				return nil, nil, false, fmt.Errorf("delegate: the ticket %q asks for the role %q, not %q", in.Ticket, ticket.Entry.Role, in.Role)
+			}
+			entry := ticket.Entry
+			return &entry, nil, false, nil
+		}
+	}
+	if ticket, found, err := resolvePDDWorkItemTicket(cfg.WorkspaceFiles, projectWorkspace(cfg), in.Ticket); err != nil {
+		return nil, nil, false, err
+	} else if found {
+		return ticket, gates.PDDGatePolicyFromPlan(ticket.Body), false, nil
+	}
+	if cfg.Board == nil {
+		return nil, nil, false, missingPort("delegate: the server has no board of the project to find the ticket in")
+	}
+	return nil, nil, false, fmt.Errorf("delegate: no usable plan for ticket %q in the SQLite board, work log, or PDD files", in.Ticket)
+}
+
+var pddTicketSlugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+
+func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string) (*project.WorkLogEntry, bool, error) {
+	slug, paths, ok := pddTicketCandidates(strings.TrimSpace(reference))
+	if !ok {
+		return nil, false, nil
+	}
+	if files == nil {
+		if !strings.HasPrefix(strings.TrimSpace(reference), "pdd/") {
+			return nil, false, nil
+		}
+		return nil, false, missingPort("delegate: workspace files are required to resolve a PDD ticket")
+	}
+	if strings.TrimSpace(workspace) == "" {
+		if !strings.HasPrefix(strings.TrimSpace(reference), "pdd/") {
+			return nil, false, nil
+		}
+		return nil, false, missingPort("delegate: workspace directory is required to resolve a PDD ticket")
+	}
+	var existing []string
+	for _, path := range paths {
+		info, err := files.Lstat(filepath.Join(workspace, filepath.FromSlash(path)))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, false, fmt.Errorf("delegate: inspect PDD ticket %s: %w", path, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return nil, false, fmt.Errorf("delegate: PDD ticket %s is not a regular file", path)
+		}
+		existing = append(existing, path)
+	}
+	if len(existing) == 0 {
+		return nil, false, nil
+	}
+	if len(existing) > 1 {
+		return nil, false, fmt.Errorf("delegate: PDD work item %q is ambiguous; found %s", slug, strings.Join(existing, ", "))
+	}
+	content, err := files.ReadFile(filepath.Join(workspace, filepath.FromSlash(existing[0])))
+	if err != nil {
+		return nil, false, fmt.Errorf("delegate: read PDD ticket %s: %w", existing[0], err)
+	}
+	return &project.WorkLogEntry{
+		ID:     slug,
+		Kind:   project.WorkKindTask,
+		Title:  pddTicketTitle(content, slug),
+		Body:   string(content),
+		Status: project.WorkStatusOpen,
+	}, true, nil
+}
+
+func pddTicketCandidates(reference string) (string, []string, bool) {
+	if strings.Contains(reference, "\\") || filepath.IsAbs(reference) {
+		return "", nil, false
+	}
+	if !strings.Contains(reference, "/") {
+		if !pddTicketSlugPattern.MatchString(reference) {
+			return "", nil, false
+		}
+		var paths []string
+		for _, column := range []string{"plan", "progress", "review", "archive", "active"} {
+			paths = append(paths, filepath.ToSlash(filepath.Join("pdd", column, reference+".md")))
+		}
+		paths = append(paths, filepath.ToSlash(filepath.Join("pdd", "active", reference, "plan.md")))
+		return reference, paths, true
+	}
+
+	clean := filepath.ToSlash(filepath.Clean(reference))
+	if clean != reference {
+		return "", nil, false
+	}
+	parts := strings.Split(clean, "/")
+	var slug string
+	switch {
+	case len(parts) == 3 && parts[0] == "pdd" && strings.HasSuffix(parts[2], ".md"):
+		column := parts[1]
+		if column != "plan" && column != "progress" && column != "review" && column != "archive" && column != "active" {
+			return "", nil, false
+		}
+		slug = strings.TrimSuffix(parts[2], ".md")
+	case len(parts) == 4 && parts[0] == "pdd" && parts[1] == "active" && parts[3] == "plan.md":
+		slug = parts[2]
+	default:
+		return "", nil, false
+	}
+	if !pddTicketSlugPattern.MatchString(slug) {
+		return "", nil, false
+	}
+	return slug, []string{clean}, true
+}
+
+func pddTicketTitle(content []byte, fallback string) string {
+	for _, line := range strings.SplitN(string(content), "\n", 20) {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "# ") {
+			continue
+		}
+		title := strings.TrimSpace(strings.TrimLeft(line, "#"))
+		title = strings.TrimPrefix(title, "Plan: ")
+		return title
+	}
+	return fallback
+}
+
+// renderTicket writes the ticket the way a person reads it.
+func renderTicket(ticket *project.WorkLogEntry) string {
+	lines := []string{"# " + ticket.Title, ""}
+	if ticket.Body != "" {
+		lines = append(lines, ticket.Body, "")
+	}
+	if ticket.Role != "" {
+		lines = append(lines, "Role: "+ticket.Role, "")
+	}
+	if ticket.Contract != nil {
+		lines = append(lines, "## Contract", "")
+		if ticket.Contract.Artifact != "" {
+			lines = append(lines, "- Artifact: "+ticket.Contract.Artifact)
+		}
+		if ticket.Contract.Input != "" {
+			lines = append(lines, "- Input: "+ticket.Contract.Input)
+		}
+		if ticket.Contract.Output != "" {
+			lines = append(lines, "- Output: "+ticket.Contract.Output)
+		}
+		lines = append(lines, "")
+	}
+	if ticket.Spec != nil {
+		if ticket.Spec.Context != "" {
+			lines = append(lines, "## Contexto", "", ticket.Spec.Context, "")
+		}
+		if ticket.Spec.Objective != "" {
+			lines = append(lines, "## Objetivo", "", ticket.Spec.Objective, "")
+		}
+		appendItems := func(title string, items []string) {
+			if len(items) == 0 {
+				return
+			}
+			lines = append(lines, "## "+title, "")
+			for _, item := range items {
+				lines = append(lines, "- "+item)
+			}
+			lines = append(lines, "")
+		}
+		appendItems("Requerimientos", ticket.Spec.Requirements)
+		appendItems("Criterios de aceptación", ticket.Spec.Acceptance)
+		appendItems("Consideraciones técnicas", ticket.Spec.Technical)
+		appendItems("Referencias", ticket.Spec.References)
+		appendItems("Entregables", ticket.Spec.Deliverables)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// projectContextSection returns a prompt section that points the delegated
+// agent to project guardrails and architectural context files in the workspace.
+// It degrades cleanly when files are absent.
+func projectContextSection(files WorkspaceFiles, workspaceDir string) string {
+	if files == nil || workspaceDir == "" {
+		return ""
+	}
+	var parts []string
+	ctxPath := filepath.Join(workspaceDir, "pdd", "context", "project-context.md")
+	if _, err := files.Stat(ctxPath); err == nil {
+		parts = append(parts, "- `pdd/context/project-context.md`: project context with architecture decisions, stack details, and conventions.")
+	}
+	agentsPath := filepath.Join(workspaceDir, "AGENTS.md")
+	if _, err := files.Stat(agentsPath); err == nil {
+		parts = append(parts, "- `AGENTS.md`: coding conventions, build commands, and guardrails for this repository.")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	lines := append([]string{
+		"## Project Context & Guardrails",
+		"Before you start, read the following files in the workspace to understand project conventions and constraints:",
+		"",
+	}, parts...)
+	lines = append(lines, "")
+	lines = append(lines, "Respect the conventions, naming patterns, and constraints described in these files.")
+	return strings.Join(lines, "\n")
+}
+
+const delegatedExecutionInstructions = "Execute your assigned role and report evidence or blockers to the parent orchestrator. The parent coordinates additional agents and owns worker processes."
+
+// delegatePrompt renders the work of a delegation.
+func delegatePrompt(profile governance.AgentProfile, task string, ticketPath string, workspaceDir string, files WorkspaceFiles) string {
+	parts := []string{delegatedExecutionInstructions}
+	if strings.TrimSpace(profile.Description) != "" {
+		parts = append(parts, profile.Description)
+	}
+	if strings.TrimSpace(task) != "" {
+		parts = append(parts, task)
+	}
+	if ticketPath != "" {
+		// The direction, not the content: what to read, where it is, and
+		// how to read it. A prompt that pasted the whole specification
+		// would grow with it, and the delegated agent would work on a copy
+		// that nobody can correct.
+		parts = append(parts, fmt.Sprintf(
+			"The specification of the work is not in this prompt. "+
+				"Read the ticket before you start: %s", ticketPath))
+	}
+	if profile.ID == "implementer" {
+		parts = append(parts, orchdomain.VerificationEvidenceInstructions)
+	}
+	ctxSection := projectContextSection(files, workspaceDir)
+	if ctxSection != "" {
+		parts = append(parts, ctxSection)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+var workItemCardPath = regexp.MustCompile(`pdd/(?:plan|progress|review|archive)/([a-zA-Z0-9_-]+)\.md`)
+
+func extractActivePlanSlug(task, fallbackSlug string) string {
+	const marker = "pdd/active/"
+	if idx := strings.Index(task, marker); idx != -1 {
+		rest := task[idx+len(marker):]
+		if end := strings.IndexAny(rest, "/ \t\r\n\"'`.,)"); end > 0 {
+			return rest[:end]
+		}
+	}
+	if matches := workItemCardPath.FindStringSubmatch(task); matches != nil {
+		return matches[1]
+	}
+	return strings.TrimSpace(fallbackSlug)
+}
+
+func resolvePlanSymbolMap(ctx context.Context, resolver PlanSymbolMap, workspaceDir, slug string) string {
+	if resolver == nil || strings.TrimSpace(workspaceDir) == "" || slug == "." || slug == ".." || filepath.Base(slug) != slug {
+		return ""
+	}
+	return resolver.Resolve(ctx, workspaceDir, slug)
+}
+
+// delegateReviewPrompt renders the prompt of the review.
+//
+// When the reviewer can read the workspace with local tools, the prompt carries
+// directions by reference (file paths). When the reviewer is a non-tool HTTP provider,
+// the changes and work content are injected inline and instructions do not require
+// running local tools.
+func delegateReviewPrompt(ticketPath string, withChange bool, workspaceDir string, files WorkspaceFiles, readsWorkspace ...bool) string {
+	canRead := true
+	if len(readsWorkspace) > 0 {
+		canRead = readsWorkspace[0]
+	}
+
+	parts := []string{
+		"Review the work that the delegated role produced.",
+		delegatedExecutionInstructions,
+	}
+	// The mandate of the lens says what this pass is responsible for looking
+	// at. Without it the reviewer receives only the name of the lens and has
+	// to guess what it means, and five lenses become one. The mandate is
+	// prepended, not offered as a template variable, so a template that does
+	// not reference it still gets it.
+	parts = append(parts, "The mandate of your lens is: {{lens_mandate}}\n\n"+
+		"Look for what your lens is responsible for. A finding that another lens would raise is not yours; "+
+		"report it only if it is the one your lens is about.")
+	if canRead {
+		parts = append(parts, "The work is in the file at {{work}}. Read it first.")
+		if withChange {
+			parts = append(parts, "The files the work really changed in the workspace are listed in the file at {{change}}. Open them: a work that changed no file did not do what it says.")
+		}
+		if ticketPath != "" {
+			parts = append(parts, fmt.Sprintf(
+				"The specification of the work is in the ticket at %s. Read it too: the review is against the specification, not against taste.",
+				ticketPath))
+		}
+		ctxSection := projectContextSection(files, workspaceDir)
+		if ctxSection != "" {
+			parts = append(parts, ctxSection+"\n\nUse these files to evaluate whether the work complies with project-specific invariants and conventions.")
+		}
+	} else {
+		parts = append(parts,
+			"Analyze the provided work and changeset directly without attempting to execute local file reading tools.",
+			"Work content:\n{{work}}")
+		if withChange {
+			parts = append(parts, "Changeset / modified files:\n{{change}}")
+		}
+		if ticketPath != "" {
+			parts = append(parts, fmt.Sprintf(
+				"Specification ticket path: %s. Review against the specification requirements.", ticketPath))
+		}
+	}
+
+	parts = append(parts,
+		"Answer with the findings of your lens as a JSON array. Each finding has the shape:",
+		`{"id":"f_<16 hex chars>","lens":"<the lens you are running>","location":"<path>:<line>","severity":"info|minor|major|critical","claim":"<one sentence>","proof_refs":["<path>:<line>"],"evidence":"<concrete evidence>","evidence_class":"direct|indirect|heuristic","causal_disposition":"introduced|behavior_activated|worsened|pre_existing"}`,
+		"If you find no issues, return []. Return ONLY the JSON array, no prose, no code fence.")
+	return strings.Join(parts, "\n\n")
+}
+
+// delegateCorrectionPrompt renders the prompt of a correction.
+//
+// The correction is the work that answers the review, so it receives the
+// claim of the review and the work it has to fix.
+func delegateCorrectionPrompt(ticketPath string) string {
+	parts := []string{
+		"The review asked for corrections and you are the one who makes them.",
+		delegatedExecutionInstructions,
+		"The work you are correcting is in the file at {{work}}. Read it.",
+	}
+	if ticketPath != "" {
+		parts = append(parts, fmt.Sprintf(
+			"The specification of the work is in the ticket at %s.", ticketPath))
+	}
+	parts = append(parts,
+		"This is what the review found:",
+		"{{reviewer_feedback}}",
+		"Fix what the review found and nothing else. A finding you believe is wrong is not a fix: say so and leave the work as it is.",
+		orchdomain.VerificationEvidenceInstructions)
+	return strings.Join(parts, "\n\n")
+}
+
+// capabilities resolves the capabilities the role references.
+func capabilities(ctx context.Context, cfg Config, profile governance.AgentProfile) (run_flow.CapabilityRecords, governance.ResolvedCapabilities, error) {
+	skills, err := cfg.Catalog.ListSkills(ctx)
+	if err != nil {
+		return run_flow.CapabilityRecords{}, governance.ResolvedCapabilities{}, fmt.Errorf("delegate: list the skills: %w", err)
+	}
+	servers, err := cfg.Catalog.ListMCPServers(ctx)
+	if err != nil {
+		return run_flow.CapabilityRecords{}, governance.ResolvedCapabilities{}, fmt.Errorf("delegate: list the MCP servers: %w", err)
+	}
+	resolved, err := profile.Resolve(skills, servers)
+	if err != nil {
+		return run_flow.CapabilityRecords{}, governance.ResolvedCapabilities{}, fmt.Errorf("delegate: resolve the role %q: %w", profile.ID, err)
+	}
+	return run_flow.SelectCapabilityRecords(profile, skills, servers), resolved, nil
+}
+
+// roleIDs lists the roles the catalog holds, sorted.
+func roleIDs(ctx context.Context, cfg Config) ([]string, error) {
+	profiles, err := cfg.Catalog.ListAgentProfiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(profiles))
+	for _, p := range profiles {
+		ids = append(ids, p.ID)
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+// unknownRole reports the roles the catalog holds, so the caller can pick one
+// instead of guessing.
+func unknownRole(available []string, role string) error {
+	if len(available) == 0 {
+		return fmt.Errorf("delegate: unknown role %q; the catalog holds no role", role)
+	}
+	return fmt.Errorf("delegate: unknown role %q; the catalog holds: %s", role, strings.Join(available, ", "))
+}
+
+// contains reports whether the list holds the value.
+func contains(values []string, value string) bool {
+	for _, v := range values {
+		if v == value {
+			return true
+		}
+	}
+	return false
+}
+
+// providerNames lists the providers the server may run, sorted.
+func providerNames(cfg Config) []string {
+	names := make([]string, 0, len(cfg.Providers))
+	for name := range cfg.Providers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// delegationAuthorized reports whether the delegation is authorized. Without an
+// authorizer the delegation is not authorized: the server fails closed.
+func delegationAuthorized(ctx context.Context, cfg Config) (bool, error) {
+	if cfg.Authorization == nil {
+		return false, nil
+	}
+	return cfg.Authorization.DelegationAllowed(ctx)
+}
+
+// generateJobID generates a unique identifier for a delegation job.
+func generateJobID() string {
+	return fmt.Sprintf("job-%d", time.Now().UnixNano())
+}
+
+// runnerAlive reports whether there is a live worker by checking for a
+// running job with an unexpired lease. A job that is merely queued is not a
+// job in progress.
+func runnerAlive(ctx context.Context, jobs JobStore) bool {
+	return activeRunnersCount(ctx, jobs) > 0
+}
+
+// activeRunnersCount counts the number of running jobs with an unexpired lease.
+func activeRunnersCount(ctx context.Context, jobs JobStore) int {
+	if jobs == nil {
+		return 0
+	}
+	running, err := jobs.List(ctx, string(project.DelegateJobRunning))
+	if err != nil || len(running) == 0 {
+		return 0
+	}
+	now := time.Now().UTC()
+	count := 0
+	for _, j := range running {
+		if !j.LeaseExpiresAt.IsZero() && j.LeaseExpiresAt.After(now) {
+			count++
+		}
+	}
+	return count
+}
+
+// runnerAtCapacity reports whether the number of active running jobs has
+// reached the worker concurrency ceiling (WorkerConcurrencyCeiling).
+func runnerAtCapacity(ctx context.Context, jobs JobStore) bool {
+	return activeRunnersCount(ctx, jobs) >= WorkerConcurrencyCeiling()
+}
+
+// applyModelOverride validates and applies an optional dynamic model override to a role profile.
+func applyModelOverride(cfg Config, profile *governance.AgentProfile, modelOverride string) error {
+	trimmed := strings.TrimSpace(modelOverride)
+	if trimmed == "" {
+		return nil
+	}
+	// If the model override matches the profile's configured model or default, no override is needed.
+	if trimmed == profile.Model || trimmed == profile.Provider+"/"+profile.Model {
+		return nil
+	}
+	if !cfg.AllowModelOverride {
+		return fmt.Errorf("delegate: dynamic model override is disabled in configuration (allow_model_override = false)")
+	}
+
+	targetProvider := profile.Provider
+	targetModel := trimmed
+
+	// Support explicit <provider>/<model> notation (e.g. "ollama/qwen2.5-coder:7b").
+	if slash := strings.Index(trimmed, "/"); slash > 0 {
+		targetProvider = trimmed[:slash]
+		targetModel = trimmed[slash+1:]
+	} else if strings.HasPrefix(trimmed, "ollama_chat/") {
+		targetProvider = "ollama"
+		targetModel = strings.TrimPrefix(trimmed, "ollama_chat/")
+	}
+
+	profile.Provider = targetProvider
+	profile.Model = targetModel
+	return nil
+}

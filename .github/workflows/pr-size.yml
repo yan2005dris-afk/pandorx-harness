@@ -1,0 +1,29 @@
+name: Pull request size
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-size:
+    name: PR diff at most 600 lines
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
+      PR_BASE: ${{ github.event.pull_request.base.sha }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Check out the pull request with its history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check the diff against the actual PR base
+        run: go run ./cmd/pandorx pdd pr-size --base "$PR_BASE" --head "$PR_HEAD"

@@ -1,0 +1,45 @@
+name: Propuesta de cambio
+description: Propón una funcionalidad, una corrección, una tarea de mantenimiento o un cambio de documentación.
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Describe un cambio con un resultado claro. Para reportar un fallo
+        reproducible, usa la plantilla Reporte de error.
+  - type: dropdown
+    id: work_type
+    attributes:
+      label: Tipo de cambio
+      options:
+        - Funcionalidad
+        - Corrección
+        - Mantenimiento o herramientas
+        - Documentación
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Resumen
+      description: ¿Qué resultado debe entregar este cambio y por qué?
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Alcance
+      description: Indica los comportamientos, archivos o entregables relevantes y los límites del cambio.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Criterios de aceptación
+      description: Enumera condiciones verificables que permitan dar por terminado el trabajo.
+    validations:
+      required: true
+  - type: input
+    id: pdd_reference
+    attributes:
+      label: Referencia PDD
+      description: Si ya existe una spec o un plan relacionado, incluye su ruta o enlace.

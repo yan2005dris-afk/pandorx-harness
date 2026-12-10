@@ -1,0 +1,856 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	_ "modernc.org/sqlite"
+)
+
+const (
+	defaultBusyTimeout = 5000 // milliseconds
+
+	// currentSchemaVersion is the knowledge-scope schema version.
+	currentSchemaVersion   = 1 // knowledge schema
+	workspaceSchemaVersion = 4 // project memory ranking metadata
+)
+
+// DatabaseScope identifies which SQLite schema should be initialized.
+type DatabaseScope string
+
+const (
+	ScopeWorkspace DatabaseScope = "workspace"
+	ScopeKnowledge DatabaseScope = "knowledge"
+)
+
+// Config holds parameters for opening a SQLite database.
+type Config struct {
+	Path        string
+	Scope       DatabaseScope
+	BusyTimeout int
+}
+
+// DB wraps an sql.DB with synchronization for single-writer safety if needed,
+// though SQLite in WAL mode with SetMaxOpenConns tuned properly manages concurrency.
+type DB struct {
+	*sql.DB
+	writeMu        sync.Mutex
+	path           string
+	existingAtOpen bool
+}
+
+// Open initializes and configures a SQLite database at the specified path.
+// If the path is ":memory:", it opens an in-memory database.
+// It sets WAL mode, busy timeout, and executes initial schema migrations.
+// The default scope is ScopeWorkspace.
+func Open(path string, scope ...DatabaseScope) (*DB, error) {
+	var s DatabaseScope
+	if len(scope) > 0 {
+		s = scope[0]
+	} else {
+		s = ScopeWorkspace
+	}
+	return OpenWithConfig(Config{Path: path, Scope: s})
+}
+
+// OpenReadOnly opens an existing SQLite database for queries without creating
+// its parent directory, changing journal mode, or applying schema migrations.
+// SQLite's URI mode=ro prevents writes; query_only adds a connection-level
+// guard against statements that attempt to modify the database.
+func OpenReadOnly(path string) (*DB, error) {
+	if path == "" {
+		return nil, fmt.Errorf("sqlite: path is required")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: read-only database %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("sqlite: read-only database %s is not a regular file", path)
+	}
+
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
+	query := url.Values{}
+	query.Set("mode", "ro")
+	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", defaultBusyTimeout))
+	query.Add("_pragma", "query_only(ON)")
+	uri.RawQuery = query.Encode()
+
+	sqlDB, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: open read-only %s: %w", path, err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+
+	db := &DB{DB: sqlDB}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := sqlDB.PingContext(ctx); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("sqlite: connect read-only %s: %w", path, err)
+	}
+	warnReadOnlyWorkspaceMigrationPending(ctx, db)
+	return db, nil
+}
+
+// warnReadOnlyWorkspaceMigrationPending reports a pending workspace migration
+// without changing the read-only database. CLI warnings in this codebase are
+// written to stderr so the caller can continue reading legacy data.
+func warnReadOnlyWorkspaceMigrationPending(ctx context.Context, db *DB) {
+	hasWorkspaceSchema, err := db.tableExists(ctx, "project_decisions")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not inspect project memory schema in read-only mode: %v; continuing without migration\n", err)
+		return
+	}
+	if !hasWorkspaceSchema {
+		return
+	}
+	hasMigrations, err := db.tableExists(ctx, "schema_migrations")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not inspect workspace schema version in read-only mode: %v; continuing without migration\n", err)
+		return
+	}
+	version := 0
+	if hasMigrations {
+		version, err = db.schemaVersion(ctx, string(ScopeWorkspace))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not read workspace schema version in read-only mode: %v; continuing without migration\n", err)
+			return
+		}
+	}
+	if version < workspaceSchemaVersion {
+		fmt.Fprintf(os.Stderr, "warning: workspace database schema version %d is older than %d; read-only mode will not migrate it, continuing with legacy data\n", version, workspaceSchemaVersion)
+	}
+}
+
+// OpenReadWrite opens an existing SQLite database without applying schema migrations.
+func OpenReadWrite(path string) (*DB, error) {
+	if path == "" {
+		return nil, fmt.Errorf("sqlite: path is required")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: read-write database %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("sqlite: read-write database %s is not a regular file", path)
+	}
+
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
+	query := url.Values{}
+	query.Set("mode", "rw")
+	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", defaultBusyTimeout))
+	uri.RawQuery = query.Encode()
+	sqlDB, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: open read-write %s: %w", path, err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+	db := &DB{DB: sqlDB}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := sqlDB.PingContext(ctx); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("sqlite: connect read-write %s: %w", path, err)
+	}
+	return db, nil
+}
+
+// OpenWithConfig initializes and configures a SQLite database with the given Config.
+// If cfg.Scope is empty, it defaults to ScopeWorkspace.
+func OpenWithConfig(cfg Config) (*DB, error) {
+	if cfg.Path == "" {
+		return nil, fmt.Errorf("sqlite: path is required")
+	}
+
+	if cfg.Scope == "" {
+		cfg.Scope = ScopeWorkspace
+	}
+
+	existingAtOpen := false
+	if cfg.Path != ":memory:" {
+		info, err := os.Stat(cfg.Path)
+		if err == nil {
+			if !info.Mode().IsRegular() {
+				return nil, fmt.Errorf("sqlite: database path %s is not a regular file", cfg.Path)
+			}
+			existingAtOpen = true
+		} else if !os.IsNotExist(err) {
+			return nil, fmt.Errorf("sqlite: inspect database path %s: %w", cfg.Path, err)
+		}
+		if err := os.MkdirAll(filepath.Dir(cfg.Path), 0o755); err != nil {
+			return nil, fmt.Errorf("sqlite: mkdir %s: %w", filepath.Dir(cfg.Path), err)
+		}
+	}
+
+	busyTimeout := defaultBusyTimeout
+	if cfg.BusyTimeout > 0 {
+		busyTimeout = cfg.BusyTimeout
+	}
+
+	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)", cfg.Path, busyTimeout)
+	sqlDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: open %s: %w", cfg.Path, err)
+	}
+
+	sqlDB.SetMaxOpenConns(10)
+	sqlDB.SetMaxIdleConns(5)
+	sqlDB.SetConnMaxLifetime(1 * time.Hour)
+
+	db := &DB{DB: sqlDB, path: cfg.Path, existingAtOpen: existingAtOpen}
+
+	if err := db.initSchema(cfg.Scope); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("sqlite: init schema: %w", err)
+	}
+
+	return db, nil
+}
+
+func (db *DB) initSchema(scope DatabaseScope) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if scope == ScopeWorkspace && db.existingAtOpen {
+		version := 0
+		hasMigrations, err := db.tableExists(ctx, "schema_migrations")
+		if err != nil {
+			return fmt.Errorf("sqlite: check workspace migration table: %w", err)
+		}
+		if hasMigrations {
+			version, err = db.schemaVersion(ctx, string(scope))
+			if err != nil {
+				return err
+			}
+		}
+		if version < workspaceSchemaVersion {
+			if _, err := db.backupWorkspaceMemoryDatabase(); err != nil {
+				return fmt.Errorf("sqlite: back up workspace before memory migration: %w", err)
+			}
+		}
+	}
+
+	var ddl string
+	switch scope {
+	case ScopeWorkspace:
+		ddl = workspaceSchemaDDL
+	case ScopeKnowledge:
+		ddl = knowledgeSchemaDDL
+	default:
+		return fmt.Errorf("sqlite: unknown scope %q", scope)
+	}
+
+	// Run legacy migrations before DDL (they may create tables the DDL expects)
+	if scope == ScopeWorkspace {
+		if err := db.migrateDelegationJobsSchema(ctx); err != nil {
+			return err
+		}
+	}
+
+	if _, err := db.ExecContext(ctx, ddl); err != nil {
+		return err
+	}
+
+	// Create the schema_migrations table if it doesn't exist
+	if err := db.ensureSchemaMigrationsTable(ctx); err != nil {
+		return err
+	}
+
+	// Check current version for this scope
+	currentVersion, err := db.schemaVersion(ctx, string(scope))
+	if err != nil {
+		return err
+	}
+
+	// If already at the current version, skip backfill entirely
+	targetVersion := currentSchemaVersion
+	if scope == ScopeWorkspace {
+		targetVersion = workspaceSchemaVersion
+	}
+	if currentVersion >= targetVersion {
+		if scope == ScopeWorkspace {
+			return db.ensureMemoryMigrationSnapshot(ctx, memoryLifecycleMigrationVersion)
+		}
+		return nil
+	}
+
+	// Run legacy knowledge migration BEFORE the backfill transaction to avoid
+	// nested WithTx calls that would deadlock on writeMu.
+	if scope == ScopeKnowledge {
+		if err := db.migrateLegacyKnowledgeTables(ctx); err != nil {
+			return err
+		}
+	}
+
+	// Claim the version with a write before rebuilding. A concurrent opener
+	// can win after our read above; the conditional write then skips the work.
+	// The marker is rolled back if any rebuild fails.
+	var memorySnapshot []projectMemoryReviewSnapshot
+	memoryMigrationApplied := false
+	err = db.WithTx(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `
+INSERT INTO schema_migrations (scope, version) VALUES (?, ?)
+ON CONFLICT (scope) DO UPDATE SET version = excluded.version
+WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersion)
+		if err != nil {
+			return err
+		}
+		claimed, err := result.RowsAffected()
+		if err != nil || claimed == 0 {
+			return err
+		}
+		if scope == ScopeWorkspace && currentVersion < memoryLifecycleMigrationVersion {
+			memorySnapshot, err = migrateProjectMemoryLifecycleTx(ctx, tx)
+			if err != nil {
+				return err
+			}
+			memoryMigrationApplied = true
+		}
+		if scope == ScopeWorkspace && currentVersion < legacyMemoryRemovalVersion {
+			if err := migrateLegacyMemoryTablesTx(ctx, tx, db.path); err != nil {
+				return err
+			}
+		}
+		if scope == ScopeWorkspace && currentVersion < workspaceSchemaVersion {
+			if err := migrateProjectMemoryRankingTx(ctx, tx); err != nil {
+				return err
+			}
+		}
+		switch scope {
+		case ScopeWorkspace:
+			if err := bulkRebuildFTSWorkspace(ctx, tx); err != nil {
+				return err
+			}
+		case ScopeKnowledge:
+			if err := bulkRebuildFTSKnowledge(ctx, tx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if scope == ScopeWorkspace {
+		if memoryMigrationApplied {
+			if err := db.writeMemoryMigrationSnapshot(memoryLifecycleMigrationVersion, memorySnapshot); err != nil {
+				return fmt.Errorf("sqlite: publish committed memory migration snapshot: %w", err)
+			}
+		} else if err := db.ensureMemoryMigrationSnapshot(ctx, memoryLifecycleMigrationVersion); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func migrateProjectMemoryRankingTx(ctx context.Context, tx *sql.Tx) error {
+	columns := map[string]bool{}
+	rows, err := tx.QueryContext(ctx, "PRAGMA table_info(project_decisions)")
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		columns[name] = true
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, column := range []struct{ name, ddl string }{
+		{"importance", "ALTER TABLE project_decisions ADD COLUMN importance REAL NOT NULL DEFAULT 0.5"},
+		{"access_count", "ALTER TABLE project_decisions ADD COLUMN access_count INTEGER NOT NULL DEFAULT 0"},
+		{"last_accessed_at", "ALTER TABLE project_decisions ADD COLUMN last_accessed_at TIMESTAMP"},
+	} {
+		if !columns[column.name] {
+			if _, err := tx.ExecContext(ctx, column.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "DROP TRIGGER IF EXISTS trg_project_decisions_au"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE project_decisions SET
+ importance = COALESCE(json_extract(payload, '$.importance'), CASE category
+   WHEN 'decision' THEN 0.8 WHEN 'constraint' THEN 0.9 WHEN 'convention' THEN 0.7
+   WHEN 'gotcha' THEN 0.7 WHEN 'proposal' THEN 0.4 WHEN 'git_profile' THEN 0.9 ELSE 0.3 END),
+ access_count = COALESCE(json_extract(payload, '$.access_count'), 0),
+ last_accessed_at = json_extract(payload, '$.last_accessed_at')
+WHERE json_valid(payload);`); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `CREATE TRIGGER trg_project_decisions_au AFTER UPDATE ON project_decisions BEGIN
+    DELETE FROM project_decisions_fts WHERE id = OLD.id;
+    INSERT INTO project_decisions_fts(id, title, content)
+    VALUES (NEW.id, NEW.title, CASE WHEN json_valid(NEW.payload) THEN coalesce(json_extract(NEW.payload, '$.content'), '') ELSE '' END);
+END;`)
+	return err
+}
+
+// bulkRebuildFTSWorkspace truncates and rebuilds workspace FTS tables in bulk.
+// This avoids the quadratic NOT EXISTS subquery on large tables.
+func bulkRebuildFTSWorkspace(ctx context.Context, tx *sql.Tx) error {
+	// Truncate existing FTS content to start fresh
+	if _, err := tx.ExecContext(ctx, "DELETE FROM project_decisions_fts"); err != nil {
+		return fmt.Errorf("truncate project_decisions_fts: %w", err)
+	}
+	// Bulk insert all project_decisions into FTS
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO project_decisions_fts(id, title, content)
+SELECT d.id, d.title, CASE WHEN json_valid(d.payload) THEN coalesce(json_extract(d.payload, '$.content'), '') ELSE '' END
+FROM project_decisions d;`); err != nil {
+		return fmt.Errorf("backfill project_decisions_fts: %w", err)
+	}
+
+	return nil
+}
+
+// bulkRebuildFTSKnowledge truncates and rebuilds knowledge FTS tables in bulk.
+func bulkRebuildFTSKnowledge(ctx context.Context, tx *sql.Tx) error {
+	// Truncate existing FTS content
+	if _, err := tx.ExecContext(ctx, "DELETE FROM knowledge_items_fts"); err != nil {
+		return fmt.Errorf("truncate knowledge_items_fts: %w", err)
+	}
+
+	// Bulk insert all knowledge_items into FTS
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO knowledge_items_fts(id, title, content)
+SELECT k.id, k.title, CASE WHEN json_valid(k.payload) THEN coalesce(
+    json_extract(k.payload, '$.content'),
+    trim(coalesce(json_extract(k.payload, '$.problem'), '') || ' ' || coalesce(json_extract(k.payload, '$.solution'), '')),
+    ''
+) ELSE '' END
+FROM knowledge_items k;`); err != nil {
+		return fmt.Errorf("backfill knowledge_items_fts: %w", err)
+	}
+
+	return nil
+}
+
+// ensureSchemaMigrationsTable creates the schema_migrations tracking table.
+func (db *DB) ensureSchemaMigrationsTable(ctx context.Context) error {
+	_, err := db.ExecContext(ctx, `
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    scope TEXT PRIMARY KEY,
+    version INTEGER NOT NULL
+);`)
+	return err
+}
+
+// schemaVersion returns the current schema version for the given scope,
+// or 0 if no migration has been recorded yet.
+func (db *DB) schemaVersion(ctx context.Context, scope string) (int, error) {
+	var version int
+	err := db.QueryRowContext(ctx, `
+SELECT version FROM schema_migrations WHERE scope = ?`, scope).Scan(&version)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return version, err
+}
+
+// migrateDelegationJobsSchema adds columns missing from older delegation job tables.
+func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
+	exists, err := db.tableExists(ctx, "delegation_jobs")
+	if err != nil || !exists {
+		return err
+	}
+
+	rows, err := db.QueryContext(ctx, "PRAGMA table_info(delegation_jobs)")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	hasIdempotencyKey := false
+	hasQuestion := false
+	hasUserAnswer := false
+	hasRequireReviewApproval := false
+	hasQuestionDetails := false
+	hasResultCode := false
+	hasBaseBranch := false
+	hasResume := false
+	hasGroupID := false
+	hasPhase := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull, pk int
+		var dflt *string
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		switch name {
+		case "idempotency_key":
+			hasIdempotencyKey = true
+		case "question":
+			hasQuestion = true
+		case "user_answer":
+			hasUserAnswer = true
+		case "require_review_approval":
+			hasRequireReviewApproval = true
+		case "question_details":
+			hasQuestionDetails = true
+		case "result_code":
+			hasResultCode = true
+		case "base_branch":
+			hasBaseBranch = true
+		case "resume":
+			hasResume = true
+		case "group_id":
+			hasGroupID = true
+		case "phase":
+			hasPhase = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	if !hasIdempotencyKey {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN idempotency_key TEXT;"); err != nil {
+			return err
+		}
+		_, _ = db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_delegation_jobs_idempotency ON delegation_jobs(idempotency_key) WHERE idempotency_key IS NOT NULL;")
+	}
+	if !hasQuestion {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN question TEXT;"); err != nil {
+			return err
+		}
+	}
+	if !hasUserAnswer {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN user_answer TEXT;"); err != nil {
+			return err
+		}
+	}
+	if !hasRequireReviewApproval {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN require_review_approval INTEGER;"); err != nil {
+			return err
+		}
+	}
+	if !hasQuestionDetails {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN question_details TEXT"); err != nil {
+			var count int
+			if db.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('delegation_jobs') WHERE name='question_details'").Scan(&count) != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasResultCode {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN result_code TEXT;"); err != nil {
+			// Another process may have migrated the workspace after the schema read.
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'result_code'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasBaseBranch {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN base_branch TEXT;"); err != nil {
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'base_branch'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasResume {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN resume INTEGER NOT NULL DEFAULT 0;"); err != nil {
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'resume'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasPhase {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN phase TEXT NOT NULL DEFAULT '';"); err != nil {
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'phase'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasGroupID {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN group_id TEXT;"); err != nil {
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'group_id'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (db *DB) tableExists(ctx context.Context, name string) (bool, error) {
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?;", name).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func tableExistsTx(ctx context.Context, tx *sql.Tx, name string) (bool, error) {
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?;", name).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// migrateLegacyKnowledgeTables atomically migrates rows from retired
+// knowledge_tech_docs and knowledge_community_gotchas tables into
+// knowledge_items and drops the legacy tables when complete.
+func (db *DB) migrateLegacyKnowledgeTables(ctx context.Context) error {
+	hasDocs, err := db.tableExists(ctx, "knowledge_tech_docs")
+	if err != nil {
+		return fmt.Errorf("check legacy tech docs table: %w", err)
+	}
+	hasGotchas, err := db.tableExists(ctx, "knowledge_community_gotchas")
+	if err != nil {
+		return fmt.Errorf("check legacy gotchas table: %w", err)
+	}
+	if !hasDocs && !hasGotchas {
+		return nil
+	}
+
+	return db.WithTx(ctx, func(tx *sql.Tx) error {
+		if err := migrateLegacyTechDocsTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := migrateLegacyGotchasTx(ctx, tx); err != nil {
+			return err
+		}
+		return nil
+	})
+}
+
+func migrateLegacyTechDocsTx(ctx context.Context, tx *sql.Tx) error {
+	exists, err := tableExistsTx(ctx, tx, "knowledge_tech_docs")
+	if err != nil || !exists {
+		return err
+	}
+
+	type legacyDocRow struct {
+		libraryID  string
+		technology string
+		payload    string
+		updatedAt  time.Time
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT library_id, technology, payload, updated_at FROM knowledge_tech_docs;")
+	if err != nil {
+		return fmt.Errorf("query legacy tech docs: %w", err)
+	}
+	var docs []legacyDocRow
+	for rows.Next() {
+		var r legacyDocRow
+		if err := rows.Scan(&r.libraryID, &r.technology, &r.payload, &r.updatedAt); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan legacy tech doc: %w", err)
+		}
+		docs = append(docs, r)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("iterate legacy tech docs: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	for _, r := range docs {
+		if strings.TrimSpace(r.libraryID) == "" {
+			return fmt.Errorf("migrate legacy tech doc: empty library_id")
+		}
+		slug := normalizeKnowledgeSlug(r.technology)
+		name := strings.TrimSpace(r.technology)
+		if name == "" {
+			name = "General"
+		}
+		topicID, err := ensureKnowledgeTopicTx(ctx, tx, slug, name, "library")
+		if err != nil {
+			return err
+		}
+		title := r.libraryID
+		if strings.TrimSpace(r.technology) != "" {
+			title = r.technology + " (" + r.libraryID + ")"
+		}
+		sourceURL := "https://" + strings.TrimPrefix(r.libraryID, "/")
+		ts := r.updatedAt
+		if ts.IsZero() {
+			ts = time.Now().UTC()
+		}
+		const upsert = `
+INSERT INTO knowledge_items (id, topic_id, kind, title, source_url, payload, score, created_at, updated_at)
+VALUES (?, ?, 'doc', ?, ?, ?, 0, ?, ?)
+ON CONFLICT(id) DO NOTHING;`
+		if _, err := tx.ExecContext(ctx, upsert, "doc:"+r.libraryID, topicID, title, sourceURL, r.payload, ts, ts); err != nil {
+			return fmt.Errorf("migrate legacy tech doc %q: %w", r.libraryID, err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, "DROP TABLE knowledge_tech_docs;"); err != nil {
+		return fmt.Errorf("drop legacy tech docs table: %w", err)
+	}
+	return nil
+}
+
+func migrateLegacyGotchasTx(ctx context.Context, tx *sql.Tx) error {
+	exists, err := tableExistsTx(ctx, tx, "knowledge_community_gotchas")
+	if err != nil || !exists {
+		return err
+	}
+
+	type legacyGotchaRow struct {
+		query     string
+		score     int
+		payload   string
+		updatedAt time.Time
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT query, score, payload, updated_at FROM knowledge_community_gotchas;")
+	if err != nil {
+		return fmt.Errorf("query legacy gotchas: %w", err)
+	}
+	var gotchas []legacyGotchaRow
+	for rows.Next() {
+		var r legacyGotchaRow
+		if err := rows.Scan(&r.query, &r.score, &r.payload, &r.updatedAt); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan legacy gotcha: %w", err)
+		}
+		gotchas = append(gotchas, r)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("iterate legacy gotchas: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	var communityTopicID string
+	if len(gotchas) > 0 {
+		communityTopicID, err = ensureKnowledgeTopicTx(ctx, tx, "community", "Community", "community")
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, r := range gotchas {
+		if strings.TrimSpace(r.query) == "" {
+			return fmt.Errorf("migrate legacy gotcha: empty query")
+		}
+		var meta struct {
+			Title     string `json:"title"`
+			SourceURL string `json:"source_url"`
+		}
+		if err := json.Unmarshal([]byte(r.payload), &meta); err != nil {
+			return fmt.Errorf("migrate legacy gotcha %q: invalid json payload: %w", r.query, err)
+		}
+		title := strings.TrimSpace(meta.Title)
+		if title == "" {
+			title = r.query
+		}
+		sourceURL := strings.TrimSpace(meta.SourceURL)
+		if sourceURL == "" {
+			sourceURL = "https://community.local"
+		}
+		ts := r.updatedAt
+		if ts.IsZero() {
+			ts = time.Now().UTC()
+		}
+		const upsert = `
+INSERT INTO knowledge_items (id, topic_id, kind, title, source_url, payload, score, created_at, updated_at)
+VALUES (?, ?, 'gotcha', ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO NOTHING;`
+		if _, err := tx.ExecContext(ctx, upsert, "gotcha:"+r.query, communityTopicID, title, sourceURL, r.payload, r.score, ts, ts); err != nil {
+			return fmt.Errorf("migrate legacy gotcha %q: %w", r.query, err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, "DROP TABLE knowledge_community_gotchas;"); err != nil {
+		return fmt.Errorf("drop legacy gotchas table: %w", err)
+	}
+	return nil
+}
+
+func ensureKnowledgeTopicTx(ctx context.Context, tx *sql.Tx, slug, name, category string) (string, error) {
+	const insertTopic = `
+INSERT OR IGNORE INTO knowledge_topics (id, name, slug, category, description, created_at)
+VALUES (?, ?, ?, ?, '', ?);`
+	if _, err := tx.ExecContext(ctx, insertTopic, "topic-"+slug, name, slug, category, time.Now().UTC()); err != nil {
+		return "", fmt.Errorf("ensure knowledge topic %q: %w", slug, err)
+	}
+	var id string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM knowledge_topics WHERE slug = ? LIMIT 1;", slug).Scan(&id); err != nil {
+		return "", fmt.Errorf("lookup knowledge topic %q: %w", slug, err)
+	}
+	return id, nil
+}
+
+func normalizeKnowledgeSlug(raw string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			lastDash = false
+		} else if !lastDash && b.Len() > 0 {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" {
+		return "general"
+	}
+	return slug
+}
+
+// Close closes the underlying sql.DB idempotently.
+func (db *DB) Close() error {
+	if db == nil || db.DB == nil {
+		return nil
+	}
+	return db.DB.Close()
+}
+
+// WithTx runs a function inside a database transaction with write lock synchronization.
+func (db *DB) WithTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	db.writeMu.Lock()
+	defer db.writeMu.Unlock()
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

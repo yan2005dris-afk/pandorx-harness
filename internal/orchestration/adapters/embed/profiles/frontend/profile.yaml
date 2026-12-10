@@ -1,0 +1,19 @@
+schema: pandorx.profile/v1
+name: frontend
+description: Web frontend projects (React, Vue, Svelte). Includes domain-specific review lenses for accessibility, responsive design, and performance.
+detect:
+  signals: [entrypoint.frontend]
+  dependencies: [react, vue, svelte]
+roles:
+  implementer:
+    guidelines: [components]
+  reviewer:
+    lenses:
+      - specs-contract
+      - a11y
+      - responsive
+      - performance
+verify:
+  - name: test
+    command: npm test
+knowledge: [react, vue, svelte]

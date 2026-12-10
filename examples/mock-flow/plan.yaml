@@ -1,0 +1,83 @@
+# mock-flow — pandorx v0.1 MVP
+#
+# Vertical mínimo con el provider mock, para probar el CLI sin credenciales
+# ni saldo de API. Corre los tres roles que el flow spec exige: orchestrator,
+# implementer y reviewer.
+#
+# Uso:
+#   pandorx run --flow=examples/mock-flow/plan.yaml \
+#     --task="probar el run" \
+#     --provider="mock:planner,mock:worker,mock:reviewer"
+#
+# Cada provider del flow se declara con un `name`, y cada step apunta a uno
+# con `provider_ref`. El flag --provider tiene que registrar un alias por cada
+# provider_ref, o el run falla con "provider_ref ... not registered".
+name: mock-flow
+description: |
+  Flow mínimo con el provider in-proceso: orchestrator + implementer +
+  reviewer de una sola lente. Termina en `approved` sin tocar ningún agente.
+
+providers:
+  - name: planner
+    provider: mock
+    model: none
+  - name: worker
+    provider: mock
+    model: none
+  - name: reviewer
+    provider: mock
+    model: none
+
+steps:
+  - name: plan
+    role: orchestrator
+    provider_ref: planner
+    prompt_template: |
+      You are the orchestrator for a coding task. Produce a numbered plan
+      with concrete acceptance criteria the implementer can verify.
+
+      Task: {{task}}
+
+  - name: code
+    role: implementer
+    provider_ref: worker
+    depends_on: [plan]
+    prompt_template: |
+      You are the implementer. Read the plan that the reference points at, and
+      produce the code diff or file content. End your output with a short
+      self-review noting any trade-offs.
+
+      Plan of the previous step:
+      {{previous_output}}
+
+  - name: review
+    role: reviewer
+    provider_ref: reviewer
+    depends_on: [code]
+    prompt_template: |
+      You are running the "{{lens}}" lens. Read the implementer output that the
+      reference points at, and emit your findings as a JSON array of objects with shape:
+
+      [
+        {
+          "id": "f_<16 hex chars>",
+          "location": "<path>:<line>",
+          "severity": "info|minor|major|critical",
+          "claim": "<one sentence>",
+          "proof_refs": ["<path>:<line>", ...],
+          "evidence": "<concrete evidence>",
+          "evidence_class": "direct|indirect|heuristic",
+          "causal_disposition": "introduced|behavior_activated|worsened|pre_existing"
+        }
+      ]
+
+      If you find no issues, return [].
+
+      Implementer output:
+      {{previous_output}}
+    lenses:
+      - specs-contract
+      - reuse-cohesion
+      - complexity-clarity
+      - security-resilience
+      - adversarial-invariants

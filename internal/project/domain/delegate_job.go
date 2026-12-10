@@ -1,0 +1,121 @@
+package domain
+
+import sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+
+import (
+	"time"
+)
+
+// DelegateJobState is the lifecycle state of a queued delegation job.
+// It is intentionally distinct from the lineage state machine
+// (internal/shared/domain): that machine describes correction stages,
+// not the life of an enqueued job. Terminal execution states
+// (approved/escalated) live on the lineage, not here.
+type DelegateJobState string
+
+const (
+	DelegateJobQueued                 DelegateJobState = "queued"
+	DelegateJobRunning                DelegateJobState = "running"
+	DelegateJobNeedsInput             DelegateJobState = "needs_input"
+	DelegateJobAwaitingReviewApproval DelegateJobState = "awaiting_review_approval"
+	DelegateJobDone                   DelegateJobState = "done"
+	DelegateJobFailed                 DelegateJobState = "failed"
+	DelegateJobExpired                DelegateJobState = "expired"
+	DelegateJobSkipped                DelegateJobState = "skipped"
+)
+
+// DelegateJob is the pure type representing a queued delegation job.
+// It lives in the delegation_jobs table and survives client death.
+type DelegateJob struct {
+	// ResultCode identifies a classified provider failure.
+	ResultCode string `db:"result_code" json:"result_code,omitempty"`
+
+	// GroupID associates this job with a resumable group wait.
+	GroupID string `db:"group_id" json:"group_id,omitempty"`
+
+	// AuthorizePRReview is set only when creating a group and explicitly
+	// authorizing automatic reviews of published pull requests.
+	AuthorizePRReview *bool `db:"-" json:"-"`
+
+	// ID is the unique identifier of the job.
+	ID string `db:"id" jsonschema:"the unique identifier of the job"`
+
+	// Seq is the sequence number of the ticket this job comes from.
+	Seq int `db:"seq" jsonschema:"the sequence number of the ticket this job comes from"`
+
+	// Role is the role that should run this work.
+	Role string `db:"role" jsonschema:"the role that should run this work"`
+
+	// Provider is the provider (runtime) that should run this work.
+	Provider string `db:"provider" jsonschema:"the provider (runtime) that should run this work"`
+
+	// Model is the model that should run this work.
+	Model string `db:"model" jsonschema:"the model that should run this work"`
+
+	// Task is the natural-language description of the work to do.
+	Task string `db:"task" jsonschema:"the natural-language description of the work to do"`
+
+	Phase string `db:"phase" json:"phase,omitempty"`
+
+	// TicketID is the identifier of the ticket of the work log this work comes from.
+	TicketID string `db:"ticket_id" jsonschema:"the identifier of the ticket of the work log this work comes from"`
+
+	// BaseBranch is the origin branch used to create the ticket worktree.
+	BaseBranch string `db:"base_branch" json:"base_branch,omitempty"`
+
+	// Resume allows a worker to reuse the existing ticket branch and worktree.
+	Resume bool `db:"resume" json:"resume,omitempty"`
+
+	// Skills is the optional list of specific skill IDs to inject into the delegated agent.
+	Skills []string `db:"skills" jsonschema:"the optional list of skill IDs to inject into the delegated agent"`
+
+	// RequireReviewApproval distinguishes explicit auto-review from the default pause.
+	RequireReviewApproval *bool `db:"require_review_approval" json:"require_review_approval,omitempty"`
+
+	// IdempotencyKey is the optional client-supplied key ensuring duplicate submissions find the existing job.
+	IdempotencyKey string `db:"idempotency_key" jsonschema:"the client-supplied idempotency key"`
+
+	// State is the current state of the job: queued, running, needs_input, awaiting_review_approval, done, failed, expired, skipped.
+	State string `db:"state" jsonschema:"the current state of the job: queued, running, needs_input, awaiting_review_approval, done, failed, expired, skipped"`
+
+	// Question is the structured question recorded when the job transitions to needs_input.
+	HasInputCheckpoint bool                     `json:"-"`
+	Question           string                   `db:"question" jsonschema:"the pending question requiring user decision"`
+	Options            []sdomain.QuestionOption `json:"options,omitempty"`
+	MultiSelect        bool                     `json:"multi_select,omitempty"`
+
+	// UserAnswer is the human response supplied to resume a job paused in needs_input.
+	UserAnswer string `db:"user_answer" jsonschema:"the user response provided to answer the question"`
+
+	// LineageID is the identifier of the lineage this job was executed in (when executed).
+	LineageID string `db:"lineage_id" jsonschema:"the identifier of the lineage this job was executed in"`
+
+	// StepID is the identifier of the step that did the work (when executed).
+	StepID string `db:"step_id" jsonschema:"the identifier of the step that did the work"`
+
+	// Output is what the worker produced, after corrections (when executed).
+	Output string `db:"output" jsonschema:"what the worker produced after corrections"`
+
+	// Error is the error that caused the job to fail (when executed).
+	Error string `db:"error" jsonschema:"the error that caused the job to fail"`
+
+	// CreatedAt is when the job was enqueued.
+	CreatedAt time.Time `db:"created_at" jsonschema:"when the job was enqueued"`
+
+	// ClaimedBy is the identifier of the worker that claimed this job (when running).
+	ClaimedBy string `db:"claimed_by" jsonschema:"the identifier of the worker that claimed this job"`
+
+	// LeaseExpiresAt is when the lease on this job expires (when running).
+	LeaseExpiresAt time.Time `db:"lease_expires_at" jsonschema:"when the lease on this job expires"`
+
+	// FinishedAt is when the job finished (terminal state).
+	FinishedAt time.Time `db:"finished_at" jsonschema:"when the job finished in a terminal state"`
+}
+
+// SchemaDelegateJob is the JSON schema ID for DelegateJob.
+const SchemaDelegateJob = "DelegateJob"
+
+// ReviewApprovalRequired applies the MCP default to jobs written before this option existed.
+func (j DelegateJob) ReviewApprovalRequired() bool {
+	return j.RequireReviewApproval == nil || *j.RequireReviewApproval
+}

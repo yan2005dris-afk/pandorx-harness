@@ -1,0 +1,738 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
+	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
+	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
+	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+)
+
+// newWorkerCmd returns the `pandorx worker` command.
+func newWorkerCmd() *cobra.Command {
+	var once bool
+	var concurrencyFlag string
+	var maxQueued int
+	var leaseDuration time.Duration
+	var queueTTL time.Duration
+	c := &cobra.Command{
+		Use:   "worker",
+		Short: "Run the delegation job worker",
+		Long: "Run the delegation job worker. It claims queued jobs from the " +
+			"job store, runs the delegated flow for each, and updates the " +
+			"job state. Use --once to drain the queue and exit, or run without " +
+			"it for continuous operation.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireParentOrchestrator("worker"); err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+
+			// The worker resolves its workspace the same way the MCP server
+			// does: the declared variable first, the working directory last.
+			// A worker spawned by the server inherits the variable, so the
+			// job runs in the workspace of the delegation and not wherever
+			// the process happens to be standing.
+			workspace, err := workerWorkspace()
+			if err != nil {
+				return err
+			}
+
+			machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+			if err != nil {
+				return fmt.Errorf("the machine configuration: %w", err)
+			}
+			service := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS(workspace))
+			providers := orchcli.BuildAvailableProviders(service)
+
+			cfg, workspaceSink, closeSink, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
+				DBPath:       workerDBPath(workspace),
+				WorkspaceDir: workspace,
+				Providers:    providers,
+				WarnPrefix:   "pandorx worker",
+				MaxQueued:    maxQueued,
+			})
+			if err != nil {
+				return err
+			}
+			defer closeSink()
+
+			// Wire progress events to stderr (S8).
+			if cfg.Events == nil {
+				cfg.Events = orchcli.NewEventWriter(cmd.ErrOrStderr())
+			}
+
+			db := workspaceSink.DB()
+			if db == nil {
+				return errors.New("the workspace database is not open")
+			}
+			rawDB := db.DB
+			jobsRepo := sqlite.NewDelegateJobRepositorySQLite(rawDB)
+			jobSvc := delegate_jobs.NewService(jobsRepo).WithQueueTTL(queueTTL)
+			if cfg.Jobs == nil {
+				cfg.Jobs = jobsRepo
+			}
+
+			concurrency, err := resolveWorkerConcurrency(concurrencyFlag)
+			if err != nil {
+				return err
+			}
+			gate := newWorkerAdmissionGate(cmd)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "worker: up to %d jobs in parallel; a new job needs %d MiB free\n", concurrency, gate.reserve>>20)
+			if n, err := sweepStaleJobTempDirs(jobTempRoot(), staleJobTempAge, time.Now()); err != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "worker: sweep job temp dirs: %v\n", err)
+			} else if n > 0 {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "worker: removed %d stale job temp dir(s)\n", n)
+			}
+			// Orphan worktrees (their repository is gone) are leftovers of
+			// crashed jobs; clearing them is best effort and never blocks.
+			if err := collectOrphanWorktrees(io.Discard, false); err != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "worker: worktree gc: %v\n", err)
+			}
+			if leaseDuration <= 0 {
+				leaseDuration = 30 * time.Minute
+			}
+			// --once drains; continuous polls.
+			if once {
+				err := runOnce(ctx, cmd, cfg, jobSvc, gate, concurrency, leaseDuration)
+				if err != nil {
+					return err
+				}
+				return nil
+			}
+			return runContinuously(ctx, cmd, cfg, jobSvc, gate, concurrency, leaseDuration)
+		},
+	}
+	c.Flags().BoolVar(&once, "once", false, "drain the queue and exit")
+	c.Flags().StringVar(&concurrencyFlag, "concurrency", "auto", "jobs in parallel: \"auto\" (up to 5, or PANDORX_WORKER_CONCURRENCY) or a fixed number; a new job also waits for PANDORX_WORKER_MIN_FREE_MB (default 2048) of free RAM")
+	c.Flags().IntVar(&maxQueued, "max-queued", 0, "maximum queued jobs allowed (0 = unlimited)")
+	c.Flags().DurationVar(&leaseDuration, "lease", 30*time.Minute, "lease TTL for claimed jobs")
+	c.Flags().DurationVar(&queueTTL, "queue-ttl", delegate_jobs.DefaultQueuedTTL, "expiration TTL for stale queued jobs (0 = unlimited)")
+	return c
+}
+
+func workerID(idx int) string {
+	return fmt.Sprintf("worker-%d-%d", os.Getpid(), idx)
+}
+
+// workerWorkspace resolves the workspace the worker runs in.
+//
+// The declared variable wins over the working directory: a worker spawned by
+// the MCP server inherits the variable that names the workspace of the
+// delegation, and the working directory of a detached process is not a
+// promise about where the work belongs.
+func workerWorkspace() (string, error) {
+	if declared := strings.TrimSpace(os.Getenv(orchdelegation.WorkspaceEnvVar)); declared != "" {
+		abs, err := filepath.Abs(declared)
+		if err != nil {
+			return "", fmt.Errorf("the workspace %q: %w", declared, err)
+		}
+		info, err := os.Stat(abs)
+		if err != nil {
+			return "", fmt.Errorf("the workspace %q: %w", declared, err)
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("the workspace %q is not a directory", declared)
+		}
+		return abs, nil
+	}
+	workspace, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("the workspace: %w", err)
+	}
+	return workspace, nil
+}
+
+func runOnce(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
+	var mu sync.Mutex
+	var failed bool
+	var activeWorkers int
+	var wg sync.WaitGroup
+
+	// Claim loop with concurrency goroutines: each claims, executes, completes.
+	// In --once mode, if a worker finds no queued job while peer workers are
+	// actively executing tasks, it waits and retries until all workers are idle
+	// and the queue is completely drained. It also allows a short initial startup
+	// grace window (150ms) so sibling goroutines don't immediately exit before
+	// goroutine 0 finishes claiming the first job or during a fast sequential
+	// enqueue burst from an MCP client.
+	startedAt := time.Now()
+	const startupGrace = 150 * time.Millisecond
+	for i := 0; i < concurrency; i++ {
+		i := i
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			wid := workerID(idx)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				default:
+				}
+
+				// Wait for free RAM before claiming, so a lease never ticks on
+				// a job that cannot start yet.
+				if gate.acquire(ctx) != nil {
+					return
+				}
+
+				// Mark intent to claim under activeWorkers so sibling goroutines
+				// that observe an empty queue while this goroutine is inside
+				// SQLite Claim() do not mistake it for an idle worker pool and exit.
+				mu.Lock()
+				activeWorkers++
+				mu.Unlock()
+
+				job, err := jobSvc.Claim(ctx, wid, leaseDuration)
+				if err != nil {
+					gate.release()
+					mu.Lock()
+					activeWorkers--
+					active := activeWorkers
+					mu.Unlock()
+					if errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+						if active > 0 || time.Since(startedAt) < startupGrace {
+							select {
+							case <-ctx.Done():
+								return
+							case <-time.After(50 * time.Millisecond):
+								continue
+							}
+						}
+						break
+					}
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "claim job: %v\n", err)
+					break
+				}
+				if job == nil {
+					gate.release()
+					mu.Lock()
+					activeWorkers--
+					active := activeWorkers
+					mu.Unlock()
+					if active > 0 || time.Since(startedAt) < startupGrace {
+						select {
+						case <-ctx.Done():
+							return
+						case <-time.After(50 * time.Millisecond):
+							continue
+						}
+					}
+					break
+				}
+
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=running\n", job.ID, job.Role)
+				execErr := executeJob(ctx, cmd, cfg, jobSvc, job, leaseDuration)
+				gate.release()
+
+				mu.Lock()
+				activeWorkers--
+				if execErr != nil {
+					failed = true
+				}
+				mu.Unlock()
+
+				if execErr != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=failed\n", job.ID, job.Role)
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	if failed {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker: some jobs failed")
+		return fmt.Errorf("worker: %s", "some jobs failed")
+	}
+	return nil
+}
+
+func runContinuously(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker started: claiming and running delegations (Ctrl-C to stop)")
+	defer func() { _, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker stopped") }()
+	var wg sync.WaitGroup
+	// Fan-out N workers each polling.
+	for i := 0; i < concurrency; i++ {
+		i := i
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			wid := workerID(idx)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				default:
+				}
+				if gate.acquire(ctx) != nil {
+					return
+				}
+				job, err := jobSvc.Claim(ctx, wid, leaseDuration)
+				if err != nil {
+					gate.release()
+					if errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+						select {
+						case <-ctx.Done():
+							return
+						case <-time.After(500 * time.Millisecond):
+						}
+						continue
+					}
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "claim job: %v\n", err)
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(500 * time.Millisecond):
+					}
+					continue
+				}
+				if job == nil {
+					gate.release()
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(500 * time.Millisecond):
+					}
+					continue
+				}
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=running\n", job.ID, job.Role)
+				execErr := executeJob(ctx, cmd, cfg, jobSvc, job, leaseDuration)
+				gate.release()
+				if execErr != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=failed\n", job.ID, job.Role)
+				}
+			}
+		}(i)
+	}
+	<-ctx.Done()
+	wg.Wait()
+	return ctx.Err()
+}
+
+// executeJob runs one claimed job through the shared composition. It checks
+// authorization first (S6): a job whose policy was revoked fails without running.
+//
+// A job runs inside an isolated git worktree when the workspace is a git
+// repository, so concurrent workers never collide in the parent working tree.
+// When the workspace is not a repository the job runs in the shared workspace.
+func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, job *project.DelegateJob, leaseDuration time.Duration) (err error) {
+	// The agent and its test runs get a temp dir on disk, removed at the end.
+	if jobCtx, cleanupTemp, tmpErr := prepareJobTempDir(ctx, job.ID); tmpErr != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s %v; using the inherited temp dir\n", job.ID, tmpErr)
+	} else {
+		ctx = jobCtx
+		defer cleanupTemp()
+	}
+
+	// Heartbeat while running.
+	stopHeartbeat := startHeartbeat(ctx, jobSvc, job.ID, leaseDuration)
+	defer stopHeartbeat()
+
+	logJob(job.ID, fmt.Sprintf("job=%s state=running role=%s task=%q claimed_by=%s", job.ID, job.Role, job.Task, job.ClaimedBy))
+
+	logDir := cfg.JobLogDir
+	if logDir == "" {
+		logDir = delegate_jobs.JobLogDir()
+	}
+	jobEvents := &jobLogEventSink{jobID: job.ID, logDir: logDir, upstream: cfg.Events}
+
+	// Publish failure only after the terminal result is available to waiters.
+	var lineageID string
+	var resultCode string
+	defer func() {
+		if err == nil {
+			return
+		}
+		finishedAt := time.Now().UTC()
+		persistCtx, cancel := cleanupContext()
+		defer cancel()
+		var persistErr error
+		if resultCode != "" {
+			persistErr = jobSvc.FailProvider(persistCtx, job.ID, lineageID, resultCode, err.Error(), finishedAt)
+		} else {
+			persistErr = jobSvc.Fail(persistCtx, job.ID, err.Error(), finishedAt)
+		}
+		if persistErr != nil {
+			err = errors.Join(err, fmt.Errorf("persist job failure: %w", persistErr))
+			return
+		}
+		logJob(job.ID, fmt.Sprintf("job=%s state=failed error=%q", job.ID, err.Error()))
+		event := run_flow.JobCompletionEvent(job.ID, lineageID, string(project.DelegateJobFailed), err.Error())
+		event.ResultCode = resultCode
+		jobEvents.Emit(event)
+	}()
+
+	// Re-check authorization at execution time (S6).
+	if cfg.Authorization != nil {
+		allowed, err := cfg.Authorization.DelegationAllowed(ctx)
+		if err != nil {
+			return fmt.Errorf("the delegation is not authorized: read the authorization: %w", err)
+		}
+		if !allowed {
+			return fmt.Errorf("the delegation is not authorized")
+		}
+	} else {
+		return fmt.Errorf("the delegation is not authorized")
+	}
+
+	// Zero-token pre-flight check (S2): if the referenced ticket is already
+	// completed/done/merged/closed on the board, skip the job without invoking
+	// any LLM provider.
+	if ticketCompleted(ctx, cfg.Board, job.TicketID) {
+		logJob(job.ID, "job="+job.ID+" state=skipped reason=ticket_completed")
+		if err := jobSvc.Skip(ctx, job.ID, "ticket already completed", time.Now().UTC()); err != nil {
+			return fmt.Errorf("skip job: %w", err)
+		}
+		emitJobCompletion(jobEvents, job, string(project.DelegateJobSkipped), "", "ticket already completed")
+		return nil
+	}
+
+	// Run the sync path with the same composition (S5) inside the isolated
+	// worktree of the job (S1, S2). The role is re-resolved inside Delegate
+	// against the current catalog; skills/ticket are carried by reference.
+	logJob(job.ID, "job="+job.ID+" phase=delegating")
+	runCfg := cfg
+	runCfg.ReviewJobID = job.ID
+	keepForReview := false
+	worktrees := run_flow.NewWorktreeManager(cfg.WorkspaceDir)
+	if cfg.WorktreeStrategy != nil {
+		worktrees.SetStrategy(cfg.WorktreeStrategy)
+	}
+	var wt *run_flow.JobWorktree
+	var wtErr error
+	var resumeInput string
+	if job.HasInputCheckpoint && job.UserAnswer != "" {
+		saved, loadErr := cfg.Sink.Load(ctx, job.LineageID)
+		if loadErr != nil {
+			return fmt.Errorf("cannot load paused lineage %s: %w", job.LineageID, loadErr)
+		}
+		if saved == nil {
+			return fmt.Errorf("missing input lineage %s", job.LineageID)
+		}
+		if string(saved.State) != "needs_input" {
+			return fmt.Errorf("lineage %s is outside the input checkpoint", saved.ID)
+		}
+		if saved.ReviewJobID != job.ID {
+			return fmt.Errorf("checkpoint belongs to another job")
+		}
+		resumeInput = saved.ID
+		if saved.ReviewWorktree == "" {
+			wtErr = run_flow.ErrNotGitRepository
+		} else {
+			wt, wtErr = worktrees.ReopenInput(ctx, job.ID, saved.ReviewWorktree, saved.InputBranch, saved.InputBaseSHA)
+		}
+	}
+	if resumeInput == "" {
+		options := run_flow.WorktreeOptions{
+			JobID:    job.ID,
+			Task:     job.Task,
+			TicketID: job.TicketID,
+		}
+		if isTicketWorktreeJob(job) {
+			options.BaseBranch = job.BaseBranch
+			options.BranchName = run_flow.TicketBranchName(job.TicketID, job.Task)
+			options.Resume = job.Resume
+			options.Directory, wtErr = storage.TicketWorktreePath(cfg.WorkspaceDir, job.TicketID)
+		}
+		if wtErr == nil {
+			wt, wtErr = worktrees.CreateWithOptions(ctx, options)
+		}
+	}
+	switch {
+	case wtErr == nil:
+		runCfg.InputBranch, runCfg.InputBaseSHA = wt.Branch, wt.BaseSHA()
+		runCfg.WorkspaceDir = wt.Dir
+		runCfg.ReviewWorktree = wt.Dir
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree=%s branch=%s\n", job.ID, wt.Dir, wt.Branch)
+		logJob(job.ID, fmt.Sprintf("job=%s worktree=%s branch=%s", job.ID, wt.Dir, wt.Branch))
+		// Ticket worktrees are durable artifacts, so retain their directory
+		// and branch after the job. The strategy handles lifecycle for
+		// transient worktrees, including pruning their git metadata.
+		defer func() {
+			if keepForReview || isTicketWorktreeJob(job) {
+				return
+			}
+			cleanupCtx, cancel := cleanupContext()
+			defer cancel()
+			if perr := wt.HandlePostJob(cleanupCtx, err); perr != nil {
+				if err != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_state=preservation_failed error=%q\n", job.ID, perr.Error())
+					logJob(job.ID, fmt.Sprintf("job=%s worktree_state=preservation_failed error=%q", job.ID, perr.Error()))
+				} else {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_cleanup=failed error=%q\n", job.ID, perr.Error())
+					logJob(job.ID, fmt.Sprintf("job=%s worktree_cleanup=failed error=%q", job.ID, perr.Error()))
+				}
+				return
+			}
+			if err != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_state=preserved branch=%s worktree=%s\n", job.ID, wt.Branch, wt.Dir)
+				logJob(job.ID, fmt.Sprintf("job=%s worktree_state=preserved branch=%s worktree=%s", job.ID, wt.Branch, wt.Dir))
+			} else {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_state=cleaned\n", job.ID)
+				logJob(job.ID, "job="+job.ID+" worktree_state=cleaned")
+			}
+		}()
+	case errors.Is(wtErr, run_flow.ErrNotGitRepository):
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree=skipped reason=%q\n", job.ID, wtErr.Error())
+		logJob(job.ID, fmt.Sprintf("job=%s worktree=skipped reason=%q", job.ID, wtErr.Error()))
+	default:
+		return fmt.Errorf("prepare the isolated worktree of the job: %w", wtErr)
+	}
+
+	jobLogWriter := &jobLogAppender{dir: logDir, jobID: job.ID}
+	dm := demuxer.New(jobLogWriter)
+	runCfg.LiveWriter = dm
+	runCfg.Events = jobEvents
+
+	taskText := job.Task
+	if strings.TrimSpace(job.UserAnswer) != "" {
+		taskText = fmt.Sprintf("%s\n\n[Previous Question]: %s\n[User Answer to Previous Question]: %s", taskText, job.Question, strings.TrimSpace(job.UserAnswer))
+	}
+
+	model := job.Model
+	if job.Provider != "" && model != "" {
+		model = job.Provider + "/" + model
+	}
+	out, err := orchdelegation.DelegationService(runCfg).Execute(ctx, orchdelegate.Request{
+		ResumeInputLineage:    resumeInput,
+		Role:                  job.Role,
+		Task:                  taskText,
+		Phase:                 job.Phase,
+		Ticket:                job.TicketID,
+		BaseBranch:            job.BaseBranch,
+		Resume:                job.Resume,
+		Skills:                job.Skills,
+		Model:                 model,
+		Background:            false,
+		RequireReviewApproval: job.RequireReviewApproval,
+	})
+	lineageID = out.LineageID
+	resultCode = out.ResultCode
+	if err != nil {
+		return err
+	}
+	if out.ResultCode != "" {
+		resultCode = out.ResultCode
+		return errors.New(out.Output)
+	}
+
+	// S1: the checkpoint commit. The implementer's work is committed on the
+	// branch of the job before the job is closed, so the work survives the
+	// review pass even when the review never ran. The commit is best effort:
+	// a job whose work cannot be checkpointed still completed its work.
+	if wt != nil && !out.NeedsInput {
+		checkpointCtx, cancel := cleanupContext()
+		if cerr := wt.Checkpoint(checkpointCtx, "pandorx: checkpoint before review "+out.LineageID); cerr != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_checkpoint=failed error=%q\n", job.ID, cerr.Error())
+			logJob(job.ID, fmt.Sprintf("job=%s worktree_checkpoint=failed error=%q", job.ID, cerr.Error()))
+		} else {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_checkpoint=committed\n", job.ID)
+			logJob(job.ID, "job="+job.ID+" worktree_checkpoint=committed")
+		}
+		cancel()
+	}
+
+	// Check if the delegation ended in awaiting_review_approval or needs_input pause state
+	if out.AwaitingReviewApproval || out.State == string(project.DelegateJobAwaitingReviewApproval) {
+		keepForReview = true
+		output := out.Output
+		if out.ReviewPauseReason != "" {
+			output = out.ReviewPauseReason + "\n\n" + output
+		}
+		if err := jobSvc.PauseAwaitingReview(ctx, job.ID, out.LineageID, out.StepID, output); err != nil {
+			return fmt.Errorf("pause awaiting review: %w", err)
+		}
+		message := fmt.Sprintf("job=%s state=awaiting_review_approval lineage=%s", job.ID, out.LineageID)
+		if out.ReviewPauseReason != "" {
+			message += fmt.Sprintf(" reason=%q", out.ReviewPauseReason)
+		}
+		logJob(job.ID, message)
+		emitJobCompletion(jobEvents, job, string(project.DelegateJobAwaitingReviewApproval), out.LineageID, "")
+		return nil
+	}
+
+	if out.NeedsInput || out.State == string(project.DelegateJobNeedsInput) {
+		keepForReview = true
+		q := out.Output
+		if q == "" {
+			q = out.Question
+		}
+		if err := jobSvc.PauseNeedsInput(ctx, job.ID, q, out.LineageID, out.StepID); err != nil {
+			return fmt.Errorf("pause needs input: %w", err)
+		}
+		logJob(job.ID, fmt.Sprintf("job=%s state=needs_input question=%q lineage=%s", job.ID, q, out.LineageID))
+		emitJobCompletion(jobEvents, job, string(project.DelegateJobNeedsInput), out.LineageID, "")
+		return nil
+	}
+
+	// S9: escalated terminal state still seals the lineage; the job is done.
+	// Fail only on errors, not on escalated/approved.
+	if err := jobSvc.Complete(ctx, job.ID, out.LineageID, out.StepID, out.Output, time.Now().UTC()); err != nil {
+		return fmt.Errorf("complete job: %w", err)
+	}
+	logJob(job.ID, fmt.Sprintf("job=%s state=done lineage=%s", job.ID, out.LineageID))
+	emitJobCompletion(jobEvents, job, string(project.DelegateJobDone), out.LineageID, "")
+	return nil
+}
+
+// logJob appends one line to the per-job log read back by task_status as
+// recent_output. It is best-effort and never fails the job.
+func logJob(jobID, line string) {
+	_ = delegate_jobs.AppendJobLog(jobID, line)
+}
+
+type jobLogAppender struct {
+	dir   string
+	jobID string
+}
+
+func (j *jobLogAppender) Write(p []byte) (n int, err error) {
+	text := string(p)
+	lines := strings.Split(text, "\n")
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if l != "" {
+			_ = delegate_jobs.AppendJobLogInDir(j.dir, j.jobID, l)
+		}
+	}
+	return len(p), nil
+}
+
+type jobLogEventSink struct {
+	jobID    string
+	logDir   string
+	upstream run_flow.EventSink
+}
+
+func (s *jobLogEventSink) Emit(e run_flow.Event) {
+	phase := ""
+	if e.Phase != "" {
+		phase = " phase=" + string(e.Phase)
+	}
+	line := fmt.Sprintf("event lineage=%s step=%s state=%s%s", e.LineageID, e.Step, e.State, phase)
+	if e.JobID != "" {
+		line += " job=" + e.JobID
+	}
+	if e.ResultCode != "" {
+		line += " result_code=" + e.ResultCode
+	}
+	_ = delegate_jobs.AppendJobLogInDir(s.logDir, s.jobID, line)
+	if s.upstream != nil {
+		s.upstream.Emit(e)
+	}
+}
+
+// emitJobCompletion emits the terminal event of a background job. It is the
+// event an agent waits for instead of blocking on the delegation: one event
+// per job, carrying the job id, the lineage (when one was sealed), the terminal
+// state and the warning of a failure.
+func emitJobCompletion(sink run_flow.EventSink, job *project.DelegateJob, state, lineageID, warning string) {
+	if sink == nil || job == nil {
+		return
+	}
+	sink.Emit(run_flow.Event{
+		LineageID: lineageID,
+		JobID:     job.ID,
+		Step:      "job",
+		State:     state,
+		Warning:   warning,
+		Phase:     run_flow.EventPhaseEnd,
+	})
+}
+
+// worktreeCleanupTimeout bounds the cleanup of a worktree after a job, so a
+// cancelled job context cannot leave the worktree behind.
+const worktreeCleanupTimeout = 30 * time.Second
+
+// cleanupContext detaches the cleanup from the job context: a cancelled job
+// still removes or persists its worktree.
+func cleanupContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), worktreeCleanupTimeout)
+}
+
+func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, jobID string, leaseTTL time.Duration) func() {
+	done := make(chan struct{})
+	interval := leaseTTL / 3
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	if interval > time.Minute {
+		interval = time.Minute
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ticker.C:
+				_ = jobSvc.Heartbeat(ctx, jobID, time.Now().UTC().Add(leaseTTL))
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+func workerDBPath(workspace string) string {
+	if env := os.Getenv("PANDORX_DB"); env != "" {
+		return env
+	}
+	path, err := storage.ProjectDBPath(workspace)
+	if err != nil {
+		return filepath.Join(workspace, ".pandorx", "pandorx.db")
+	}
+	return path
+}
+
+func ticketCompleted(ctx context.Context, board orchdelegation.WorkBoard, ticketID string) bool {
+	id := strings.TrimSpace(ticketID)
+	if id == "" || board == nil {
+		return false
+	}
+	b, err := board.Board(ctx)
+	if err != nil {
+		return false
+	}
+	for _, ticket := range b.Tickets {
+		if ticket.Entry.ID != id {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(string(ticket.Entry.Status))) {
+		case string(project.WorkStatusDone), "completed", "merged", "closed":
+			return true
+		}
+		return false
+	}
+	return false
+}
+
+var _ = strings.TrimSpace
+
+// isTicketWorktreeJob reports whether the job runs in a persistent ticket
+// worktree. Jobs with a ticket but no base branch (MCP delegations, legacy
+// work-log tickets) still use a transient worktree that must be cleaned up.
+func isTicketWorktreeJob(job *project.DelegateJob) bool {
+	return job.TicketID != "" && job.BaseBranch != ""
+}

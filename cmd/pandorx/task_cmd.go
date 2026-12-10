@@ -1,0 +1,277 @@
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/spf13/cobra"
+	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+)
+
+func taskCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "task",
+		Short: "Manage PDD tasks and subtasks in the project SQLite board",
+	}
+	cmd.AddCommand(
+		taskCreateCommand(),
+		taskListCommand(),
+		taskShowCommand(),
+		taskSubtaskCommand(),
+		taskImportPDDCommand(),
+		taskExportPDDCommand(),
+	)
+	return cmd
+}
+
+func taskCreateCommand() *cobra.Command {
+	var workspace, slug, title, status string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "create",
+		Short: "Create or update a parent PDD task in SQLite",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			if err != nil {
+				return err
+			}
+			db, err := openRecordProject(ws.Dir)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			task, err := pddsqlite.NewBoardStoreSQLite(db).UpsertTask(cmd.Context(), board.Task{
+				Slug:   slug,
+				Title:  title,
+				Status: board.TaskStatus(status),
+			})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeJSON(cmd, task)
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s [%s] %s\n", task.Slug, task.Status, task.Title)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
+	cmd.Flags().StringVar(&slug, "slug", "", "task slug (required)")
+	cmd.Flags().StringVar(&title, "title", "", "task title")
+	cmd.Flags().StringVar(&status, "status", string(board.TaskStatusPlan), "task status: plan, progress, review, done")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit task as JSON")
+	return cmd
+}
+
+func taskListCommand() *cobra.Command {
+	var workspace, status string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List PDD tasks stored in SQLite",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			if err != nil {
+				return err
+			}
+			db, err := openRecordProject(ws.Dir)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			tasks, err := pddsqlite.NewBoardStoreSQLite(db).ListTasks(cmd.Context(), board.TaskStatus(status))
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeJSON(cmd, map[string]any{"count": len(tasks), "tasks": tasks})
+			}
+			for _, t := range tasks {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%-10s %s — %s\n", t.Status, t.Slug, t.Title); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
+	cmd.Flags().StringVar(&status, "status", "", "filter by status: plan, progress, review, done")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit tasks as JSON")
+	return cmd
+}
+
+func taskShowCommand() *cobra.Command {
+	var workspace, dbPath string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "show <slug>",
+		Short: "Show a PDD task and its subtasks",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			if err != nil {
+				return err
+			}
+			var db *sqlite.DB
+			if dbPath == "" {
+				db, err = openRecordProject(ws.Dir)
+			} else {
+				db, err = sqlite.Open(dbPath, sqlite.ScopeWorkspace)
+			}
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			task, err := pddsqlite.NewBoardStoreSQLite(db).GetTaskBySlug(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeJSON(cmd, task)
+			}
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s [%s] %s\n", task.Slug, task.Status, task.Title); err != nil {
+				return err
+			}
+			for _, sub := range task.Subtasks {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  %d. [%s] %s (%s)\n", sub.Seq, sub.Status, sub.Title, sub.Role); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
+	cmd.Flags().StringVar(&dbPath, "db", "", "path to the project SQLite database")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit task as JSON")
+	return cmd
+}
+
+func taskSubtaskCommand() *cobra.Command {
+	var workspace, slug, title, role, status, evidence string
+	var seq int
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "subtask",
+		Short: "Create or update a subtask under a parent task",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			if err != nil {
+				return err
+			}
+			db, err := openRecordProject(ws.Dir)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			repo := pddsqlite.NewBoardStoreSQLite(db)
+			task, err := repo.GetTaskBySlug(cmd.Context(), slug)
+			if err != nil {
+				return err
+			}
+			sub, err := repo.UpsertSubtask(cmd.Context(), board.Subtask{
+				TaskID:   task.ID,
+				Seq:      seq,
+				Title:    title,
+				Role:     role,
+				Status:   board.SubtaskStatus(status),
+				Evidence: evidence,
+			})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeJSON(cmd, sub)
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s [%s] %s\n", sub.ID, sub.Status, sub.Title)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
+	cmd.Flags().StringVar(&slug, "slug", "", "parent task slug (required)")
+	cmd.Flags().IntVar(&seq, "seq", 1, "subtask sequence number")
+	cmd.Flags().StringVar(&title, "title", "", "subtask title (required)")
+	cmd.Flags().StringVar(&role, "role", "implementer", "role responsible for the subtask")
+	cmd.Flags().StringVar(&status, "status", string(board.SubtaskStatusPending), "status: pending, in_progress, done, failed, skipped")
+	cmd.Flags().StringVar(&evidence, "evidence", "", "optional execution evidence")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit subtask as JSON")
+	return cmd
+}
+
+func taskImportPDDCommand() *cobra.Command {
+	var workspace string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "import-pdd",
+		Short: "Import existing pdd/plan|progress|review|archive/*.md files into SQLite",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			if err != nil {
+				return err
+			}
+			db, err := openRecordProject(ws.Dir)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			res, err := board.ImportPDDMarkdown(cmd.Context(), pddsqlite.NewBoardStoreSQLite(db), ws.Dir)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeJSON(cmd, res)
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Imported %d PDD tasks into SQLite\n", res.Imported)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit import summary as JSON")
+	return cmd
+}
+
+func taskExportPDDCommand() *cobra.Command {
+	var workspace, slug string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "export-pdd",
+		Short: "Export SQLite PDD tasks and subtasks to pdd/<column>/<slug>.md",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			if err != nil {
+				return err
+			}
+			db, err := openRecordProject(ws.Dir)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+
+			res, err := board.ExportPDDMarkdown(cmd.Context(), pddsqlite.NewBoardStoreSQLite(db), ws.Dir, slug)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeJSON(cmd, res)
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Exported %d PDD tasks to Markdown\n", res.Exported)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
+	cmd.Flags().StringVar(&slug, "slug", "", "optional task slug to export (defaults to all tasks)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit export summary as JSON")
+	return cmd
+}

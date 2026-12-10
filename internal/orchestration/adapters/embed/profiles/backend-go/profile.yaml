@@ -1,0 +1,19 @@
+schema: pandorx.profile/v1
+name: backend-go
+description: Go backend/CLI projects. Reproduces the pre-profile behavior of pandorx (five native lenses, go test).
+detect:
+  signals: [entrypoint.backend, entrypoint.cli]
+roles:
+  implementer:
+    guidelines: [go-style]
+  reviewer:
+    lenses:
+      - specs-contract
+      - reuse-cohesion
+      - complexity-clarity
+      - security-resilience
+      - adversarial-invariants
+verify:
+  - name: test
+    command: go test ./... -count=1
+knowledge: [go]

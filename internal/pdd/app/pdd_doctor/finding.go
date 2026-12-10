@@ -1,0 +1,69 @@
+// Package pdd_doctor checks the pdd/ directory for stale items using
+// deterministic rules and optionally applies unambiguous fixes.
+package pdd_doctor
+
+// Rule identifies which check produced a finding.
+type Rule int
+
+const (
+	RuleUnknown Rule = iota
+	R1               // branch merged or slug in commits on develop
+	R2               // same slug in both active and archive (duplicate)
+	R3               // item in active with status: done or section 9 filled
+	R4               // Status value does not match the canonical column
+)
+
+func (r Rule) String() string {
+	switch r {
+	case R1:
+		return "R1"
+	case R2:
+		return "R2"
+	case R3:
+		return "R3"
+	case R4:
+		return "R4"
+	default:
+		return "Unknown"
+	}
+}
+
+// Suggestion describes the recommended action for a finding.
+type Suggestion int
+
+const (
+	SuggestionUnknown Suggestion = iota
+	SuggestionMoveToArchive
+	SuggestionRemoveFromActive
+	SuggestionReviewManually
+	SuggestionUpdateStatus
+)
+
+func (s Suggestion) String() string {
+	switch s {
+	case SuggestionMoveToArchive:
+		return "move to pdd/archive/"
+	case SuggestionRemoveFromActive:
+		return "remove from pdd/active/ (archive copy exists)"
+	case SuggestionReviewManually:
+		return "review manually"
+	case SuggestionUpdateStatus:
+		return "update Status to match the PDD column"
+	default:
+		return "unknown"
+	}
+}
+
+// Finding is a single stale-item report produced by the doctor check.
+type Finding struct {
+	Rule       Rule
+	Path       string // relative path from workspace root, e.g. "pdd/active/foo.md"
+	Suggestion Suggestion
+	Detail     string // human-readable explanation
+}
+
+// AutoFixable returns true when the finding can be safely auto-fixed
+// without human judgment (R2 and R3 only).
+func (f Finding) AutoFixable() bool {
+	return f.Rule == R2 || f.Rule == R3 || f.Rule == R4
+}
