@@ -343,9 +343,21 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 		defer cleanupTemp()
 	}
 
-	// Heartbeat while running.
-	stopHeartbeat := startHeartbeat(ctx, jobSvc, job.ID, leaseDuration)
+	// Heartbeat while running. The heartbeat owns the lease: when it is lost
+	// (another worker claimed the job or the lease expired), it cancels the
+	// execution so no result is published by a worker that no longer owns it.
+	lease := delegate_jobs.Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration}
+	execCtx, cancelExec := context.WithCancelCause(ctx)
+	defer cancelExec(nil)
+	heartbeatErrs, stopHeartbeat := startHeartbeat(execCtx, jobSvc, lease, leaseDuration)
 	defer stopHeartbeat()
+	go func() {
+		if hbErr, ok := <-heartbeatErrs; ok && hbErr != nil {
+			logJob(job.ID, fmt.Sprintf("job=%s lease=lost error=%q", job.ID, hbErr.Error()))
+			cancelExec(hbErr)
+		}
+	}()
+	ctx = execCtx
 
 	logJob(job.ID, fmt.Sprintf("job=%s state=running role=%s task=%q claimed_by=%s", job.ID, job.Role, job.Task, job.ClaimedBy))
 
@@ -365,11 +377,17 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 		finishedAt := time.Now().UTC()
 		persistCtx, cancel := cleanupContext()
 		defer cancel()
-		var persistErr error
+		persistErr := error(nil)
 		if resultCode != "" {
-			persistErr = jobSvc.FailProvider(persistCtx, job.ID, lineageID, resultCode, err.Error(), finishedAt)
+			persistErr = jobSvc.FailProvider(persistCtx, lease, lineageID, resultCode, err.Error(), finishedAt)
 		} else {
-			persistErr = jobSvc.Fail(persistCtx, job.ID, err.Error(), finishedAt)
+			persistErr = jobSvc.Fail(persistCtx, lease, err.Error(), finishedAt)
+		}
+		if errors.Is(persistErr, delegate_jobs.ErrLeaseLost) {
+			// Another worker owns the job now: keep the local error but do not
+			// publish a failure event for an execution that no longer owns it.
+			logJob(job.ID, fmt.Sprintf("job=%s lease=lost error=%q", job.ID, err.Error()))
+			return
 		}
 		if persistErr != nil {
 			err = errors.Join(err, fmt.Errorf("persist job failure: %w", persistErr))
@@ -399,7 +417,7 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	// any LLM provider.
 	if ticketCompleted(ctx, cfg.Board, job.TicketID) {
 		logJob(job.ID, "job="+job.ID+" state=skipped reason=ticket_completed")
-		if err := jobSvc.Skip(ctx, job.ID, "ticket already completed", time.Now().UTC()); err != nil {
+		if err := jobSvc.Skip(ctx, lease, "ticket already completed", time.Now().UTC()); err != nil {
 			return fmt.Errorf("skip job: %w", err)
 		}
 		emitJobCompletion(jobEvents, job, string(project.DelegateJobSkipped), "", "ticket already completed")
@@ -540,6 +558,11 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	// review pass even when the review never ran. The commit is best effort:
 	// a job whose work cannot be checkpointed still completed its work.
 	if wt != nil && !out.NeedsInput {
+		// A lost lease or a cancelled job must not publish more work: the
+		// checkpoint commit is the last external effect before completion.
+		if cause := context.Cause(ctx); cause != nil {
+			return fmt.Errorf("the job stopped before publishing its work: %w", cause)
+		}
 		checkpointCtx, cancel := cleanupContext()
 		if cerr := wt.Checkpoint(checkpointCtx, "pandorx: checkpoint before review "+out.LineageID); cerr != nil {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_checkpoint=failed error=%q\n", job.ID, cerr.Error())
@@ -558,7 +581,7 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 		if out.ReviewPauseReason != "" {
 			output = out.ReviewPauseReason + "\n\n" + output
 		}
-		if err := jobSvc.PauseAwaitingReview(ctx, job.ID, out.LineageID, out.StepID, output); err != nil {
+		if err := jobSvc.PauseAwaitingReview(ctx, lease, out.LineageID, out.StepID, output); err != nil {
 			return fmt.Errorf("pause awaiting review: %w", err)
 		}
 		message := fmt.Sprintf("job=%s state=awaiting_review_approval lineage=%s", job.ID, out.LineageID)
@@ -576,7 +599,7 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 		if q == "" {
 			q = out.Question
 		}
-		if err := jobSvc.PauseNeedsInput(ctx, job.ID, q, out.LineageID, out.StepID); err != nil {
+		if err := jobSvc.PauseNeedsInput(ctx, lease, q, out.LineageID, out.StepID); err != nil {
 			return fmt.Errorf("pause needs input: %w", err)
 		}
 		logJob(job.ID, fmt.Sprintf("job=%s state=needs_input question=%q lineage=%s", job.ID, q, out.LineageID))
@@ -586,7 +609,7 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 
 	// S9: escalated terminal state still seals the lineage; the job is done.
 	// Fail only on errors, not on escalated/approved.
-	if err := jobSvc.Complete(ctx, job.ID, out.LineageID, out.StepID, out.Output, time.Now().UTC()); err != nil {
+	if err := jobSvc.Complete(ctx, lease, out.LineageID, out.StepID, out.Output, time.Now().UTC()); err != nil {
 		return fmt.Errorf("complete job: %w", err)
 	}
 	logJob(job.ID, fmt.Sprintf("job=%s state=done lineage=%s", job.ID, out.LineageID))
@@ -669,8 +692,14 @@ func cleanupContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), worktreeCleanupTimeout)
 }
 
-func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, jobID string, leaseTTL time.Duration) func() {
+// startHeartbeat renews the lease while the job runs. It reports a lost lease
+// on the returned channel (closed when the goroutine exits) and returns a stop
+// function that waits for the goroutine to finish.
+func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, lease delegate_jobs.Lease, leaseTTL time.Duration) (<-chan error, func()) {
+	errs := make(chan error, 1)
 	done := make(chan struct{})
+	var stopOnce sync.Once
+	var wg sync.WaitGroup
 	interval := leaseTTL / 3
 	if interval <= 0 {
 		interval = time.Minute
@@ -678,7 +707,10 @@ func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, jobID st
 	if interval > time.Minute {
 		interval = time.Minute
 	}
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
+		defer close(errs)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -688,11 +720,63 @@ func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, jobID st
 			case <-done:
 				return
 			case <-ticker.C:
-				_ = jobSvc.Heartbeat(ctx, jobID, time.Now().UTC().Add(leaseTTL))
+				err := renewLease(ctx, jobSvc, lease, leaseTTL)
+				if err == nil {
+					continue
+				}
+				if ctx.Err() != nil {
+					return
+				}
+				if errors.Is(err, delegate_jobs.ErrLeaseLost) {
+					errs <- err
+					return
+				}
+				// Transient error with the retry budget exhausted: try again
+				// on the next tick while the lease is still valid.
 			}
 		}
 	}()
-	return func() { close(done) }
+	stop := func() {
+		stopOnce.Do(func() { close(done) })
+		wg.Wait()
+	}
+	return errs, stop
+}
+
+// heartbeatAttempts bounds the retries of one heartbeat renewal when SQLite is
+// busy. A lost lease is never retried.
+const heartbeatAttempts = 3
+
+// renewLease renews the lease, retrying only SQLite contention. It returns
+// ErrLeaseLost as soon as the worker no longer owns the job.
+func renewLease(ctx context.Context, jobSvc *delegate_jobs.Service, lease delegate_jobs.Lease, leaseTTL time.Duration) error {
+	var err error
+	backoff := 50 * time.Millisecond
+	for attempt := 0; attempt < heartbeatAttempts; attempt++ {
+		err = jobSvc.Heartbeat(ctx, lease, time.Now().UTC().Add(leaseTTL))
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, delegate_jobs.ErrLeaseLost) || ctx.Err() != nil {
+			return err
+		}
+		if !sqliteContention(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(backoff):
+		}
+		backoff *= 2
+	}
+	return err
+}
+
+// sqliteContention reports the busy/locked errors a retry can resolve.
+func sqliteContention(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "locked") || strings.Contains(msg, "busy")
 }
 
 func workerDBPath(workspace string) string {

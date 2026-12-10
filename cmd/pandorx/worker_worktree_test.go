@@ -867,7 +867,7 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 
 type failingPauseRepository struct{ delegate_jobs.JobRepository }
 
-func (r failingPauseRepository) PauseAwaitingReview(context.Context, string, string, string, string) error {
+func (r failingPauseRepository) PauseAwaitingReview(context.Context, delegate_jobs.Lease, string, string, string) error {
 	return os.ErrPermission
 }
 

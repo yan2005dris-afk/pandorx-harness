@@ -114,7 +114,7 @@ func TestDelegateJobClaimCompleteFail(t *testing.T) {
 	if got.State != "running" {
 		t.Fatalf("state=%q", got.State)
 	}
-	if err := repo.Complete(ctx, claimed.ID, "lin-1", "step-1", "out", now.Add(time.Minute)); err != nil {
+	if err := repo.Complete(ctx, leaseOf(claimed), "lin-1", "step-1", "out", now.Add(time.Minute)); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
 	done, _ := repo.Get(ctx, claimed.ID)
@@ -127,7 +127,7 @@ func TestDelegateJobClaimCompleteFail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("claim2: %v", err)
 	}
-	if err := repo.Fail(ctx, claimed2.ID, "boom", now.Add(time.Minute)); err != nil {
+	if err := repo.Fail(ctx, leaseOf(claimed2), "boom", now.Add(time.Minute)); err != nil {
 		t.Fatalf("fail: %v", err)
 	}
 	failed, _ := repo.Get(ctx, claimed2.ID)
@@ -158,7 +158,7 @@ func TestDelegateJobReclaimsExpiredLease(t *testing.T) {
 	}
 	// Force lease expiry into the past.
 	expired := now.Add(-time.Hour)
-	if err := repo.Heartbeat(ctx, claimed.ID, expired); err != nil {
+	if err := repo.Heartbeat(ctx, leaseOf(claimed), expired); err != nil {
 		t.Fatalf("heartbeat expire: %v", err)
 	}
 	// Another worker can reclaim.
@@ -169,6 +169,11 @@ func TestDelegateJobReclaimsExpiredLease(t *testing.T) {
 	if reclaimed.ID != claimed.ID || reclaimed.ClaimedBy != "worker-2" {
 		t.Fatalf("reclaimed %+v", reclaimed)
 	}
+}
+
+// leaseOf builds the lease a worker holds after claiming job.
+func leaseOf(job *project.DelegateJob) delegate_jobs.Lease {
+	return delegate_jobs.Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration}
 }
 
 func TestDelegateJobCountQueuedAndList(t *testing.T) {
@@ -320,6 +325,7 @@ func TestDelegateJobExpireStaleQueuedJobs(t *testing.T) {
 		Model:     "m",
 		Task:      "old work",
 		CreatedAt: now.Add(-45 * time.Minute),
+		QueuedAt:  now.Add(-45 * time.Minute),
 	}
 	fresh := &project.DelegateJob{
 		ID:        "job-fresh",
@@ -465,7 +471,7 @@ func TestDelegateJobIdempotencyAndPauseResume(t *testing.T) {
 		Role:           "implementer",
 		Provider:       "mock",
 		Model:          "gpt-4",
-		Task:           "build feature A (retry)",
+		Task:           "build feature A",
 		IdempotencyKey: "req-key-xyz",
 	}
 	if err := svc.Enqueue(ctx, job2); err != nil {
@@ -475,8 +481,26 @@ func TestDelegateJobIdempotencyAndPauseResume(t *testing.T) {
 		t.Fatalf("job2 was not deduplicated: got %s, want job-idemp-1", job2.ID)
 	}
 
+	// Reusing the key with a different effective configuration is a conflict,
+	// not a silent reuse of the original job.
+	conflicting := &project.DelegateJob{
+		ID:             "job-idemp-3",
+		Role:           "implementer",
+		Provider:       "mock",
+		Model:          "gpt-5",
+		Task:           "build feature A",
+		IdempotencyKey: "req-key-xyz",
+	}
+	if err := svc.Enqueue(ctx, conflicting); !errors.Is(err, delegate_jobs.ErrIdempotencyConflict) {
+		t.Fatalf("conflicting enqueue = %v, want ErrIdempotencyConflict", err)
+	}
+
 	// 2. Pause in needs_input
-	if err := svc.PauseNeedsInput(ctx, job1.ID, "Which database should we use?", "lin-1", "step-1"); err != nil {
+	claimed1, err := svc.Claim(ctx, "worker-1", time.Minute)
+	if err != nil {
+		t.Fatalf("claim job1: %v", err)
+	}
+	if err := svc.PauseNeedsInput(ctx, leaseOf(claimed1), "Which database should we use?", "lin-1", "step-1"); err != nil {
 		t.Fatalf("pause needs input: %v", err)
 	}
 	fetched, err := svc.Get(ctx, job1.ID)
@@ -509,7 +533,11 @@ func TestDelegateJobIdempotencyAndPauseResume(t *testing.T) {
 	}
 
 	// 4. Pause in awaiting_review_approval
-	if err := svc.PauseAwaitingReview(ctx, job1.ID, "lin-1", "step-2", "output candidate"); err != nil {
+	claimed1, err = svc.Claim(ctx, "worker-1", time.Minute)
+	if err != nil {
+		t.Fatalf("reclaim job1: %v", err)
+	}
+	if err := svc.PauseAwaitingReview(ctx, leaseOf(claimed1), "lin-1", "step-2", "output candidate"); err != nil {
 		t.Fatalf("pause awaiting review: %v", err)
 	}
 	reviewJob, err := svc.Get(ctx, job1.ID)
@@ -587,7 +615,7 @@ func TestDelegateJobProviderFailureAfterOpeningLegacySchema(t *testing.T) {
 		t.Fatalf("legacy job after migration: %+v, %v", claimed, err)
 	}
 
-	if err := repo.FailProvider(ctx, job.ID, "lin-auth", "provider_auth_failed", "Junie could not authenticate", time.Now().UTC()); err != nil {
+	if err := repo.FailProvider(ctx, leaseOf(claimed), "lin-auth", "provider_auth_failed", "Junie could not authenticate", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	failed, err := repo.Get(ctx, job.ID)

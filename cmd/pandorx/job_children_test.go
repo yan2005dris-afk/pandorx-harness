@@ -40,11 +40,12 @@ func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	if err := repo.Enqueue(ctx, parent); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.Claim(ctx, "single-slot", time.Minute); err != nil {
+	claimedParent, err := repo.Claim(ctx, "single-slot", time.Minute)
+	if err != nil {
 		t.Fatal(err)
 	}
 	question := project.ChildDelegationPrefix + `{"mode":"pandorx","units":[{"role":"implementer","ticket":"fixture"}]}`
-	if err := repo.PauseNeedsInput(ctx, "parent", question, "lineage-parent", "step-parent"); err != nil {
+	if err := repo.PauseNeedsInput(ctx, leaseOf(claimedParent), question, "lineage-parent", "step-parent"); err != nil {
 		t.Fatal(err)
 	}
 	parent, err = repo.Get(ctx, "parent")
@@ -83,7 +84,7 @@ func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	if err != nil || child.ID != children[0].ID {
 		t.Fatalf("expected child to claim freed parent slot: %+v, %v", child, err)
 	}
-	if err := repo.Complete(ctx, child.ID, "lineage-child", "step-child", "verified", time.Now()); err != nil {
+	if err := repo.Complete(ctx, leaseOf(child), "lineage-child", "step-child", "verified", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := run("--resume", batch); err != nil {
