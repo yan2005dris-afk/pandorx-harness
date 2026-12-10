@@ -13,6 +13,9 @@ var ErrNoQueuedJob = errors.New("no queued job available")
 // ErrNotFound is returned when a job ID is not found in the store.
 var ErrNotFound = errors.New("job not found")
 
+// ErrIdempotencyConflict indicates reuse of a key for a different request.
+var ErrIdempotencyConflict = errors.New("delegation job idempotency key reused with a different request")
+
 // JobRepository is the port that operates on delegation jobs.
 // It is implemented by the SQLite adapter in internal/project/adapters/sqlite.
 type JobRepository interface {

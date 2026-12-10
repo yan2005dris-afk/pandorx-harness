@@ -27,6 +27,8 @@ const (
 // DelegateJob is the pure type representing a queued delegation job.
 // It lives in the delegation_jobs table and survives client death.
 type DelegateJob struct {
+	// Recovered indicates that Claim recovered a running job with an expired lease.
+	Recovered bool `db:"-" json:"-"`
 	// ResultCode identifies a classified provider failure.
 	ResultCode string `db:"result_code" json:"result_code,omitempty"`
 
@@ -75,6 +77,11 @@ type DelegateJob struct {
 	// IdempotencyKey is the optional client-supplied key ensuring duplicate submissions find the existing job.
 	IdempotencyKey string `db:"idempotency_key" jsonschema:"the client-supplied idempotency key"`
 
+	// RequestHash is the canonical fingerprint of the effective request
+	// configuration. It distinguishes requests that share a task text but
+	// differ in provider, model, skills, phase or execution options.
+	RequestHash string `db:"request_hash" json:"request_hash,omitempty"`
+
 	// State is the current state of the job: queued, running, needs_input, awaiting_review_approval, done, failed, expired, skipped.
 	State string `db:"state" jsonschema:"the current state of the job: queued, running, needs_input, awaiting_review_approval, done, failed, expired, skipped"`
 
@@ -102,8 +109,22 @@ type DelegateJob struct {
 	// CreatedAt is when the job was enqueued.
 	CreatedAt time.Time `db:"created_at" jsonschema:"when the job was enqueued"`
 
+	// QueuedAt is when the job last entered the queue (enqueue or resume).
+	QueuedAt time.Time `db:"queued_at" json:"queued_at,omitempty"`
+
+	// StartedAt is when the current execution started (last claim).
+	StartedAt time.Time `db:"started_at" json:"started_at,omitempty"`
+
+	// HeartbeatAt is the last successful heartbeat of the current lease.
+	HeartbeatAt time.Time `db:"heartbeat_at" json:"heartbeat_at,omitempty"`
+
 	// ClaimedBy is the identifier of the worker that claimed this job (when running).
 	ClaimedBy string `db:"claimed_by" jsonschema:"the identifier of the worker that claimed this job"`
+
+	// LeaseGeneration is the monotonic fencing token of the current lease. It
+	// is incremented by every claim; a worker holding a stale generation can no
+	// longer write to the job.
+	LeaseGeneration int64 `db:"lease_generation" json:"lease_generation,omitempty"`
 
 	// LeaseExpiresAt is when the lease on this job expires (when running).
 	LeaseExpiresAt time.Time `db:"lease_expires_at" jsonschema:"when the lease on this job expires"`
