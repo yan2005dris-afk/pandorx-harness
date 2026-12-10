@@ -1,17 +1,32 @@
 ## Resumen
 
-<!-- Describe qué cambia y por qué. -->
+<!-- Qué cambia y por qué, en dos o tres líneas. -->
 
-## Issue y plan PDD
+## Issue relacionada
 
-<!-- Enlaza la issue y, si aplica, el plan PDD aprobado. Usa "Closes #123" si este PR completa la issue. -->
+<!-- Enlaza la issue: "Closes #123". Si aplica, enlaza el plan PDD aprobado. -->
 
-## Validación
+## Qué cambia
 
-<!-- Incluye los comandos ejecutados y los resultados observados. Para cambios de Go, usa CGO_ENABLED=0. -->
+<!-- Lista breve de los cambios, agrupados por área si son varios. -->
 
-## Riesgos y revisión
+## Cómo se probó
 
-<!-- Indica qué merece especial atención y cualquier impacto en usuarios, datos o compatibilidad. -->
+<!-- Comandos ejecutados y resultado observado. Para Go usa CGO_ENABLED=0. -->
 
-<!-- Si el PR completa un work item PDD, registra la evidencia y el veredicto en el documento, archívalo con status: done y ejecuta pandorx pdd doctor antes de abrir el PR. -->
+```bash
+go test ./...
+```
+
+## Riesgo y reversión
+
+<!-- Qué merece atención (usuarios, datos, compatibilidad) y cómo se revierte. -->
+
+## Checklist
+
+- [ ] `gofmt`, `go vet` y `go test ./...` en verde.
+- [ ] Las pruebas nuevas cubren el comportamiento agregado.
+- [ ] La documentación (README, `docs/` o ADR) se actualizó en el mismo PR.
+- [ ] El mensaje de commit incluye la línea `Risk:`.
+- [ ] Si hay cambio de interfaz, adjunto captura o enlace al prototipo.
+- [ ] Si el PR completa un work item PDD, la evidencia y el veredicto están registrados en el documento.
