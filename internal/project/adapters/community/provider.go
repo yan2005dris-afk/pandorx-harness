@@ -20,8 +20,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // Default endpoints of the public, key-less APIs.

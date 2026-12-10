@@ -67,7 +67,7 @@ jobs:
           -skip 'TestDelegateCommandRunsTheDelegationAndSealsTheStep|TestDelegateCommandWithEventsFlag|TestProjectScopeRollsTheCatalogBackWhenTheConfigCannotBeWritten|TestSetRoleAssignmentsForScopeProjectSyncsTheProjectCatalog|TestProbeTheSetupWritesTheMachine|TestProbeTheInstallationIsIdempotent|TestProbeTheSetupFromTheHomeDirectory'
 
       - name: Fuzz skill frontmatter
-        run: go test ./internal/orchestration/apply_skills -run '^$' -fuzz '^FuzzParseSkill$' -fuzztime=15s -parallel=2
+        run: go test ./internal/orchestration/app/apply_skills -run '^$' -fuzz '^FuzzParseSkill$' -fuzztime=15s -parallel=2
 
   build:
     name: build (${{ matrix.os }})

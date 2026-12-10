@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // capturingProvider records the prompts it receives.

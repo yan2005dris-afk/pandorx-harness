@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/agents/app/detect_agents"
 	"github.com/yan2005dris-afk/pandorx/internal/agents/app/list_agents"
+	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 )
 
 // probeEnv is an Environment whose paths can fail to be inspected, and whose

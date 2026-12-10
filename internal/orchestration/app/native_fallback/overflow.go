@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // OverflowPolicy reads the project's decision on native overflow.

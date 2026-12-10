@@ -6,8 +6,8 @@ import (
 	"time"
 
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 

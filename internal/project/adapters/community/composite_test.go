@@ -10,13 +10,13 @@ import (
 
 func TestCompositeProviderSearchCommunity(t *testing.T) {
 	tests := []struct {
-		name           string
-		ghStatus       int
-		ghBody         string
-		hnStatus       int
-		hnBody         string
-		wantErr        bool
-		wantCount      int
+		name            string
+		ghStatus        int
+		ghBody          string
+		hnStatus        int
+		hnBody          string
+		wantErr         bool
+		wantCount       int
 		wantFirstSource string
 	}{
 		{
@@ -44,11 +44,11 @@ func TestCompositeProviderSearchCommunity(t *testing.T) {
 			wantFirstSource: "Hacker News",
 		},
 		{
-			name:     "empty results from all providers is not an error",
-			ghStatus: http.StatusOK,
-			ghBody:   `{"items":[]}`,
-			hnStatus: http.StatusOK,
-			hnBody:   `{"hits":[]}`,
+			name:      "empty results from all providers is not an error",
+			ghStatus:  http.StatusOK,
+			ghBody:    `{"items":[]}`,
+			hnStatus:  http.StatusOK,
+			hnBody:    `{"hits":[]}`,
 			wantCount: 0,
 		},
 		{

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/fsnotify/fsnotify"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 const groupEventBatchSize = 1000

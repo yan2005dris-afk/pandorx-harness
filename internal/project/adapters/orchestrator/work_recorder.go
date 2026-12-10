@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // WorkRecorder records the work of a project.

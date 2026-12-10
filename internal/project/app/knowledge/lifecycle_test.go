@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 type lifecycleStoreFake struct {

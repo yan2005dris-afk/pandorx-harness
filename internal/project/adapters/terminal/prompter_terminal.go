@@ -10,8 +10,8 @@ import (
 
 	"github.com/mattn/go-isatty"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/wizard"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // The prompter is the adapter of the wizard's port. The assertion makes the

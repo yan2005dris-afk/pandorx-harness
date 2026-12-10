@@ -6,8 +6,8 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // Reader ports expose only the facts needed to report a project status.

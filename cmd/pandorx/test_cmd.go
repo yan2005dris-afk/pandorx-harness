@@ -12,10 +12,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	embedadapters "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/embed"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/profiles"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/verify"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 

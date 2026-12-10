@@ -9,8 +9,8 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 func TestPDDReadAndList(t *testing.T) {

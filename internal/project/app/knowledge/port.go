@@ -3,8 +3,8 @@ package knowledge
 import (
 	"context"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/relations"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // SearchResult represents a result from free-text search over knowledge documents or findings.

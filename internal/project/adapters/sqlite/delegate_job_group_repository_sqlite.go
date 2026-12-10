@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 var _ delegate_jobs.GroupRepository = (*DelegateJobRepositorySQLite)(nil)

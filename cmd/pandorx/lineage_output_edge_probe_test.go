@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // TestTheLineageShowRefusesAnEmptyStepName is the edge probe of the

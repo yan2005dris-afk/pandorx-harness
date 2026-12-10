@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // stubCommunityStore is an in-memory gotcha cache for the command test.

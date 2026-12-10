@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	pdd_doctor "github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor/adapters/git"
+	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 )
 
 // newPddCmd constructs the `pandorx pdd` command group.

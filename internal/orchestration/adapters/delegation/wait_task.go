@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // WaitTaskInput is the input of the wait_task tool.

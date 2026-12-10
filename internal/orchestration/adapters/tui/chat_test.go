@@ -10,8 +10,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // pReports records the artifacts the chat writes.

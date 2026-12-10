@@ -13,9 +13,9 @@ import (
 
 	"github.com/spf13/cobra"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 

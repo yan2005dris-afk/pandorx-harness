@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // stubRAG is the minimal run_flow.ContextRetriever.

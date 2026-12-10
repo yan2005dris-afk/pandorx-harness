@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // writeLegacyLineageForTheBudgetProbe writes a lineage of the shape that

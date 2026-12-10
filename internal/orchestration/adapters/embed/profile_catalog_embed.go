@@ -13,8 +13,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/profiles"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 //go:embed all:profiles

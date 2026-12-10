@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/inspect"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // Source labels of the tiered cascade (S4). The CLI prints them verbatim so

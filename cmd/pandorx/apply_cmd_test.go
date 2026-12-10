@@ -2,8 +2,8 @@ package main
 
 import (
 	"bytes"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
+	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	"os"
 	"path/filepath"
 	"strings"

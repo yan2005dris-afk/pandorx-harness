@@ -12,10 +12,10 @@ import (
 	"time"
 	"unicode"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 

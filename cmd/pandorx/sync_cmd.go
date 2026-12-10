@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"io"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
 	agentshost "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
+	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"

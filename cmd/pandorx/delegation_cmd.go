@@ -10,9 +10,9 @@ import (
 	"github.com/spf13/cobra"
 	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 

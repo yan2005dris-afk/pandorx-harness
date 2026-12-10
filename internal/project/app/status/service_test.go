@@ -8,9 +8,9 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/status"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 type workItemsStub struct {

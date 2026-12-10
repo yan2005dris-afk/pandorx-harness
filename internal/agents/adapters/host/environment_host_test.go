@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
 	"github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
+	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
 )
 

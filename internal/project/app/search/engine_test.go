@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 func TestEngine_BM25Search(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // MaxApplyLearningsSize caps the size of the persisted learnings. It is the

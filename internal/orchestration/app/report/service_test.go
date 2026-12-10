@@ -8,8 +8,8 @@ import (
 	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/verify"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 

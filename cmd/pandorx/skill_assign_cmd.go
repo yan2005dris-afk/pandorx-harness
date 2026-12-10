@@ -9,9 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
 	agentshost "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
+	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 )

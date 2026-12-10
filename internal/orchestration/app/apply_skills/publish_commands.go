@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
+	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 )
 
 // publishCommands publishes canonical slash commands into the agent's command directory.

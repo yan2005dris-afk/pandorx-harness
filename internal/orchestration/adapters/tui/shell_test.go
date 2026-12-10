@@ -45,10 +45,10 @@ func TestRenderShellShowsBreadcrumbsWhenStacked(t *testing.T) {
 
 func TestBannerAutoCollapsesOnShortOrNarrowTerminals(t *testing.T) {
 	tests := []struct {
-		name      string
-		width     int
-		height    int
-		wantFull  bool
+		name     string
+		width    int
+		height   int
+		wantFull bool
 	}{
 		{"tall and wide", 80, 35, true},
 		{"short terminal collapses banner", 80, 24, false},

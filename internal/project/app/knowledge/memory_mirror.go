@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/profile"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // MemoryMirrorSource provides the canonical memories and onboarding profile

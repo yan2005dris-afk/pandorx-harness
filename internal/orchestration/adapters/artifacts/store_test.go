@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/report"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 func TestSaveArtifactWritesTheFileOfTheStage(t *testing.T) {
