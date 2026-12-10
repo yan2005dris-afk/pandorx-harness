@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anexo I · Prototipo TUI consola gobernada (G01)</title>
+<style>
+  :root{
+    --bg:#05080a; --win:#0a0e12; --bar:#11161c; --line:#2d333b; --text:#c9d1d9;
+    --dim:#7d8590; --green:#3fb950; --red:#f85149; --amber:#d29922; --cyan:#39c5cf; --blue:#58a6ff;
+    --mono: "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  *{box-sizing:border-box}
+  html{background:var(--bg)}
+  body{margin:0;padding:18px 12px 40px;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:13px;line-height:1.5}
+  .window{max-width:1120px;margin:0 auto;border:1px solid var(--line);background:var(--win)}
+  .titlebar{display:flex;justify-content:space-between;gap:10px;padding:5px 10px;background:var(--bar);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px}
+  .titlebar b{color:var(--green);font-weight:600}
+  .tabs{display:flex;flex-wrap:wrap;gap:2px;padding:6px 8px;background:var(--bar);border-bottom:1px solid var(--line)}
+  .tab{font-family:var(--mono);font-size:12px;background:transparent;border:1px solid transparent;color:var(--dim);padding:2px 9px;cursor:pointer}
+  .tab:hover{color:var(--text);border-color:var(--line)}
+  .tab.active{background:var(--green);color:#03140a;font-weight:700}
+  .screen{display:none;padding:12px 16px 0;min-height:640px}
+  .screen.active{display:block}
+  .cmd{color:var(--dim);margin:2px 0 10px;font-size:12.5px}
+  .cmd .p{color:var(--green)}
+  .box{border:1px solid var(--line);margin:10px 0;padding:8px 10px}
+  .box .hd{color:var(--blue);font-size:11px;letter-spacing:.1em;text-transform:uppercase;border-bottom:1px dashed var(--line);padding-bottom:4px;margin-bottom:6px}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .cols3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  @media(max-width:820px){.cols,.cols3{grid-template-columns:1fr}}
+  pre{margin:0;font-family:var(--mono);font-size:12.3px;line-height:1.55;white-space:pre-wrap;word-break:break-word;color:var(--text)}
+  .ok{color:var(--green)} .bad{color:var(--red)} .warn{color:var(--amber)} .dim{color:var(--dim)} .cy{color:var(--cyan)} .bl{color:var(--blue)}
+  .inv{background:var(--green);color:#03140a;font-weight:700;padding:0 4px}
+  .invw{background:var(--amber);color:#1a1203;font-weight:700;padding:0 4px}
+  .invr{background:var(--red);color:#1a0303;font-weight:700;padding:0 4px}
+  .keybar{border-top:1px solid var(--line);margin-top:14px;padding:6px 0 8px;color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;gap:14px}
+  .keybar b{color:var(--text);font-weight:700}
+  .prompt{color:var(--text)}
+  .cursor{background:var(--text);color:var(--win);animation:blink 1.1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .meter{color:var(--green);letter-spacing:-.5px}
+  .meter .off{color:#30363d}
+  .note{border-left:2px solid var(--blue);padding:5px 10px;color:var(--dim);margin:8px 0;background:#0b1219}
+  .note.warn{border-color:var(--amber);background:#151207}
+  .note.bad{border-color:var(--red);background:#170a0a}
+  .note b{color:var(--text)}
+  footer{max-width:1120px;margin:10px auto 0;color:var(--dim);font-size:11px;display:flex;justify-content:space-between;gap:10px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+
+<div class="window">
+  <div class="titlebar">
+    <span><b>pandorx</b>@uic1: ~/tesis · TUI de consola</span>
+    <span>G01 · prototipo · datos simulados</span>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" data-s="p0">[F1] Setup</button>
+    <button class="tab active" data-s="p1">[F2] Corrida</button>
+    <button class="tab" data-s="p2">[F3] Compuerta</button>
+    <button class="tab" data-s="p3">[F4] Verificación</button>
+    <button class="tab" data-s="p4">[F5] Resultados</button>
+    <button class="tab" data-s="p5">[F6] Recibo</button>
+  </div>
+
+  <!-- ================= P0 SETUP ================= -->
+  <section class="screen" id="p0">
+    <div class="cmd"><span class="p">$</span> pandorx setup</div>
+
+    <div class="cols">
+      <div class="box">
+        <div class="hd">Detección de agentes</div>
+<pre>  <span class="ok">[OK]</span> Claude Code CLI    v2.x    /usr/local/bin/claude
+  <span class="ok">[OK]</span> Antigravity CLI    v1.x    /usr/local/bin/antigravity
+  <span class="dim">[--]</span> OpenCode          no instalado
+  <span class="dim">[--]</span> Codex             no instalado
+  <span class="dim">[--]</span> Aider             no instalado</pre>
+      </div>
+      <div class="box">
+        <div class="hd">Modelos por rol</div>
+<pre>  orchestrator  <span class="cy">Claude Sonnet 4.5</span>   heredado
+  implementer   <span class="cy">Gemini 3.8 Flash</span>
+  reviewer      <span class="cy">Claude Sonnet 4.5</span>
+  verifier      determinista · sandbox</pre>
+      </div>
+    </div>
+
+    <div class="cols">
+      <div class="box">
+        <div class="hd">Almacenamiento</div>
+<pre>  proyecto      ~/.pandorx/projects/pandorx/
+                pandorx.db              <span class="ok">[OK]</span>
+  conocimiento  ~/.pandorx/knowledge/
+                pandorx.db              <span class="ok">[OK]</span></pre>
+      </div>
+      <div class="box">
+        <div class="hd">Credenciales</div>
+<pre>  ANTHROPIC_API_KEY   ••••••••••••••   <span class="ok">[OK]</span>
+  GOOGLE_API_KEY      ••••••••••••••   <span class="ok">[OK]</span>
+  <span class="dim">cifradas en reposo · nunca en recibos ni logs</span></pre>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="hd">Resumen</div>
+<pre>  agentes 2 · roles 4 · modelos 2 · bases 2 · claves 2
+  ¿Guardar configuración? <span class="prompt">[S/n]</span> <span class="cursor">█</span></pre>
+    </div>
+
+    <div class="note">La configuración se guarda sin exponer claves y queda disponible para cada corrida. Los agentes no instalados se omiten sin bloquear la instalación.</div>
+
+    <div class="keybar"><span><b>enter</b> confirmar</span><span><b>tab</b> siguiente</span><span><b>q</b> salir</span></div>
+  </section>
+
+  <!-- ================= P1 RUN ================= -->
+  <section class="screen active" id="p1">
+    <div class="cmd"><span class="p">$</span> pandorx run --flow experiment.yaml --case REQ-05 --rep 2</div>
+
+    <div class="box">
+      <div class="hd">Corrida</div>
+<pre>  corrida       R-2026-12-09-014
+  caso          REQ-05 · carrito de compras con reglas de descuento   <span class="warn">[intermedio]</span>
+  modelo        Claude Sonnet 4.5 · claude-sonnet-4-5-20250929
+  acceso        Claude Code CLI
+  modalidad     gobernada  (orchestrator → implementer → reviewer)
+  repetición    2 de 3 · temperatura 0.2 · semilla 42
+  contrato      contracts/REQ-05.openapi.yaml   <span class="ok">[válido]</span></pre>
+    </div>
+
+    <div class="box">
+      <div class="hd">Pipeline de la corrida</div>
+<pre>  <span class="ok">[✓]</span> 1 orchestrator   plan + contrato         1 284 tok   00:00:41
+  <span class="ok">[✓]</span> 2 contrato       OpenAPI 3.1 válido      7 rutas · 14 esquemas
+  <span class="warn">[&gt;]</span> 3 compuerta       esperando decisión      <span class="warn">◀ bloqueado</span>
+  <span class="dim">[ ]</span> 4 implementer    generación              pendiente
+  <span class="dim">[ ]</span> 5 reviewer       lentes de revisión      pendiente
+  <span class="dim">[ ]</span> 6 verifier       sandbox determinista    pendiente
+  <span class="dim">[ ]</span> 7 sellado        recibo + linaje         pendiente</pre>
+    </div>
+
+    <div class="box">
+      <div class="hd">Barra de estado</div>
+<pre>  estado <span class="warn">en_aprobacion</span>   tokens 4.8k (in 3.9k · out 0.9k)   tiempo 00:03:12   CCR <span class="dim">—</span>   <span class="blink">sandbox</span> listo</pre>
+    </div>
+
+    <div class="note">El flujo queda bloqueado en la compuerta hasta que el operador decida. Cada rol escribe su paso en el linaje con el hash del anterior.</div>
+
+    <div class="keybar"><span><b>2</b> ir a compuerta</span><span><b>r</b> repetir</span><span><b>c</b> cancelar</span><span><b>q</b> salir</span></div>
+  </section>
+
+  <!-- ================= P2 GATE ================= -->
+  <section class="screen" id="p2">
+    <div class="cmd"><span class="p">$</span> pandorx approve --run R-2026-12-09-014</div>
+
+    <div class="cols">
+      <div class="box">
+        <div class="hd">Plan propuesto · REQ-05</div>
+<pre>  plan ID       plan-REQ05-v1-8f2c
+  hash          sha256:9d1f4c0e7a3b…e5a2
+  puertos       CartRepositoryPort
+                DiscountPolicyPort
+  roles         Claude Sonnet 4.5 (todos)
+  presupuesto   ≤ 14k tokens · ≤ 6 min</pre>
+      </div>
+      <div class="box">
+        <div class="hd">Decisión</div>
+<pre>  (a) aprobar el plan
+  (e) editar · devolver al orchestrator
+  (r) rechazar
+
+  decisión: <span class="prompt">a</span>
+  justificación (obligatoria):
+  <span class="dim">el contrato cubre las rutas del enunciado</span>
+  <span class="dim">y los DTO coinciden con la especificación.</span>
+  <span class="cursor">█</span></pre>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="hd">Contrato OpenAPI 3.1 · endpoints propuestos</div>
+<pre>  <span class="bl">MÉTODO  RUTA                        CÓDIGOS       DTO ENTRADA       DTO SALIDA</span>
+  POST    /cart                       201 400 401   CreateCartDto     CartResponseDto
+  POST    /cart/items                 201 400 404   AddItemDto        CartResponseDto
+  GET     /cart/{id}                  200 404       —                 CartResponseDto
+  PATCH   /cart/items/{itemId}        200 400 404   UpdateItemDto     CartResponseDto
+  DELETE  /cart/items/{itemId}        204 404       —                 —
+  POST    /cart/{id}/discount         200 400 409   ApplyDiscountDto  CartResponseDto
+  GET     /cart/{id}/total            200 404       —                 TotalResponseDto</pre>
+    </div>
+
+    <div class="note">El validador comprobó que el documento parsea, que no hay rutas ni métodos duplicados y que cada operación declara esquema de solicitud y respuesta. La decisión se guarda con actor, fecha y justificación.</div>
+
+    <div class="keybar"><span><b>a</b> aprobar</span><span><b>e</b> editar</span><span><b>r</b> rechazar</span><span><b>q</b> salir</span></div>
+  </section>
+
+  <!-- ================= P3 VERIFY ================= -->
+  <section class="screen" id="p3">
+    <div class="cmd"><span class="p">$</span> pandorx verify --run R-2026-12-09-014</div>
+
+    <div class="box">
+      <div class="hd">Métricas de la corrida</div>
+<pre>  CCR 1.ª salida   <span class="warn">[███████████████░░░░░]</span>  79.17 %  (19/24)
+  CCR corregido    <span class="warn">[██████████████████░░]</span>  91.67 %  (22/24)  <span class="dim">descriptivo</span>
+  iteraciones      <span class="warn">5 / 5</span>  (límite del anteproyecto)
+  veredicto        <span class="bad">no_convergente</span>  → esfuerzo 6</pre>
+    </div>
+
+    <div class="box">
+      <div class="hd">Chequeos de la corrida</div>
+<pre>  <span class="bl">RESULTADO  CHEQUEO             TIPO           DETALLE</span>
+  <span class="ok">[OK]</span>       openapi.schema      contrato       documento válido contra OpenAPI 3.1
+  <span class="ok">[OK]</span>       route.exists        contrato       7/7 rutas declaradas existen
+  <span class="ok">[OK]</span>       http.codes          contrato       códigos declarados alcanzables
+  <span class="bad">[FAIL]</span>     dto.schema          contrato       AddItemDto: falta quantity ≥ 1 en 400
+  <span class="ok">[OK]</span>       interface.signature arquitectura   puertos implementados
+  <span class="bad">[FAIL]</span>     arch.boundary       arquitectura   domain/cart.entity.ts importa infrastructure/
+  <span class="ok">[OK]</span>       tsc.noEmit          estático       sin errores de tipos
+  <span class="ok">[OK]</span>       eslint              estático       0 errores · 2 advertencias
+  <span class="ok">[OK]</span>       vitest.suite        funcional      14/14 pruebas</pre>
+    </div>
+
+    <div class="note bad"><b>Se agotaron las cinco iteraciones permitidas.</b> El CCR de la primera salida fue 79.17 % (19/24) y el de la última versión 91.67 % (22/24), sin alcanzar el 100 %. La corrida se sella como no_convergente y se le asigna esfuerzo 6. Las correcciones internas del reviewer no cuentan como iteraciones: se registran aparte. Sandbox: 1 CPU · 512 MB · sin red · 02:41 por iteración.</div>
+
+    <div class="keybar"><span><b>p</b> ver recibo</span><span><b>j</b> exportar json</span><span><b>q</b> salir</span></div>
+  </section>
+
+  <!-- ================= P4 RESULTS ================= -->
+  <section class="screen" id="p4">
+    <div class="cmd"><span class="p">$</span> pandorx report --by modality,model</div>
+
+    <div class="box">
+      <div class="hd">Comparación agregada</div>
+<pre>  <span class="bl">MODALIDAD   MODELO   CCR MEDIO   ITER MED   TOKENS    TIEMPO</span>
+  directa     Claude     62.5 %       2.8       9.8k     00:02:03
+  <span class="ok">gobernada</span>   Claude     <span class="ok">89.1 %</span>       0.7      41.2k     00:07:51
+  directa     Gemini     58.3 %       3.1      10.4k     00:02:18
+  <span class="ok">gobernada</span>   Gemini     <span class="ok">84.7 %</span>       1.1      38.7k     00:07:02</pre>
+    </div>
+
+    <div class="cols">
+      <div class="box">
+        <div class="hd">CCR por requisito · Claude gobernada</div>
+<pre>  REQ-01  <span class="meter">████████████████████</span> 100.0
+  REQ-02  <span class="meter">█████████████████<span class="off">░░░</span></span>  87.5
+  REQ-05  <span class="meter">██████████████████<span class="off">░░</span></span>  91.7
+  REQ-08  <span class="meter">████████████████<span class="off">░░░░</span></span>  83.3
+  REQ-10  <span class="meter">████████████████<span class="off">░░░░</span></span>  80.0
+  REQ-11  <span class="meter">██████████████████<span class="off">░░</span></span>  91.7</pre>
+      </div>
+      <div class="box">
+        <div class="hd">Prueba pareada</div>
+<pre>  prueba       Wilcoxon de rangos con signo
+  pares        12 (modelo × requisito, promedio)
+  W            8
+  p-valor      <span class="ok">0.031</span>  (α = 0.05)
+  efecto       rank-biserial 0.61
+  conclusión   <span class="ok">diferencia significativa</span>
+               a favor de gobernada</pre>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="hd">Comparación por celda (extracto)</div>
+<pre>  <span class="bl">CASO    MODALIDAD   MODELO   CCR MEDIO   ITER   TOKENS   TIEMPO</span>
+  REQ-01  directa     Claude     75.0 %     3.0     9.1k    00:01:52
+  REQ-01  gobernada   Claude    100.0 %     0.0    31.4k    00:06:18
+  REQ-05  directa     Claude     58.3 %     3.3    10.2k    00:02:07
+  REQ-05  gobernada   Claude     91.7 %     1.0    42.8k    00:08:44
+  REQ-10  directa     Claude     50.0 %     2.7    11.8k    00:02:31
+  REQ-10  gobernada   Claude     80.0 %     1.0    48.6k    00:09:12</pre>
+    </div>
+
+    <div class="note">Datos simulados del prototipo. La tabla completa de 72 corridas se exporta desde los recibos sellados.</div>
+
+    <div class="keybar"><span><b>t</b> tabla completa</span><span><b>e</b> exportar csv</span><span><b>q</b> salir</span></div>
+  </section>
+
+  <!-- ================= P5 RECEIPT ================= -->
+  <section class="screen" id="p5">
+    <div class="cmd"><span class="p">$</span> pandorx lineage show R-2026-12-09-014</div>
+
+    <div class="cols">
+      <div class="box">
+        <div class="hd">Recibo</div>
+<pre>  R-2026-12-09-014 · pandorx.review-receipt/v1   <span class="ok">[válido]</span>
+  ─────────────────────────────────────────────────────
+  caso          REQ-05 · repetición 2/3
+  modalidad     gobernada
+  modelo        Claude Sonnet 4.5
+                claude-sonnet-4-5-20250929
+  acceso        Anthropic · Claude Code CLI
+  CCR 1.ª       79.17 % (19/24)
+  CCR final     91.67 % (22/24)
+  iteraciones   5 externas · 2 internas
+  tokens        entrada 34 218 · salida 8 642
+  tiempo        00:11:25 (sandbox 02:41 × iter)
+  veredicto     <span class="bad">no_convergente</span>
+  sellado       2026-12-09T18:41:02-05:00
+  sha256        e3b0c44298fc1c14…2c7f8b9a</pre>
+      </div>
+      <div class="box">
+        <div class="hd">Cadena de linaje</div>
+<pre>  <span class="bl">#   ROL               PREV_HASH      OUTPUT_HASH   TOKENS</span>
+  s1  orchestrator      genesis    ──▶ 7a1c…f90e     1 284
+  s2  implementer       7a1c…f90e  ──▶ be42…0d17    22 405
+  s3  reviewer          be42…0d17  ──▶ 51aa…c3b8     9 771
+  s4  implementer(corr) 51aa…c3b8  ──▶ d0fe…9a21     9 400
+
+  <span class="dim">cada paso referencia el hash del anterior;</span>
+  <span class="dim">la raíz del linaje es el hash de s1.</span></pre>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="hd">Consolidación de verificaciones</div>
+<pre>  <span class="bl">TIPO               APLICADAS   SUPERADAS   FALLIDAS   CCR DEL TIPO</span>
+  contrato              12          11           1         91.7 %
+  arquitectura           4           3           1         75.0 %
+  estático               4           4           0        100.0 %
+  pruebas funcionales    4           4           0        100.0 %</pre>
+    </div>
+
+    <div class="note">El recibo no se puede editar: una nueva corrida produce un recibo nuevo. Un recibo parcial nunca existe (sellado atómico).</div>
+
+    <div class="keybar"><span><b>x</b> exportar json</span><span><b>l</b> linaje completo</span><span><b>q</b> salir</span></div>
+  </section>
+
+</div>
+
+<footer>
+  <span>pandorx · prototipo TUI · G01 · datos simulados</span>
+  <span>Anexo I · U2_03 · UIC 1</span>
+</footer>
+
+<script>
+  function show(id){
+    document.querySelectorAll('section.screen').forEach(s => s.classList.toggle('active', s.id === id));
+    document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.s === id));
+    history.replaceState(null, '', '#' + id);
+    window.scrollTo({top:0});
+  }
+  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => show(b.dataset.s)));
+  document.addEventListener('keydown', event => {
+    if (/^F[1-6]$/.test(event.key)) {
+      event.preventDefault();
+      show('p' + (Number(event.key.slice(1)) - 1));
+    }
+  });
+  const initial = location.hash.replace('#','');
+  if (['p0','p1','p2','p3','p4','p5'].includes(initial)) show(initial);
+</script>
+</body>
+</html>
