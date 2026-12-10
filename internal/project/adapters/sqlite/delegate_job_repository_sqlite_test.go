@@ -77,6 +77,32 @@ func TestDelegateJobEnqueueGetPersists(t *testing.T) {
 	}
 }
 
+func TestDelegateJobEnqueueRejectsInvalidInitialState(t *testing.T) {
+	repo, _ := newTestDelegateRepo(t)
+	ctx := context.Background()
+	for _, state := range []string{
+		string(project.DelegateJobRunning),
+		string(project.DelegateJobNeedsInput),
+		string(project.DelegateJobAwaitingReviewApproval),
+		string(project.DelegateJobDone),
+		string(project.DelegateJobFailed),
+		string(project.DelegateJobExpired),
+		string(project.DelegateJobSkipped),
+		"unexpected",
+	} {
+		t.Run(state, func(t *testing.T) {
+			id := "invalid-initial-state-" + state
+			err := repo.Enqueue(ctx, &project.DelegateJob{ID: id, Role: "implementer", Task: "test", State: state})
+			if !errors.Is(err, project.ErrInvalidDelegateJobTransition) {
+				t.Fatalf("enqueue with state %q = %v, want ErrInvalidDelegateJobTransition", state, err)
+			}
+			if _, err := repo.Get(ctx, id); !errors.Is(err, delegate_jobs.ErrNotFound) {
+				t.Fatalf("get rejected job = %v, want ErrNotFound", err)
+			}
+		})
+	}
+}
+
 func TestDelegateJobClaimCompleteFail(t *testing.T) {
 	repo, _ := newTestDelegateRepo(t)
 	ctx := context.Background()

@@ -164,6 +164,9 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 	if job.State == "" {
 		job.State = string(project.DelegateJobQueued)
 	}
+	if err := project.ValidateDelegateJobTransition("", project.DelegateJobState(job.State), project.DelegateJobActorEnqueue); err != nil {
+		return fmt.Errorf("delegate_jobs: enqueue transition: %w", err)
+	}
 	job.GroupID = strings.TrimSpace(job.GroupID)
 	job.IdempotencyKey = strings.TrimSpace(job.IdempotencyKey)
 	if job.RequestHash == "" {
@@ -365,6 +368,9 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 		}
 		return nil, "", fmt.Errorf("delegate_jobs: claim select: %w", err)
 	}
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobState(selected.State), project.DelegateJobRunning, project.DelegateJobActorClaim); err != nil {
+		return nil, "", fmt.Errorf("delegate_jobs: claim transition: %w", err)
+	}
 
 	// Conditional UPDATE: only the worker whose UPDATE still finds the row
 	// in a claimable state wins. A concurrent winner moves the row to
@@ -393,6 +399,9 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 // Complete marks a job as done and records its lineage_id, step_id, output and finished_at.
 // It only succeeds while lease still owns the job.
 func (r *DelegateJobRepositorySQLite) Complete(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobDone, project.DelegateJobActorWorkerLease); err != nil {
+		return fmt.Errorf("delegate_jobs: complete transition: %w", err)
+	}
 	if finishedAt.IsZero() {
 		finishedAt = time.Now().UTC()
 	}
@@ -419,6 +428,9 @@ func (r *DelegateJobRepositorySQLite) Complete(ctx context.Context, lease delega
 // Fail marks a job as failed and records the error and finished_at.
 // It only succeeds while lease still owns the job.
 func (r *DelegateJobRepositorySQLite) Fail(ctx context.Context, lease delegate_jobs.Lease, errorMessage string, finishedAt time.Time) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobFailed, project.DelegateJobActorWorkerLease); err != nil {
+		return fmt.Errorf("delegate_jobs: fail transition: %w", err)
+	}
 	if finishedAt.IsZero() {
 		finishedAt = time.Now().UTC()
 	}
@@ -443,6 +455,9 @@ func (r *DelegateJobRepositorySQLite) Fail(ctx context.Context, lease delegate_j
 }
 
 func (r *DelegateJobRepositorySQLite) FailProvider(ctx context.Context, lease delegate_jobs.Lease, lineageID, code, message string, finishedAt time.Time) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobFailed, project.DelegateJobActorWorkerLease); err != nil {
+		return fmt.Errorf("delegate_jobs: provider failure transition: %w", err)
+	}
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'failed', lineage_id = ?, result_code = ?, error = ?, finished_at = ?
@@ -465,6 +480,9 @@ func (r *DelegateJobRepositorySQLite) FailProvider(ctx context.Context, lease de
 
 // ExpireClaimed expires a claimed stale job only while the caller owns its lease.
 func (r *DelegateJobRepositorySQLite) ExpireClaimed(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobExpired, project.DelegateJobActorWorkerLease); err != nil {
+		return fmt.Errorf("delegate_jobs: expire claimed transition: %w", err)
+	}
 	res, err := r.db.ExecContext(ctx, `UPDATE delegation_jobs SET state = 'expired', error = ?, finished_at = ?
 		WHERE id = ? AND claimed_by = ? AND lease_generation = ? AND state = 'running' AND lease_expires_at > ?`,
 		nullString(reason), finishedAt, lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
@@ -485,6 +503,9 @@ func (r *DelegateJobRepositorySQLite) ExpireClaimed(ctx context.Context, lease d
 // It is an administrative transition: it does not require a lease and only
 // applies while the job is queued.
 func (r *DelegateJobRepositorySQLite) Expire(ctx context.Context, id string, reason string, finishedAt time.Time) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobQueued, project.DelegateJobExpired, project.DelegateJobActorAdminExpire); err != nil {
+		return fmt.Errorf("delegate_jobs: expire transition: %w", err)
+	}
 	if finishedAt.IsZero() {
 		finishedAt = time.Now().UTC()
 	}
@@ -508,6 +529,9 @@ func (r *DelegateJobRepositorySQLite) Expire(ctx context.Context, id string, rea
 // Skip marks a job as skipped and records the reason and finished_at.
 // It only succeeds while lease still owns the job.
 func (r *DelegateJobRepositorySQLite) Skip(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobSkipped, project.DelegateJobActorWorkerLease); err != nil {
+		return fmt.Errorf("delegate_jobs: skip transition: %w", err)
+	}
 	if finishedAt.IsZero() {
 		finishedAt = time.Now().UTC()
 	}
@@ -642,6 +666,9 @@ func (r *DelegateJobRepositorySQLite) FindByIdempotencyKey(ctx context.Context, 
 // PauseNeedsInput pauses a running job with a pending question, clears the lease and records question.
 // It only succeeds while lease still owns the job.
 func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, lease delegate_jobs.Lease, question string, lineageID string, stepID string) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobNeedsInput, project.DelegateJobActorWorkerLease); err != nil {
+		return fmt.Errorf("delegate_jobs: pause needs input transition: %w", err)
+	}
 	q, err := sdomain.ParseInputQuestion(question)
 	if err != nil {
 		return err
@@ -682,6 +709,9 @@ func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, lease
 // PauseAwaitingReview pauses a job awaiting review approval, clears the lease, and records output and lineage.
 // It only succeeds while lease still owns the job.
 func (r *DelegateJobRepositorySQLite) PauseAwaitingReview(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobAwaitingReviewApproval, project.DelegateJobActorWorkerLease); err != nil {
+		return fmt.Errorf("delegate_jobs: pause awaiting review transition: %w", err)
+	}
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'awaiting_review_approval',
@@ -711,12 +741,18 @@ func (r *DelegateJobRepositorySQLite) PauseAwaitingReview(ctx context.Context, l
 // a lease: only a job waiting for input or review approval, with no live lease,
 // can be resolved.
 func (r *DelegateJobRepositorySQLite) ResolveSuspendedJob(ctx context.Context, id, lineageID, stepID, output string, awaitingReview bool) error {
-	state := "done"
+	target := project.DelegateJobDone
 	var finishedAt any = time.Now().UTC()
 	if awaitingReview {
-		state = "awaiting_review_approval"
+		target = project.DelegateJobAwaitingReviewApproval
 		finishedAt = nil
 	}
+	for _, from := range []project.DelegateJobState{project.DelegateJobNeedsInput, project.DelegateJobAwaitingReviewApproval} {
+		if err := project.ValidateDelegateJobTransition(from, target, project.DelegateJobActorAdminResolve); err != nil {
+			return fmt.Errorf("delegate_jobs: resolve suspended transition: %w", err)
+		}
+	}
+	state := string(target)
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = ?,
@@ -743,6 +779,9 @@ func (r *DelegateJobRepositorySQLite) ResolveSuspendedJob(ctx context.Context, i
 
 // ResumeWithAnswer transitions a job paused in needs_input to queued, attaching the user answer.
 func (r *DelegateJobRepositorySQLite) ResumeWithAnswer(ctx context.Context, id string, answer string) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobNeedsInput, project.DelegateJobQueued, project.DelegateJobActorHumanAnswer); err != nil {
+		return fmt.Errorf("delegate_jobs: resume with answer transition: %w", err)
+	}
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'queued',
