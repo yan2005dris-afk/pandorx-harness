@@ -482,8 +482,8 @@ func (r *DelegateJobRepositorySQLite) ExpireClaimed(ctx context.Context, lease d
 }
 
 // Expire marks a stale queued job as expired and records the reason and finished_at.
-// It is an administrative transition: it does not require a lease, but it never
-// overwrites a terminal state.
+// It is an administrative transition: it does not require a lease and only
+// applies while the job is queued.
 func (r *DelegateJobRepositorySQLite) Expire(ctx context.Context, id string, reason string, finishedAt time.Time) error {
 	if finishedAt.IsZero() {
 		finishedAt = time.Now().UTC()
@@ -491,7 +491,7 @@ func (r *DelegateJobRepositorySQLite) Expire(ctx context.Context, id string, rea
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'expired', error = ?, finished_at = ?
-		WHERE id = ? AND state NOT IN ('done','failed','expired','skipped')`, nullString(reason), finishedAt, id)
+		WHERE id = ? AND state = 'queued'`, nullString(reason), finishedAt, id)
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: expire: %w", err)
 	}
