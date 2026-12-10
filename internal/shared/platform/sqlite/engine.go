@@ -490,6 +490,11 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 	hasResume := false
 	hasGroupID := false
 	hasPhase := false
+	hasLeaseGeneration := false
+	hasQueuedAt := false
+	hasStartedAt := false
+	hasHeartbeatAt := false
+	hasRequestHash := false
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -519,6 +524,16 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			hasGroupID = true
 		case "phase":
 			hasPhase = true
+		case "lease_generation":
+			hasLeaseGeneration = true
+		case "queued_at":
+			hasQueuedAt = true
+		case "started_at":
+			hasStartedAt = true
+		case "heartbeat_at":
+			hasHeartbeatAt = true
+		case "request_hash":
+			hasRequestHash = true
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -599,6 +614,70 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 				return err
 			}
 		}
+	}
+	if !hasLeaseGeneration {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN lease_generation INTEGER NOT NULL DEFAULT 0;"); err != nil {
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'lease_generation'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasQueuedAt {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN queued_at TIMESTAMP;"); err != nil {
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'queued_at'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+		// Existing jobs entered the queue when they were created.
+		if _, err := db.ExecContext(ctx, "UPDATE delegation_jobs SET queued_at = created_at WHERE queued_at IS NULL;"); err != nil {
+			return err
+		}
+	}
+	if !hasStartedAt {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN started_at TIMESTAMP;"); err != nil {
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'started_at'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasHeartbeatAt {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN heartbeat_at TIMESTAMP;"); err != nil {
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'heartbeat_at'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasRequestHash {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN request_hash TEXT;"); err != nil {
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'request_hash'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	// A UNIQUE index over idempotency_key needs unambiguous rows. Report the
+	// duplicates instead of deleting jobs silently: the operator resolves them
+	// and opens the workspace again.
+	var duplicateKeys int
+	if err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM (
+			SELECT idempotency_key FROM delegation_jobs
+			WHERE idempotency_key IS NOT NULL AND idempotency_key <> ''
+			GROUP BY idempotency_key HAVING COUNT(*) > 1
+		)`).Scan(&duplicateKeys); err != nil {
+		return err
+	}
+	if duplicateKeys > 0 {
+		return fmt.Errorf("sqlite: delegation_jobs has %d duplicated idempotency_key values; resolve them before upgrading", duplicateKeys)
 	}
 	return nil
 }

@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS delegation_jobs (
     resume INTEGER NOT NULL DEFAULT 0,
     skills TEXT NOT NULL DEFAULT '[]',
     idempotency_key TEXT,
+    request_hash TEXT,
     state TEXT NOT NULL DEFAULT 'queued',
     question TEXT,
     user_answer TEXT,
@@ -163,11 +164,17 @@ CREATE TABLE IF NOT EXISTS delegation_jobs (
     created_at TIMESTAMP NOT NULL,
     claimed_by TEXT,
     lease_expires_at TIMESTAMP,
+    lease_generation INTEGER NOT NULL DEFAULT 0,
+    queued_at TIMESTAMP,
+    started_at TIMESTAMP,
+    heartbeat_at TIMESTAMP,
     finished_at TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_delegation_jobs_state_seq ON delegation_jobs(state, seq ASC);
-CREATE INDEX IF NOT EXISTS idx_delegation_jobs_idempotency ON delegation_jobs(idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_delegation_jobs_idempotency_unique ON delegation_jobs(idempotency_key) WHERE idempotency_key IS NOT NULL AND idempotency_key <> '';
+DROP INDEX IF EXISTS idx_delegation_jobs_idempotency;
+CREATE INDEX IF NOT EXISTS idx_delegation_jobs_request_hash ON delegation_jobs(request_hash) WHERE request_hash IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_delegation_jobs_group_seq ON delegation_jobs(group_id, seq ASC) WHERE group_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS delegation_child_decisions (
