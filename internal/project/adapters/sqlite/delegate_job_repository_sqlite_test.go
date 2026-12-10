@@ -465,7 +465,7 @@ func TestDelegateJobIdempotencyAndPauseResume(t *testing.T) {
 		Role:           "implementer",
 		Provider:       "mock",
 		Model:          "gpt-4",
-		Task:           "build feature A (retry)",
+		Task:           "build feature A",
 		IdempotencyKey: "req-key-xyz",
 	}
 	if err := svc.Enqueue(ctx, job2); err != nil {

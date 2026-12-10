@@ -27,20 +27,22 @@ func NewDelegateJobRepositorySQLite(db *sql.DB) *DelegateJobRepositorySQLite {
 // Ensure the JobRepository interface is satisfied at compile time.
 var _ delegate_jobs.JobRepository = (*DelegateJobRepositorySQLite)(nil)
 
-const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details`
+const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash`
 
 func scanDelegateJob(row interface {
 	Scan(dest ...any) error
 }) (*project.DelegateJob, error) {
 	var job project.DelegateJob
 	var skillsRaw, details sql.NullString
-	var ticketID, groupID, baseBranch, idempotencyKey, question, userAnswer, lineageID, stepID, output, errMsg, claimedBy, resultCode sql.NullString
+	var ticketID, groupID, baseBranch, idempotencyKey, requestHash, question, userAnswer, lineageID, stepID, output, errMsg, claimedBy, resultCode sql.NullString
 	var leaseExpiresAt, finishedAt sql.NullTime
+	var queuedAt, startedAt, heartbeatAt sql.NullTime
 	var createdAt time.Time
 	err := row.Scan(
 		&job.ID, &job.Seq, &job.Role, &job.Provider, &job.Model, &job.Task, &job.Phase,
 		&ticketID, &groupID, &baseBranch, &job.Resume, &skillsRaw, &idempotencyKey, &job.State, &question, &userAnswer, &job.RequireReviewApproval,
-		&lineageID, &stepID, &output, &errMsg, &createdAt, &claimedBy, &leaseExpiresAt, &finishedAt, &resultCode, &details,
+		&lineageID, &stepID, &output, &errMsg, &createdAt, &claimedBy, &leaseExpiresAt, &finishedAt, &resultCode, &details, &job.LeaseGeneration,
+		&queuedAt, &startedAt, &heartbeatAt, &requestHash,
 	)
 	if err != nil {
 		return nil, err
@@ -49,6 +51,7 @@ func scanDelegateJob(row interface {
 	job.GroupID = groupID.String
 	job.BaseBranch = baseBranch.String
 	job.IdempotencyKey = idempotencyKey.String
+	job.RequestHash = requestHash.String
 	job.Question = question.String
 	job.HasInputCheckpoint = details.Valid
 	if details.Valid {
@@ -71,6 +74,15 @@ func scanDelegateJob(row interface {
 	}
 	if finishedAt.Valid {
 		job.FinishedAt = finishedAt.Time
+	}
+	if queuedAt.Valid {
+		job.QueuedAt = queuedAt.Time
+	}
+	if startedAt.Valid {
+		job.StartedAt = startedAt.Time
+	}
+	if heartbeatAt.Valid {
+		job.HeartbeatAt = heartbeatAt.Time
 	}
 	if skillsRaw.Valid && strings.TrimSpace(skillsRaw.String) != "" && strings.TrimSpace(skillsRaw.String) != "[]" {
 		var skills []string
@@ -153,9 +165,19 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 	}
 	job.GroupID = strings.TrimSpace(job.GroupID)
 	job.IdempotencyKey = strings.TrimSpace(job.IdempotencyKey)
+	if job.RequestHash == "" {
+		requestHash, err := delegate_jobs.RequestHash(job)
+		if err != nil {
+			return err
+		}
+		job.RequestHash = requestHash
+	}
 	if job.IdempotencyKey != "" {
 		stored, err := r.FindByIdempotencyKey(ctx, job.IdempotencyKey)
 		if err == nil && stored != nil {
+			if err := reconcileIdempotentRequest(stored, job); err != nil {
+				return err
+			}
 			if stored.GroupID == job.GroupID && job.GroupID != "" {
 				if err := r.ensureGroup(ctx, job); err != nil {
 					return err
@@ -171,7 +193,7 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 	// A keyed request must create or recover its own durable identity, even
 	// when a different request happens to have the same task text.
 	if job.IdempotencyKey == "" && job.State == string(project.DelegateJobQueued) {
-		existing, err := r.findExistingQueued(ctx, job.Role, job.Task, job.TicketID, job.GroupID, job.BaseBranch, job.Resume, job.ReviewApprovalRequired())
+		existing, err := r.findExistingQueued(ctx, job.RequestHash, job.TicketID)
 		if err != nil {
 			return err
 		}
@@ -197,18 +219,19 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 	// key and sequence, so concurrent processes cannot insert the same key.
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO delegation_jobs (
-			id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state,
+			id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, request_hash, state,
 			question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by,
-			lease_expires_at, finished_at
+			lease_expires_at, queued_at, started_at, heartbeat_at, finished_at
 		)
 		SELECT ?, COALESCE(NULLIF(?, 0), (SELECT COALESCE(MAX(seq), 0) + 1 FROM delegation_jobs)),
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM delegation_jobs WHERE idempotency_key = ?)`,
 		job.ID, job.Seq, job.Role, job.Provider, job.Model, job.Task, job.Phase,
-		nullString(job.TicketID), nullString(job.GroupID), nullString(job.BaseBranch), job.Resume, skillsJSON, nullString(job.IdempotencyKey), job.State,
+		nullString(job.TicketID), nullString(job.GroupID), nullString(job.BaseBranch), job.Resume, skillsJSON, nullString(job.IdempotencyKey), job.RequestHash, job.State,
 		nullString(job.Question), nullString(job.UserAnswer), job.RequireReviewApproval,
 		nullString(job.LineageID), nullString(job.StepID), nullString(job.Output), nullString(job.Error),
-		createdAt, nullString(job.ClaimedBy), nullTime(job.LeaseExpiresAt), nullTime(job.FinishedAt),
+		createdAt, nullString(job.ClaimedBy), nullTime(job.LeaseExpiresAt),
+		nullTime(job.QueuedAt), nullTime(job.StartedAt), nullTime(job.HeartbeatAt), nullTime(job.FinishedAt),
 		job.IdempotencyKey, job.IdempotencyKey,
 	)
 	if err != nil {
@@ -224,6 +247,9 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 		}
 		stored, err := r.FindByIdempotencyKey(ctx, job.IdempotencyKey)
 		if err != nil {
+			return err
+		}
+		if err := reconcileIdempotentRequest(stored, job); err != nil {
 			return err
 		}
 		*job = *stored
@@ -474,23 +500,19 @@ func (r *DelegateJobRepositorySQLite) Skip(ctx context.Context, id string, reaso
 	return nil
 }
 
-func (r *DelegateJobRepositorySQLite) findExistingQueued(ctx context.Context, role, task, ticketID, groupID, baseBranch string, resume, reviewApproval bool) (*project.DelegateJob, error) {
-	if strings.TrimSpace(ticketID) == "" {
+func (r *DelegateJobRepositorySQLite) findExistingQueued(ctx context.Context, requestHash, ticketID string) (*project.DelegateJob, error) {
+	// Only ticket-scoped work is reconciled implicitly, as before: identical
+	// independent submissions without a ticket stay separate jobs.
+	if strings.TrimSpace(requestHash) == "" || strings.TrimSpace(ticketID) == "" {
 		return nil, nil
 	}
 	row := r.db.QueryRowContext(ctx, `
 		SELECT `+delegateJobColumns+`
 		FROM delegation_jobs
 		WHERE state = 'queued'
-		  AND role = ?
-		  AND task = ?
-		  AND ticket_id = ?
-		  AND COALESCE(group_id, '') = ?
-		  AND COALESCE(base_branch, '') = ?
-		  AND COALESCE(resume, 0) = ?
-		  AND COALESCE(require_review_approval, 1) = ?
+		  AND request_hash = ?
 		ORDER BY seq ASC
-		LIMIT 1`, role, task, ticketID, groupID, baseBranch, resume, reviewApproval)
+		LIMIT 1`, requestHash)
 	job, err := scanDelegateJob(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -499,6 +521,19 @@ func (r *DelegateJobRepositorySQLite) findExistingQueued(ctx context.Context, ro
 		return nil, fmt.Errorf("delegate_jobs: find existing queued: %w", err)
 	}
 	return job, nil
+}
+
+// reconcileIdempotentRequest decides whether a stored job can satisfy a new
+// request that reuses its idempotency key. Legacy rows cannot prove their
+// original effective request, so fail closed rather than reuse them silently.
+func reconcileIdempotentRequest(stored, job *project.DelegateJob) error {
+	if stored == nil || job == nil {
+		return delegate_jobs.ErrNotFound
+	}
+	if stored.RequestHash == "" || job.RequestHash == "" || stored.RequestHash != job.RequestHash {
+		return delegate_jobs.ErrIdempotencyConflict
+	}
+	return nil
 }
 
 // Get returns the job with the given ID, or ErrNotFound.
