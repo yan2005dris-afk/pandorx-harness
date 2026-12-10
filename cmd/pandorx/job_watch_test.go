@@ -204,11 +204,17 @@ func TestJobWatchCmdAlreadyTerminalExitsImmediately(t *testing.T) {
 		Provider:  "mock",
 		Model:     "m",
 		Task:      "do work",
-		State:     string(project.DelegateJobDone),
 		LineageID: "lin-early",
 	}
 	if err := jobSvc.Enqueue(context.Background(), job); err != nil {
 		t.Fatalf("enqueue: %v", err)
+	}
+	claimed, err := jobSvc.Claim(context.Background(), "test-worker", time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if err := jobSvc.Complete(context.Background(), leaseOf(claimed), "lin-early", "step-early", "", time.Now().UTC()); err != nil {
+		t.Fatalf("complete: %v", err)
 	}
 	_ = delegate_jobs.AppendJobLog(jobID, "past output line")
 
@@ -304,6 +310,7 @@ func TestJobWaitJSONUsesStableResultContract(t *testing.T) {
 	}
 	defer db.Close()
 
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
 	for _, tc := range []struct{ state, want string }{
 		{"done", "done"}, {"needs_input", "needs_input"},
 		{"awaiting_review_approval", "awaiting_review_approval"}, {"running", "failed"},
@@ -311,11 +318,28 @@ func TestJobWaitJSONUsesStableResultContract(t *testing.T) {
 		t.Run(tc.state, func(t *testing.T) {
 			job := &project.DelegateJob{
 				ID: tc.state, Role: "implementer", Provider: "mock", Model: "m",
-				Task: "return the structured result", State: tc.state, LeaseExpiresAt: time.Now().Add(-time.Minute),
+				Task:   "return the structured result",
 				Output: "completed", LineageID: "lin-1", StepID: "step-1",
 			}
-			if err := projectsqlite.NewDelegateJobRepositorySQLite(db.DB).Enqueue(t.Context(), job); err != nil {
+			if err := repo.Enqueue(t.Context(), job); err != nil {
 				t.Fatal(err)
+			}
+			claimed, err := repo.Claim(t.Context(), "test-worker", time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch tc.state {
+			case string(project.DelegateJobDone):
+				err = repo.Complete(t.Context(), leaseOf(claimed), job.LineageID, job.StepID, job.Output, time.Now().UTC())
+			case string(project.DelegateJobNeedsInput):
+				err = repo.PauseNeedsInput(t.Context(), leaseOf(claimed), "Which option?", job.LineageID, job.StepID)
+			case string(project.DelegateJobAwaitingReviewApproval):
+				err = repo.PauseAwaitingReview(t.Context(), leaseOf(claimed), job.LineageID, job.StepID, job.Output)
+			case string(project.DelegateJobRunning):
+				_, err = db.DB.ExecContext(t.Context(), `UPDATE delegation_jobs SET lease_expires_at = ? WHERE id = ?`, time.Now().UTC().Add(-time.Minute), job.ID)
+			}
+			if err != nil {
+				t.Fatalf("set up %s job: %v", tc.state, err)
 			}
 
 			cmd := newJobWaitCmd()
@@ -362,10 +386,20 @@ func TestJobStatusJSONUsesExplicitWorkspace(t *testing.T) {
 	}
 	job := &project.DelegateJob{
 		ID: "job-status-json", Role: "reviewer", Provider: "mock", Model: "m",
-		Task: "inspect the result", State: string(project.DelegateJobDone),
+		Task:   "inspect the result",
 		Output: "reviewed", LineageID: "lin-2", StepID: "step-2",
 	}
-	if err := projectsqlite.NewDelegateJobRepositorySQLite(db.DB).Enqueue(t.Context(), job); err != nil {
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	if err := repo.Enqueue(t.Context(), job); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	claimed, err := repo.Claim(t.Context(), "test-worker", time.Minute)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := repo.Complete(t.Context(), leaseOf(claimed), job.LineageID, job.StepID, job.Output, time.Now().UTC()); err != nil {
 		db.Close()
 		t.Fatal(err)
 	}

@@ -36,6 +36,9 @@ func (r *DelegateJobRepositorySQLite) DecideChildBatch(ctx context.Context, pare
 
 // ResumeInputCheckpoint delivers the outcome only to the paused checkpoint it belongs to.
 func (r *DelegateJobRepositorySQLite) ResumeInputCheckpoint(ctx context.Context, parent *project.DelegateJob, answer string) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobNeedsInput, project.DelegateJobQueued, project.DelegateJobActorChildCheckpoint); err != nil {
+		return fmt.Errorf("delegate_jobs: resume input checkpoint transition: %w", err)
+	}
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE delegation_jobs SET state = 'queued', user_answer = ?, queued_at = ?, claimed_by = NULL, lease_expires_at = NULL
 		WHERE id = ? AND step_id = ? AND question = ? AND state = 'needs_input'`, answer, time.Now().UTC(), parent.ID, parent.StepID, parent.Question)
