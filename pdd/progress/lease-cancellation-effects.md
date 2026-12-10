@@ -67,7 +67,67 @@ Usar solo bases SQLite y repositorios Git creados en `t.TempDir`; ejecutables fa
 
 ## 8. Evidencia
 
-Pendiente de aprobación e implementación. Anotar comandos, resultados, plataforma y límites comprobados; incluir las pruebas que fallen antes de cada corrección y su resultado posterior.
+Plataforma: Linux, Go local, sin ejecución de CI ni artefactos enlazables. Los comandos se ejecutaron desde la raíz del worktree.
+
+- **PR1-C1 — S1; requerido: sí; estado: failed.** Exit 1: el build informó tres asignaciones con seis variables frente a cinco valores del fixture; no se ejecutaron tests. Corregido antes de C2. Enlace: no disponible (salida local).
+
+  Comando:
+  ```sh
+  gofmt -w cmd/pandorx/worker_lease_integration_test.go && go test ./cmd/pandorx -run 'TestExecuteJob(LeaseLossCancelsProviderAndPreservesNewOwner|HeartbeatFailureCancelsProvider|SuccessfulFlowPublishesCompletion)$' -count=10 -v
+  ```
+
+- **PR1-C2 — S1; requerido: sí; estado: passed.** Exit 0: los tres casos pasaron 10 veces; `ok .../cmd/pandorx 2.617s`. Enlace: no disponible (salida local).
+
+  Comando:
+  ```sh
+  gofmt -w cmd/pandorx/worker_lease_integration_test.go && go test ./cmd/pandorx -run 'TestExecuteJob(LeaseLossCancelsProviderAndPreservesNewOwner|HeartbeatFailureCancelsProvider|SuccessfulFlowPublishesCompletion)$' -count=10 -v
+  ```
+
+- **PR1-C3 — S1, S5; requerido: sí; estado: failed.** Exit 1: los tests de comandos `delegate`/`job children` fueron rechazados por la guardia de rol con `PANDORX_DELEGATED_ROLE=implementer`. Enlace: no disponible (salida local).
+
+  Comando:
+  ```sh
+  go test ./cmd/pandorx -count=1
+  ```
+
+- **PR1-C4 — S1, S5; requerido: no; estado: passed.** Exit 0: el test que fallaba por la guardia pasó (`0.083s`), confirmando el efecto del entorno heredado. Enlace: no disponible (salida local).
+
+  Comando:
+  ```sh
+  env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -run '^TestDelegateCommandRunsTheDelegationAndSealsTheStep$' -count=1 -v
+  ```
+
+- **PR1-C5 — S1, S5; requerido: sí; estado: failed.** Exit 1: cinco casos pasaron, pero el caso de heartbeat quedó `running` en vez de `failed`; el TTL de 150 ms expiró bajo `-race` antes de persistir. Corregido aumentando ese TTL a 3 s antes de C6. Enlace: no disponible (salida local).
+
+  Comando:
+  ```sh
+  env -u PANDORX_DELEGATED_ROLE go test -race ./cmd/pandorx -run '^(TestExecuteJob(LeaseLossCancelsProviderAndPreservesNewOwner|HeartbeatFailureCancelsProvider|SuccessfulFlowPublishesCompletion)|TestHeartbeatReportsLostLease|TestHeartbeatReportsDatabaseFailure|TestWorkerExecuteJobUnauthorizedFails)$' -count=1 -v
+  ```
+
+- **PR1-C6 — S1, S5; requerido: sí; estado: passed.** Exit 0: los seis casos pasaron en las tres repeticiones; `ok .../cmd/pandorx 11.417s`. Enlace: no disponible (salida local).
+
+  Comando:
+  ```sh
+  env -u PANDORX_DELEGATED_ROLE go test -race ./cmd/pandorx -run '^(TestExecuteJob(LeaseLossCancelsProviderAndPreservesNewOwner|HeartbeatFailureCancelsProvider|SuccessfulFlowPublishesCompletion)|TestHeartbeatReportsLostLease|TestHeartbeatReportsDatabaseFailure|TestWorkerExecuteJobUnauthorizedFails)$' -count=3 -v
+  ```
+
+- **PR1-C7 — S1, S5; requerido: sí; estado: passed.** Exit 0: paquete completo `ok .../cmd/pandorx 454.224s`. Enlace: no disponible (salida local).
+
+  Comando:
+  ```sh
+  env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -count=1
+  ```
+
+- **PR1-C8 — S1; requerido: sí; estado: not_run.** No se ejecutaron cancelación externa ni agotamiento de reintentos transitorios; se omitieron explícitamente porque no forman parte de los escenarios asignados a esta unidad PR1. Evidencia pendiente para completar S1 global. Comando/CI: ninguno ejecutado. Enlace: no aplica.
+- **PR1-C9 — S2, S3; requerido: no para PR1; estado: not_run.** Se excluyeron explícitamente de esta unidad; no hay evidencia de procesos descendientes o checkpoint. Comando/CI: ninguno ejecutado. Enlace: no aplica.
+- **PR1-C10 — S1, S5; requerido: sí; estado: passed.** Exit 0; `gofmt -d` y `git diff --check` no emitieron errores; quedaron únicamente el test nuevo y este plan. El test ocupa 300 líneas y el PDD 61 adiciones/1 eliminación (362 líneas en total). Enlace: no disponible (salida local).
+
+  Comando:
+  ```sh
+  gofmt -d cmd/pandorx/worker_lease_integration_test.go && git diff --check && git status --short && git diff --numstat -- pdd/progress/lease-cancellation-effects.md && wc -l cmd/pandorx/worker_lease_integration_test.go
+  ```
+
+En PR1, la integración demuestra que A recibe `ErrLeaseLost`, el proveedor retorna, B conserva estado/propietario/generación/resultado y A no emite evento terminal de job; también demuestra cancelación por error de heartbeat y finalización exitosa. No se cubren aquí procesos descendientes ni checkpoints, y la evidencia restante de S1 está identificada en C8.
 
 ## 9. Revisión y memoria
 
