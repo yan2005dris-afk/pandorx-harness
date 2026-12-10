@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,6 +144,294 @@ func TestExecuteJobSuccessfulFlowPublishesCompletion(t *testing.T) {
 	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobDone) {
 		t.Fatalf("successful completion = %+v, want done", event)
 	}
+}
+
+func TestExecuteJobDoesNotCheckpointAfterLeaseIsReclaimed(t *testing.T) {
+	ctx := context.Background()
+	provider := &leaseCheckpointProvider{Provider: mock.New()}
+	cfg, cmd, jobSvc, repoB, events := newWorkerLeaseFixture(t, provider)
+	initWorkerGitWorkspace(t, cfg.WorkspaceDir)
+	worktreeBase := t.TempDir()
+	t.Setenv("PANDORX_WORKTREE_DIR", worktreeBase)
+	job := enqueueAndClaimWorkerLeaseJob(t, ctx, jobSvc, "job-checkpoint-before", "worker-a", time.Hour)
+	claimed := make(chan *project.DelegateJob, 1)
+	provider.afterWrite = func(_ context.Context, _ string) {
+		if err := repoB.Heartbeat(ctx, leaseOf(job), time.Now().UTC().Add(-time.Hour)); err != nil {
+			t.Errorf("expire A lease: %v", err)
+			claimed <- nil
+			return
+		}
+		jobB, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute)
+		if err != nil {
+			t.Errorf("worker B claim: %v", err)
+			claimed <- nil
+			return
+		}
+		claimed <- jobB
+	}
+
+	err := executeJob(ctx, cmd, cfg, jobSvc, job, time.Hour)
+	if writeErr := provider.writeError(); writeErr != nil {
+		t.Fatalf("provider could not create partial work: %v", writeErr)
+	}
+	var jobB *project.DelegateJob
+	select {
+	case jobB = <-claimed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for worker B to reclaim the job")
+	}
+	if jobB == nil {
+		t.Fatal("worker B did not reclaim the job")
+	}
+	if !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("executeJob error = %v, want ErrLeaseLost", err)
+	}
+	worktree := provider.workspaceDir()
+	if worktree == "" {
+		t.Fatal("provider did not record its worktree")
+	}
+	if _, err := os.Stat(filepath.Join(worktree, "lease-checkpoint.txt")); err != nil {
+		t.Fatalf("partial worktree change was not preserved: %v", err)
+	}
+	if got := strings.TrimSpace(runWorkerGit(t, worktree, "status", "--porcelain")); got == "" {
+		t.Fatal("worktree changes were checkpointed or removed after lease loss")
+	}
+	if got, err := jobSvc.Get(ctx, jobB.ID); err != nil || got.State != string(project.DelegateJobRunning) || got.ClaimedBy != "worker-b" {
+		t.Fatalf("new owner state = %+v, %v; want worker-b running", got, err)
+	}
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event != nil {
+		t.Fatalf("old worker emitted a terminal event: %+v", *event)
+	}
+}
+
+func TestExecuteJobCancelsGitCheckpointWhenLeaseIsLost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the deterministic Git command barrier uses a POSIX wrapper")
+	}
+	ctx := context.Background()
+	provider := &leaseCheckpointProvider{Provider: mock.New()}
+	cfg, cmd, jobSvc, repoB, events := newWorkerLeaseFixture(t, provider)
+	initWorkerGitWorkspace(t, cfg.WorkspaceDir)
+	worktreeBase := t.TempDir()
+	t.Setenv("PANDORX_WORKTREE_DIR", worktreeBase)
+	started, release := installCheckpointGitBarrier(t)
+	defer func() { _ = os.WriteFile(release, nil, 0o600) }()
+	job := enqueueAndClaimWorkerLeaseJob(t, ctx, jobSvc, "job-checkpoint-during", "worker-a", 600*time.Millisecond)
+
+	finished := make(chan error, 1)
+	go func() { finished <- executeJob(ctx, cmd, cfg, jobSvc, job, 600*time.Millisecond) }()
+	waitForFile(t, started, "Git checkpoint start")
+	if err := repoB.Heartbeat(ctx, leaseOf(job), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("expire A lease: %v", err)
+	}
+	jobB, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute)
+	if err != nil {
+		t.Fatalf("worker B claim: %v", err)
+	}
+	if jobB.LeaseGeneration <= job.LeaseGeneration {
+		t.Fatalf("lease generation did not advance: A=%d B=%d", job.LeaseGeneration, jobB.LeaseGeneration)
+	}
+	if err := waitWorkerLeaseResult(t, finished); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("executeJob error = %v, want ErrLeaseLost", err)
+	}
+	worktree := provider.workspaceDir()
+	if _, err := os.Stat(filepath.Join(worktree, "lease-checkpoint.txt")); err != nil {
+		t.Fatalf("partial worktree change was not preserved: %v", err)
+	}
+	if got := strings.TrimSpace(runWorkerGit(t, worktree, "status", "--porcelain")); got == "" {
+		t.Fatal("worktree changes were removed after checkpoint cancellation")
+	}
+	if got, err := jobSvc.Get(ctx, jobB.ID); err != nil || got.State != string(project.DelegateJobRunning) || got.ClaimedBy != "worker-b" {
+		t.Fatalf("new owner state = %+v, %v; want worker-b running", got, err)
+	}
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event != nil {
+		t.Fatalf("old worker emitted a terminal event: %+v", *event)
+	}
+}
+
+func TestExecuteJobFailsWhenGitCheckpointTimesOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the deterministic Git command barrier uses a POSIX wrapper")
+	}
+	ctx := context.Background()
+	provider := &leaseCheckpointProvider{Provider: mock.New()}
+	cfg, cmd, jobSvc, repoB, events := newWorkerLeaseFixture(t, provider)
+	initWorkerGitWorkspace(t, cfg.WorkspaceDir)
+	worktreeBase := t.TempDir()
+	t.Setenv("PANDORX_WORKTREE_DIR", worktreeBase)
+	started, release := installCheckpointGitBarrier(t)
+	releaseCheckpoint := func() { _ = os.WriteFile(release, nil, 0o600) }
+	t.Cleanup(releaseCheckpoint)
+	job := enqueueAndClaimWorkerLeaseJob(t, ctx, jobSvc, "job-checkpoint-timeout", "worker-a", 3*time.Second)
+
+	finished := make(chan error, 1)
+	go func() { finished <- executeJob(ctx, cmd, cfg, jobSvc, job, 3*time.Second) }()
+	waitForFile(t, started, "Git checkpoint start")
+
+	// The heartbeat must keep the lease valid while Git remains blocked.
+	time.Sleep(4 * time.Second)
+	if reclaimed, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) || reclaimed != nil {
+		t.Fatalf("another worker claimed the job while checkpoint Git was blocked: job=%+v err=%v", reclaimed, err)
+	}
+
+	var executeErr error
+	select {
+	case executeErr = <-finished:
+	case <-time.After(worktreeCleanupTimeout + 5*time.Second):
+		releaseCheckpoint()
+		select {
+		case executeErr = <-finished:
+		case <-time.After(5 * time.Second):
+			t.Fatal("executeJob stayed blocked after releasing Git checkpoint")
+		}
+		t.Fatalf("executeJob did not bound the blocked Git checkpoint; returned %v", executeErr)
+	}
+	releaseCheckpoint()
+	if !errors.Is(executeErr, context.DeadlineExceeded) {
+		t.Fatalf("executeJob error = %v, want checkpoint timeout", executeErr)
+	}
+	if errors.Is(executeErr, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("checkpoint timeout replaced lease state: %v", executeErr)
+	}
+
+	got, err := jobSvc.Get(ctx, job.ID)
+	if err != nil {
+		t.Fatalf("get timed out job: %v", err)
+	}
+	if got.State != string(project.DelegateJobFailed) {
+		t.Fatalf("job state = %q, want failed after partial checkpoint", got.State)
+	}
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobFailed) {
+		t.Fatalf("timeout completion = %+v, want failed", event)
+	}
+	worktree := provider.workspaceDir()
+	if worktree == "" {
+		t.Fatal("provider did not record its worktree")
+	}
+	worktreeArtifacts := filepath.Join(cfg.WorkspaceDir, ".pandorx", "worktrees")
+	if _, err := os.Stat(filepath.Join(worktreeArtifacts, job.ID+".patch")); err != nil {
+		t.Fatalf("partial checkpoint was not preserved: %v", err)
+	}
+	branch, err := os.ReadFile(filepath.Join(worktreeArtifacts, job.ID+".branch"))
+	if err != nil {
+		t.Fatalf("read preserved worktree branch: %v", err)
+	}
+	if got := strings.TrimSpace(runWorkerGit(t, cfg.WorkspaceDir, "show", strings.TrimSpace(string(branch))+":lease-checkpoint.txt")); got != "partial work" {
+		t.Fatalf("preserved checkpoint content = %q, want partial work", got)
+	}
+}
+
+func initWorkerGitWorkspace(t *testing.T, workspace string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(workspace, ".gitignore"), []byte(".pandorx/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.name", "Pandorx Test"},
+		{"config", "user.email", "test@pandorx.local"},
+		{"add", ".gitignore"},
+		{"commit", "-q", "-m", "initial"},
+	} {
+		runWorkerGit(t, workspace, args...)
+	}
+}
+
+func runWorkerGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+func installCheckpointGitBarrier(t *testing.T) (started, release string) {
+	t.Helper()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	started = filepath.Join(dir, "started")
+	release = filepath.Join(dir, "release")
+	wrapper := filepath.Join(dir, "git")
+	script := fmt.Sprintf(`#!/bin/sh
+checkpoint=0
+for arg do
+  if [ "$arg" = "commit" ]; then checkpoint=1; fi
+done
+if [ "$checkpoint" = 1 ] && [ ! -e %q ]; then
+  : > %q
+  while [ ! -e %q ]; do sleep 0.01; done
+fi
+exec %q "$@"
+`, started, started, release, realGit)
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return started, release
+}
+
+func waitForFile(t *testing.T, path, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+type leaseCheckpointProvider struct {
+	*mock.Provider
+	mu         sync.Mutex
+	worktree   string
+	writeErr   error
+	afterWrite func(context.Context, string)
+	once       sync.Once
+}
+
+func (p *leaseCheckpointProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+	p.once.Do(func() {
+		p.mu.Lock()
+		p.worktree = req.WorkspaceDir
+		callback := p.afterWrite
+		p.mu.Unlock()
+		if err := os.MkdirAll(req.WorkspaceDir, 0o755); err != nil {
+			p.mu.Lock()
+			p.writeErr = err
+			p.mu.Unlock()
+			return
+		}
+		if err := os.WriteFile(filepath.Join(req.WorkspaceDir, "lease-checkpoint.txt"), []byte("partial work\n"), 0o600); err != nil {
+			p.mu.Lock()
+			p.writeErr = err
+			p.mu.Unlock()
+			return
+		}
+		if callback != nil {
+			callback(ctx, req.WorkspaceDir)
+		}
+	})
+	return p.Provider.Complete(ctx, req)
+}
+
+func (p *leaseCheckpointProvider) workspaceDir() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.worktree
+}
+
+func (p *leaseCheckpointProvider) writeError() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.writeErr
 }
 
 func newWorkerLeaseFixture(t *testing.T, provider run_flow.Provider) (orchdelegation.Config, *cobra.Command, *delegate_jobs.Service, *projectsqlite.DelegateJobRepositorySQLite, *workerLeaseEventSink) {

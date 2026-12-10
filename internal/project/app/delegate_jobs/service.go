@@ -11,6 +11,14 @@ import (
 // DefaultQueuedTTL is the default maximum age for an unhandled job in queued state.
 const DefaultQueuedTTL = 30 * time.Minute
 
+// ErrLeaseVerificationUnavailable means the repository cannot check lease ownership.
+var ErrLeaseVerificationUnavailable = errors.New("delegate_jobs: lease verification unavailable")
+
+// LeaseVerifier checks that a caller still owns an unexpired lease without renewing it.
+type LeaseVerifier interface {
+	VerifyLease(ctx context.Context, lease Lease) error
+}
+
 // Service orchestrates delegation job operations: enqueue, claim, complete, fail,
 // heartbeat, and list. It validates the input and assigns the seq for enqueued
 // jobs.
@@ -149,6 +157,15 @@ func (s *Service) List(ctx context.Context, kind ...string) ([]project.DelegateJ
 // Heartbeat updates the lease on a claimed job.
 func (s *Service) Heartbeat(ctx context.Context, lease Lease, leaseExpiresAt time.Time) error {
 	return s.repository.Heartbeat(ctx, lease, leaseExpiresAt)
+}
+
+// VerifyLease checks ownership without extending the lease.
+func (s *Service) VerifyLease(ctx context.Context, lease Lease) error {
+	verifier, ok := s.repository.(LeaseVerifier)
+	if !ok {
+		return ErrLeaseVerificationUnavailable
+	}
+	return verifier.VerifyLease(ctx, lease)
 }
 
 // LastHeartbeat returns the last heartbeat time for a claimed job.

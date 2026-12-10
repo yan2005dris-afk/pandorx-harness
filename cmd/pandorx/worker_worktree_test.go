@@ -867,6 +867,14 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 
 type failingPauseRepository struct{ delegate_jobs.JobRepository }
 
+func (r failingPauseRepository) VerifyLease(ctx context.Context, lease delegate_jobs.Lease) error {
+	verifier, ok := r.JobRepository.(delegate_jobs.LeaseVerifier)
+	if !ok {
+		return delegate_jobs.ErrLeaseVerificationUnavailable
+	}
+	return verifier.VerifyLease(ctx, lease)
+}
+
 func (r failingPauseRepository) PauseAwaitingReview(context.Context, delegate_jobs.Lease, string, string, string) error {
 	return os.ErrPermission
 }

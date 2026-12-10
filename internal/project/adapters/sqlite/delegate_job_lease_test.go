@@ -135,6 +135,62 @@ func TestLostLeaseCannotWrite(t *testing.T) {
 	}
 }
 
+func TestVerifyLeaseChecksOwnershipWithoutRenewing(t *testing.T) {
+	first, second := openTwoConnections(t)
+	repoA := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	repoB := projectsqlite.NewDelegateJobRepositorySQLite(second.DB)
+	ctx := context.Background()
+	enqueueJob(t, repoA, "job-verify-lease")
+
+	claimedA, err := repoA.Claim(ctx, "worker-A", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaseA := leaseOf(claimedA)
+	service := delegate_jobs.NewService(repoA)
+	before, err := repoA.Get(ctx, claimedA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.VerifyLease(ctx, leaseA); err != nil {
+		t.Fatalf("verify owned lease: %v", err)
+	}
+	after, err := repoA.Get(ctx, claimedA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.LeaseExpiresAt.Equal(before.LeaseExpiresAt) || !after.HeartbeatAt.Equal(before.HeartbeatAt) {
+		t.Fatalf("verification renewed lease: before expiry/heartbeat=%v/%v after=%v/%v", before.LeaseExpiresAt, before.HeartbeatAt, after.LeaseExpiresAt, after.HeartbeatAt)
+	}
+
+	wrongWorker := leaseA
+	wrongWorker.WorkerID = "worker-other"
+	if err := service.VerifyLease(ctx, wrongWorker); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("verify wrong worker = %v, want ErrLeaseLost", err)
+	}
+	wrongGeneration := leaseA
+	wrongGeneration.Generation++
+	if err := service.VerifyLease(ctx, wrongGeneration); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("verify wrong generation = %v, want ErrLeaseLost", err)
+	}
+	if err := repoA.Heartbeat(ctx, leaseA, time.Now().UTC().Add(-time.Hour)); err != nil {
+		t.Fatalf("expire lease: %v", err)
+	}
+	if err := service.VerifyLease(ctx, leaseA); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("verify expired lease = %v, want ErrLeaseLost", err)
+	}
+	claimedB, err := repoB.Claim(ctx, "worker-B", time.Minute)
+	if err != nil {
+		t.Fatalf("reclaim: %v", err)
+	}
+	if claimedB.LeaseGeneration <= leaseA.Generation {
+		t.Fatalf("generation did not advance: old=%d new=%d", leaseA.Generation, claimedB.LeaseGeneration)
+	}
+	if err := service.VerifyLease(ctx, leaseA); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("verify reclaimed lease = %v, want ErrLeaseLost", err)
+	}
+}
+
 // TestTerminalJobIsNotRewritten is S7.3: a lease from a finished execution
 // cannot change the terminal state.
 func TestTerminalJobIsNotRewritten(t *testing.T) {

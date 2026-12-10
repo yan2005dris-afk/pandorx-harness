@@ -489,6 +489,11 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 			if keepForReview || isTicketWorktreeJob(job) {
 				return
 			}
+			if cause := context.Cause(ctx); cause != nil || errors.Is(err, delegate_jobs.ErrLeaseLost) {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_state=preserved branch=%s worktree=%s reason=%q\n", job.ID, wt.Branch, wt.Dir, "lease lost or execution cancelled")
+				logJob(job.ID, fmt.Sprintf("job=%s worktree_state=preserved branch=%s worktree=%s reason=%q", job.ID, wt.Branch, wt.Dir, "lease lost or execution cancelled"))
+				return
+			}
 			cleanupCtx, cancel := cleanupContext()
 			defer cancel()
 			if perr := wt.HandlePostJob(cleanupCtx, err); perr != nil {
@@ -563,15 +568,27 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 		if cause := context.Cause(ctx); cause != nil {
 			return fmt.Errorf("the job stopped before publishing its work: %w", cause)
 		}
-		checkpointCtx, cancel := cleanupContext()
-		if cerr := wt.Checkpoint(checkpointCtx, "pandorx: checkpoint before review "+out.LineageID); cerr != nil {
+		if checkErr := jobSvc.VerifyLease(ctx, lease); checkErr != nil {
+			cancelExec(checkErr)
+			return fmt.Errorf("verify lease before checkpoint: %w", checkErr)
+		}
+		checkpointCtx, cancelCheckpoint := context.WithTimeout(ctx, worktreeCleanupTimeout)
+		checkpointErr := wt.Checkpoint(checkpointCtx, "pandorx: checkpoint before review "+out.LineageID)
+		checkpointTimedOut := errors.Is(checkpointCtx.Err(), context.DeadlineExceeded)
+		cancelCheckpoint()
+		if cerr := checkpointErr; cerr != nil {
+			if cause := context.Cause(ctx); cause != nil {
+				return fmt.Errorf("the job stopped during its Git checkpoint: %w", cause)
+			}
+			if checkpointTimedOut {
+				return fmt.Errorf("the Git checkpoint exceeded its %s timeout: %w (Git error: %v)", worktreeCleanupTimeout, context.DeadlineExceeded, cerr)
+			}
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_checkpoint=failed error=%q\n", job.ID, cerr.Error())
 			logJob(job.ID, fmt.Sprintf("job=%s worktree_checkpoint=failed error=%q", job.ID, cerr.Error()))
 		} else {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_checkpoint=committed\n", job.ID)
 			logJob(job.ID, "job="+job.ID+" worktree_checkpoint=committed")
 		}
-		cancel()
 	}
 
 	// Check if the delegation ended in awaiting_review_approval or needs_input pause state
