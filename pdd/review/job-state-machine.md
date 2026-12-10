@@ -1,6 +1,30 @@
-# Plan: Centralizar y proteger las transiciones de estado del Job
+# Review — job-state-machine
 
 Status: review
+
+## Dictamen
+
+approved
+
+La revisión manual del PR #86 no encontró defectos bloqueantes en las transiciones implementadas. El alcance de auditoría durable se separó explícitamente en la issue #87 y la issue #7 se actualizó antes del merge.
+
+## Specs
+
+- S1 ✅ — Se inventariaron estados, escritores, callers, actores, leases y evidencia de auditoría.
+- S2 ✅ — Se definió una política pura de transiciones con actores explícitos y error estable para cambios inválidos.
+- S3 ✅ — Las escrituras SQL conservan sus predicados CAS; las operaciones de worker mantienen owner, generación y lease vigente.
+- S4 ✅ — Se conservaron recuperación, terminales, aprobaciones humanas y reanudaciones existentes.
+- S5 ✅ — La matriz documenta la cobertura durable existente; la auditoría general pendiente quedó en la issue #87.
+- S6 ✅ — Las pruebas locales reportadas y todos los gates del CI del PR pasaron; la evidencia observada se detalla abajo.
+
+## Verificación observada
+
+- PR #86 mergeado en `develop` como `ecf3732b07de416fbc805b9a4ff29f205403354d` el 2026-12-10.
+- Diff del PR: 539 líneas computadas por la regla de límite de 600; el gate `PR diff at most 600 lines` pasó.
+- Pasaron `go test -race ./internal/project/domain ./internal/project/adapters/sqlite ./internal/project/app/delegate_jobs`, `env -u PANDORX_DELEGATED_ROLE CGO_ENABLED=0 GOFLAGS=-trimpath go test ./...`, `go vet ./...` y `make fmt-check`, según las evidencias del PR.
+- CI pasó en Ubuntu, macOS y Windows, además de `lint and vet` y `release configuration`: [ejecución CI](https://github.com/yan2005dris-afk/pandorx-harness/actions/runs/48661603691).
+- La delegación del reviewer independiente no produjo veredicto: OpenCode respondió 429 por límite de uso gratuito. El dictamen anterior es revisión manual del orquestador.
+- Seguimiento de auditoría durable de transiciones: [issue #87](https://github.com/yan2005dris-afk/pandorx-harness/issues/87).
 
 ## 1. Descripción y alcance
 
@@ -8,7 +32,7 @@ Implementar la issue #7 sobre la base actual de `develop`. Primero caracterizar 
 
 No añadir estados (`retry_wait`, `cancelling`, `cancelled`), no cambiar permisos ni incorporar un bus de eventos nuevo. Si el inventario descubre que completar una transición requiere cambios de contrato o persistencia de eventos no cubiertos, detener esa parte y proponer un plan específico antes de ampliar alcance.
 
-Tamaño observado: 531 líneas de diff contra `develop`; supera la estimación inicial de 250–500, pero permanece bajo el límite de 600. Mantener una sola PR; si el diff final supera el límite, dividir en PRs apilados con cortes verificables.
+Tamaño observado: 539 líneas de diff computadas contra la base inmediata `develop`; permanece bajo el límite de 600. El PR #86 ya fue mergeado.
 Estrategia de entrega: Single Pull Request a `develop`.
 
 ## 2. Dependencias previas
@@ -16,7 +40,7 @@ Estrategia de entrega: Single Pull Request a `develop`.
 - Issue #2 cerrada tras integrar fencing, guards de expiración y pruebas de concurrencia.
 - Base verificada: `origin/develop` en `d2f93ee407d68c5088826890fb4beee3b2864353`.
 - Componentes a reutilizar: `DelegateJobState`, predicados SQL actuales, `ErrLeaseLost`, `VerifyLease`, transiciones de pausa/reanudación y eventos existentes.
-- Modo elegido por el usuario: delegación Pandorx con implementer; revisión automática no autorizada. Confirmar política y perfil efectivo antes de delegar.
+- Modo elegido por el usuario: delegación Pandorx con implementer. La revisión automática se autorizó después; el proveedor reviewer OpenCode no pudo completar sus lentes porque alcanzó el límite gratuito (HTTP 429). Se completó revisión manual del orquestador.
 
 ## 3. Specs numeradas
 
@@ -93,9 +117,9 @@ S5: no hay un evento durable por cada transición de estado. El registro de grup
 | S6 | Formato Go, igual que CI | Sí | `make fmt-check` | Exit 0; sin archivos sin formato | No disponible (terminal local) | passed |
 | S6 | Fuzz de frontmatter, igual que CI | Sí | `go test ./internal/orchestration/app/apply_skills -run '^$' -fuzz '^FuzzParseSkill$' -fuzztime=15s -parallel=2` | Exit 0; 188355 ejecuciones, 12 casos interesantes nuevos (17 total) | No disponible (terminal local) | passed |
 | S6 | Build Linux y comando de versión | Sí | `build_dir=.tmp-job-state-machine-build; if [ -e "$build_dir" ]; then exit 1; fi; mkdir "$build_dir" || exit; trap 'rm -f "$build_dir/pandorx"; rmdir "$build_dir"' EXIT; CGO_ENABLED=0 GOFLAGS=-trimpath go build -o "$build_dir/pandorx" ./cmd/pandorx && "$build_dir/pandorx" version` | Exit 0; `pandorx 0.1.0`; temporal eliminado por `trap` | No disponible (terminal local) | passed |
-| S6 | Builds CI macOS y Windows | Sí | CI `.github/workflows/ci.yml`, job `build` (macos-latest, windows-latest) | No se inició un job CI; solo se validó build Linux local | No disponible | not_run |
-| S6 | Configuración de release | Sí | CI `.github/workflows/ci.yml`, job `release configuration` (`goreleaser check`) | No ejecutado; `goreleaser` no está instalado en este entorno | No disponible | not_run |
-| S6 | Límite PR de 600 líneas, diff de worktree completo | Sí | `git diff --numstat develop` + `wc -l internal/project/domain/delegate_job_transition.go internal/project/domain/delegate_job_transition_test.go internal/project/adapters/sqlite/delegate_job_transition_sqlite_test.go` | Exit 0; rastreados 241+/7− y 283 líneas nuevas = 531/600; `pandorx pdd pr-size --base develop --head HEAD` reportó 93/600 para HEAD solamente | No disponible (terminal local) | passed |
+| S6 | Builds CI macOS y Windows | Sí | CI `.github/workflows/ci.yml`, job `build` (macos-latest, windows-latest) | Ambos jobs pasaron en la ejecución del PR | [macOS](https://github.com/yan2005dris-afk/pandorx-harness/actions/runs/48661603691/job/149563679999) · [Windows](https://github.com/yan2005dris-afk/pandorx-harness/actions/runs/48661603691/job/149563680174) | passed |
+| S6 | Configuración de release | Sí | CI `.github/workflows/ci.yml`, job `release configuration` (`goreleaser check`) | Job CI passed | [release configuration](https://github.com/yan2005dris-afk/pandorx-harness/actions/runs/48661603691/job/149563679344) | passed |
+| S6 | Límite PR de 600 líneas, diff de worktree completo | Sí | Gate CI `PR diff at most 600 lines` | Exit 0; el PR #86 registró 532 adiciones y 7 eliminaciones = 539/600 líneas | [CI](https://github.com/yan2005dris-afk/pandorx-harness/actions/runs/48661603941/job/149563680348) | passed |
 | S6 | Higiene del diff | Sí | `git diff --check` | Exit 0; sin errores de whitespace | No disponible (terminal local) | passed |
 | S2 | Observar prueba roja antes de implementar el modelo | Sí (metodología) | `go test ./internal/project/domain -run TestValidateDelegateJobTransition -count=1` antes del cambio | No se ejecutó antes de implementar; no existe salida roja previa verificable | No disponible | not_run |
 
@@ -107,8 +131,8 @@ El contexto de esta reanudación confirma la aprobación humana del plan y autor
 
 ### Revisión manual del orquestador
 
-- Se revisó la función pura `ValidateDelegateJobTransition`, los actores explícitos y sus llamadas desde los writers SQLite. Las escrituras mantienen sus predicados CAS; las operaciones worker mantienen además owner/generación/lease.
-- Se revisaron los casos de resolución humana, reanudación de checkpoint hijo, estados terminales y carrera `ResumeWithAnswer`/`ResolveSuspendedJob`; el inventario S1 cubre los writers encontrados y documenta que no hay evento durable general por transición.
-- Verificación independiente: `go test -race ./internal/project/domain ./internal/project/adapters/sqlite ./internal/project/app/delegate_jobs` pasó. Pruebas dirigidas de compatibilidad `job_watch` pasaron. `git diff --check` pasó. El diff completo calculado con archivos nuevos es 531/600 líneas.
-- El job de Pandorx terminó con estado `failed` por `signal: killed` durante el cierre después de que el implementer registrara el resultado; el worktree y los cambios permanecieron intactos. No se ejecutó revisión automática. No se publicó PR ni se cerró la issue.
-- Resultado de revisión: sin hallazgos bloqueantes en el diff examinado. Los checks macOS/Windows y la configuración GoReleaser quedan anotados como no ejecutados; el CI del PR deberá verificarlos antes de integrar.
+- Se revisó `ValidateDelegateJobTransition`, sus actores y todos los escritores de estado encontrados. Las mutaciones mantienen CAS; las escrituras del worker comprueban owner, generación y lease vigente.
+- Se revisaron resolución humana, reanudación de checkpoint hijo, terminales y la carrera `ResumeWithAnswer`/`ResolveSuspendedJob`. No se encontraron defectos bloqueantes en el diff.
+- Se encontró que la issue #7 pedía auditoría durable general. El PDD aprobado dejó esa cobertura fuera de alcance; se creó la issue #87 y se actualizó #7 para hacer explícita la división antes del merge.
+- La revisión delegada con OpenCode no completó sus lentes por HTTP 429 (límite gratuito), por lo que no se atribuye un veredicto al reviewer automático.
+- PR #86 se mergeó en `develop` como `ecf3732b07de416fbc805b9a4ff29f205403354d`; todos sus gates CI pasaron. El diff medido fue 539/600 líneas.
