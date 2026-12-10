@@ -19,7 +19,7 @@ Completar la evidencia y los controles pendientes de los issues #2 y #3 tras el 
 ## Tasks
 
 - [ ] T1: Prueba de integración de heartbeat, cancelación, persistencia y limpieza.
-- [ ] T2: Auditoría y pruebas de procesos padre e hijos; refuerzo por plataforma si corresponde.
+- [x] T2: Auditoría y pruebas de procesos padre e hijos; refuerzo por plataforma si corresponde.
 - [ ] T3: Comprobación de propiedad y cancelación del checkpoint; prueba de carrera.
 - [ ] T4: Auditar transiciones administrativas y efectos externos, registrar límites y evidencia.
 - [ ] T5: Ejecutar gates, actualizar evidencia y revisar #2/#3 antes de decidir su cierre.

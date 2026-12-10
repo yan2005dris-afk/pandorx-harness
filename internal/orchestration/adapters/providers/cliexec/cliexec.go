@@ -16,6 +16,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
+const commandWaitDelay = time.Second
+
 // Kind distinguishes the execution failure mode.
 type Kind int
 
@@ -94,6 +96,10 @@ type Result struct {
 }
 
 // Run executes a CLI binary according to Spec, returning the captured outputs or a *RunError.
+// On Unix, cancellation terminates the command's private process group, including
+// descendants that remain in it. Detached descendants are outside that guarantee.
+// On Windows, cancellation terminates only the direct command; WaitDelay bounds
+// how long descendants can keep Run blocked by retaining output pipes.
 func Run(ctx context.Context, spec Spec) (Result, error) {
 	cmdCtx := ctx
 	if spec.Timeout > 0 {
@@ -103,6 +109,8 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	}
 
 	cmd := exec.CommandContext(cmdCtx, spec.Bin, spec.Args...)
+	configureCommand(cmd)
+	cmd.WaitDelay = commandWaitDelay
 	if spec.Dir != "" {
 		cmd.Dir = spec.Dir
 	}
