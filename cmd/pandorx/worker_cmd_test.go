@@ -41,7 +41,7 @@ func TestWorkerEnqueueClaimCycle(t *testing.T) {
 	if claimed.State != "running" {
 		t.Fatalf("state %q", claimed.State)
 	}
-	if err := svc.Complete(ctx, claimed.ID, "lin-1", "step-1", "out", time.Now().UTC()); err != nil {
+	if err := svc.Complete(ctx, leaseOf(claimed), "lin-1", "step-1", "out", time.Now().UTC()); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
 	got, _ := svc.Get(ctx, claimed.ID)
@@ -91,7 +91,7 @@ func TestWorkerExecuteJobUnauthorizedFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected unauthorized failure")
 	}
-	_ = jobSvc.Fail(ctx, job.ID, err.Error(), time.Now().UTC())
+	_ = jobSvc.Fail(ctx, leaseOf(job), err.Error(), time.Now().UTC())
 	got, _ := jobSvc.Get(ctx, job.ID)
 	if got.State != "failed" {
 		t.Fatalf("state %q", got.State)

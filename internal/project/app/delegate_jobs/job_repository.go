@@ -13,8 +13,23 @@ var ErrNoQueuedJob = errors.New("no queued job available")
 // ErrNotFound is returned when a job ID is not found in the store.
 var ErrNotFound = errors.New("job not found")
 
-// ErrIdempotencyConflict indicates reuse of a key for a different request.
+// ErrLeaseLost is returned when a worker no longer owns the lease of a job:
+// another worker claimed it, the lease expired, or the job left the running
+// state. The write is rejected without mutating the row.
+var ErrLeaseLost = errors.New("delegation job lease lost")
+
+// ErrIdempotencyConflict is returned when an idempotency key is reused with a
+// different request configuration.
 var ErrIdempotencyConflict = errors.New("delegation job idempotency key reused with a different request")
+
+// Lease identifies the execution that currently owns a job. Generation is the
+// monotonic fencing token assigned by Claim: a worker holding a stale
+// generation can no longer write to the job.
+type Lease struct {
+	JobID      string
+	WorkerID   string
+	Generation int64
+}
 
 // JobRepository is the port that operates on delegation jobs.
 // It is implemented by the SQLite adapter in internal/project/adapters/sqlite.
@@ -30,32 +45,39 @@ type JobRepository interface {
 	Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error)
 
 	// Complete marks a job as done and records its lineage_id, step_id, output
-	// and finished_at.
-	Complete(ctx context.Context, id string, lineageID string, stepID string, output string, finishedAt time.Time) error
+	// and finished_at. It only succeeds while lease still owns the job.
+	Complete(ctx context.Context, lease Lease, lineageID string, stepID string, output string, finishedAt time.Time) error
 
 	// PauseNeedsInput pauses a running job with a pending question, clears the lease and records question.
-	PauseNeedsInput(ctx context.Context, id string, question string, lineageID string, stepID string) error
+	PauseNeedsInput(ctx context.Context, lease Lease, question string, lineageID string, stepID string) error
 
 	// PauseAwaitingReview pauses a job awaiting review approval, clears the lease, and records output and lineage.
-	PauseAwaitingReview(ctx context.Context, id string, lineageID string, stepID string, output string) error
+	PauseAwaitingReview(ctx context.Context, lease Lease, lineageID string, stepID string, output string) error
 
 	// ResumeWithAnswer transitions a job paused in needs_input to queued, attaching the user answer.
 	ResumeWithAnswer(ctx context.Context, id string, answer string) error
+
+	// ResolveSuspendedJob applies the outcome of a resumed review to a job
+	// suspended in awaiting_review_approval or needs_input without a live lease.
+	ResolveSuspendedJob(ctx context.Context, id, lineageID, stepID, output string, awaitingReview bool) error
 
 	// FindByIdempotencyKey searches for an existing job with the matching idempotency key.
 	FindByIdempotencyKey(ctx context.Context, key string) (*project.DelegateJob, error)
 
 	// Fail marks a job as failed and records the error and finished_at.
-	Fail(ctx context.Context, id string, errorMessage string, finishedAt time.Time) error
+	Fail(ctx context.Context, lease Lease, errorMessage string, finishedAt time.Time) error
 
 	// FailProvider stores the classified failure and its lineage atomically.
-	FailProvider(ctx context.Context, id, lineageID, code, message string, finishedAt time.Time) error
+	FailProvider(ctx context.Context, lease Lease, lineageID, code, message string, finishedAt time.Time) error
 
 	// Expire marks a stale queued job as expired and records the reason and finished_at.
 	Expire(ctx context.Context, id string, reason string, finishedAt time.Time) error
 
+	// ExpireClaimed expires a stale queued job only while its claimant owns it.
+	ExpireClaimed(ctx context.Context, lease Lease, reason string, finishedAt time.Time) error
+
 	// Skip marks a job as skipped and records the reason and finished_at.
-	Skip(ctx context.Context, id string, reason string, finishedAt time.Time) error
+	Skip(ctx context.Context, lease Lease, reason string, finishedAt time.Time) error
 
 	// Get returns the job with the given ID, or ErrNotFound.
 	Get(ctx context.Context, id string) (*project.DelegateJob, error)
@@ -65,7 +87,7 @@ type JobRepository interface {
 	List(ctx context.Context, kind ...string) ([]project.DelegateJob, error)
 
 	// Heartbeat renews the lease on a running job.
-	Heartbeat(ctx context.Context, id string, leaseExpiresAt time.Time) error
+	Heartbeat(ctx context.Context, lease Lease, leaseExpiresAt time.Time) error
 
 	// LastHeartbeat returns the lease expiry for a job (proxy for last heartbeat).
 	// Zero time means no lease.

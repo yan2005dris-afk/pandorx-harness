@@ -46,6 +46,9 @@ func (s *Service) Enqueue(ctx context.Context, job *project.DelegateJob) error {
 	if job.State == "" {
 		job.State = string(project.DelegateJobQueued)
 	}
+	if job.QueuedAt.IsZero() && job.State == string(project.DelegateJobQueued) {
+		job.QueuedAt = now
+	}
 	return s.repository.Enqueue(ctx, job)
 }
 
@@ -63,8 +66,17 @@ func (s *Service) Claim(ctx context.Context, claimedBy string, leaseTTL time.Dur
 			return nil, nil
 		}
 		now := time.Now().UTC()
-		if s.queueTTL > 0 && !job.CreatedAt.IsZero() && now.Sub(job.CreatedAt) > s.queueTTL {
-			if err := s.repository.Expire(ctx, job.ID, "job expired in queue", now); err != nil {
+		// The queue TTL measures the wait since the job last entered the
+		// queue, not since it was created: a job resumed after a human answer
+		// gets a fresh wait window. Legacy rows without queued_at fall back to
+		// created_at.
+		queuedAt := job.QueuedAt
+		if queuedAt.IsZero() {
+			queuedAt = job.CreatedAt
+		}
+		if !job.Recovered && s.queueTTL > 0 && !queuedAt.IsZero() && now.Sub(queuedAt) > s.queueTTL {
+			lease := Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration}
+			if err := s.repository.ExpireClaimed(ctx, lease, "job expired in queue", now); err != nil {
 				return nil, err
 			}
 			continue
@@ -74,19 +86,24 @@ func (s *Service) Claim(ctx context.Context, claimedBy string, leaseTTL time.Dur
 }
 
 // Complete marks a job as done and records its lineage_id, step_id, output and
-// finished_at.
-func (s *Service) Complete(ctx context.Context, id string, lineageID string, stepID string, output string, finishedAt time.Time) error {
-	return s.repository.Complete(ctx, id, lineageID, stepID, output, finishedAt)
+// finished_at. It only succeeds while lease still owns the job.
+func (s *Service) Complete(ctx context.Context, lease Lease, lineageID string, stepID string, output string, finishedAt time.Time) error {
+	return s.repository.Complete(ctx, lease, lineageID, stepID, output, finishedAt)
 }
 
 // PauseNeedsInput pauses a running job with a pending question, clears the lease and records question.
-func (s *Service) PauseNeedsInput(ctx context.Context, id string, question string, lineageID string, stepID string) error {
-	return s.repository.PauseNeedsInput(ctx, id, question, lineageID, stepID)
+func (s *Service) PauseNeedsInput(ctx context.Context, lease Lease, question string, lineageID string, stepID string) error {
+	return s.repository.PauseNeedsInput(ctx, lease, question, lineageID, stepID)
 }
 
 // PauseAwaitingReview pauses a job awaiting review approval, clears the lease, and records output and lineage.
-func (s *Service) PauseAwaitingReview(ctx context.Context, id string, lineageID string, stepID string, output string) error {
-	return s.repository.PauseAwaitingReview(ctx, id, lineageID, stepID, output)
+func (s *Service) PauseAwaitingReview(ctx context.Context, lease Lease, lineageID string, stepID string, output string) error {
+	return s.repository.PauseAwaitingReview(ctx, lease, lineageID, stepID, output)
+}
+
+// ResolveSuspendedJob applies the outcome of a resumed review to a suspended job.
+func (s *Service) ResolveSuspendedJob(ctx context.Context, id, lineageID, stepID, output string, awaitingReview bool) error {
+	return s.repository.ResolveSuspendedJob(ctx, id, lineageID, stepID, output, awaitingReview)
 }
 
 // ResumeWithAnswer transitions a job paused in needs_input to queued, attaching the user answer.
@@ -100,13 +117,13 @@ func (s *Service) FindByIdempotencyKey(ctx context.Context, key string) (*projec
 }
 
 // Fail marks a job as failed and records the error and finished_at.
-func (s *Service) Fail(ctx context.Context, id string, errorMessage string, finishedAt time.Time) error {
-	return s.repository.Fail(ctx, id, errorMessage, finishedAt)
+func (s *Service) Fail(ctx context.Context, lease Lease, errorMessage string, finishedAt time.Time) error {
+	return s.repository.Fail(ctx, lease, errorMessage, finishedAt)
 }
 
 // FailProvider stores the provider failure before it is reported to watchers.
-func (s *Service) FailProvider(ctx context.Context, id, lineageID, code, message string, finishedAt time.Time) error {
-	return s.repository.FailProvider(ctx, id, lineageID, code, message, finishedAt)
+func (s *Service) FailProvider(ctx context.Context, lease Lease, lineageID, code, message string, finishedAt time.Time) error {
+	return s.repository.FailProvider(ctx, lease, lineageID, code, message, finishedAt)
 }
 
 // Expire marks a stale queued job as expired and records the reason and finished_at.
@@ -115,8 +132,8 @@ func (s *Service) Expire(ctx context.Context, id string, reason string, finished
 }
 
 // Skip marks a job as skipped and records the reason and finished_at.
-func (s *Service) Skip(ctx context.Context, id string, reason string, finishedAt time.Time) error {
-	return s.repository.Skip(ctx, id, reason, finishedAt)
+func (s *Service) Skip(ctx context.Context, lease Lease, reason string, finishedAt time.Time) error {
+	return s.repository.Skip(ctx, lease, reason, finishedAt)
 }
 
 // Get returns the job with the given ID, or not found.
@@ -130,8 +147,8 @@ func (s *Service) List(ctx context.Context, kind ...string) ([]project.DelegateJ
 }
 
 // Heartbeat updates the lease on a claimed job.
-func (s *Service) Heartbeat(ctx context.Context, id string, leaseExpiresAt time.Time) error {
-	return s.repository.Heartbeat(ctx, id, leaseExpiresAt)
+func (s *Service) Heartbeat(ctx context.Context, lease Lease, leaseExpiresAt time.Time) error {
+	return s.repository.Heartbeat(ctx, lease, leaseExpiresAt)
 }
 
 // LastHeartbeat returns the last heartbeat time for a claimed job.

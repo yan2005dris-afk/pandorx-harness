@@ -876,13 +876,13 @@ func updateRecoveryJob(ctx context.Context, jobs JobStore, lineage *orchdomain.L
 	if jobs == nil || lineage.ReviewJobID == "" {
 		return nil
 	}
-	if lineage.State == sdomain.StateAwaitingReviewApproval {
-		if lineage.ReviewPauseReason != "" {
-			output = lineage.ReviewPauseReason + "\n\n" + output
-		}
-		return jobs.PauseAwaitingReview(ctx, lineage.ReviewJobID, lineage.ID, stepID, output)
+	awaitingReview := lineage.State == sdomain.StateAwaitingReviewApproval
+	if awaitingReview && lineage.ReviewPauseReason != "" {
+		output = lineage.ReviewPauseReason + "\n\n" + output
 	}
-	return jobs.Complete(ctx, lineage.ReviewJobID, lineage.ID, stepID, output, time.Now().UTC())
+	// The review job is suspended (no live lease) while the human decides, so
+	// this is an administrative transition guarded by its expected state.
+	return jobs.ResolveSuspendedJob(ctx, lineage.ReviewJobID, lineage.ID, stepID, output, awaitingReview)
 }
 
 // resolveProfile reads the role from the catalog and applies the model the

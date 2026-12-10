@@ -37,11 +37,11 @@ func (m *memJobStore) Claim(ctx context.Context, claimedBy string, leaseTTL time
 	return nil, delegate_jobs.ErrNoQueuedJob
 }
 
-func (m *memJobStore) Complete(ctx context.Context, id string, lineageID string, stepID string, output string, finishedAt time.Time) error {
+func (m *memJobStore) Complete(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error {
 	return nil
 }
 
-func (m *memJobStore) Fail(ctx context.Context, id string, errorMessage string, finishedAt time.Time) error {
+func (m *memJobStore) Fail(ctx context.Context, lease delegate_jobs.Lease, errorMessage string, finishedAt time.Time) error {
 	return nil
 }
 
@@ -49,7 +49,11 @@ func (m *memJobStore) Expire(ctx context.Context, id string, reason string, fini
 	return nil
 }
 
-func (m *memJobStore) Skip(ctx context.Context, id string, reason string, finishedAt time.Time) error {
+func (m *memJobStore) ExpireClaimed(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
+	return nil
+}
+
+func (m *memJobStore) Skip(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
 	return nil
 }
 
@@ -73,7 +77,7 @@ func (m *memJobStore) List(ctx context.Context, kind ...string) ([]project.Deleg
 	return out, nil
 }
 
-func (m *memJobStore) Heartbeat(ctx context.Context, id string, leaseExpiresAt time.Time) error {
+func (m *memJobStore) Heartbeat(ctx context.Context, lease delegate_jobs.Lease, leaseExpiresAt time.Time) error {
 	return nil
 }
 
@@ -114,8 +118,8 @@ func (m *memJobStore) FindByIdempotencyKey(ctx context.Context, key string) (*pr
 	return nil, delegate_jobs.ErrNotFound
 }
 
-func (m *memJobStore) PauseNeedsInput(ctx context.Context, id string, question string, lineageID string, stepID string) error {
-	j, ok := m.jobs[id]
+func (m *memJobStore) PauseNeedsInput(ctx context.Context, lease delegate_jobs.Lease, question string, lineageID string, stepID string) error {
+	j, ok := m.jobs[lease.JobID]
 	if !ok {
 		return delegate_jobs.ErrNotFound
 	}
@@ -123,16 +127,33 @@ func (m *memJobStore) PauseNeedsInput(ctx context.Context, id string, question s
 	j.Question = question
 	j.LineageID = lineageID
 	j.StepID = stepID
-	m.jobs[id] = j
+	m.jobs[lease.JobID] = j
 	return nil
 }
 
-func (m *memJobStore) PauseAwaitingReview(ctx context.Context, id string, lineageID string, stepID string, output string) error {
-	j, ok := m.jobs[id]
+func (m *memJobStore) PauseAwaitingReview(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string) error {
+	j, ok := m.jobs[lease.JobID]
 	if !ok {
 		return delegate_jobs.ErrNotFound
 	}
 	j.State = string(project.DelegateJobAwaitingReviewApproval)
+	j.LineageID = lineageID
+	j.StepID = stepID
+	j.Output = output
+	m.jobs[lease.JobID] = j
+	return nil
+}
+
+func (m *memJobStore) ResolveSuspendedJob(ctx context.Context, id, lineageID, stepID, output string, awaitingReview bool) error {
+	j, ok := m.jobs[id]
+	if !ok {
+		return delegate_jobs.ErrNotFound
+	}
+	if awaitingReview {
+		j.State = string(project.DelegateJobAwaitingReviewApproval)
+	} else {
+		j.State = string(project.DelegateJobDone)
+	}
 	j.LineageID = lineageID
 	j.StepID = stepID
 	j.Output = output
@@ -401,6 +422,6 @@ func itoa(n int) string {
 	return fmt.Sprintf("%d", n)
 }
 
-func (m *memJobStore) FailProvider(context.Context, string, string, string, string, time.Time) error {
+func (m *memJobStore) FailProvider(context.Context, delegate_jobs.Lease, string, string, string, time.Time) error {
 	return errors.New("unexpected FailProvider")
 }

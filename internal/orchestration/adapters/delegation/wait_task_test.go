@@ -57,11 +57,11 @@ func (m *mutableJobStore) Claim(ctx context.Context, claimedBy string, leaseTTL 
 	return nil, delegate_jobs.ErrNoQueuedJob
 }
 
-func (m *mutableJobStore) Complete(ctx context.Context, id string, lineageID string, stepID string, output string, finishedAt time.Time) error {
+func (m *mutableJobStore) Complete(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error {
 	return nil
 }
 
-func (m *mutableJobStore) Fail(ctx context.Context, id string, errorMessage string, finishedAt time.Time) error {
+func (m *mutableJobStore) Fail(ctx context.Context, lease delegate_jobs.Lease, errorMessage string, finishedAt time.Time) error {
 	return nil
 }
 
@@ -69,7 +69,11 @@ func (m *mutableJobStore) Expire(ctx context.Context, id string, reason string, 
 	return nil
 }
 
-func (m *mutableJobStore) Skip(ctx context.Context, id string, reason string, finishedAt time.Time) error {
+func (m *mutableJobStore) ExpireClaimed(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
+	return nil
+}
+
+func (m *mutableJobStore) Skip(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
 	return nil
 }
 
@@ -88,7 +92,7 @@ func (m *mutableJobStore) List(ctx context.Context, kind ...string) ([]project.D
 	return nil, nil
 }
 
-func (m *mutableJobStore) Heartbeat(ctx context.Context, id string, leaseExpiresAt time.Time) error {
+func (m *mutableJobStore) Heartbeat(ctx context.Context, lease delegate_jobs.Lease, leaseExpiresAt time.Time) error {
 	return nil
 }
 
@@ -110,11 +114,15 @@ func (m *mutableJobStore) FindByIdempotencyKey(ctx context.Context, key string) 
 	return nil, delegate_jobs.ErrNotFound
 }
 
-func (m *mutableJobStore) PauseNeedsInput(ctx context.Context, id string, question string, lineageID string, stepID string) error {
+func (m *mutableJobStore) PauseNeedsInput(ctx context.Context, lease delegate_jobs.Lease, question string, lineageID string, stepID string) error {
 	return nil
 }
 
-func (m *mutableJobStore) PauseAwaitingReview(ctx context.Context, id string, lineageID string, stepID string, output string) error {
+func (m *mutableJobStore) PauseAwaitingReview(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string) error {
+	return nil
+}
+
+func (m *mutableJobStore) ResolveSuspendedJob(ctx context.Context, id, lineageID, stepID, output string, awaitingReview bool) error {
 	return nil
 }
 
@@ -354,6 +362,6 @@ func TestWaitTask_NoJobStore(t *testing.T) {
 	}
 }
 
-func (m *mutableJobStore) FailProvider(context.Context, string, string, string, string, time.Time) error {
+func (m *mutableJobStore) FailProvider(context.Context, delegate_jobs.Lease, string, string, string, time.Time) error {
 	panic("unexpected FailProvider")
 }
