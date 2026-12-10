@@ -1,6 +1,7 @@
 name: Reporte de error
 description: Reporta un fallo reproducible en Pandorx.
 title: "fix: "
+labels: ["bug", "status: needs triage"]
 body:
   - type: textarea
     id: observed_behavior

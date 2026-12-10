@@ -1,0 +1,60 @@
+name: Solicitud de funcionalidad
+description: Propón una capacidad nueva o una mejora del harness.
+title: "feat: "
+labels: ["feature", "status: needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Revisa antes las issues existentes y `docs/decisions/`: si el tema ya
+        tiene un ADR, la propuesta debe discutirlo, no repetirlo.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o necesidad
+      description: ¿Qué no se puede hacer hoy y a quién afecta?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta
+      description: Describe el comportamiento esperado; deja la implementación para el diseño.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+      description: Otras opciones y por qué no las eliges.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options:
+        - CLI/TUI
+        - Orquestación
+        - Gobernanza y configuración
+        - Verificación determinista
+        - PDD
+        - Documentación
+        - Otra
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Criterios de aceptación
+      description: Condiciones verificables para dar la propuesta por terminada.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Comprobaciones
+      options:
+        - label: Busqué issues existentes y no es un duplicado.
+          required: true
+        - label: Leí CONTRIBUTING.md y la propuesta respeta el modelo de ramas.
+          required: true
+

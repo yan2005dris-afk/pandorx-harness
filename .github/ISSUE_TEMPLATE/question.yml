@@ -1,0 +1,23 @@
+name: Pregunta o soporte
+description: Consulta sobre uso, configuración o comportamiento de pandorx.
+title: "question: "
+labels: ["question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Pregunta
+      description: ¿Qué intentas hacer y qué no está claro?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: Qué probaste
+      description: Comandos, configuración o documentación revisada.
+  - type: input
+    id: version
+    attributes:
+      label: Versión
+      description: Salida de `pandorx version` (o commit si compilas desde la fuente).
+

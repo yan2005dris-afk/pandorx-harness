@@ -1,5 +1,6 @@
 name: Propuesta de cambio
 description: Propón una funcionalidad, una corrección, una tarea de mantenimiento o un cambio de documentación.
+labels: ["status: needs triage"]
 body:
   - type: markdown
     attributes:

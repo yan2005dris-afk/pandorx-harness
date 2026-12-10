@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reportar una vulnerabilidad
+    url: https://github.com/yan2005dris-afk/pandorx-harness/blob/develop/SECURITY.md
+    about: No abras una issue pública para problemas de seguridad; sigue la política de SECURITY.md.
+  - name: Documentación del proyecto
+    url: https://github.com/yan2005dris-afk/pandorx-harness/tree/develop/docs
+    about: Arquitectura, decisiones (ADR), metodología PDD y documentación de producto.
+  - name: Cómo contribuir
+    url: https://github.com/yan2005dris-afk/pandorx-harness/blob/develop/CONTRIBUTING.md
+    about: Modelo de ramas, commits, pull requests y releases.
