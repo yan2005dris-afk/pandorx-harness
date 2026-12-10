@@ -26,6 +26,7 @@ func NewDelegateJobRepositorySQLite(db *sql.DB) *DelegateJobRepositorySQLite {
 
 // Ensure the JobRepository interface is satisfied at compile time.
 var _ delegate_jobs.JobRepository = (*DelegateJobRepositorySQLite)(nil)
+var _ delegate_jobs.LeaseVerifier = (*DelegateJobRepositorySQLite)(nil)
 
 const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash`
 
@@ -781,6 +782,22 @@ func (r *DelegateJobRepositorySQLite) Heartbeat(ctx context.Context, lease deleg
 	}
 	if n == 0 {
 		return delegate_jobs.ErrLeaseLost
+	}
+	return nil
+}
+
+// VerifyLease checks that a caller still owns an unexpired running lease without renewing it.
+func (r *DelegateJobRepositorySQLite) VerifyLease(ctx context.Context, lease delegate_jobs.Lease) error {
+	var owned int
+	err := r.db.QueryRowContext(ctx, `SELECT 1 FROM delegation_jobs
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
+		  AND state = 'running' AND lease_expires_at > ?`,
+		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC()).Scan(&owned)
+	if errors.Is(err, sql.ErrNoRows) {
+		return delegate_jobs.ErrLeaseLost
+	}
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: verify lease: %w", err)
 	}
 	return nil
 }
