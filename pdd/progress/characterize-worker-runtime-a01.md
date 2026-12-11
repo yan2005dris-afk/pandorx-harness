@@ -71,7 +71,7 @@ Estrategia: un PR de documentación a `develop`, con base inmediata actualizada 
 - **S1–S7 — referencias y coherencia (requerido: sí; estado: passed por inspección).** Se verificaron en el SHA base los símbolos y pruebas enlazados por el inventario. Las herramientas AST `lookup_symbol`, `code_outline` y `navigate_code` no están disponibles en esta sesión; se usó `rg` para localizar declaraciones y referencias.
 - **Validación PDD (requerido: sí; estado: passed).** `pandorx pdd validate plan pdd/progress/characterize-worker-runtime-a01.md`; salida: `Plan ... satisfies canonical PDD structure (7 sections present and ordered)`.
 - **Diff check (requerido: sí; estado: passed).** `git diff --cached --check`; código 0, sin salida. Solo están indexados los tres archivos de este work item; el `AGENTS.md` sin seguimiento se preservó.
-- **Tamaño del PR (requerido: sí; estado: pending).** Ejecutar `pandorx pdd pr-size --base origin/develop --head HEAD` después del commit y antes de publicar.
+- **Tamaño del PR (requerido: sí; estado: passed).** `pandorx pdd pr-size --base origin/develop --head HEAD`; salida `+228 -0, 228/600 lines`, merge-base `04b72a0c2be534887e0f991878d60c7d77e4ec15`.
 
 ## 9. Memoria y procedencia
 
