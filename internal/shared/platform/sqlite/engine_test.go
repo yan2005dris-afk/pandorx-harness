@@ -15,6 +15,59 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
+func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "workspace-v6.sqlite")
+	db, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open fresh workspace: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO delegation_jobs (id, seq, role, provider, model, task, created_at)
+		VALUES ('legacy-job', 1, 'implementer', 'mock', 'm', 'task', CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatalf("seed v6 job: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE IF EXISTS delegation_attempts`); err != nil {
+		t.Fatalf("remove v7 table: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE schema_migrations SET version = 6 WHERE scope = 'workspace'`); err != nil {
+		t.Fatalf("mark workspace v6: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v6 workspace: %v", err)
+	}
+
+	migrated, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("migrate workspace v6 to v7: %v", err)
+	}
+	defer migrated.Close()
+
+	var version int
+	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
+		t.Fatalf("read workspace schema version: %v", err)
+	}
+	if version != 7 {
+		t.Fatalf("workspace schema version = %d, want 7", version)
+	}
+	var tableCount int
+	if err := migrated.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'delegation_attempts'`).Scan(&tableCount); err != nil {
+		t.Fatalf("check attempt table: %v", err)
+	}
+	if tableCount != 1 {
+		t.Fatalf("delegation_attempts table count = %d, want 1", tableCount)
+	}
+	var jobID string
+	if err := migrated.QueryRow(`SELECT id FROM delegation_jobs WHERE id = 'legacy-job'`).Scan(&jobID); err != nil {
+		t.Fatalf("read preserved job: %v", err)
+	}
+	var attemptCount int
+	if err := migrated.QueryRow(`SELECT COUNT(*) FROM delegation_attempts WHERE job_id = 'legacy-job'`).Scan(&attemptCount); err != nil {
+		t.Fatalf("count legacy attempts: %v", err)
+	}
+	if attemptCount != 0 {
+		t.Fatalf("legacy attempts = %d, want none without claim evidence", attemptCount)
+	}
+}
+
 func TestOpenReadOnlyReadsExistingDatabaseWithoutChangingData(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "existing db.sqlite")
 	writer, err := sqlite.Open(dbPath)

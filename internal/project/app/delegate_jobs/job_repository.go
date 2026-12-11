@@ -24,7 +24,8 @@ var ErrIdempotencyConflict = errors.New("delegation job idempotency key reused w
 
 // Lease identifies the execution that currently owns a job. Generation is the
 // monotonic fencing token assigned by Claim: a worker holding a stale
-// generation can no longer write to the job.
+// generation can no longer write to the job. It is independent of the durable
+// attempt identity returned on the claimed DelegateJob.
 type Lease struct {
 	JobID      string
 	WorkerID   string
@@ -41,7 +42,8 @@ type JobRepository interface {
 	// Claim atomically claims a queued job whose lease is empty or expired,
 	// or a running job whose lease has expired (worker died), marks it
 	// running with claimedBy and leaseExpiresAt=now+leaseTTL, and returns it.
-	// It must be atomic: two workers must not claim the same job.
+	// Each successful claim creates a new durable attempt; a claim that loses
+	// the compare-and-set creates none. LeaseGeneration remains the fencing token.
 	Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error)
 
 	// Complete marks a job as done and records its lineage_id, step_id, output

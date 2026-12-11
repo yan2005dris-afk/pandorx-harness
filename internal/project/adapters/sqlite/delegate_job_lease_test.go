@@ -69,10 +69,12 @@ func TestTwoWorkersClaimTheSameJobOnce(t *testing.T) {
 	close(results)
 
 	winners := 0
+	var winner *project.DelegateJob
 	for res := range results {
 		switch {
 		case res.err == nil && res.job != nil:
 			winners++
+			winner = res.job
 		case errors.Is(res.err, delegate_jobs.ErrNoQueuedJob):
 		default:
 			t.Fatalf("unexpected claim result: %+v, %v", res.job, res.err)
@@ -80,6 +82,159 @@ func TestTwoWorkersClaimTheSameJobOnce(t *testing.T) {
 	}
 	if winners != 1 {
 		t.Fatalf("winners = %d, want exactly 1", winners)
+	}
+	if winner == nil || winner.AttemptID == "" {
+		t.Fatalf("winning claim did not expose attempt identity: %+v", winner)
+	}
+	var attempts int
+	if err := first.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM delegation_attempts WHERE job_id = ?`, "job-race").Scan(&attempts); err != nil {
+		t.Fatalf("count attempts after claim race: %v", err)
+	}
+	if attempts != 1 {
+		t.Fatalf("attempts after two-connection race = %d, want 1", attempts)
+	}
+}
+
+func TestClaimAttemptsPersistAcrossReclaimAndResume(t *testing.T) {
+	first, second := openTwoConnections(t)
+	repoA := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	repoB := projectsqlite.NewDelegateJobRepositorySQLite(second.DB)
+	ctx := context.Background()
+	enqueueJob(t, repoA, "job-attempt-history")
+
+	initial, err := repoA.Claim(ctx, "worker-A", time.Minute)
+	if err != nil {
+		t.Fatalf("initial claim: %v", err)
+	}
+	if initial.AttemptID == "" || initial.LeaseGeneration != 1 {
+		t.Fatalf("initial claim identity/generation = %q/%d", initial.AttemptID, initial.LeaseGeneration)
+	}
+	if err := repoA.Heartbeat(ctx, leaseOf(initial), time.Now().UTC().Add(-time.Hour)); err != nil {
+		t.Fatalf("expire initial lease: %v", err)
+	}
+
+	reclaimed, err := repoB.Claim(ctx, "worker-B", time.Minute)
+	if err != nil {
+		t.Fatalf("reclaim: %v", err)
+	}
+	if !reclaimed.Recovered || reclaimed.LeaseGeneration != 2 || reclaimed.AttemptID == "" || reclaimed.AttemptID == initial.AttemptID {
+		t.Fatalf("reclaim did not create a new attempt: initial=%+v reclaimed=%+v", initial, reclaimed)
+	}
+	if err := repoB.PauseNeedsInput(ctx, leaseOf(reclaimed), "continue?", "lineage", "step"); err != nil {
+		t.Fatalf("pause for human input: %v", err)
+	}
+	if err := repoA.ResumeWithAnswer(ctx, reclaimed.ID, "continue"); err != nil {
+		t.Fatalf("resume with answer: %v", err)
+	}
+
+	resumed, err := repoA.Claim(ctx, "worker-C", time.Minute)
+	if err != nil {
+		t.Fatalf("claim after resume: %v", err)
+	}
+	if resumed.Recovered || resumed.LeaseGeneration != 3 || resumed.AttemptID == "" || resumed.AttemptID == reclaimed.AttemptID || resumed.AttemptID == initial.AttemptID {
+		t.Fatalf("resume claim did not create a distinct attempt: resumed=%+v", resumed)
+	}
+
+	rows, err := first.QueryContext(ctx, `SELECT id, lease_generation, claimed_by, claimed_at
+		FROM delegation_attempts WHERE job_id = ? ORDER BY lease_generation`, "job-attempt-history")
+	if err != nil {
+		t.Fatalf("query attempt history: %v", err)
+	}
+	defer rows.Close()
+	wantIDs := []string{initial.AttemptID, reclaimed.AttemptID, resumed.AttemptID}
+	wantOwners := []string{"worker-A", "worker-B", "worker-C"}
+	for i := range wantIDs {
+		var id, owner string
+		var generation int64
+		var claimedAt time.Time
+		if !rows.Next() {
+			t.Fatalf("attempt history ended at %d: %v", i, rows.Err())
+		}
+		if err := rows.Scan(&id, &generation, &owner, &claimedAt); err != nil {
+			t.Fatalf("scan attempt %d: %v", i, err)
+		}
+		if id != wantIDs[i] || generation != int64(i+1) || owner != wantOwners[i] || claimedAt.IsZero() {
+			t.Fatalf("attempt %d = id %q generation %d owner %q claimed_at %v", i, id, generation, owner, claimedAt)
+		}
+	}
+	if rows.Next() {
+		t.Fatal("unexpected extra attempt row")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate attempt history: %v", err)
+	}
+}
+
+func TestClaimAttemptInsertFailureRollsBackJobAndEvent(t *testing.T) {
+	first, _ := openTwoConnections(t)
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	ctx := context.Background()
+	enqueueJob(t, repo, "job-attempt-rollback")
+	if _, err := first.ExecContext(ctx, `CREATE TRIGGER reject_attempt_insert
+		BEFORE INSERT ON delegation_attempts BEGIN SELECT RAISE(ABORT, 'injected attempt failure'); END`); err != nil {
+		t.Fatalf("install attempt failure trigger: %v", err)
+	}
+	claimed, err := repo.Claim(ctx, "worker", time.Minute)
+	if err == nil || claimed != nil {
+		t.Fatalf("claim with failed attempt insert = (%+v, %v), want error and no job", claimed, err)
+	}
+	stored, err := repo.Get(ctx, "job-attempt-rollback")
+	if err != nil {
+		t.Fatalf("read job after rollback: %v", err)
+	}
+	if stored.State != string(project.DelegateJobQueued) || stored.LeaseGeneration != 0 || stored.ClaimedBy != "" {
+		t.Fatalf("claim mutation survived rollback: %+v", stored)
+	}
+	var attempts int
+	if err := first.QueryRowContext(ctx, `SELECT COUNT(*) FROM delegation_attempts WHERE job_id = ?`, stored.ID).Scan(&attempts); err != nil {
+		t.Fatalf("count attempts after rollback: %v", err)
+	}
+	if attempts != 0 {
+		t.Fatalf("attempts after rollback = %d, want 0", attempts)
+	}
+	events, err := repo.ListJobEvents(ctx, stored.ID, 0, 10)
+	if err != nil {
+		t.Fatalf("list events after rollback: %v", err)
+	}
+	if len(events) != 1 || events[0].CauseCode != project.JobEventCauseCreated {
+		t.Fatalf("claim event survived rollback: %+v", events)
+	}
+}
+
+func TestClaimEventInsertFailureRollsBackAttemptAndJob(t *testing.T) {
+	first, _ := openTwoConnections(t)
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	ctx := context.Background()
+	enqueueJob(t, repo, "job-event-rollback")
+	if _, err := first.ExecContext(ctx, `CREATE TRIGGER reject_claim_event
+		BEFORE INSERT ON delegation_group_events WHEN NEW.cause_code = 'claimed'
+		BEGIN SELECT RAISE(ABORT, 'injected claim event failure'); END`); err != nil {
+		t.Fatalf("install event failure trigger: %v", err)
+	}
+	claimed, err := repo.Claim(ctx, "worker", time.Minute)
+	if err == nil || claimed != nil {
+		t.Fatalf("claim with failed event insert = (%+v, %v), want error and no job", claimed, err)
+	}
+	stored, err := repo.Get(ctx, "job-event-rollback")
+	if err != nil {
+		t.Fatalf("read job after event rollback: %v", err)
+	}
+	if stored.State != string(project.DelegateJobQueued) || stored.LeaseGeneration != 0 || stored.ClaimedBy != "" {
+		t.Fatalf("claim mutation survived event rollback: %+v", stored)
+	}
+	var attempts int
+	if err := first.QueryRowContext(ctx, `SELECT COUNT(*) FROM delegation_attempts WHERE job_id = ?`, stored.ID).Scan(&attempts); err != nil {
+		t.Fatalf("count attempts after event rollback: %v", err)
+	}
+	if attempts != 0 {
+		t.Fatalf("attempts after event rollback = %d, want 0", attempts)
+	}
+	events, err := repo.ListJobEvents(ctx, stored.ID, 0, 10)
+	if err != nil {
+		t.Fatalf("list events after event rollback: %v", err)
+	}
+	if len(events) != 1 || events[0].CauseCode != project.JobEventCauseCreated {
+		t.Fatalf("claim event survived rollback: %+v", events)
 	}
 }
 
