@@ -22,6 +22,31 @@ import (
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
+func TestWorkerConfigFlagDefaults(t *testing.T) {
+	cmd := newWorkerCmd()
+	tests := []struct {
+		name string
+		want string
+	}{
+		{name: "once", want: "false"},
+		{name: "concurrency", want: "auto"},
+		{name: "max-queued", want: "0"},
+		{name: "lease", want: "30m0s"},
+		{name: "queue-ttl", want: "30m0s"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			flag := cmd.Flags().Lookup(tt.name)
+			if flag == nil {
+				t.Fatalf("flag --%s is not registered", tt.name)
+			}
+			if flag.DefValue != tt.want {
+				t.Fatalf("--%s default = %q, want %q", tt.name, flag.DefValue, tt.want)
+			}
+		})
+	}
+}
+
 func TestWorkerEnqueueClaimCycle(t *testing.T) {
 	db, err := platsqlite.Open(":memory:")
 	if err != nil {

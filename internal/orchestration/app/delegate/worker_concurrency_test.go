@@ -20,6 +20,7 @@ func TestResolveWorkerConcurrency(t *testing.T) {
 		{name: "negative explicit flag clamps to one", flag: "-2", want: 1},
 		{name: "invalid environment uses default", flag: "auto", env: "invalid", want: 5},
 		{name: "nonpositive environment uses default", env: "0", want: 5},
+		{name: "negative environment uses default", env: "-2", want: 5},
 		{name: "invalid explicit flag errors with normalized value", flag: " MANY ", wantError: true, wantErrorMessage: `worker: --concurrency must be "auto" or a number, got "many"`},
 		{name: "queue scale keeps one slot for empty queue", scale: true, queued: 0, want: 1},
 		{name: "queue scale uses ceiling below default", scale: true, queued: 2, want: 5},
