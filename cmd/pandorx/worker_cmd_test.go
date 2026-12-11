@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -399,19 +402,302 @@ type blockingProvider struct {
 	started chan struct{}
 	release chan struct{}
 	inner   run_flow.Provider
+	mu      sync.Mutex
+	active  int
+	max     int
 }
 
 func (b *blockingProvider) Name() string { return "mock" }
 func (b *blockingProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+	b.mu.Lock()
+	b.active++
+	if b.active > b.max {
+		b.max = b.active
+	}
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		b.active--
+		b.mu.Unlock()
+	}()
 	select {
 	case b.started <- struct{}{}:
 	default:
 	}
-	<-b.release
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return run_flow.ProviderResponse{}, ctx.Err()
+	}
 	return b.inner.Complete(ctx, req)
 }
 func (b *blockingProvider) CountChangedLines(orig, corr string) int {
 	return b.inner.CountChangedLines(orig, corr)
+}
+
+func (b *blockingProvider) concurrency() (active, max int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.active, b.max
+}
+
+func newWorkerTestHarness(t *testing.T, provider run_flow.Provider) (*cobra.Command, orchdelegation.Config, *delegate_jobs.Service) {
+	t.Helper()
+	ctx := context.Background()
+	work := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Chdir(work)
+	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
+	sink, err := orchsqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open profile database: %v", err)
+	}
+	for _, id := range []string{"implementer", "reviewer"} {
+		if err := sink.RegisterAgentProfile(ctx, governance.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"}); err != nil {
+			t.Fatalf("register %s profile: %v", id, err)
+		}
+	}
+	if err := sink.Close(); err != nil {
+		t.Fatalf("close profile database: %v", err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetErr(&mockWriter{})
+	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
+		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{provider}, WarnPrefix: "test",
+	})
+	if err != nil {
+		t.Fatalf("build worker config: %v", err)
+	}
+	t.Cleanup(closeFn)
+	cfg.Authorization = allowAuth{}
+	cfg.WorkspaceDir = work
+	return cmd, cfg, delegate_jobs.NewService(cfg.Jobs)
+}
+
+type claimPausingRepository struct {
+	delegate_jobs.JobRepository
+	pauseAt int32
+	calls   atomic.Int32
+	entered chan struct{}
+	release <-chan struct{}
+}
+
+func (r *claimPausingRepository) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error) {
+	if r.calls.Add(1) == r.pauseAt {
+		select {
+		case r.entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-r.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return r.JobRepository.Claim(ctx, claimedBy, leaseTTL)
+}
+
+func TestWorkerRunOnceAdmissionConcurrency(t *testing.T) {
+	for _, capacity := range []int{1, 3} {
+		t.Run(fmt.Sprintf("capacity_%d", capacity), func(t *testing.T) {
+			jobCount := 2*capacity + 1
+			provider := &blockingProvider{started: make(chan struct{}, jobCount), release: make(chan struct{}), inner: mock.New()}
+			cmd, cfg, jobSvc := newWorkerTestHarness(t, provider)
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			var releaseOnce sync.Once
+			releaseProvider := func() { releaseOnce.Do(func() { close(provider.release) }) }
+			t.Cleanup(releaseProvider)
+
+			for i := 0; i < jobCount; i++ {
+				id := fmt.Sprintf("job-capacity-%d", i)
+				if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{ID: id, RequireReviewApproval: new(bool), Role: "implementer", Task: id}); err != nil {
+					t.Fatalf("enqueue %s: %v", id, err)
+				}
+			}
+
+			var memoryMu sync.Mutex
+			free := int64(0)
+			held := make(chan int, 1)
+			var gate *admissionGate
+			gate = newAdmissionGate(mib, func() (int64, error) {
+				memoryMu.Lock()
+				available := free
+				memoryMu.Unlock()
+				if available < mib {
+					select {
+					case held <- gate.running:
+					default:
+					}
+				}
+				return available, nil
+			})
+			gate.pollEvery = time.Millisecond
+
+			runDone := make(chan error, 1)
+			go func() { runDone <- runOnce(ctx, cmd, cfg, jobSvc, gate, capacity, time.Minute) }()
+			select {
+			case <-provider.started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("worker did not start a provider call")
+			}
+
+			if capacity > 1 {
+				select {
+				case reserved := <-held:
+					if reserved < 1 {
+						t.Fatalf("memory hold observed with %d reserved slots, want at least 1", reserved)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("worker did not hold admission while memory was below reserve")
+				}
+				queued, err := jobSvc.CountQueued(ctx)
+				if err != nil || queued != jobCount-1 {
+					t.Fatalf("queued during memory hold = %d, %v; want %d", queued, err, jobCount-1)
+				}
+				memoryMu.Lock()
+				free = 2 * mib
+				memoryMu.Unlock()
+				for i := 1; i < capacity; i++ {
+					select {
+					case <-provider.started:
+					case <-time.After(5 * time.Second):
+						t.Fatalf("only %d of %d provider calls started", i, capacity)
+					}
+				}
+			}
+
+			active, max := provider.concurrency()
+			if active != capacity || max != capacity {
+				t.Fatalf("blocked provider concurrency active=%d max=%d, want both %d", active, max, capacity)
+			}
+			queued, err := jobSvc.CountQueued(ctx)
+			if err != nil || queued != jobCount-capacity {
+				t.Fatalf("queued at saturation = %d, %v; want %d", queued, err, jobCount-capacity)
+			}
+
+			releaseProvider()
+			select {
+			case err := <-runDone:
+				if err != nil {
+					t.Fatalf("runOnce: %v", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("runOnce did not drain the queue")
+			}
+			for i := 0; i < jobCount; i++ {
+				id := fmt.Sprintf("job-capacity-%d", i)
+				job, err := jobSvc.Get(ctx, id)
+				if err != nil || job.State != "done" {
+					t.Errorf("job %s state = %v, %v; want done", id, job, err)
+				}
+			}
+			_, max = provider.concurrency()
+			if max > capacity {
+				t.Fatalf("max provider concurrency = %d, exceeds capacity %d", max, capacity)
+			}
+		})
+	}
+}
+
+func TestWorkerAdmissionReservationPrecedesClaim(t *testing.T) {
+	provider := &blockingProvider{started: make(chan struct{}, 2), release: make(chan struct{}), inner: mock.New()}
+	cmd, cfg, jobSvc := newWorkerTestHarness(t, provider)
+	for _, id := range []string{"job-reserve-1", "job-reserve-2"} {
+		if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{ID: id, RequireReviewApproval: new(bool), Role: "implementer", Task: id}); err != nil {
+			t.Fatalf("enqueue %s: %v", id, err)
+		}
+	}
+	claimRelease := make(chan struct{})
+	var claimReleaseOnce sync.Once
+	unpauseClaim := func() { claimReleaseOnce.Do(func() { close(claimRelease) }) }
+	t.Cleanup(unpauseClaim)
+	claimEntered := make(chan struct{}, 1)
+	observedJobs := delegate_jobs.NewService(&claimPausingRepository{
+		JobRepository: cfg.Jobs, pauseAt: 2, entered: claimEntered, release: claimRelease,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	var providerReleaseOnce sync.Once
+	releaseProvider := func() { providerReleaseOnce.Do(func() { close(provider.release) }) }
+	t.Cleanup(releaseProvider)
+
+	var memoryMu sync.Mutex
+	free := int64(0)
+	held := make(chan int, 1)
+	var gate *admissionGate
+	gate = newAdmissionGate(mib, func() (int64, error) {
+		memoryMu.Lock()
+		available := free
+		memoryMu.Unlock()
+		if available < mib {
+			select {
+			case held <- gate.running:
+			default:
+			}
+		}
+		return available, nil
+	})
+	gate.pollEvery = time.Millisecond
+	runDone := make(chan error, 1)
+	go func() { runDone <- runOnce(ctx, cmd, cfg, observedJobs, gate, 2, time.Minute) }()
+	select {
+	case <-provider.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first provider call did not start")
+	}
+	select {
+	case reserved := <-held:
+		if reserved != 1 {
+			t.Fatalf("held admission observed %d running reservations, want 1", reserved)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("second worker did not wait for memory admission")
+	}
+	if queued, err := jobSvc.CountQueued(ctx); err != nil || queued != 1 {
+		t.Fatalf("queued while admission held = %d, %v; want 1", queued, err)
+	}
+	memoryMu.Lock()
+	free = 2 * mib
+	memoryMu.Unlock()
+	select {
+	case <-claimEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("second claim was not reached after admission opened")
+	}
+	gate.mu.Lock()
+	reserved := gate.running
+	gate.mu.Unlock()
+	if reserved != 2 {
+		t.Fatalf("reservations at Claim entry = %d, want 2", reserved)
+	}
+	if queued, err := jobSvc.CountQueued(ctx); err != nil || queued != 1 {
+		t.Fatalf("queued while Claim is paused = %d, %v; want 1", queued, err)
+	}
+	unpauseClaim()
+	select {
+	case <-provider.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("second provider call did not start after claim")
+	}
+	if active, max := provider.concurrency(); active != 2 || max != 2 {
+		t.Fatalf("provider concurrency active=%d max=%d, want 2", active, max)
+	}
+	releaseProvider()
+	select {
+	case err := <-runDone:
+		if err != nil {
+			t.Fatalf("runOnce: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("runOnce did not finish")
+	}
+	for _, id := range []string{"job-reserve-1", "job-reserve-2"} {
+		job, err := jobSvc.Get(ctx, id)
+		if err != nil || job.State != "done" {
+			t.Errorf("job %s state = %v, %v; want done", id, job, err)
+		}
+	}
 }
 
 func TestWorkerRunOnceContinuousDrain(t *testing.T) {
