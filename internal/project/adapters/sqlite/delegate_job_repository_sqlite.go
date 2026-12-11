@@ -399,6 +399,23 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 		return nil, "", fmt.Errorf("delegate_jobs: claim update: %w", err)
 	}
 	claimed.Recovered = selected.State == string(project.DelegateJobRunning)
+	attemptID, err := project.NewDelegateAttemptID()
+	if err != nil {
+		return nil, "", fmt.Errorf("delegate_jobs: generate claim attempt id: %w", err)
+	}
+	attempt := project.DelegateAttempt{
+		ID:              attemptID,
+		JobID:           claimed.ID,
+		LeaseGeneration: claimed.LeaseGeneration,
+		ClaimedBy:       claimedBy,
+		ClaimedAt:       now,
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO delegation_attempts
+		(id, job_id, lease_generation, claimed_by, claimed_at) VALUES (?, ?, ?, ?, ?)`,
+		attempt.ID, attempt.JobID, attempt.LeaseGeneration, attempt.ClaimedBy, attempt.ClaimedAt); err != nil {
+		return nil, "", fmt.Errorf("delegate_jobs: insert claim attempt: %w", err)
+	}
+	claimed.AttemptID = attempt.ID
 	cause := project.JobEventCauseClaimed
 	if claimed.Recovered {
 		cause = project.JobEventCauseLeaseRecovered

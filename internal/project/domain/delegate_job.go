@@ -126,6 +126,9 @@ type DelegateJob struct {
 	// longer write to the job.
 	LeaseGeneration int64 `db:"lease_generation" json:"lease_generation,omitempty"`
 
+	// AttemptID identifies the durable attempt created by the current successful claim.
+	AttemptID string `db:"-" json:"attempt_id,omitempty" jsonschema:"the opaque identity of the current accepted claim attempt"`
+
 	// LeaseExpiresAt is when the lease on this job expires (when running).
 	LeaseExpiresAt time.Time `db:"lease_expires_at" jsonschema:"when the lease on this job expires"`
 

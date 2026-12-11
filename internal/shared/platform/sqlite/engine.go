@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1 // knowledge schema
-	workspaceSchemaVersion = 6 // explicit durable job lifecycle events
+	workspaceSchemaVersion = 7 // durable job claim attempts
 )
 
 // DatabaseScope identifies which SQLite schema should be initialized.

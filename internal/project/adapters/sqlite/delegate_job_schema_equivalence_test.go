@@ -22,6 +22,8 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	freshColumns, freshIndexes := schemaShape(t, fresh)
+	freshAttemptColumns := columnNamesForTable(t, fresh.DB, "delegation_attempts")
+	freshAttemptIndexes := indexNamesForTable(t, fresh, "delegation_attempts")
 	if err := fresh.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +43,8 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 		"ALTER TABLE delegation_jobs DROP COLUMN queued_at",
 		"ALTER TABLE delegation_jobs DROP COLUMN started_at",
 		"ALTER TABLE delegation_jobs DROP COLUMN heartbeat_at",
+		"DROP TABLE delegation_attempts",
+		"UPDATE schema_migrations SET version = 6 WHERE scope = 'workspace'",
 	} {
 		if _, err := legacy.DB.Exec(stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
@@ -60,6 +64,14 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotIndexes, freshIndexes) {
 		t.Fatalf("indexes after migration = %v, want %v", gotIndexes, freshIndexes)
+	}
+	gotAttemptColumns := columnNamesForTable(t, migrated.DB, "delegation_attempts")
+	gotAttemptIndexes := indexNamesForTable(t, migrated, "delegation_attempts")
+	if !reflect.DeepEqual(gotAttemptColumns, freshAttemptColumns) {
+		t.Fatalf("attempt columns after migration = %v, want %v", gotAttemptColumns, freshAttemptColumns)
+	}
+	if !reflect.DeepEqual(gotAttemptIndexes, freshAttemptIndexes) {
+		t.Fatalf("attempt indexes after migration = %v, want %v", gotAttemptIndexes, freshAttemptIndexes)
 	}
 	preserved, err := projectsqlite.NewDelegateJobRepositorySQLite(migrated.DB).Get(context.Background(), "job-preserved")
 	if err != nil || preserved.ID != "job-preserved" {
@@ -87,7 +99,12 @@ func schemaShape(t *testing.T, db *platsqlite.DB) (columns, indexes []string) {
 
 func columnNames(t *testing.T, db *sql.DB) []string {
 	t.Helper()
-	rows, err := db.Query("PRAGMA table_info(delegation_jobs)")
+	return columnNamesForTable(t, db, "delegation_jobs")
+}
+
+func columnNamesForTable(t *testing.T, db *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +128,12 @@ func columnNames(t *testing.T, db *sql.DB) []string {
 
 func indexNames(t *testing.T, db *platsqlite.DB) []string {
 	t.Helper()
-	rows, err := db.DB.Query("PRAGMA index_list(delegation_jobs)")
+	return indexNamesForTable(t, db, "delegation_jobs")
+}
+
+func indexNamesForTable(t *testing.T, db *platsqlite.DB, table string) []string {
+	t.Helper()
+	rows, err := db.DB.Query("PRAGMA index_list(" + table + ")")
 	if err != nil {
 		t.Fatal(err)
 	}

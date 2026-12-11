@@ -1,7 +1,7 @@
 package sqlite
 
 // workspaceSchemaDDL contains the DDL for the Workspace SQLite database.
-// Tables: lineages, step_records, receipts, delegation_jobs, project_decisions,
+// Tables: lineages, step_records, receipts, delegation_jobs, delegation_attempts, project_decisions,
 // project_inspection, chat_sessions, chat_messages. Dead tables (project_state,
 // project_work_log) are excluded.
 var workspaceSchemaDDL = `
@@ -176,6 +176,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_delegation_jobs_idempotency_unique ON dele
 DROP INDEX IF EXISTS idx_delegation_jobs_idempotency;
 CREATE INDEX IF NOT EXISTS idx_delegation_jobs_request_hash ON delegation_jobs(request_hash) WHERE request_hash IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_delegation_jobs_group_seq ON delegation_jobs(group_id, seq ASC) WHERE group_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS delegation_attempts (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    lease_generation INTEGER NOT NULL,
+    claimed_by TEXT NOT NULL,
+    claimed_at TIMESTAMP NOT NULL,
+    UNIQUE (job_id, lease_generation),
+    FOREIGN KEY (job_id) REFERENCES delegation_jobs(id) ON DELETE CASCADE
+);
 
 CREATE TABLE IF NOT EXISTS delegation_child_decisions (
     batch_id TEXT PRIMARY KEY,
