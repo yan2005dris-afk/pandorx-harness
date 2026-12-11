@@ -34,3 +34,29 @@ Cambio estructural sin modificar estados persistidos ni autorización. Mantener 
 - `internal/orchestration/app/workerpool/pool.go`
 - `internal/orchestration/app/workerpool/pool_test.go`
 - `pdd/progress/extract-worker-pool-runner-a10.md`
+
+## 8. Evidencia y garantías observadas
+
+### S1: frontera compartida de pool/runner
+- `internal/orchestration/app/workerpool` contiene `Pool.Drain` y `Pool.Serve`, con contratos inyectados para claim, admission y runner. Ambos modos despachan cada job por `Runner.Run(ctx, job, leaseTTL)` para concurrency 1 o N.
+- `cmd/pandorx/worker_cmd.go` conserva la composición: adapta el admission gate y el `executeJob` existente. `executeJob` sigue siendo responsable de autorización, heartbeat/fencing, worktree, checkpoint, completion y eventos; no se movieron esos paths.
+- Los workers conservan el ID `worker-<pid>-<index>`, adquieren la reserva antes de Claim y la liberan ante claim vacío/error y al terminar el runner.
+
+### S2: políticas preservadas
+- `Drain` conserva startup grace de 150 ms, retry de 50 ms al observar cola vacía mientras hay claims/ejecuciones en curso, drenaje hasta idle y retorno `ErrJobsFailed` solo si falló la ejecución de un job. Los errores de Claim se registran y terminan ese worker como antes.
+- `Serve` conserva polling cada 500 ms, reporta errores de claim/runner y sigue trabajando hasta cancelación; espera que terminen los workers y devuelve el error del contexto.
+- La abstracción coordina un proceso. No agrega límites compartidos entre procesos, retries, prioridades ni transiciones nuevas.
+
+### S3: verificación
+- `TestDrainUsesOneRunnerContractAtConcurrencyOneAndN` prueba concurrency 1 y 3 con runner bloqueable, saturación, drenaje completo, TTL propagado y liberación de reservas.
+- `TestDrainReleasesAdmissionAfterClaimAndRunnerErrors` verifica la liberación ante ambos errores y conserva el manejo diferenciado.
+- `TestServePollsUntilCancellationAndReleasesAdmission` y `TestServeContinuesAfterRunnerFailure` verifican apagado por contexto y que el modo continuo no se detiene tras un fallo del runner.
+- Pruebas existentes de `cmd/pandorx` cubren drenaje, admisión, pérdida de lease que cancela el provider, ausencia de checkpoint tras perder lease y aprobación de review.
+
+### Registro de verificación
+- **C1 — S1/S2/S3; required: yes; state: passed.** Comando: `go test -race ./internal/orchestration/app/workerpool ./cmd/pandorx -run 'Test(Drain|Serve|WorkerRunOnceContinuousDrain|WorkerRunOnceAdmissionConcurrency|WorkerAdmissionReservationPrecedesClaim|ExecuteJobLeaseLossCancelsProviderAndPreservesNewOwner|ExecuteJobDoesNotCheckpointAfterLeaseIsReclaimed|WorkerHonorsQueuedReviewApproval)' -count=3`. Exit code: `0`. Salida: `workerpool` pasó en `2.432s`; `cmd/pandorx` pasó en `27.301s` bajo race detector.
+- **C2 — S1/S2; required: yes; state: passed.** Comando: `go vet ./internal/orchestration/app/workerpool ./cmd/pandorx`. Exit code: `0` (encadenado tras C1).
+- **C3 — S1/S2; required: yes; state: passed.** `gofmt -w` y `gofmt -l` sobre los tres archivos Go afectados; exit code `0`, `gofmt -l` no imprimió archivos.
+- **C4 — S1/S2/S3; required: yes; state: passed.** `git diff --check`; exit code `0`, sin errores de whitespace.
+- **C5 — S1/S2/S3; required: yes; state: passed.** `pandorx pdd pr-size --base origin/develop --head e2baa51` dio `505/600`; `pandorx pdd pr-size --base e2baa51 --head HEAD` dio `290/600`.
+- **C6 — S1/S2/S3; required: no; state: not_run.** No se ejecutó `go test ./...`; CI y pruebas adicionales quedan para los PRs.
