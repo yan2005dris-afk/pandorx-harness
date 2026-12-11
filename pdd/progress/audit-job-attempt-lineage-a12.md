@@ -109,4 +109,4 @@ Cada fila registra una sola etiqueta de estado: `passed`, `failed`, `not_run` o 
 
 ## 9. Revisión y memoria
 
-Dejar listo para revisión humana. Solo se añade/actualiza este PDD de progreso; no se mueve el board, no se cierra issue, no se abre PR y no se ejecuta reviewer automático. La consulta del board devolvió `status=progress`; no se registró memoria nueva ni se tomó decisión de arquitectura.
+Revisión manual del Orquestador: no se encontraron hallazgos que bloqueen la revisión del PDD. No se ejecutaron pruebas, por ser una auditoría estática, ni reviewer automático. Se abrió el PR #105 para revisión humana; la issue #38 permanece abierta hasta aceptar la evidencia. La consulta del board devolvió `status=progress`; no se registró memoria nueva ni se tomó decisión de arquitectura.
