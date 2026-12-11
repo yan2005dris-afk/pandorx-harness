@@ -39,14 +39,14 @@ func TestWorkspaceV5MigratesGroupEventsWithoutLosingCursor(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_delegation_group_job_state'`).Scan(&triggers); err != nil {
 		t.Fatal(err)
 	}
-	if triggers != 1 {
-		t.Fatalf("legacy state trigger count=%d, want 1 during the compatible migration stage", triggers)
+	if triggers != 0 {
+		t.Fatalf("legacy state trigger count=%d, want 0 after explicit writer migration", triggers)
 	}
 	var version int
 	if err := db.QueryRow(`SELECT version FROM schema_migrations WHERE scope='workspace'`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 5 {
-		t.Fatalf("schema version=%d, want 5", version)
+	if version != 6 {
+		t.Fatalf("schema version=%d, want 6", version)
 	}
 }

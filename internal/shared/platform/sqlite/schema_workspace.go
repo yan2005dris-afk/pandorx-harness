@@ -223,22 +223,6 @@ CREATE TABLE IF NOT EXISTS delegation_group_pr_events (
     PRIMARY KEY (repository, pr_number, sha)
 );
 
-CREATE TRIGGER IF NOT EXISTS trg_delegation_group_job_insert
-AFTER INSERT ON delegation_jobs
-WHEN NEW.group_id IS NOT NULL AND NEW.group_id != ''
-BEGIN
-    INSERT INTO delegation_group_events (group_id, kind, job_id, ticket_id, state, lineage_id, created_at)
-    VALUES (NEW.group_id, 'job_state', NEW.id, NEW.ticket_id, NEW.state, NEW.lineage_id, CURRENT_TIMESTAMP);
-END;
-
-CREATE TRIGGER IF NOT EXISTS trg_delegation_group_job_state
-AFTER UPDATE OF state ON delegation_jobs
-WHEN NEW.group_id IS NOT NULL AND NEW.group_id != '' AND NEW.state != OLD.state
-BEGIN
-    INSERT INTO delegation_group_events (group_id, kind, job_id, ticket_id, state, lineage_id, created_at)
-    VALUES (NEW.group_id, 'job_state', NEW.id, NEW.ticket_id, NEW.state, NEW.lineage_id, CURRENT_TIMESTAMP);
-END;
-
 CREATE TABLE IF NOT EXISTS native_fallback_attempts (
     id TEXT PRIMARY KEY,
     unit TEXT NOT NULL UNIQUE,
