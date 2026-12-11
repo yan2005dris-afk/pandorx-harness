@@ -194,12 +194,16 @@ CREATE TABLE IF NOT EXISTS delegation_job_groups (
 
 CREATE TABLE IF NOT EXISTS delegation_group_events (
     cursor INTEGER PRIMARY KEY AUTOINCREMENT,
-    group_id TEXT NOT NULL,
+    group_id TEXT,
     kind TEXT NOT NULL,
     job_id TEXT,
     ticket_id TEXT,
+    from_state TEXT,
     state TEXT,
     lineage_id TEXT,
+    actor TEXT,
+    cause_code TEXT,
+    lease_generation INTEGER,
     repository TEXT,
     pr_number INTEGER,
     pr_sha TEXT,
@@ -207,6 +211,7 @@ CREATE TABLE IF NOT EXISTS delegation_group_events (
     created_at TIMESTAMP NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_delegation_group_events_group_cursor ON delegation_group_events(group_id, cursor);
+CREATE INDEX IF NOT EXISTS idx_delegation_group_events_job_cursor ON delegation_group_events(job_id, cursor);
 
 CREATE TABLE IF NOT EXISTS delegation_group_pr_events (
     repository TEXT NOT NULL,

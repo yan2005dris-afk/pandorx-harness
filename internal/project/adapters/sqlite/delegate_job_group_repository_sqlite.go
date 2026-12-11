@@ -117,7 +117,7 @@ func (r *DelegateJobRepositorySQLite) ListGroupEvents(ctx context.Context, group
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT cursor, group_id, kind, COALESCE(job_id, ''), COALESCE(ticket_id, ''),
-			COALESCE(state, ''), COALESCE(lineage_id, ''), COALESCE(repository, ''),
+			from_state, COALESCE(state, ''), COALESCE(lineage_id, ''), actor, cause_code, lease_generation, COALESCE(repository, ''),
 			COALESCE(pr_number, 0), COALESCE(pr_sha, ''), COALESCE(pr_url, ''), created_at
 		FROM delegation_group_events
 		WHERE group_id = ? AND cursor > ? ORDER BY cursor ASC LIMIT ?`, strings.TrimSpace(groupID), cursor, limit)
@@ -128,10 +128,13 @@ func (r *DelegateJobRepositorySQLite) ListGroupEvents(ctx context.Context, group
 	var events []project.DelegateJobGroupEvent
 	for rows.Next() {
 		var event project.DelegateJobGroupEvent
+		var fromState, actor, cause sql.NullString
+		var generation sql.NullInt64
 		if err := rows.Scan(&event.Cursor, &event.GroupID, &event.Kind, &event.JobID, &event.TicketID,
-			&event.State, &event.LineageID, &event.Repository, &event.PRNumber, &event.PRSHA, &event.PRURL, &event.CreatedAt); err != nil {
+			&fromState, &event.State, &event.LineageID, &actor, &cause, &generation, &event.Repository, &event.PRNumber, &event.PRSHA, &event.PRURL, &event.CreatedAt); err != nil {
 			return nil, fmt.Errorf("delegate_jobs: scan group event: %w", err)
 		}
+		event.FromState, event.Actor, event.CauseCode, event.LeaseGeneration = fromState.String, actor.String, cause.String, generation.Int64
 		events = append(events, event)
 	}
 	if err := rows.Err(); err != nil {

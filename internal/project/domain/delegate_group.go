@@ -5,6 +5,29 @@ import "time"
 const (
 	GroupEventJobState    = "job_state"
 	GroupEventPRPublished = "pr_published"
+
+	JobEventActorSystem          = "system"
+	JobEventActorWorker          = "worker"
+	JobEventActorHuman           = "human"
+	JobEventActorChildCheckpoint = "child_checkpoint"
+	JobEventActorAdmin           = "admin"
+	JobEventActorLegacy          = "legacy"
+
+	JobEventCauseCreated              = "created"
+	JobEventCauseClaimed              = "claimed"
+	JobEventCauseLeaseRecovered       = "lease_recovered"
+	JobEventCauseCompleted            = "completed"
+	JobEventCauseWorkerFailed         = "worker_failed"
+	JobEventCauseProviderFailed       = "provider_failed"
+	JobEventCauseQueueExpired         = "queue_expired"
+	JobEventCauseClaimedExpired       = "claimed_expired"
+	JobEventCauseSkipped              = "skipped"
+	JobEventCauseNeedsInput           = "needs_input"
+	JobEventCauseAwaitingReview       = "awaiting_review"
+	JobEventCauseHumanAnswer          = "human_answer"
+	JobEventCauseChildCheckpoint      = "child_checkpoint"
+	JobEventCauseSuspendedJobResolved = "suspended_job_resolved"
+	JobEventCauseLegacyGroupState     = "legacy_group_state"
 )
 
 // DelegateJobGroup records group-wide behavior that must survive process restarts.
@@ -17,23 +40,34 @@ type DelegateJobGroup struct {
 // SchemaDelegateJobGroup is the JSON schema ID for DelegateJobGroup.
 const SchemaDelegateJobGroup = "DelegateJobGroup"
 
-// DelegateJobGroupEvent is an ordered, durable change in a delegation group.
-type DelegateJobGroupEvent struct {
-	Cursor     int64     `json:"cursor"`
-	GroupID    string    `json:"group_id"`
-	Kind       string    `json:"kind"`
-	JobID      string    `json:"job_id,omitempty"`
-	TicketID   string    `json:"ticket_id,omitempty"`
-	State      string    `json:"state,omitempty"`
-	LineageID  string    `json:"lineage_id,omitempty"`
-	Repository string    `json:"repository,omitempty"`
-	PRNumber   int       `json:"pr_number,omitempty"`
-	PRSHA      string    `json:"pr_sha,omitempty"`
-	PRURL      string    `json:"pr_url,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+// DelegateJobEvent is an ordered, durable lifecycle event for a job or group.
+// GroupID is empty for jobs that are not associated with a delegation group.
+type DelegateJobEvent struct {
+	Cursor          int64     `json:"cursor"`
+	GroupID         string    `json:"group_id,omitempty"`
+	Kind            string    `json:"kind"`
+	JobID           string    `json:"job_id,omitempty"`
+	TicketID        string    `json:"ticket_id,omitempty"`
+	FromState       string    `json:"from_state,omitempty"`
+	State           string    `json:"state,omitempty"`
+	LineageID       string    `json:"lineage_id,omitempty"`
+	Actor           string    `json:"actor,omitempty"`
+	CauseCode       string    `json:"cause_code,omitempty"`
+	LeaseGeneration int64     `json:"lease_generation,omitempty"`
+	Repository      string    `json:"repository,omitempty"`
+	PRNumber        int       `json:"pr_number,omitempty"`
+	PRSHA           string    `json:"pr_sha,omitempty"`
+	PRURL           string    `json:"pr_url,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
-// SchemaDelegateJobGroupEvent is the JSON schema ID for DelegateJobGroupEvent.
+// DelegateJobGroupEvent is kept as an alias for existing group event callers.
+type DelegateJobGroupEvent = DelegateJobEvent
+
+// SchemaDelegateJobEvent is the JSON schema ID for DelegateJobEvent.
+const SchemaDelegateJobEvent = "DelegateJobEvent"
+
+// SchemaDelegateJobGroupEvent is retained for compatibility with group callers.
 const SchemaDelegateJobGroupEvent = "DelegateJobGroupEvent"
 
 // PRPublishedEvent is the trusted event payload received after a PR is opened.
