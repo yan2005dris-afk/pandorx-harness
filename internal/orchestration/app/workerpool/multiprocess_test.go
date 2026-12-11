@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -27,7 +28,14 @@ func TestMultiprocessAdmissionAcrossProcesses(t *testing.T) {
 	ids := []string{"process-a", "process-b"}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	c := newMultiprocessCoordinator(ids)
-	server := httptest.NewServer(c)
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(c)
+	server.Listener = listener
+	server.Start()
 	dbPath := filepath.Join(t.TempDir(), "shared.db")
 	db, err := platsqlite.Open(dbPath)
 	if err != nil {
