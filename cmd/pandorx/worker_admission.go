@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"io"
 	"os"
 	"strconv"
@@ -18,25 +17,6 @@ const (
 	// defaultMinFreeMemMB is the free memory a new job needs before it is claimed.
 	defaultMinFreeMemMB = 2048
 )
-
-// resolveWorkerConcurrency turns --concurrency into a slot count: "auto" (or
-// empty) uses orchdelegate.WorkerConcurrencyCeiling; a number
-// is used as-is, clamped to at least one.
-func resolveWorkerConcurrency(flag string) (int, error) {
-	flag = strings.TrimSpace(strings.ToLower(flag))
-	if flag == "" || flag == "auto" {
-		// Shared with the saturation check of the delegation service.
-		return orchdelegate.WorkerConcurrencyCeiling(), nil
-	}
-	n, err := strconv.Atoi(flag)
-	if err != nil {
-		return 0, fmt.Errorf("worker: --concurrency must be \"auto\" or a number, got %q", flag)
-	}
-	if n < 1 {
-		n = 1
-	}
-	return n, nil
-}
 
 // minFreeMemBytes reads the admission reserve from PANDORX_WORKER_MIN_FREE_MB.
 func minFreeMemBytes() int64 {

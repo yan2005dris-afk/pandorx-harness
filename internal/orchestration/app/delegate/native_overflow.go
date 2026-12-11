@@ -2,26 +2,11 @@ package delegate
 
 import (
 	"context"
-	"os"
-	"strconv"
 )
 
 // ResultCapacitySaturated is the result code of a background delegation
 // diverted to a host-native subagent because the external workers are full.
 const ResultCapacitySaturated = "capacity_saturated"
-
-// defaultWorkerConcurrency is the worker's automatic slot ceiling.
-const defaultWorkerConcurrency = 5
-
-// WorkerConcurrencyCeiling is how many delegations the external worker runs at
-// once: PANDORX_WORKER_CONCURRENCY when set, else 5. The worker, its spawner
-// and the saturation check must agree on it.
-func WorkerConcurrencyCeiling() int {
-	if v, err := strconv.Atoi(os.Getenv("PANDORX_WORKER_CONCURRENCY")); err == nil && v > 0 {
-		return v
-	}
-	return defaultWorkerConcurrency
-}
 
 // OverflowRequest asks whether a delegation may run as a host-native subagent.
 type OverflowRequest struct {

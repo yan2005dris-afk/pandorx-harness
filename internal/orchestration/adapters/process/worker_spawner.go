@@ -49,27 +49,6 @@ func NewWorkerSpawnerExec(workspaceDir, dbPath string) *WorkerSpawnerExec {
 	}
 }
 
-// computeWorkerConcurrency calculates the concurrency N clamped to 1..5 by default,
-// or clamped to 1..Max where Max is overridden by PANDORX_WORKER_CONCURRENCY.
-// In presence of queued tasks, it assigns at least default base concurrency (default 5)
-// up to maxConcurrency, allowing workers to immediately absorb bursts. The worker
-// itself also holds new jobs while free RAM is below its reserve.
-func computeWorkerConcurrency(queued int) int {
-	// One ceiling for the worker, its spawner and the saturation check.
-	maxConcurrency := delegate.WorkerConcurrencyCeiling()
-	defaultConcurrency := maxConcurrency
-	n := queued
-	if n < 1 {
-		n = 1
-	} else if n < defaultConcurrency {
-		n = defaultConcurrency
-	}
-	if n > maxConcurrency {
-		n = maxConcurrency
-	}
-	return n
-}
-
 // buildArgs formats the fixed arguments for launching the detached worker.
 // Nothing from the MCP client (role, task, skills) may reach the arguments.
 func (s *WorkerSpawnerExec) buildArgs(concurrency int) []string {
@@ -114,7 +93,11 @@ func (s *WorkerSpawnerExec) EnsureRunner(ctx context.Context, queued int) (orchd
 		return orchdelegation.RunnerStart{Started: false}, fmt.Errorf("resolve executable: %w", err)
 	}
 
-	concurrency := computeWorkerConcurrency(queued)
+	concurrency, err := delegate.ResolveWorkerConcurrency(delegate.WorkerConcurrencyRequest{Queued: queued, ScaleToQueue: true})
+	if err != nil {
+		s.releaseReservation()
+		return orchdelegation.RunnerStart{Started: false}, fmt.Errorf("resolve worker concurrency: %w", err)
+	}
 	args := s.buildArgs(concurrency)
 
 	start, err := s.start(executable, args)

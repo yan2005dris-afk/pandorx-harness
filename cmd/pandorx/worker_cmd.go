@@ -92,7 +92,7 @@ func newWorkerCmd() *cobra.Command {
 				cfg.Jobs = jobsRepo
 			}
 
-			concurrency, err := resolveWorkerConcurrency(concurrencyFlag)
+			concurrency, err := orchdelegate.ResolveWorkerConcurrency(orchdelegate.WorkerConcurrencyRequest{Flag: concurrencyFlag})
 			if err != nil {
 				return err
 			}
