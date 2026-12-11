@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 func TestWatchTaskStatusEmitsOnlyChangesUntilTerminal(t *testing.T) {
@@ -55,6 +59,25 @@ func TestWatchTaskStatusStopsOnALostHeartbeat(t *testing.T) {
 	}
 }
 
+func TestWatchTaskStatusReturnsAtHumanCheckpoints(t *testing.T) {
+	for _, state := range []string{"needs_input", "awaiting_review_approval"} {
+		t.Run(state, func(t *testing.T) {
+			load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+				return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: state}, nil
+			}
+			var events []statusEvent
+			final, err := watchTaskStatus(context.Background(), load, make(chan struct{}), time.Hour,
+				func(event statusEvent) { events = append(events, event) })
+			if err != nil {
+				t.Fatalf("watch checkpoint: %v", err)
+			}
+			if final.Status != state || len(events) != 1 || events[0].State != state {
+				t.Fatalf("final = %+v, events = %+v", final, events)
+			}
+		})
+	}
+}
+
 func TestWatchTaskStatusRechecksOnTheTickWithoutWrites(t *testing.T) {
 	calls := 0
 	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
@@ -67,6 +90,81 @@ func TestWatchTaskStatusRechecksOnTheTickWithoutWrites(t *testing.T) {
 	_, err := watchTaskStatus(context.Background(), load, make(chan struct{}), 5*time.Millisecond, func(statusEvent) {})
 	if err == nil || !strings.Contains(err.Error(), "failed") {
 		t.Fatalf("err = %v, want the failed state", err)
+	}
+}
+
+func TestWatchTaskStatusHonoursCancellationWhileWaiting(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	loaded := make(chan struct{}, 1)
+	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+		loaded <- struct{}{}
+		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := watchTaskStatus(ctx, load, make(chan struct{}), time.Hour, func(statusEvent) {})
+		done <- err
+	}()
+	select {
+	case <-loaded:
+	case <-time.After(time.Second):
+		t.Fatal("status watch did not load the initial state")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("watch error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("status watch did not stop after cancellation")
+	}
+}
+
+func TestStatusWatchFallsBackToPollingWhenWatcherCreationFails(t *testing.T) {
+	newWatcher := newStatusWatchFSWatcher
+	newStatusWatchFSWatcher = func() (*fsnotify.Watcher, error) {
+		return nil, errors.New("injected watcher creation failure")
+	}
+	t.Cleanup(func() { newStatusWatchFSWatcher = newWatcher })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wake, closeWatcher := statusWatchWakeups(ctx, t.TempDir(), t.TempDir())
+	defer closeWatcher()
+	assertStatusWatchPollsToCompletion(t, ctx, wake)
+}
+
+func TestStatusWatchFallsBackToPollingWhenWatcherRegistrationFails(t *testing.T) {
+	dbDir := filepath.Join(t.TempDir(), "missing")
+	t.Setenv("PANDORX_DB", filepath.Join(dbDir, "pandorx.db"))
+	if _, err := os.Stat(dbDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("database directory %q unexpectedly exists: %v", dbDir, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wake, closeWatcher := statusWatchWakeups(ctx, t.TempDir(), t.TempDir())
+	defer closeWatcher()
+	assertStatusWatchPollsToCompletion(t, ctx, wake)
+}
+
+func assertStatusWatchPollsToCompletion(t *testing.T, ctx context.Context, wake <-chan struct{}) {
+	t.Helper()
+	calls := 0
+	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+		calls++
+		if calls == 1 {
+			return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+		}
+		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "done"}, nil
+	}
+	final, err := watchTaskStatus(ctx, load, wake, time.Millisecond, func(statusEvent) {})
+	if err != nil {
+		t.Fatalf("watch status: %v", err)
+	}
+	if final.Status != "done" || calls != 2 {
+		t.Fatalf("final status = %q after %d loads; want done after polling", final.Status, calls)
 	}
 }
 

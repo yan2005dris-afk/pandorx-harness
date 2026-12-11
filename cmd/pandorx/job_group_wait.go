@@ -13,6 +13,8 @@ import (
 
 const groupEventBatchSize = 1000
 
+var newGroupWaitFSWatcher = fsnotify.NewWatcher
+
 type groupWaitMetrics struct {
 	DatabaseQueries                    int  `json:"database_queries"`
 	WaitNotifications                  int  `json:"wait_notifications"`
@@ -40,7 +42,7 @@ func waitForGroup(ctx context.Context, dbPath string, groups delegate_jobs.Group
 	if err != nil {
 		return groupWaitOutput{}, fmt.Errorf("job wait: resolve database path: %w", err)
 	}
-	watcher, err := fsnotify.NewWatcher()
+	watcher, err := newGroupWaitFSWatcher()
 	if err != nil {
 		return groupWaitOutput{}, fmt.Errorf("job wait: create database watcher: %w", err)
 	}
