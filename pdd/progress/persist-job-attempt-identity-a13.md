@@ -22,7 +22,7 @@ Se conserva el contrato actual de `DelegateJob` y las escrituras existentes sigu
 
 ## 4. Contrato de entrada
 
-Plan aprobado en el board SQLite de Pandorx (`persist-job-attempt-identity-a13`, estado `progress`), schema workspace v6 y consumidores de `Claim`/`Lease` inspeccionados. Para esta continuación, el usuario aprobó explícitamente un alcance reducido a estos cinco tests de `internal/shared/platform/sqlite`: `delegation_group_events_migration_test.go`, `legacy_memory_migration_test.go`, `project_memory_migration_test.go`, `project_memory_ranking_migration_test.go` y `workspace_memory_readonly_test.go`, además de este PDD de progreso. Esta aprobación corrige el scope gate anterior; no se autorizan cambios de producción ni en otros archivos.
+Plan aprobado en el board SQLite de Pandorx (`persist-job-attempt-identity-a13`, estado `progress`), schema workspace v6 y consumidores de `Claim`/`Lease` inspeccionados. La implementación original quedó limitada por Section 7 del plan aprobado. Después, el usuario amplió expresamente el alcance para actualizar cinco tests de `internal/shared/platform/sqlite` que esperaban v6 y volver a ejecutar las suites afectadas. Esa ampliación cubrió `delegation_group_events_migration_test.go`, `legacy_memory_migration_test.go`, `project_memory_migration_test.go`, `project_memory_ranking_migration_test.go` y `workspace_memory_readonly_test.go`; no autorizó más cambios de producción.
 
 ## 5. Contrato de salida
 
@@ -34,13 +34,22 @@ Las pruebas usan SQLite temporal (`t.TempDir()`) y conexiones independientes. Ni
 
 ## 7. Archivos afectados
 
+- `internal/project/adapters/sqlite/delegate_job_lease_test.go`
+- `internal/project/adapters/sqlite/delegate_job_repository_sqlite.go`
+- `internal/project/adapters/sqlite/delegate_job_schema_equivalence_test.go`
+- `internal/project/app/delegate_jobs/job_repository.go`
+- `internal/project/domain/delegate_attempt.go`
+- `internal/project/domain/delegate_job.go`
 - `internal/shared/platform/sqlite/delegation_group_events_migration_test.go`
+- `internal/shared/platform/sqlite/engine.go`
+- `internal/shared/platform/sqlite/engine_test.go`
 - `internal/shared/platform/sqlite/legacy_memory_migration_test.go`
 - `internal/shared/platform/sqlite/project_memory_migration_test.go`
 - `internal/shared/platform/sqlite/project_memory_ranking_migration_test.go`
+- `internal/shared/platform/sqlite/schema_workspace.go`
 - `internal/shared/platform/sqlite/workspace_memory_readonly_test.go`
-- `pdd/progress/persist-job-attempt-identity-a13.md` (registro de aprobación, scope gate y evidencia).
-- No se modificaron archivos de producción ni otros archivos.
+- `pdd/progress/persist-job-attempt-identity-a13.md` (registro de implementación, ampliación aprobada y evidencia).
+- Total: 15 archivos, incluyendo la implementación autorizada inicialmente y los cinco tests añadidos con aprobación posterior.
 
 ## 8. Evidencia
 
@@ -74,7 +83,7 @@ Cada fila tiene exactamente un estado: `passed`, `failed`, `not_run` o `inconclu
 | S1-S4 | Formato de los cinco tests autorizados | Sí | `gofmt -d internal/shared/platform/sqlite/delegation_group_events_migration_test.go internal/shared/platform/sqlite/legacy_memory_migration_test.go internal/shared/platform/sqlite/project_memory_migration_test.go internal/shared/platform/sqlite/project_memory_ranking_migration_test.go internal/shared/platform/sqlite/workspace_memory_readonly_test.go` | 0 | Salida vacía; sin diferencias de formato. | Sin enlace persistente; salida de terminal de esta sesión. | passed |
 | S1-S4 | Whitespace en el diff contra develop | Sí | `git diff --check develop --` | 0 | Salida vacía; sin diagnósticos. | Sin enlace persistente; salida de terminal de esta sesión. | passed |
 | S1-S4 | Tamaño del diff contra develop | Sí | `git diff --numstat develop -- | awk '{a+=$1; d+=$2; n++} END {total=a+d; printf "files=%d added=%d deleted=%d total=%d limit=600\n", n, a, d, total; if (total > 600) exit 1}'` | 0 | `files=15 added=386 deleted=14 total=400 limit=600`. | Sin enlace persistente; salida de terminal de esta sesión. | passed |
-| S1-S4 | Scope del worktree | Sí | `git status --short --branch` | 0 | Rama `feat/persist-job-attempt-identity-a13`; solo cinco tests autorizados y este PDD modificados; no hay cambios de producción ni otros archivos. | Sin enlace persistente; salida CLI de esta sesión. | passed |
+| S1-S4 | Scope acumulado del worktree | Sí | `git diff --name-only develop...HEAD` y `git status --short --branch` | 0 | Rama `feat/persist-job-attempt-identity-a13`; 15 archivos, todos enumerados en Section 7. La continuación solo actualizó los cinco tests aprobados y este PDD; la implementación de producción corresponde al alcance inicial aprobado. | Sin enlace persistente; salida CLI de esta sesión. | passed |
 | S1-S4 | CI | No; no se inició | Ninguno | No ejecutado | No hay job ni logs. | No disponible. | not_run |
 | S1-S4 | Reviewer automático | No; no iniciado | Ninguno | No ejecutado | No se inició reviewer automático. | No disponible. | not_run |
 
