@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"io"
 	"os"
 	"os/exec"
@@ -42,9 +43,12 @@ func TestWorkerSpawnerExecConcurrency(t *testing.T) {
 			} else {
 				t.Setenv("PANDORX_WORKER_CONCURRENCY", "")
 			}
-			got := computeWorkerConcurrency(tt.queued)
+			got, err := delegate.ResolveWorkerConcurrency(delegate.WorkerConcurrencyRequest{ScaleToQueue: true, Queued: tt.queued})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got != tt.wantN {
-				t.Errorf("computeWorkerConcurrency(%d) = %d, want %d", tt.queued, got, tt.wantN)
+				t.Errorf("ResolveWorkerConcurrency(queue=%d) = %d, want %d", tt.queued, got, tt.wantN)
 			}
 		})
 	}
@@ -315,7 +319,11 @@ func TestWorkerSpawnerExecDoesNotInheritStdin(t *testing.T) {
 func TestWorkerSpawnerExecNoClientLeak(t *testing.T) {
 	// S2: nothing from the MCP client (role, task, skills) may reach arguments or environment.
 	spawner := NewWorkerSpawnerExec("/workspace", "/workspace/.pandorx/pandorx.db")
-	args := spawner.buildArgs(computeWorkerConcurrency(2))
+	concurrency, err := delegate.ResolveWorkerConcurrency(delegate.WorkerConcurrencyRequest{ScaleToQueue: true, Queued: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := spawner.buildArgs(concurrency)
 	for _, arg := range args {
 		for _, forbidden := range []string{"implementer", "reviewer", "task", "skills"} {
 			if strings.Contains(strings.ToLower(arg), forbidden) {
