@@ -58,5 +58,5 @@ Cambio estructural sin modificar estados persistidos ni autorización. Mantener 
 - **C2 — S1/S2; required: yes; state: passed.** Comando: `go vet ./internal/orchestration/app/workerpool ./cmd/pandorx`. Exit code: `0` (encadenado tras C1).
 - **C3 — S1/S2; required: yes; state: passed.** `gofmt -w` y `gofmt -l` sobre los tres archivos Go afectados; exit code `0`, `gofmt -l` no imprimió archivos.
 - **C4 — S1/S2/S3; required: yes; state: passed.** `git diff --check`; exit code `0`, sin errores de whitespace.
-- **C5 — S1/S2/S3; required: yes; state: pending.** Cada PR apilado debe medir ≤600 líneas contra su base inmediata; revisar ambos tamaños antes de publicarlos.
+- **C5 — S1/S2/S3; required: yes; state: passed.** `pandorx pdd pr-size --base origin/develop --head e2baa51` dio `505/600`; `pandorx pdd pr-size --base e2baa51 --head HEAD` dio `290/600`.
 - **C6 — S1/S2/S3; required: no; state: not_run.** No se ejecutó `go test ./...`; CI y pruebas adicionales quedan para los PRs.
