@@ -21,6 +21,8 @@ S4. Caracterizar checkpoints hijos: Añadir pruebas SQLite dirigidas para Decide
 - [ ] T2: Documentar evidencia, discrepancias y límites sin duplicar tests existentes
 - [ ] T3: Añadir pruebas dirigidas del checkpoint hijo con SQLite efímera
 
+Los documentos vivos `pdd/progress/characterize-job-transitions-a07.md` y `pdd/review/characterize-job-transitions-a07.md` son dos ubicaciones del mismo artefacto según su etapa; ambos quedan dentro del alcance declarado.
+
 ## Log
 
 - L1: Task scaffolded for slug "characterize-job-transitions-a07": Caracterizar transiciones reales del job (A07).

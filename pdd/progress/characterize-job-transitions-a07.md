@@ -36,5 +36,6 @@ Trabajo de caracterización. Mantener contratos y datos existentes; no escribir 
 
 ## 7. Archivos afectados
 - `pdd/tasks/characterize-job-transitions-a07.md`
-- `pdd/progress/characterize-job-transitions-a07.md`
+- `pdd/progress/characterize-job-transitions-a07.md` (antes del pase a revisión)
+- `pdd/review/characterize-job-transitions-a07.md` (al pasar el PDD a revisión)
 - `internal/project/adapters/sqlite/delegate_child_decisions_test.go` (nuevo, pruebas solamente)
