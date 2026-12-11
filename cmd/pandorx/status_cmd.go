@@ -183,47 +183,12 @@ func runStatusWatch(cmd *cobra.Command, workspaceFlag, id string, jsonOut bool) 
 	id = strings.TrimSpace(id)
 	source := orchdelegation.StatusSourceOf(id)
 
-	wake := make(chan struct{}, 1)
-	if watcher, err := fsnotify.NewWatcher(); err == nil {
-		defer func() { _ = watcher.Close() }()
-		logDir := cfg.JobLogDir
-		if logDir == "" {
-			logDir = delegate_jobs.JobLogDir()
-		}
-		_ = os.MkdirAll(logDir, 0o755)
-		_ = watcher.Add(logDir)
-		_ = watcher.Add(filepath.Dir(workerDBPath(workspace)))
-		go func() {
-			// Writers are seen mid-transaction: events are settled for a
-			// moment so the reload reads the committed state. -shm changes
-			// on every read (ours too) and is ignored.
-			var settle <-chan time.Time
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-settle:
-					settle = nil
-					select {
-					case wake <- struct{}{}:
-					default: // a wake-up is already pending
-					}
-				case event, ok := <-watcher.Events:
-					if !ok {
-						return
-					}
-					if strings.HasSuffix(event.Name, "-shm") {
-						continue
-					}
-					settle = time.After(200 * time.Millisecond)
-				case _, ok := <-watcher.Errors:
-					if !ok {
-						return
-					}
-				}
-			}
-		}()
+	logDir := cfg.JobLogDir
+	if logDir == "" {
+		logDir = delegate_jobs.JobLogDir()
 	}
+	wake, closeWatcher := statusWatchWakeups(ctx, workspace, logDir)
+	defer closeWatcher()
 
 	out := cmd.OutOrStdout()
 	enc := json.NewEncoder(out)
@@ -252,4 +217,48 @@ func runStatusWatch(cmd *cobra.Command, workspaceFlag, id string, jsonOut bool) 
 	}
 	_, err = watchTaskStatus(ctx, load, wake, 30*time.Second, emit)
 	return err
+}
+
+var newStatusWatchFSWatcher = fsnotify.NewWatcher
+
+func statusWatchWakeups(ctx context.Context, workspace, logDir string) (<-chan struct{}, func()) {
+	wake := make(chan struct{}, 1)
+	watcher, err := newStatusWatchFSWatcher()
+	if err != nil {
+		return wake, func() {}
+	}
+	_ = os.MkdirAll(logDir, 0o755)
+	_ = watcher.Add(logDir)
+	_ = watcher.Add(filepath.Dir(workerDBPath(workspace)))
+	go func() {
+		// Writers are seen mid-transaction: events are settled for a
+		// moment so the reload reads the committed state. -shm changes
+		// on every read (ours too) and is ignored.
+		var settle <-chan time.Time
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-settle:
+				settle = nil
+				select {
+				case wake <- struct{}{}:
+				default: // a wake-up is already pending
+				}
+			case event, ok := <-watcher.Events:
+				if !ok {
+					return
+				}
+				if strings.HasSuffix(event.Name, "-shm") {
+					continue
+				}
+				settle = time.After(200 * time.Millisecond)
+			case _, ok := <-watcher.Errors:
+				if !ok {
+					return
+				}
+			}
+		}
+	}()
+	return wake, func() { _ = watcher.Close() }
 }
