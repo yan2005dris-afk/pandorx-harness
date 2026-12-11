@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
@@ -172,4 +173,75 @@ func (s *recordingLineageSink) Save(context.Context, *orchdomain.Lineage) error 
 func (s *recordingLineageSink) Load(context.Context, string) (*orchdomain.Lineage, error) {
 	s.loads++
 	return nil, nil
+}
+
+type queuedLimitCatalog struct{}
+
+func (queuedLimitCatalog) ListSkills(context.Context) ([]governance.Skill, error) {
+	return nil, nil
+}
+
+func (queuedLimitCatalog) ListMCPServers(context.Context) ([]governance.MCPServer, error) {
+	return nil, nil
+}
+
+func (queuedLimitCatalog) ListAgentProfiles(context.Context) ([]governance.AgentProfile, error) {
+	return []governance.AgentProfile{{ID: "implementer", Provider: "fake", Model: "test"}}, nil
+}
+
+func (queuedLimitCatalog) GetAgentProfile(context.Context, string) (governance.AgentProfile, error) {
+	return governance.AgentProfile{ID: "implementer", Provider: "fake", Model: "test"}, nil
+}
+
+type queuedLimitProvider struct{}
+
+func (queuedLimitProvider) Name() string { return "fake" }
+
+func (queuedLimitProvider) Complete(context.Context, run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+	return run_flow.ProviderResponse{}, nil
+}
+
+func (queuedLimitProvider) CountChangedLines(string, string) int { return 0 }
+
+func TestServiceExecuteEnforcesMaxQueuedLimit(t *testing.T) {
+	tests := []struct {
+		name         string
+		queued       int
+		maxQueued    int
+		wantErr      string
+		wantEnqueued int
+	}{
+		{name: "at limit", queued: 3, maxQueued: 3, wantErr: "delegate: too many queued jobs (3): maximum is 3"},
+		{name: "over limit", queued: 4, maxQueued: 3, wantErr: "delegate: too many queued jobs (4): maximum is 3"},
+		{name: "below limit", queued: 2, maxQueued: 3, wantEnqueued: 1},
+		{name: "zero is unlimited", queued: 10, maxQueued: 0, wantEnqueued: 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			jobs := &capacityJobs{queued: test.queued}
+			service := NewService(Config{
+				Authorization: allowedAuthorization{},
+				Catalog:       queuedLimitCatalog{},
+				Jobs:          jobs,
+				MaxQueued:     test.maxQueued,
+				Providers:     map[string]run_flow.Provider{"fake": queuedLimitProvider{}},
+			})
+
+			_, err := service.Execute(context.Background(), Request{
+				Role:       "implementer",
+				Task:       "characterize queue limit",
+				Background: true,
+			})
+			if test.wantErr != "" {
+				if err == nil || err.Error() != test.wantErr {
+					t.Fatalf("Execute() error = %v, want %q", err, test.wantErr)
+				}
+			} else if err != nil {
+				t.Fatalf("Execute() error = %v, want nil", err)
+			}
+			if jobs.enqueued != test.wantEnqueued {
+				t.Fatalf("enqueued jobs = %d, want %d", jobs.enqueued, test.wantEnqueued)
+			}
+		})
+	}
 }

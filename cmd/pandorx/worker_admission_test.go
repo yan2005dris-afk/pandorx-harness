@@ -38,12 +38,41 @@ func TestResolveWorkerConcurrency(t *testing.T) {
 	}
 }
 
+func TestMinFreeMemBytes(t *testing.T) {
+	tests := []struct {
+		name string
+		env  string
+		want int64
+	}{
+		{name: "unset uses 2048 MiB default", env: "", want: 2048 * mib},
+		{name: "nonnegative override is MiB", env: "512", want: 512 * mib},
+		{name: "zero disables memory reserve", env: "0", want: 0},
+		{name: "negative override uses default", env: "-1", want: 2048 * mib},
+		{name: "invalid override uses default", env: "invalid", want: 2048 * mib},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("PANDORX_WORKER_MIN_FREE_MB", tt.env)
+			if got := minFreeMemBytes(); got != tt.want {
+				t.Fatalf("minFreeMemBytes() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAdmissionGate(t *testing.T) {
 	t.Run("admits when memory is above the reserve", func(t *testing.T) {
 		g := newAdmissionGate(2048*mib, func() (int64, error) { return 4096 * mib, nil })
 		g.running = 3
 		if !g.admit() {
 			t.Fatal("want admit with enough free memory")
+		}
+	})
+	t.Run("zero reserve disables the memory check", func(t *testing.T) {
+		g := newAdmissionGate(0, func() (int64, error) { return 1 * mib, nil })
+		g.running = 1
+		if !g.admit() {
+			t.Fatal("want admit when the memory reserve is disabled")
 		}
 	})
 	t.Run("holds a new job when memory is below the reserve", func(t *testing.T) {
