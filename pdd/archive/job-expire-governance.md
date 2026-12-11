@@ -1,6 +1,6 @@
 # Plan: Proteger expiración administrativa de jobs
 
-Status: progress
+Status: done
 
 ## 1. Descripción y alcance
 
@@ -66,18 +66,18 @@ Pruebas destructivas solo con SQLite en `t.TempDir` y repositorios/ejecutables f
 - **S5 — builds de la matriz CI (requerido: sí; estado: passed).** `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOFLAGS=-trimpath go build ./cmd/pandorx`; `GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 GOFLAGS=-trimpath go build ./cmd/pandorx`; `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOFLAGS=-trimpath go build ./cmd/pandorx`. Los tres códigos 0 y salida vacía.
 - **S5 — suite CI completa (requerido: sí en `.github/workflows/ci.yml`; estado: not_run).** El comando del job es `go test ./... -count=1 -timeout 10m -skip 'TestDelegateCommandRunsTheDelegationAndSealsTheStep|TestDelegateCommandWithEventsFlag|TestProjectScopeRollsTheCatalogBackWhenTheConfigCannotBeWritten|TestSetRoleAssignmentsForScopeProjectSyncsTheProjectCatalog|TestProbeTheSetupWritesTheMachine|TestProbeTheInstallationIsIdempotent|TestProbeTheSetupFromTheHomeDirectory'`. No se ejecutó porque el usuario prohibió la suite completa de `cmd/pandorx`; se ejecutaron los tests dirigidos y el paquete SQLite completo con `-race`. No existe ejecución/log remoto de CI ni enlace.
 - **S5 — límite de tamaño del worktree (requerido: sí; estado: passed).** `git diff --numstat origin/develop && wc -l internal/project/adapters/sqlite/delegate_job_expire_test.go`; contra `origin/develop`/merge-base `241c336c053af93dd518c469582c151237934042`: 76 líneas del PDD, 28 de la spec, 3 adiciones + 3 eliminaciones del repositorio y 204 líneas del test nuevo: 314 líneas de diff (sumando adiciones y eliminaciones), menor que 600.
-- **S5 — gate CLI de tamaño (requerido: sí; estado: inconclusive).** `pandorx pdd pr-size --base origin/develop --head HEAD` devuelve `+86 -0, 86/600 lines`; `pandorx pdd pr-size --help` confirma que mide el diff comprometido. Como no se hizo commit y el código/tests siguen en el worktree, la salida CLI no incluye esos cambios; queda pendiente repetir contra el head que contenga la implementación. La medición del worktree (314 líneas, arriba) sí queda bajo el límite. Sin enlace de salida persistente.
-- **S5 — ejecución remota de CI (requerido: no; estado: not_run).** No se publicó ni se abrió PR y, por tanto, no hay job/ID/log remoto. Los checks locales aplicables y sus resultados están registrados arriba; no se infiere un resultado de CI.
+- **S5 — gate de tamaño final (requerido: sí; estado: passed).** El CI del PR [#85](https://github.com/yan2005dris-afk/pandorx-harness/pull/85) ejecutó el gate contra la base real; run `48640126684` concluyó `success` (el worktree local antes del commit medía 314 líneas).
+- **S5 — CI remota posterior a publicación (requerido: no; estado: passed).** PR #85, head `5129415eb215d903aee8471d5a1f097f3f9ed3c4`, se integró mediante `d2f93ee407d68c5088826890fb4beee3b2864353`. El run CI `48639752462` concluyó `success`; los builds y lint/vet requeridos por el workflow pasaron. La nota anterior sobre no publicar reflejaba el estado del worktree antes de abrir el PR y queda sustituida por esta evidencia.
 
 ## 9. Revisión y memoria
 
 Implementación limitada al cambio de estado local: el `UPDATE` administrativo solo puede pasar `queued → expired`; `ExpireClaimed` conserva su fencing por propietario/generación/estado/vigencia. `ResumeWithAnswer` y `ResolveSuspendedJob` fueron auditados y no se modificaron. No se verificaron consumidores fuera de este repositorio. Esto no revierte efectos remotos aceptados ni garantiza detener procesos que escapan del grupo gestionado; tampoco establece una garantía universal en Windows. Esos límites y los demás criterios de #2 siguen requiriendo contraste y decisión humana; no cerrar #2.
 
-La revisión humana/automática sigue pendiente y no se autorizó revisión automática. `pandorx memory search "SQLite DelegateJob Expire ExpireClaimed transiciones"` no pudo consultar memoria: la base del proyecto no está inicializada en este workspace. No se escribió memoria sin una fuente verificable; decisión duradera pendiente de registrar cuando exista acceso. Mantener el PDD en `progress`.
+La revisión manual del orquestador está completada según la evidencia inferior; no se ejecutó revisión automática. La memoria del proyecto se registró después de integrar el PR: ID `queued-only-expire-policy-integrated-in-pr-85`, categoría `history`, estado `approved`, procedencia `agent`, fuente [PR #85](https://github.com/yan2005dris-afk/pandorx-harness/pull/85). La búsqueda de verificación `pandorx memory search --source memory --category history --limit 20 "queued-only Expire policy integrated in PR #85 d2f93ee"` recuperó ese ID. La base ahora está accesible; el fallo de búsqueda anterior era una limitación del sandbox y no una decisión pendiente.
 
 ### Revisión manual del orquestador
 
 - Linaje `a99ba1f3fe2275f2`, job `job-1796926720675284565`: el implementer terminó y el checkpoint de Pandorx permanece en `awaiting_review_approval`; no se inició revisión automática.
 - Revisado el predicado `state = 'queued'`, la matriz de estados y la carrera con dos conexiones. Comprobación independiente: `GOCACHE=/tmp/pandorx-review-go-cache go test -race ./internal/project/adapters/sqlite -run 'TestExpireOnlyQueuedJobs|TestExpireQueuedJobNormalizesZeroFinishedAt|TestExpireRequeuedJob|TestExpireAndClaimRaceOnRequeuedJob|TestLostLeaseCannotWrite|TestDelegateJobExpireStaleQueuedJobs' -count=3 -timeout=120s` → exit 0, `ok ... 8.805s`.
 - `pandorx plan validate ... --strict` y `git diff --check origin/develop...HEAD` → exit 0. Tamaño antes de esta nota: 314/600 líneas.
-- No se cerró #2: faltan evaluar los límites de efectos externos, la máquina de estados administrativa completa y la compatibilidad con consumidores externos no conocidos en el repositorio. CI remoto no ejecutado.
+- Se mantiene #2 abierta: faltan evaluar los límites de efectos externos, la máquina de estados administrativa completa y la compatibilidad con consumidores externos no conocidos en el repositorio. #28 solo cubría la transición administrativa de expiración a `queued`.
