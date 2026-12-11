@@ -46,6 +46,44 @@ Paquete de dominio con clasificación y cálculo determinista de decisión/budge
 
 - `internal/project/domain/delegate_recovery_policy.go` (nuevo evaluador puro y tipos de decisión).
 - `internal/project/domain/delegate_recovery_policy_test.go` (nuevo; matriz de clases, budget y backoff).
+- `pdd/tasks/minimal-recovery-policy-a14.md` (spec del work item, versionada con el plan aprobado).
 - `pdd/progress/minimal-recovery-policy-a14.md` (este documento al pasar a progreso; evidencia y límites).
 
 Fuera de alcance: `cmd/pandorx/worker_cmd.go`, `internal/project/adapters/sqlite/**`, schema/migrations, provider adapters y failover strategy.
+
+## 8. Evidencia de implementación y verificaciones
+
+### Caracterización (S1)
+
+- `cmd/pandorx/worker_cmd.go:226-239, 250-280`: el heartbeat cancela la ejecución al perder el lease; un error terminal se persiste con `FailProvider` si hay código de proveedor, o con `Fail` en otro caso. `ErrLeaseLost` suprime la publicación de fallo del worker obsoleto. No se añadió scheduling ni re-ejecución.
+- `internal/orchestration/app/run_flow/provider_failure.go:3-15`: `ProviderFailure` expone código y mensaje; los códigos existentes de auth y confianza son explícitos. Ambos se clasifican como permanentes por la nueva política.
+- `internal/orchestration/app/run_flow/failover_strategy.go:59-115`: el failover en cascada existente busca cuota/rate-limit en texto y rota candidatos dentro del flujo; queda sin cambios y no se usa como prueba de que una llamada no produjo efectos externos.
+- `internal/project/app/delegate_jobs/job_repository.go:16-19, 26-47` y `internal/project/domain/delegate_attempt.go:9-16`: `Claim` crea una identidad de attempt durable y `LeaseGeneration` es el token de fencing; ninguno es el ordinal de retries.
+- No se encontró evidencia suficiente para inferir «sin efecto externo» de un error genérico, timeout/cancelación o texto de proveedor. Solo el cause tipado `TransientBeforeEffect` permite retry y su contrato exige que quien lo informe haya verificado que no comenzó ningún efecto externo. La política no está conectada a un productor en este cambio.
+
+### Implementación y límites (S2–S4)
+
+- Añadidos `DelegateRecoveryCause`, `DelegateRecoveryClass`, clasificación cerrada y evaluación pura con ordinal explícito de retries ya usados. Auth, autenticación, confianza y causas permanentes no reintentan; efecto iniciado, resultado incierto, timeout, cancelación, lease perdido, unknown y valores inválidos fallan cerrados.
+- `DelegateRecoveryMaxRetries` es 3 después de la ejecución inicial. Los retries 1, 2 y 3 reciben 1s, 2s y 4s; el backoff determinista queda limitado a 30s. El ordinal es independiente de `DelegateAttempt` y `LeaseGeneration`.
+- La evaluación solo devuelve clase, decisión, presupuesto, ordinal y demora; no hace I/O, persiste, programa, ejecuta ni cambia estados. El follow-up de scheduling seguro requiere su propio plan y evidencia verificable en el límite de llamadas externas y de persistencia del ordinal.
+- Los archivos de código añadidos son `internal/project/domain/delegate_recovery_policy.go` y `internal/project/domain/delegate_recovery_policy_test.go`. No se modificaron worker, adapters, schema, proveedor ni failover.
+
+### Reporte de verificaciones
+
+Cada fila indica el estado observado de esa ejecución. No hubo job CI ni enlace persistente de stdout; los comandos se ejecutaron localmente en el worktree A14.
+
+| Specs | Requerida | Comando / job exacto | Resultado | Salida observada | Estado | Enlace de salida |
+|---|---|---|---|---|---|---|
+| S4 (diagnóstico TDD previo a implementación) | No; fase roja esperada | `go test ./internal/project/domain -run DelegateRecovery` | exit code 1 | `FAIL ... [build failed]`; los símbolos `DelegateRecoveryCause`, `DelegateRecoveryClass` y API relacionada aún no existían | failed | No disponible; salida local no persistida |
+| S2, S3, S4 (matriz de causas, presupuesto, backoff y determinismo) | Sí | `gofmt -w internal/project/domain/delegate_recovery_policy.go internal/project/domain/delegate_recovery_policy_test.go && go test ./internal/project/domain -run DelegateRecovery` | exit code 0 | `ok github.com/yan2005dris-afk/pandorx/internal/project/domain 0.003s` | passed | No disponible; salida local no persistida |
+| S2–S4 (suite completa del paquete de dominio) | Sí | `go test ./internal/project/domain` | exit code 0 | `ok github.com/yan2005dris-afk/pandorx/internal/project/domain 0.006s` | passed | No disponible; salida local no persistida |
+| S4 (formato y whitespace) | Sí | `gofmt -d internal/project/domain/delegate_recovery_policy.go internal/project/domain/delegate_recovery_policy_test.go && git diff --check` | exit code 0 | Sin salida; formato y chequeo completados sin hallazgos | passed | No disponible; salida local no persistida |
+| S1-S4 (revisión manual del cambio) | Sí | Lectura de `delegate_recovery_policy.go`, `delegate_recovery_policy_test.go`, PDD y diff completo contra `develop` | Sin hallazgos bloqueantes | La clasificación y el budget cumplen el contrato aprobado; unknown, indeterminate, cause inválido y pérdida de lease no permiten retry. La ausencia de integración con worker es una limitación explícita del plan. | passed | Revisión de esta sesión |
+| S4 (repetición independiente de prueba dirigida) | Sí | `go test ./internal/project/domain -run 'Test(ClassifyDelegateRecoveryCause|EvaluateDelegateRecoveryPolicy|DelegateRecoveryBackoffIsCapped|EvaluateDelegateRecoveryPolicyIsDeterministic)$' -count=1` | exit code 0 | `ok github.com/yan2005dris-afk/pandorx/internal/project/domain 0.003s` | passed | Salida de esta sesión |
+| S1-S4 (tamaño acumulado del PR frente a develop) | Sí | `git diff --numstat origin/develop...HEAD; git diff --numstat; wc -l internal/project/domain/delegate_recovery_policy.go internal/project/domain/delegate_recovery_policy_test.go` | exit code 0 | 81 líneas del plan/spec comprometidas + 38 líneas de evidencia local + 219 líneas de código/tests nuevos = **338 líneas**, bajo el límite 600. | passed | Salida de esta sesión |
+| S4 (suite fuera del paquete afectado) | No | `go test ./...` | no ejecutado | Omitido: la política es pura y la suite específica más la suite completa del paquete de dominio cubren el alcance; no se modificaron consumidores ni integraciones | not_run | No aplica |
+
+## 9. Memoria del proyecto
+
+- Consultada `pandorx memory search "A14 retry recovery policy classification budget delay uncertain external effects"` (3 coincidencias). JOB-06 (`job-06-p1-centralizar-y-proteger-la-m-quina-de-estados-del-job`) y JOB-08 (políticas de reintentos y recuperación) siguen siendo propuestas; ninguna se promovió a decisión aprobada.
+- No se escribió una nueva memoria: A14 define una política pura sin decidir todavía cómo aplicarla al scheduler/worker.
