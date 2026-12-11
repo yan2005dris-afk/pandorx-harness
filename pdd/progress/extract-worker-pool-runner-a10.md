@@ -6,7 +6,7 @@ Status: progress
 [A10] Extraer una frontera de pool/runner sin cambiar política
 
 Tamaño estimado: M (~100-400 líneas).
-Estrategia de entrega: Single Pull Request a `develop`, limitado a 600 líneas contra la base inmediata.
+Estrategia de entrega: Dos PRs apilados para respetar el límite de 600 líneas. PR1 extrae el pool y conecta la CLI; PR2 añade pruebas de contrato y evidencia, con base en PR1. A10 se considera completa cuando ambos están integrados.
 
 ## 2. Dependencias previas
 - A09 #35 merged in PR #100

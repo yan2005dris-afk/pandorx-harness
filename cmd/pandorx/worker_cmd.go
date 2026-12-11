@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,9 +16,11 @@ import (
 	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
+	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/workerpool"
 	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -163,169 +164,48 @@ func workerWorkspace() (string, error) {
 }
 
 func runOnce(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
-	var mu sync.Mutex
-	var failed bool
-	var activeWorkers int
-	var wg sync.WaitGroup
-
-	// Claim loop with concurrency goroutines: each claims, executes, completes.
-	// In --once mode, if a worker finds no queued job while peer workers are
-	// actively executing tasks, it waits and retries until all workers are idle
-	// and the queue is completely drained. It also allows a short initial startup
-	// grace window (150ms) so sibling goroutines don't immediately exit before
-	// goroutine 0 finishes claiming the first job or during a fast sequential
-	// enqueue burst from an MCP client.
-	startedAt := time.Now()
-	const startupGrace = 150 * time.Millisecond
-	for i := 0; i < concurrency; i++ {
-		i := i
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			wid := workerID(idx)
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				default:
-				}
-
-				// Wait for free RAM before claiming, so a lease never ticks on
-				// a job that cannot start yet.
-				if gate.acquire(ctx) != nil {
-					return
-				}
-
-				// Mark intent to claim under activeWorkers so sibling goroutines
-				// that observe an empty queue while this goroutine is inside
-				// SQLite Claim() do not mistake it for an idle worker pool and exit.
-				mu.Lock()
-				activeWorkers++
-				mu.Unlock()
-
-				job, err := jobSvc.Claim(ctx, wid, leaseDuration)
-				if err != nil {
-					gate.release()
-					mu.Lock()
-					activeWorkers--
-					active := activeWorkers
-					mu.Unlock()
-					if errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
-						if active > 0 || time.Since(startedAt) < startupGrace {
-							select {
-							case <-ctx.Done():
-								return
-							case <-time.After(50 * time.Millisecond):
-								continue
-							}
-						}
-						break
-					}
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "claim job: %v\n", err)
-					break
-				}
-				if job == nil {
-					gate.release()
-					mu.Lock()
-					activeWorkers--
-					active := activeWorkers
-					mu.Unlock()
-					if active > 0 || time.Since(startedAt) < startupGrace {
-						select {
-						case <-ctx.Done():
-							return
-						case <-time.After(50 * time.Millisecond):
-							continue
-						}
-					}
-					break
-				}
-
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=running\n", job.ID, job.Role)
-				execErr := executeJob(ctx, cmd, cfg, jobSvc, job, leaseDuration)
-				gate.release()
-
-				mu.Lock()
-				activeWorkers--
-				if execErr != nil {
-					failed = true
-				}
-				mu.Unlock()
-
-				if execErr != nil {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=failed\n", job.ID, job.Role)
-				}
-			}
-		}(i)
+	err := newCommandWorkerPool(cmd, cfg, jobSvc, gate, concurrency, leaseDuration).Drain(ctx)
+	if errors.Is(err, workerpool.ErrJobsFailed) {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), err)
 	}
-	wg.Wait()
-	if failed {
-		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker: some jobs failed")
-		return fmt.Errorf("worker: %s", "some jobs failed")
-	}
-	return nil
+	return err
 }
 
 func runContinuously(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
-	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker started: claiming and running delegations (Ctrl-C to stop)")
-	defer func() { _, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker stopped") }()
-	var wg sync.WaitGroup
-	// Fan-out N workers each polling.
-	for i := 0; i < concurrency; i++ {
-		i := i
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			wid := workerID(idx)
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				default:
-				}
-				if gate.acquire(ctx) != nil {
-					return
-				}
-				job, err := jobSvc.Claim(ctx, wid, leaseDuration)
-				if err != nil {
-					gate.release()
-					if errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
-						select {
-						case <-ctx.Done():
-							return
-						case <-time.After(500 * time.Millisecond):
-						}
-						continue
-					}
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "claim job: %v\n", err)
-					select {
-					case <-ctx.Done():
-						return
-					case <-time.After(500 * time.Millisecond):
-					}
-					continue
-				}
-				if job == nil {
-					gate.release()
-					select {
-					case <-ctx.Done():
-						return
-					case <-time.After(500 * time.Millisecond):
-					}
-					continue
-				}
+	return newCommandWorkerPool(cmd, cfg, jobSvc, gate, concurrency, leaseDuration).Serve(ctx)
+}
+
+type commandAdmission struct{ gate *admissionGate }
+
+func (a commandAdmission) Acquire(ctx context.Context) error { return a.gate.acquire(ctx) }
+func (a commandAdmission) Release()                          { a.gate.release() }
+
+func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) *workerpool.Pool {
+	return workerpool.New(
+		workerpool.Config{
+			Concurrency: concurrency,
+			LeaseTTL:    leaseDuration,
+			WorkerID:    workerID,
+		},
+		jobSvc,
+		commandAdmission{gate: gate},
+		workerpool.RunnerFunc(func(ctx context.Context, job *project.DelegateJob, leaseTTL time.Duration) error {
+			return executeJob(ctx, cmd, cfg, jobSvc, job, leaseTTL)
+		}),
+		workerpool.Observer{
+			ClaimError: func(err error) { _, _ = fmt.Fprintf(cmd.ErrOrStderr(), "claim job: %v\n", err) },
+			Started: func(job *project.DelegateJob) {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=running\n", job.ID, job.Role)
-				execErr := executeJob(ctx, cmd, cfg, jobSvc, job, leaseDuration)
-				gate.release()
-				if execErr != nil {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=failed\n", job.ID, job.Role)
-				}
-			}
-		}(i)
-	}
-	<-ctx.Done()
-	wg.Wait()
-	return ctx.Err()
+			},
+			Failed: func(job *project.DelegateJob, _ error) {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=failed\n", job.ID, job.Role)
+			},
+			PoolStart: func() {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker started: claiming and running delegations (Ctrl-C to stop)")
+			},
+			PoolStop: func() { _, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker stopped") },
+		},
+	)
 }
 
 // executeJob runs one claimed job through the shared composition. It checks
