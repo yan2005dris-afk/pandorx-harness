@@ -1,6 +1,6 @@
 # Plan: Caracterizar el runtime de workers para A01
 
-Status: progress
+Status: done
 Issue: [#27](https://github.com/yan2005dris-afk/pandorx-harness/issues/27)
 Base: `origin/develop` en `04b72a0c2be534887e0f991878d60c7d77e4ec15`
 Siguiente al resolver: [#28](https://github.com/yan2005dris-afk/pandorx-harness/issues/28), además de las issues dependientes enumeradas en #27.
@@ -72,12 +72,15 @@ Estrategia: un PR de documentación a `develop`, con base inmediata actualizada 
 - **Validación PDD (requerido: sí; estado: passed).** `pandorx pdd validate plan pdd/progress/characterize-worker-runtime-a01.md`; salida: `Plan ... satisfies canonical PDD structure (7 sections present and ordered)`.
 - **Diff check (requerido: sí; estado: passed).** `git diff --cached --check`; código 0, sin salida. Solo están indexados los tres archivos de este work item; el `AGENTS.md` sin seguimiento se preservó.
 - **Tamaño del PR (requerido: sí; estado: passed).** `pandorx pdd pr-size --base origin/develop --head HEAD`; salida `+229 -0, 229/600 lines`, merge-base `04b72a0c2be534887e0f991878d60c7d77e4ec15`.
+- **CI y merge (requerido: sí; estado: passed).** PR [#93](https://github.com/yan2005dris-afk/pandorx-harness/pull/93), head `88a755d2382267eb553eb82a4e58b08e4461745d`, se integró en `develop` mediante `e0144cb3bfb2f6620f10ca4ad5d99897c5114451`. Runs `48708884717` (límite de 600 líneas) y `48708884792` (CI) concluyeron `success`.
 - **Riesgo y reversión:** solo agrega documentación y evidencia; no modifica comportamiento ni datos de ejecución. Revertir el PR elimina el inventario y el PDD de seguimiento.
 
 ## 9. Memoria y procedencia
 
 - Búsqueda ejecutada desde la raíz: `pandorx memory search "worker claim heartbeat checkpoint native overflow runtime characterization"`.
 - Resultado: 5 coincidencias. Aporta como contexto aprobado el gotcha JOB-01 sobre escrituras sin fencing en todos los métodos; las demás coincidencias tratan decisiones y trabajos de organización previos y no fijan una arquitectura distinta para esta caracterización. No se toman propuestas como decisiones.
+- Memoria registrada después de integrar: ID `a01-runtime-characterization-merged-in-pr-93`, categoría `history`, estado `approved`, procedencia `agent`, `source_url=https://github.com/yan2005dris-afk/pandorx-harness/pull/93`.
+- Verificación de lectura: `pandorx memory search "A01 characterization e0144cb3 PR 93 mock provider"`; resultado incluye el ID anterior y el resumen de A01 integrado.
 - Fuente de arquitectura objetivo: `../docs/pandorx-plan-maestro.md`, título `Pandorx — Plan maestro v3.0`; en particular, línea base observada, límites arquitectónicos y secciones de workers/lifecycle, eventos/IPC e integración con agentes.
 - Fuente de alcance y aceptación: issue [#27](https://github.com/yan2005dris-afk/pandorx-harness/issues/27), abierta, sin dependencias; #28 figura como siguiente explícita.
-- La memoria recuperada no sustituye la inspección de la base. Al integrar la caracterización, registrar una memoria de proyecto con procedencia al PR/commit, si la base SQLite de Pandorx está disponible; si no, anotar el bloqueo y la entrada pendiente aquí.
+- La memoria recuperada no sustituye la inspección de la base. El recuerdo de cierre registra hechos verificados y límites del alcance, no convierte la arquitectura objetivo del Plan Maestro en decisiones implementadas.
