@@ -1,0 +1,93 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+)
+
+func appendJobEventTx(ctx context.Context, tx *sql.Tx, jobID, fromState, actor, cause string) error {
+	var groupID, ticketID, state, lineageID sql.NullString
+	var generation int64
+	if err := tx.QueryRowContext(ctx, `SELECT group_id, ticket_id, state, lineage_id, lease_generation FROM delegation_jobs WHERE id = ?`, jobID).
+		Scan(&groupID, &ticketID, &state, &lineageID, &generation); err != nil {
+		return fmt.Errorf("read job event metadata: %w", err)
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO delegation_group_events
+		(group_id, kind, job_id, ticket_id, from_state, state, lineage_id, actor, cause_code, lease_generation, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+		groupID, project.GroupEventJobState, jobID, ticketID, nullString(fromState), state, lineageID, actor, cause, generation)
+	return err
+}
+
+func (r *DelegateJobRepositorySQLite) mutateWithEvent(ctx context.Context, jobID, fromState, actor, cause string, noRows error, query string, args ...any) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin lifecycle transition: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return noRows
+	}
+	if err := appendJobEventTx(ctx, tx, jobID, fromState, actor, cause); err != nil {
+		return fmt.Errorf("append lifecycle event: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit lifecycle transition: %w", err)
+	}
+	return nil
+}
+
+func scanJobEvent(row interface{ Scan(...any) error }) (project.DelegateJobEvent, error) {
+	var event project.DelegateJobEvent
+	var groupID, ticketID, fromState, state, lineageID, actor, cause sql.NullString
+	var generation sql.NullInt64
+	err := row.Scan(&event.Cursor, &groupID, &event.Kind, &event.JobID, &ticketID, &fromState, &state, &lineageID, &actor, &cause, &generation, &event.Repository, &event.PRNumber, &event.PRSHA, &event.PRURL, &event.CreatedAt)
+	event.GroupID, event.TicketID, event.FromState, event.State = groupID.String, ticketID.String, fromState.String, state.String
+	event.LineageID, event.Actor, event.CauseCode = lineageID.String, actor.String, cause.String
+	event.LeaseGeneration = generation.Int64
+	return event, err
+}
+
+func (r *DelegateJobRepositorySQLite) ListJobEvents(ctx context.Context, jobID string, afterCursor int64, limit int) ([]project.DelegateJobEvent, error) {
+	jobID = strings.TrimSpace(jobID)
+	if jobID == "" {
+		return nil, fmt.Errorf("delegate_jobs: job id is required")
+	}
+	if afterCursor < 0 {
+		return nil, fmt.Errorf("delegate_jobs: event cursor must not be negative")
+	}
+	if limit <= 0 {
+		limit = 1000
+	} else if limit > 10000 {
+		limit = 10000
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT cursor, group_id, kind, COALESCE(job_id,''), COALESCE(ticket_id,''), from_state, state, lineage_id, actor, cause_code, lease_generation, COALESCE(repository,''), COALESCE(pr_number,0), COALESCE(pr_sha,''), COALESCE(pr_url,''), created_at FROM delegation_group_events WHERE job_id = ? AND cursor > ? ORDER BY cursor LIMIT ?`, jobID, afterCursor, limit)
+	if err != nil {
+		return nil, fmt.Errorf("delegate_jobs: list job events: %w", err)
+	}
+	defer rows.Close()
+	var events []project.DelegateJobEvent
+	for rows.Next() {
+		event, err := scanJobEvent(rows)
+		if err != nil {
+			return nil, fmt.Errorf("delegate_jobs: scan job event: %w", err)
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("delegate_jobs: iterate job events: %w", err)
+	}
+	return events, nil
+}

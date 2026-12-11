@@ -214,7 +214,7 @@ func TestProjectMemoryMigrationSnapshotFailureCommitsAndRebuildsOnNextOpen(t *te
 	if err := db.Close(); err != nil {
 		t.Fatalf("close migrated db: %v", err)
 	}
-	if version != 5 || category != "convention" {
+	if version != 6 || category != "convention" {
 		t.Fatalf("migration did not commit before snapshot failure: version=%d category=%q", version, category)
 	}
 	var migrated map[string]any

@@ -1,6 +1,6 @@
 # Plan: Auditoría durable de transiciones del Job
 
-Status: progress
+Status: review
 Issue: [#87](https://github.com/yan2005dris-afk/pandorx-harness/issues/87)
 Base: `origin/develop` en `05d05380c06b30c66ffa1aa269a52d86e564b3e2`
 Prerequisite: #7 integrada y cerrada; PRs #86 y #88 mergeados.
@@ -16,7 +16,7 @@ La inspección de `develop` revela cobertura parcial que debe preservarse:
 - Los jobs sin grupo no quedan en ese feed. El trigger de estado ignora `running → running`, así que tampoco registra recuperación de lease.
 - `run_flow.EventSink` es un stream de progreso y no sustituye el historial durable de Jobs.
 
-**Decisión S2:** ampliar `delegation_group_events` como journal durable común. Se hará `group_id` nullable, se agregarán `from_state`, `actor`, `cause_code` y `lease_generation`, y `kind='job_state'` se conservará para los consumidores actuales. La tabla ya comparte cursor con los eventos PR y `ListGroupEvents` filtra por grupo; una consulta nueva leerá por `job_id`. Esto evita un segundo journal y una proyección duplicada. La migración reconstruirá la tabla en una transacción, preservará cursor y registros, y dejará los campos nuevos nulos en eventos legacy sin evidencia. Los triggers actuales se quitarán para que cada writer haga el append explícito dentro de su transacción CAS.
+**Decisión S2:** ampliar `delegation_group_events` como journal durable común. Se hará `group_id` nullable, se agregarán `from_state`, `actor`, `cause_code` y `lease_generation`, y `kind='job_state'` se conservará para los consumidores actuales. La tabla ya comparte cursor con los eventos PR y `ListGroupEvents` filtra por grupo; una consulta nueva leerá por `job_id`. Esto evita un segundo journal y una proyección duplicada. La migración reconstruye la tabla en una transacción, preserva cursor y registros, y deja los campos nuevos nulos en eventos legacy sin evidencia. Para que el primer PR apilado sea compatible por sí mismo, conserva los triggers; el segundo los elimina al mismo tiempo que activa el append explícito dentro de la transacción CAS.
 
 No se añadirán estados, reintentos, cancelación, un bus en memoria ni eventos por heartbeat. No se guardarán prompts, respuestas, outputs, comandos, secretos ni texto libre de errores. La retención inicial será indefinida, sin borrado automático.
 
@@ -78,14 +78,14 @@ Estrategia de entrega: PR de esquema/migración y contrato, seguido por PR de es
 - `pdd/review/job-state-machine.md`: corrección de la observación de eventos de grupo existentes.
 - `pdd/tasks/job-transition-event-audit.md` e issue #87: decisión, límites, evidencias y seguimiento.
 
-Plan aprobado por el usuario. La implementación de producción queda pendiente de acordar el modo de ejecución.
+Plan aprobado por el usuario; se eligió ejecución directa en el orquestador. La implementación quedó publicada en los PRs apilados #89 y #90, ambos bajo el límite de 600 líneas. #89 apunta a `develop`; #90 apunta a la rama de #89 y debe integrarse después.
 
 ## 9. Memoria y procedencia
 
 - Búsqueda ejecutada: `pandorx memory search "durable job transition events SQLite event stream"` desde la raíz del proyecto.
 - Resultado: 5 coincidencias; ninguna contiene una decisión aprobada relevante para el journal de transiciones. No se usan propuestas como decisiones.
 - Evidencia local de la cobertura parcial: `internal/shared/platform/sqlite/schema_workspace.go` (triggers de jobs agrupados), `internal/project/adapters/sqlite/delegate_job_group_repository_sqlite.go` (`ListGroupEvents`) e `internal/orchestration/app/run_flow/event_sink.go` (stream de progreso no durable).
-- Implementación: esquema workspace v5, migración transaccional de `delegation_group_events`, append en la misma transacción CAS para todas las escrituras de estado, consulta `ListJobEvents` y `pandorx job events` en modo SQLite read-only.
+- Implementación: esquema workspace v6, migración transaccional de `delegation_group_events`, append en la misma transacción CAS para todas las escrituras de estado, consulta `ListJobEvents` y `pandorx job events` en modo SQLite read-only. El v5 intermedio mantiene triggers para compatibilidad entre PRs; v6 los retira.
 - Evidencia de pruebas: `go test ./internal/project/adapters/sqlite ./internal/shared/platform/sqlite`, `go test ./cmd/pandorx -run '^$'`, caso CLI JSON/redacción, rollback por fallo de append y carrera de dos conexiones; `go test -race` de los dos paquetes SQLite, `go vet ./...`, `make fmt-check` y `git diff --check` pasaron.
-- `CGO_ENABLED=0 go test ./...` no produjo resultado antes de ser interrumpido; se debe repetir en el checkout completo antes del merge.
+- `CGO_ENABLED=0 go test ./...` no terminó localmente y se interrumpió. En CI de #89, tests, fuzz, lint/vet, configuración de release y builds Ubuntu/macOS/Windows concluyeron con éxito (run 48693644941). El gate de tamaño pasó en ambos PRs. #90 aún necesita el CI principal después de que #89 se integre y se cambie su base a `develop`.
 - No se escribió memoria del proyecto: `~/.pandorx/projects/pandorx-harness/pandorx.db` no es accesible en este sandbox. La procedencia pendiente es esta implementación y el PR que la publique.

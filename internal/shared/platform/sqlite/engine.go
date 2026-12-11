@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1 // knowledge schema
-	workspaceSchemaVersion = 5 // durable job lifecycle events
+	workspaceSchemaVersion = 6 // explicit durable job lifecycle events
 )
 
 // DatabaseScope identifies which SQLite schema should be initialized.
@@ -330,6 +330,9 @@ WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersi
 			if err := migrateDelegationGroupEventsTx(ctx, tx); err != nil {
 				return err
 			}
+			if err := dropLegacyDelegationGroupStateTriggersTx(ctx, tx); err != nil {
+				return err
+			}
 		}
 		switch scope {
 		case ScopeWorkspace:
@@ -352,6 +355,15 @@ WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersi
 				return fmt.Errorf("sqlite: publish committed memory migration snapshot: %w", err)
 			}
 		} else if err := db.ensureMemoryMigrationSnapshot(ctx, memoryLifecycleMigrationVersion); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func dropLegacyDelegationGroupStateTriggersTx(ctx context.Context, tx *sql.Tx) error {
+	for _, trigger := range []string{"trg_delegation_group_job_insert", "trg_delegation_group_job_state"} {
+		if _, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS `+trigger); err != nil {
 			return err
 		}
 	}
