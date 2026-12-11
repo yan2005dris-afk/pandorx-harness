@@ -1,0 +1,24 @@
+# Task: Caracterizar transiciones reales del job (A07)
+
+Slug: characterize-job-transitions-a07
+Status: active
+Date: 2026-12-11
+
+## Context
+
+Caracterizar transiciones reales del job (A07)
+
+## Specs
+
+S1. Inventario actual contra develop: Contrastar estados, escritores, operaciones y predicados SQL de jobs con el código actual, la política pura de transiciones y los callers humanos/administrativos. Incluir enqueue, claim y recuperación, complete/fail/skip, pausas, respuesta humana, checkpoint hijo, resolución suspendida, expiración y heartbeat.
+S2. Matriz verificable de transiciones: Consolidar una tabla de origen/destino, operación y actor, condición de lease/autorización, carácter terminal, evento durable y pruebas existentes. Diferenciar cambio de estado, renovación de lease y resolución que conserva estado.
+S3. Discrepancias, límites y evidencia: Registrar discrepancias reales entre documentación, implementación y pruebas, o declarar que no se encontraron. Citar archivos/tests/comandos ya ejecutados con resultados disponibles; no volver a ejecutar pruebas destructivas sobre datos reales ni afirmar garantías fuera de la evidencia.
+
+## Tasks
+
+- [ ] T1: Contrastar la matriz existente contra código y callers actuales
+- [ ] T2: Documentar evidencia, discrepancias y límites sin duplicar tests existentes
+
+## Log
+
+- L1: Task scaffolded for slug "characterize-job-transitions-a07": Caracterizar transiciones reales del job (A07).
