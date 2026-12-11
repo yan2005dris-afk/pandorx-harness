@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1 // knowledge schema
-	workspaceSchemaVersion = 4 // project memory ranking metadata
+	workspaceSchemaVersion = 5 // durable job lifecycle events
 )
 
 // DatabaseScope identifies which SQLite schema should be initialized.
@@ -327,6 +327,9 @@ WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersi
 			if err := migrateProjectMemoryRankingTx(ctx, tx); err != nil {
 				return err
 			}
+			if err := migrateDelegationGroupEventsTx(ctx, tx); err != nil {
+				return err
+			}
 		}
 		switch scope {
 		case ScopeWorkspace:
@@ -402,6 +405,75 @@ WHERE json_valid(payload);`); err != nil {
     INSERT INTO project_decisions_fts(id, title, content)
     VALUES (NEW.id, NEW.title, CASE WHEN json_valid(NEW.payload) THEN coalesce(json_extract(NEW.payload, '$.content'), '') ELSE '' END);
 END;`)
+	return err
+}
+
+func migrateDelegationGroupEventsTx(ctx context.Context, tx *sql.Tx) error {
+	columns := map[string]bool{}
+	rows, err := tx.QueryContext(ctx, `PRAGMA table_info(delegation_group_events)`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		columns[name] = true
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if len(columns) == 0 {
+		return nil
+	}
+	if columns["from_state"] && columns["actor"] && columns["cause_code"] && columns["lease_generation"] {
+		return nil
+	}
+	for _, trigger := range []string{"trg_delegation_group_job_insert", "trg_delegation_group_job_state"} {
+		if _, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS `+trigger); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DROP INDEX IF EXISTS idx_delegation_group_events_group_cursor`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DROP INDEX IF EXISTS idx_delegation_group_events_job_cursor`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE delegation_group_events RENAME TO delegation_group_events_legacy`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE delegation_group_events (
+		cursor INTEGER PRIMARY KEY AUTOINCREMENT, group_id TEXT, kind TEXT NOT NULL, job_id TEXT, ticket_id TEXT,
+		from_state TEXT, state TEXT, lineage_id TEXT, actor TEXT, cause_code TEXT, lease_generation INTEGER,
+		repository TEXT, pr_number INTEGER, pr_sha TEXT, pr_url TEXT, created_at TIMESTAMP NOT NULL)`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO delegation_group_events
+		(cursor, group_id, kind, job_id, ticket_id, state, lineage_id, repository, pr_number, pr_sha, pr_url, created_at)
+		SELECT cursor, group_id, kind, job_id, ticket_id, state, lineage_id, repository, pr_number, pr_sha, pr_url, created_at
+		FROM delegation_group_events_legacy`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DROP TABLE delegation_group_events_legacy`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE INDEX idx_delegation_group_events_group_cursor ON delegation_group_events(group_id, cursor);
+		CREATE INDEX idx_delegation_group_events_job_cursor ON delegation_group_events(job_id, cursor)`); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `CREATE TRIGGER IF NOT EXISTS trg_delegation_group_job_insert
+AFTER INSERT ON delegation_jobs WHEN NEW.group_id IS NOT NULL AND NEW.group_id != '' BEGIN
+ INSERT INTO delegation_group_events (group_id,kind,job_id,ticket_id,state,lineage_id,created_at)
+ VALUES (NEW.group_id,'job_state',NEW.id,NEW.ticket_id,NEW.state,NEW.lineage_id,CURRENT_TIMESTAMP); END;
+CREATE TRIGGER IF NOT EXISTS trg_delegation_group_job_state
+AFTER UPDATE OF state ON delegation_jobs WHEN NEW.group_id IS NOT NULL AND NEW.group_id != '' AND NEW.state != OLD.state BEGIN
+ INSERT INTO delegation_group_events (group_id,kind,job_id,ticket_id,state,lineage_id,created_at)
+ VALUES (NEW.group_id,'job_state',NEW.id,NEW.ticket_id,NEW.state,NEW.lineage_id,CURRENT_TIMESTAMP); END;`)
 	return err
 }
 

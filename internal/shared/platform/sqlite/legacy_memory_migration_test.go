@@ -32,8 +32,8 @@ func TestLegacyMemoryMigrationDropsEmptyTables(t *testing.T) {
 	if err := db.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 4 {
-		t.Fatalf("workspace schema version = %d, want 4", version)
+	if version != 5 {
+		t.Fatalf("workspace schema version = %d, want 5", version)
 	}
 }
 
