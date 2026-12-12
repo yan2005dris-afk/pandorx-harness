@@ -79,4 +79,6 @@ Cada fila tiene exactamente un estado: `passed`, `failed`, `not_run` o `inconclu
 
 - Memoria consultada: `journal-durable-de-transiciones-de-jobs`, estado `approved`; la retención también se verificó en `pdd/archive/job-transition-event-audit.md:21,62-67`. No se registró una decisión nueva.
 - Las consultas de board/memoria y la verificación del archivo histórico se completaron después de los primeros cambios de tests; se reconciliaron con el alcance aprobado antes de las validaciones finales y no revelaron contradicciones.
-- Pendiente la revisión manual. No se cerró issue, abrió PR ni se inició CI o reviewer automático.
+- Revisión manual del orquestador completada el 2026-12-12 contra el diff de `develop`: sin hallazgos bloqueantes. Se revisaron paginación/cursor global, continuidad tras reconexión y el probe CLI con writer controlado; el alcance permanece en tests y PDD, con datos temporales.
+- El job Pandorx permanece en `awaiting_review_approval`; no se inició el reviewer automático. El PR #115 está abierto y CI sigue pendiente/en curso.
+- La issue #46 permanece abierta para cierre humano después de integrar. No se cerró issue ni se hizo merge.
