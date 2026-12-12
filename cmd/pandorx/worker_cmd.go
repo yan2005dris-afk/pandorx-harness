@@ -226,7 +226,7 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	// Heartbeat while running. The heartbeat owns the lease: when it is lost
 	// (another worker claimed the job or the lease expired), it cancels the
 	// execution so no result is published by a worker that no longer owns it.
-	lease := delegate_jobs.Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration}
+	lease := delegate_jobs.Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration, AttemptID: job.AttemptID}
 	execCtx, cancelExec := context.WithCancelCause(ctx)
 	defer cancelExec(nil)
 	heartbeatErrs, stopHeartbeat := startHeartbeat(execCtx, jobSvc, lease, leaseDuration)

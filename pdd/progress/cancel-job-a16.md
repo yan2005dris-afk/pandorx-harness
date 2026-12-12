@@ -8,7 +8,7 @@ Implementar cancelación explícita de un Job individual a través del executor 
 
 El alcance es un Job por invocación, sin cancelación de grupos, hijos ni procesos remotos. Unix mantiene la garantía existente de detener el grupo privado de procesos; Windows detiene solo el proceso hijo directo. La evidencia indica la garantía por plataforma y no afirma que efectos remotos se reviertan ni que descendientes desacoplados hayan terminado. Si no se confirma el fin del proceso administrado, el Job permanece `cancelling` y no se reencola automáticamente.
 
-Tamaño estimado: M. Estrategia de entrega: Stacked PRs. La medición del primer diff completo dio 693 líneas, por lo que la entrega aprobada se divide en dos PRs apilados. PR1 `feat/cancel-job-a16-core`, base `develop`, contiene modelo/transiciones/eventos y operaciones SQLite/servicio con sus pruebas; deja la capacidad inerte, sin comando ni worker expuesto. PR2 `feat/cancel-job-a16-executor`, base `feat/cancel-job-a16-core`, conecta CLI, heartbeat/worker y `cliexec`, añade pruebas integradas y cierra la evidencia PDD. Cada diff debe quedar bajo 600 líneas frente a su base inmediata; la issue #42 solo se resuelve al integrar PR2.
+Tamaño estimado: M. Estrategia de entrega: Stacked PRs. La medición del primer diff completo dio 693 líneas, por lo que la entrega aprobada se divide en dos PRs apilados. PR1 `feat/cancel-job-a16-core`, base `develop`, contiene modelo/transiciones/eventos, operaciones SQLite/servicio y propagación de AttemptID en el lease del worker con sus pruebas; deja la cancelación inerte, sin comando ni comportamiento público expuesto. PR2 `feat/cancel-job-a16-executor`, base `feat/cancel-job-a16-core`, conecta CLI, heartbeat/worker y `cliexec`, añade pruebas integradas y cierra la evidencia PDD. Cada diff debe quedar bajo 600 líneas frente a su base inmediata; la issue #42 solo se resuelve al integrar PR2.
 
 ## 2. Dependencias previas
 
@@ -56,6 +56,7 @@ Issue #42 y A15 revisadas. En `develop` el dominio admite `queued`, `running`, p
 - `internal/project/domain/delegate_group.go` (actores/causas)
 - `internal/project/app/delegate_jobs/job_repository.go` y `service.go`
 - `internal/project/adapters/sqlite/delegate_job_repository_sqlite.go` y pruebas de repositorio/eventos
+- `cmd/pandorx/worker_cmd.go` (propagar AttemptID en el lease existente) y `cmd/pandorx/lease_test_helper_test.go`
 - `pdd/tasks/cancel-job-a16.md`
 - `pdd/progress/cancel-job-a16.md` (plan aprobado y evidencia del PR1)
 
