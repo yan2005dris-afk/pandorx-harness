@@ -250,6 +250,7 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	// Publish failure only after the terminal result is available to waiters.
 	var lineageID string
 	var resultCode string
+	var stepID, partialOutput string
 	defer func() {
 		if err == nil {
 			return
@@ -257,11 +258,27 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 		finishedAt := time.Now().UTC()
 		persistCtx, cancel := cleanupContext()
 		defer cancel()
+		cancellationRequested := errors.Is(context.Cause(execCtx), delegate_jobs.ErrCancellationRequested)
 		persistErr := error(nil)
 		if resultCode != "" {
 			persistErr = jobSvc.FailProvider(persistCtx, lease, lineageID, resultCode, err.Error(), finishedAt)
 		} else {
 			persistErr = jobSvc.Fail(persistCtx, lease, err.Error(), finishedAt)
+		}
+		if errors.Is(persistErr, delegate_jobs.ErrLeaseLost) {
+			if !cancellationRequested {
+				cancellationRequested = errors.Is(jobSvc.Heartbeat(persistCtx, lease, time.Now().UTC().Add(leaseDuration)), delegate_jobs.ErrCancellationRequested)
+			}
+		}
+		if cancellationRequested {
+			if confirmErr := jobSvc.ConfirmCancellation(persistCtx, lease, lineageID, stepID, partialOutput, finishedAt); confirmErr != nil {
+				err = errors.Join(err, fmt.Errorf("confirm job cancellation: %w", confirmErr))
+				return
+			}
+			logJob(job.ID, fmt.Sprintf("job=%s state=cancelled managed_process=stopped artifacts=partial external_rollback=not_performed", job.ID))
+			emitJobCompletion(jobEvents, job, string(project.DelegateJobCancelled), lineageID, "managed process stopped; artifacts may be partial; external effects were not rolled back")
+			err = nil
+			return
 		}
 		if errors.Is(persistErr, delegate_jobs.ErrLeaseLost) {
 			// Another worker owns the job now: keep the local error but do not
@@ -430,6 +447,10 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	})
 	lineageID = out.LineageID
 	resultCode = out.ResultCode
+	stepID, partialOutput = out.StepID, out.Output
+	if cancellationCause := context.Cause(ctx); errors.Is(cancellationCause, delegate_jobs.ErrCancellationRequested) {
+		return cancellationCause
+	}
 	if err != nil {
 		return err
 	}

@@ -31,7 +31,7 @@ func newJobCmd() *cobra.Command {
 		Short: "Inspect or watch background delegation jobs",
 		Long:  "Inspect or watch background delegation jobs executed by pandorx worker.",
 	}
-	cmd.AddCommand(newJobStatusCmd(), newJobChildrenCmd(), newJobAnswerCmd(), newJobEventsCmd())
+	cmd.AddCommand(newJobStatusCmd(), newJobChildrenCmd(), newJobAnswerCmd(), newJobEventsCmd(), newJobCancelCmd())
 	cmd.AddCommand(newJobWatchCmd())
 	cmd.AddCommand(newJobWaitCmd())
 	cmd.AddCommand(newJobPRPublishedCmd())
@@ -298,6 +298,7 @@ func isTerminalJobState(state string) bool {
 		string(project.DelegateJobFailed),
 		string(project.DelegateJobExpired),
 		string(project.DelegateJobSkipped),
+		string(project.DelegateJobCancelled),
 		string(project.DelegateJobNeedsInput),
 		string(project.DelegateJobAwaitingReviewApproval):
 		return true
