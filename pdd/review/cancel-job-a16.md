@@ -1,6 +1,6 @@
 # Plan: [A16] Implementar cancelación individual para un executor soportado
 
-Status: progress
+Status: review
 
 ## 1. Descripción y alcance
 
@@ -71,6 +71,6 @@ Issue #42 y A15 revisadas. En `develop` el dominio admite `queued`, `running`, p
 
 - La proyección inicial de un único PR midió 693 líneas, por encima del límite de 600; se dividió en dos PRs apilados aprobados por el usuario.
 - PR1 `feat/cancel-job-a16-core`, base `develop` (`9bc68273`): Pandorx midió 409/600 líneas (`+400 -9`). Recomendó dividir por superar 400, pero cumple el límite máximo.
-- PR2 `feat/cancel-job-a16-executor`, base PR1 (`fa651005`): Pandorx midió 305/600 líneas (`+299 -6`).
+- PR2 `feat/cancel-job-a16-executor`, base PR1 (`fa651005`): Pandorx midió 307/600 líneas (`+300 -7`), incluido el movimiento del PDD a revisión.
 - Pruebas dirigidas ejecutadas en el worktree completo: `go test ./internal/project/domain ./internal/project/adapters/sqlite ./cmd/pandorx -run 'TestValidateDelegateJobTransition|TestCancellationTransitionsAreDurableIdempotentAndAttemptFenced|TestCancellationEventFailureRollsBackAndCompleteRaceHasOneWinner|TestExecuteJobCancellationWaitsForProviderReturn|TestJobCancelCommandReportsIdempotentStates' -count=1` y `go test ./internal/orchestration/adapters/providers/cliexec -run 'TestRun(CancellationStopsManagedProcessTree|BoundsWaitForDetachedDescendant)' -count=1`; ambos comandos pasaron. `git diff --check` pasó tras retirar un salto sobrante de EOF.
 - La compilación cruzada de la prueba Windows y `go vet ./...` constan como pasados por el implementer; no se ejecutó runtime Windows. La suite completa `go test ./...` no se considera validada.
