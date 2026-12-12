@@ -8,14 +8,14 @@ Implementar cancelación explícita de un Job individual a través del executor 
 
 El alcance es un Job por invocación, sin cancelación de grupos, hijos ni procesos remotos. Unix mantiene la garantía existente de detener el grupo privado de procesos; Windows detiene solo el proceso hijo directo. La evidencia indica la garantía por plataforma y no afirma que efectos remotos se reviertan ni que descendientes desacoplados hayan terminado. Si no se confirma el fin del proceso administrado, el Job permanece `cancelling` y no se reencola automáticamente.
 
-Tamaño estimado: M (~300–550 líneas de diff, incluidos tests y PDD). Estrategia de entrega: Single PR a `develop`, máximo 600 líneas; parar y replantear el desglose si la medición excede el límite.
+Tamaño estimado: M. Estrategia de entrega: Stacked PRs. La medición del primer diff completo dio 693 líneas, por lo que la entrega aprobada se divide en dos PRs apilados. PR1 `feat/cancel-job-a16-core`, base `develop`, contiene modelo/transiciones/eventos y operaciones SQLite/servicio con sus pruebas; deja la capacidad inerte, sin comando ni worker expuesto. PR2 `feat/cancel-job-a16-executor`, base `feat/cancel-job-a16-core`, conecta CLI, heartbeat/worker y `cliexec`, añade pruebas integradas y cierra la evidencia PDD. Cada diff debe quedar bajo 600 líneas frente a su base inmediata; la issue #42 solo se resuelve al integrar PR2.
 
 ## 2. Dependencias previas
 
 - A15 #41, contrato candidato de cancelación, integrada en PR #108 (merge commit `9bc68273bbfee731854aac36d78f60ef5d4a9abb`).
 - A07 #33, matriz de transiciones/eventos, integrada.
 - A13, identidad durable de Attempt y fencing por `lease_generation`, integrada.
-- Base de trabajo: `develop` actualizado al merge de A15; rama `feat/cancel-job-a16`.
+- Base PR1: `develop` en `9bc68273bbfee731854aac36d78f60ef5d4a9abb`. Base PR2: rama `feat/cancel-job-a16-core`.
 
 ## 3. Specs numeradas
 
@@ -35,6 +35,7 @@ Issue #42 y A15 revisadas. En `develop` el dominio admite `queued`, `running`, p
 - Estados/transiciones/eventos durables, idempotentes y protegidos por CAS/fencing.
 - El worker cancela el proceso `cliexec` gestionado y solo registra terminal `cancelled` tras confirmación local; proceso incierto queda en `cancelling`, sin reclaim automático.
 - Pruebas de transiciones, competencia y procesos controlados. Limitaciones Unix/Windows documentadas.
+- Entrega apilada: PR1 aporta la base durable sin activar comportamiento público; PR2 completa cancelación CLI/worker/executor. Ambos diffs quedan bajo 600 líneas contra su base inmediata; la issue #42 solo se cierra con PR2.
 - Actualización de este PDD con comandos exactos, resultados, cobertura faltante y diff-size. No se cierran issues relacionadas.
 
 ## 6. Seguridad y resiliencia
@@ -48,13 +49,25 @@ Issue #42 y A15 revisadas. En `develop` el dominio admite `queued`, `running`, p
 
 ## 7. Archivos afectados
 
+### PR1 — `feat/cancel-job-a16-core` (base `develop`)
+
 - `internal/project/domain/delegate_job.go`
-- `internal/project/domain/delegate_job_transition.go` y pruebas de transición
-- `internal/project/domain/delegate_group.go` (actores/causas de eventos)
+- `internal/project/domain/delegate_job_transition.go` y pruebas
+- `internal/project/domain/delegate_group.go` (actores/causas)
 - `internal/project/app/delegate_jobs/job_repository.go` y `service.go`
 - `internal/project/adapters/sqlite/delegate_job_repository_sqlite.go` y pruebas de repositorio/eventos
+- `pdd/tasks/cancel-job-a16.md`
+- `pdd/progress/cancel-job-a16.md` (plan aprobado y evidencia del PR1)
+
+### PR2 — `feat/cancel-job-a16-executor` (base `feat/cancel-job-a16-core`)
+
 - `cmd/pandorx/job_cmd.go` o nuevo `cmd/pandorx/job_cancel.go`, con pruebas CLI
 - `cmd/pandorx/worker_cmd.go` y pruebas de cancelación de worker
 - `internal/orchestration/adapters/providers/cliexec` y pruebas de proceso controlado multiplataforma
-- `pdd/tasks/cancel-job-a16.md`
-- `pdd/progress/cancel-job-a16.md`
+- `pdd/progress/cancel-job-a16.md` (evidencia final; mover a review al completar)
+
+## 8. Evidencia de verificación
+
+- La proyección inicial de un único PR midió 693 líneas, por encima del límite de 600. Pandorx se detuvo para replantear el desglose.
+- El usuario aprobó dividir en dos PRs apilados: PR1 feat/cancel-job-a16-core desde develop; PR2 feat/cancel-job-a16-executor desde PR1.
+- Los checks de cada PR se registrarán contra su base inmediata. Esta evidencia se completará en PR1 y se actualizará con la integración final en PR2.

@@ -16,6 +16,7 @@ const (
 	DelegateJobActorAdminResolve    DelegateJobTransitionActor = "admin_resolve"
 	DelegateJobActorHumanAnswer     DelegateJobTransitionActor = "human_answer"
 	DelegateJobActorChildCheckpoint DelegateJobTransitionActor = "child_checkpoint"
+	DelegateJobActorHumanCancel     DelegateJobTransitionActor = "human_cancel"
 )
 
 // ErrInvalidDelegateJobTransition indicates a transition that the job lifecycle does not permit.
@@ -33,7 +34,11 @@ func ValidateDelegateJobTransition(from, to DelegateJobState, actor DelegateJobT
 	case DelegateJobActorWorkerLease:
 		valid = from == DelegateJobRunning && (to == DelegateJobDone || to == DelegateJobFailed ||
 			to == DelegateJobExpired || to == DelegateJobSkipped || to == DelegateJobNeedsInput ||
-			to == DelegateJobAwaitingReviewApproval)
+			to == DelegateJobAwaitingReviewApproval) ||
+			from == DelegateJobCancelling && to == DelegateJobCancelled
+	case DelegateJobActorHumanCancel:
+		valid = (from == DelegateJobQueued && to == DelegateJobCancelled) ||
+			(from == DelegateJobRunning && to == DelegateJobCancelling)
 	case DelegateJobActorAdminExpire:
 		valid = from == DelegateJobQueued && to == DelegateJobExpired
 	case DelegateJobActorAdminResolve:

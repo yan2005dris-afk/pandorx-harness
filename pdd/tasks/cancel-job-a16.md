@@ -35,3 +35,4 @@ La base es `develop` tras el merge A15 `9bc68273bbfee731854aac36d78f60ef5d4a9abb
 - L4: Rama nueva `feat/cancel-job-a16` creada desde `develop`.
 - L5: PDD preparado; no se modificó código de producción.
 - L6: Plan aprobado por el usuario; modo de ejecución elegido: Pandorx.
+- L7: El usuario aprobó replanificar A16 en dos PRs apilados tras medir 693 líneas en el diff completo.
