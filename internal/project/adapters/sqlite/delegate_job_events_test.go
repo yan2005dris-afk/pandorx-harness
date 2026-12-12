@@ -75,6 +75,98 @@ func TestJobEventsAreOrderedAndExcludeJobContent(t *testing.T) {
 	}
 }
 
+func TestJobEventPaginationResumesAfterReopenAndFiltersByJob(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pagination.db")
+	db, err := platsqlite.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	firstJob := &project.DelegateJob{ID: "first-job", Role: "implementer", Task: "first", State: "queued"}
+	secondJob := &project.DelegateJob{ID: "second-job", Role: "implementer", Task: "second", State: "queued"}
+	if err := repo.Enqueue(ctx, firstJob); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Enqueue(ctx, secondJob); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Claim(ctx, "worker", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Claim(ctx, "worker", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repo.Get(ctx, firstJob.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Complete(ctx, delegate_jobs.Lease{
+		JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration,
+	}, "lineage", "step", "output", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+
+	firstPage, err := repo.ListJobEvents(ctx, firstJob.ID, 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(firstPage) != 2 || firstPage[0].Cursor >= firstPage[1].Cursor {
+		t.Fatalf("first page = %+v, want two ascending events", firstPage)
+	}
+	if firstPage[1].Cursor-firstPage[0].Cursor <= 1 {
+		t.Fatalf("job event cursors = %d, %d; want a gap from another job in the shared feed", firstPage[0].Cursor, firstPage[1].Cursor)
+	}
+	lastCursor := firstPage[len(firstPage)-1].Cursor
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = platsqlite.OpenReadWrite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo = projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	retained, err := repo.ListJobEvents(ctx, firstJob.ID, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(retained) != 1 || retained[0].Cursor != firstPage[0].Cursor {
+		t.Fatalf("oldest event after reopen = %+v, want retained cursor %d", retained, firstPage[0].Cursor)
+	}
+
+	secondPage, err := repo.ListJobEvents(ctx, firstJob.ID, lastCursor, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(secondPage) != 1 || secondPage[0].Cursor <= lastCursor || secondPage[0].State != string(project.DelegateJobDone) {
+		t.Fatalf("second page after cursor %d = %+v, want the later completion event only", lastCursor, secondPage)
+	}
+	allEvents, err := repo.ListJobEvents(ctx, firstJob.ID, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allEvents) != 3 {
+		t.Fatalf("events for first job = %+v, want its create, claim, and completion events", allEvents)
+	}
+	for i, event := range allEvents {
+		if event.JobID != firstJob.ID {
+			t.Fatalf("event %d belongs to %q, want only %q", i, event.JobID, firstJob.ID)
+		}
+		if i > 0 && allEvents[i-1].Cursor >= event.Cursor {
+			t.Fatalf("events are not strictly ascending: %+v", allEvents)
+		}
+	}
+	if allEvents[0].Cursor != retained[0].Cursor || allEvents[2].Cursor != secondPage[0].Cursor {
+		t.Fatalf("pagination duplicated or skipped events: retained=%+v first=%+v second=%+v", retained, firstPage, secondPage)
+	}
+	if allEvents[1].Cursor != firstPage[1].Cursor {
+		t.Fatalf("first page after reconnection = %+v, want the original second event at cursor %d", allEvents, firstPage[1].Cursor)
+	}
+}
+
 func TestJobEventAppendFailureRollsBackTransition(t *testing.T) {
 	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "rollback.db"))
 	if err != nil {
