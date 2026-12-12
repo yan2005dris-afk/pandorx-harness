@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
@@ -16,6 +17,7 @@ import (
 func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	globalHome(t)
 	t.Chdir(t.TempDir())
+	t.Setenv(run_flow.DelegatedRoleEnv, "")
 	t.Setenv("PANDORX_NO_AUTOSTART", "1")
 	t.Setenv("PANDORX_WORKER_CONCURRENCY", "1")
 	path := filepath.Join(t.TempDir(), "project.db")
@@ -51,6 +53,9 @@ func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	parent, err = repo.Get(ctx, "parent")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if parent.State != string(project.DelegateJobNeedsInput) || parent.ClaimedBy != "" {
+		t.Fatalf("parent should be paused without holding a worker slot: %+v", parent)
 	}
 	_, batch, err := parent.ChildProposal()
 	if err != nil {
