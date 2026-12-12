@@ -1,6 +1,6 @@
 # Plan: Auditar eventos de grupo y actividad individual (A18)
 
-Status: progress
+Status: review
 
 ## 1. Descripción y alcance
 Auditar eventos de grupo y actividad individual (A18)
@@ -34,21 +34,18 @@ Auditoría de solo lectura sobre código, esquema y pruebas. Si se requiere repr
 - `pdd/tasks/audit-group-events-a18.md`
 - `pdd/progress/audit-group-events-a18.md`
 
-## 8. Aprobación y ejecución
+## 8. Evidencia verificable
+
+### Aprobación y ejecución
 - Plan preparado en `plan/a18-audit-group-events`, desde `develop` actualizado a `bea69f4`.
 - Aprobación humana recibida para este plan y para ejecución mediante delegación Pandorx.
 - La revisión automática no está autorizada; el resultado requerirá revisión manual después del implementer.
 - Política efectiva consultada con `pandorx delegation status`: `allowed=true`, ámbito `global`.
-- Perfil efectivo consultado: implementer `antigravity/gemini-3.8-flash-medium`; reviewer `antigravity/gemini-4-argon-medium`.
+- Perfil efectivo consultado: implementer `antigravity/gemini-3.8-flash-medium`; reviewer `antigravity/gemini-4-argon-medium`. El job real quedó asignado por `role_assignments` a Junie `junie/junie-lite`; Pandorx emitió una advertencia por la diferencia entre ambas resoluciones.
 - La primera transición a progreso falló porque los documentos nuevos aún no estaban bajo control de Git; se añadieron y `pandorx pdd move` completó la transición. El ticket se importó al tablero SQLite.
 - Issues verificadas en GitHub: A01 #27 cerrada, A04 #30 cerrada, A17 #43 cerrada; A18 #44 abierta y desbloqueada.
 
-## 9. Memoria del proyecto
-- Búsqueda: `pandorx memory search "group events job events SQLite cursor atomic transition retention sensitive fields A18"`.
-- Recuperados: `d992accefa827e4b` (A13 y `delegation_group_events_migration_test.go`), `3b01942112a4153f` (A04, comportamiento de `job wait --group` y cursores) y `d3e3b5549662ea3b` (A07, matriz de transiciones). Son antecedentes de ejecución, no decisiones de arquitectura; se usarán como referencias para localizar evidencia, no como sustituto de verificar `develop`.
-- Consulta adicional: `pandorx memory search 'A19 first durable event individual activity reuse delegation_group_events global cursor'` recuperó la decisión `journal-durable-de-transiciones-de-jobs`; se usa como antecedente y no como evidencia del estado actual del código.
-
-## 10. Evidencia de auditoría A18
+### Resultados de auditoría A18
 
 Base revisada: `develop` en `bea69f4ac0763249f3710346c659a03536171217`. La rama de auditoría no difiere de esa base en código de producción; el diff previo contiene únicamente los dos documentos PDD permitidos.
 
@@ -79,7 +76,7 @@ Base revisada: `develop` en `bea69f4ac0763249f3710346c659a03536171217`. La rama 
 - Recomendación: A19 debe reutilizar `delegation_group_events`, su tipo/alias y cursores; no crear otro journal ni copiar payloads de spans. Primero elegir un único hito de actividad por job aún no cubierto por las transiciones (sin presuponer aquí el tipo), especificar productor, filtros y consumidor, y asociarlo a `job_id`/`group_id`/`lineage_id`/`lease_generation` cuando estén disponibles. Definir clave de replay/dedupe si el productor puede reintentar, transacción de escritura, orden/paginación y política de campos sensibles/retención; añadir pruebas de reintento, fallo de append/rollback, paginación y ausencia de contenido privado. Tratar la terminación por cancelación de `job wait --group` como brecha separada a resolver por decisión de producto.
 - Alcance A18 respetado: no se modificaron producción, esquema ni pruebas; no se cerró issue, abrió PR ni ejecutó revisión automática. Solo se editó este documento permitido de progreso.
 
-## 11. Verification report
+### Verificación
 
 - **Specs:** S1-S4. **Required:** yes. **Command:** `pandorx task show 'audit-group-events-a18' --workspace '/home/yan2005dris-afk/Documentos/GitHub/pandorx-projects/pandorx-harness' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-harness/pandorx.db' --json`. **State:** passed. **Result:** exit 0; ticket `task-audit-group-events-a18`, status `progress`; `plan_markdown` contains S1-S4 and Section 7 permits only the task and progress documents. **Output link:** local terminal output; no persistent link.
 - **Specs:** S4. **Required:** yes. **Command:** `pandorx memory search 'A19 first durable event individual activity reuse delegation_group_events global cursor' --workspace '/home/yan2005dris-afk/Documentos/GitHub/pandorx-projects/pandorx-harness' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-harness/pandorx.db' --source memory`. **State:** passed. **Result:** exit 0; returned `journal-durable-de-transiciones-de-jobs`, treated as prior decision rather than source evidence. **Output link:** local terminal output; no persistent link.
@@ -88,3 +85,16 @@ Base revisada: `develop` en `bea69f4ac0763249f3710346c659a03536171217`. La rama 
 - **Specs:** S1-S4. **Required:** yes. **Command:** `pandorx pdd pr-size --base develop --head HEAD`. **State:** passed. **Result:** exit 0; `PR diff develop...HEAD (merge base bea69f4ac0763249f3710346c659a03536171217): +75 -0, 75/600 lines`. This command measures committed `HEAD`; the final worktree-inclusive count is recorded in the next check. **Output link:** local terminal output; no persistent link.
 - **Specs:** S1-S4. **Required:** yes. **Command:** `git diff --numstat develop | awk '{a+=$1; d+=$2} END {print "worktree diff: +" a " -" d " = " a+d " lines (limit 600)"}'`. **State:** passed. **Result:** exit 0; `+117 -0 = 117 lines`, below 600. The command's source output was `90 0 pdd/progress/audit-group-events-a18.md` and `27 0 pdd/tasks/audit-group-events-a18.md`. **Output link:** local terminal output; no persistent link.
 - **Specs:** S1-S4. **Required:** no. **CI job:** none; no PR or CI job was opened/available for this assigned worktree. **State:** not_run. **Reason:** no CI execution was requested or supplied; the reviewer automation was explicitly prohibited. **Output link:** none.
+
+## 9. Revisión
+
+### Memoria del proyecto
+- Búsqueda: `pandorx memory search "group events job events SQLite cursor atomic transition retention sensitive fields A18"`.
+- Recuperados: `d992accefa827e4b` (A13 y `delegation_group_events_migration_test.go`), `3b01942112a4153f` (A04, comportamiento de `job wait --group` y cursores) y `d3e3b5549662ea3b` (A07, matriz de transiciones). Son antecedentes de ejecución, no decisiones de arquitectura; se usarán como referencias para localizar evidencia, no como sustituto de verificar `develop`.
+- La salida de búsqueda de memoria del job citó `journal-durable-de-transiciones-de-jobs` como antecedente relacionado con el journal compartido; una búsqueda independiente no expuso un ID separado de esa decisión. No se trata como evidencia del estado actual del código.
+
+### Veredicto manual
+
+- Revisión manual del informe y del diff contra `develop` completada. Se corrigió la ubicación de la evidencia y verificación a las secciones PDD 8–9 antes de cerrar esta revisión. Sin hallazgos bloqueantes: el cambio incluye únicamente `pdd/tasks/audit-group-events-a18.md` y `pdd/progress/audit-group-events-a18.md`, ambos dentro de Section 7; diff final de 127 líneas después de registrar la revisión manual, por debajo de 600; `git diff --check` limpio.
+- Se verificaron en el código las afirmaciones centrales sobre el cursor compartido, el append transaccional y la deduplicación PR. La limitación del wait cuando todos los jobs del grupo terminan como `cancelled` está presentada como observación estática, no como comportamiento reproducido.
+- La recomendación de A19 reutiliza el feed existente y distingue evidencia de memoria de evidencia del código. No se ejecutó CI ni reviewer automático; el job Pandorx permanece en `awaiting_review_approval`.
