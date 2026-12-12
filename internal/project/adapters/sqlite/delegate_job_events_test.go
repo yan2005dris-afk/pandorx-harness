@@ -1,10 +1,17 @@
 package sqlite_test
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +20,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	moderncsqlite "modernc.org/sqlite"
 )
 
 func TestJobEventsAreOrderedAndExcludeJobContent(t *testing.T) {
@@ -254,4 +262,230 @@ func TestCancellationEventFailureRollsBackAndCompleteRaceHasOneWinner(t *testing
 	} else if got.State != string(project.DelegateJobDone) || !errors.Is(requestErr, delegate_jobs.ErrNotCancelable) || completeErr != nil {
 		t.Fatalf("complete/cancel race state=%q results=%v/%v", got.State, requestErr, completeErr)
 	}
+}
+
+const (
+	a19CrashChildModeEnv  = "PANDORX_A19_CRASH_CHILD_MODE"
+	a19CrashDBPathEnv     = "PANDORX_A19_CRASH_DB_PATH"
+	a19CrashJobIDEnv      = "PANDORX_A19_CRASH_JOB_ID"
+	a19CrashWorkerIDEnv   = "PANDORX_A19_CRASH_WORKER_ID"
+	a19CrashGenerationEnv = "PANDORX_A19_CRASH_GENERATION"
+	a19PauseBeforeEvent   = "pandorx_a19_pause_before_event"
+	a19BeforeEventMarker  = "A19_BEFORE_EVENT"
+	a19AfterCommitMarker  = "A19_AFTER_COMMIT"
+	a19PrivateTask        = "A19_PRIVATE_TASK_SENTINEL"
+	a19PrivateOutput      = "A19_PRIVATE_OUTPUT_SENTINEL"
+)
+
+func TestJobTransitionCrashRecovery(t *testing.T) {
+	if mode := os.Getenv(a19CrashChildModeEnv); mode != "" {
+		runA19CrashChild(t, mode)
+		return
+	}
+
+	t.Run("termination before commit rolls back state and event", func(t *testing.T) {
+		path, lease, lastCursor := prepareA19CrashJob(t, true)
+		runA19CrashChildUntilKilled(t, "before-event", path, lease, a19BeforeEventMarker)
+
+		db, err := platsqlite.OpenReadWrite(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+		stored, err := repo.Get(context.Background(), lease.JobID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.State != string(project.DelegateJobRunning) || stored.Output != "" || stored.LineageID != "" {
+			t.Fatalf("state after precommit termination = %+v, want unchanged running job", stored)
+		}
+		events, err := repo.ListJobEvents(context.Background(), lease.JobID, 0, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(events) != 2 || events[1].Cursor != lastCursor || events[1].State != string(project.DelegateJobRunning) {
+			t.Fatalf("events after precommit termination = %+v, want only create and claim through cursor %d", events, lastCursor)
+		}
+	})
+
+	t.Run("termination after commit preserves one complete event", func(t *testing.T) {
+		path, lease, lastCursor := prepareA19CrashJob(t, false)
+		runA19CrashChildUntilKilled(t, "after-commit", path, lease, a19AfterCommitMarker)
+
+		db, err := platsqlite.OpenReadWrite(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+		stored, err := repo.Get(context.Background(), lease.JobID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.State != string(project.DelegateJobDone) || stored.Output != a19PrivateOutput || stored.LineageID != "a19-lineage" || stored.StepID != "a19-step" || stored.FinishedAt.IsZero() {
+			t.Fatalf("job after postcommit termination = %+v", stored)
+		}
+		events, err := repo.ListJobEvents(context.Background(), lease.JobID, 0, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(events) != 3 {
+			t.Fatalf("events after postcommit termination = %d, want create, claim, and complete: %+v", len(events), events)
+		}
+		completed := events[2]
+		if completed.Cursor <= lastCursor || completed.GroupID != "a19-crash-group" || completed.JobID != lease.JobID || completed.TicketID != "a19-ticket" ||
+			completed.Kind != project.GroupEventJobState || completed.FromState != string(project.DelegateJobRunning) || completed.State != string(project.DelegateJobDone) ||
+			completed.LineageID != "a19-lineage" || completed.Actor != project.JobEventActorWorker || completed.CauseCode != project.JobEventCauseCompleted ||
+			completed.LeaseGeneration != lease.Generation || completed.CreatedAt.IsZero() {
+			t.Fatalf("completed event metadata = %+v; prior cursor=%d", completed, lastCursor)
+		}
+		page, err := repo.ListJobEvents(context.Background(), lease.JobID, lastCursor, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) != 1 || page[0].Cursor != completed.Cursor || page[0].CauseCode != project.JobEventCauseCompleted {
+			t.Fatalf("events after cursor %d = %+v, want only the completed transition", lastCursor, page)
+		}
+		encoded, err := json.Marshal(events)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(encoded), a19PrivateTask) || strings.Contains(string(encoded), a19PrivateOutput) {
+			t.Fatalf("private job content in durable events: %s", encoded)
+		}
+	})
+}
+
+func prepareA19CrashJob(t *testing.T, pauseBeforeEvent bool) (string, delegate_jobs.Lease, int64) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "job-transition-crash.db")
+	db, err := platsqlite.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	if err := repo.Enqueue(ctx, &project.DelegateJob{
+		ID: "a19-crash-job", Role: "implementer", Task: a19PrivateTask,
+		State: string(project.DelegateJobQueued), GroupID: "a19-crash-group", TicketID: "a19-ticket",
+	}); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	claimed, err := repo.Claim(ctx, "a19-crash-worker", time.Hour)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	events, err := repo.ListJobEvents(ctx, claimed.ID, 0, 10)
+	if err != nil || len(events) != 2 {
+		db.Close()
+		t.Fatalf("initial events = %+v, %v; want create and claim", events, err)
+	}
+	if pauseBeforeEvent {
+		_, err := db.Exec(`CREATE TRIGGER a19_pause_completed_event BEFORE INSERT ON delegation_group_events
+			WHEN NEW.job_id = 'a19-crash-job' AND NEW.cause_code = 'completed'
+			BEGIN SELECT pandorx_a19_pause_before_event(); END`)
+		if err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path, delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration}, events[1].Cursor
+}
+
+func runA19CrashChildUntilKilled(t *testing.T, mode, path string, lease delegate_jobs.Lease, marker string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestJobTransitionCrashRecovery$")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.Env = append(os.Environ(),
+		a19CrashChildModeEnv+"="+mode,
+		a19CrashDBPathEnv+"="+path,
+		a19CrashJobIDEnv+"="+lease.JobID,
+		a19CrashWorkerIDEnv+"="+lease.WorkerID,
+		a19CrashGenerationEnv+"="+strconv.FormatInt(lease.Generation, 10),
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	markerRead := make(chan error, 1)
+	go func() {
+		line, err := bufio.NewReader(stdout).ReadString('\n')
+		if err == nil && strings.TrimSpace(line) != marker {
+			err = fmt.Errorf("unexpected child marker %q, want %q", strings.TrimSpace(line), marker)
+		}
+		markerRead <- err
+	}()
+	select {
+	case err := <-markerRead:
+		if err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			t.Fatalf("child did not reach %s: %v; stderr=%q", marker, err, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("timed out waiting for child marker %s; stderr=%q", marker, stderr.String())
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		_ = cmd.Wait()
+		t.Fatalf("kill child at %s: %v; stderr=%q", marker, err, stderr.String())
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("child exited normally; expected abrupt termination")
+	} else {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("child wait after kill = %v, want process termination; stderr=%q", err, stderr.String())
+		}
+	}
+}
+
+func runA19CrashChild(t *testing.T, mode string) {
+	t.Helper()
+	if mode == "before-event" {
+		if err := moderncsqlite.RegisterScalarFunction(a19PauseBeforeEvent, 0, func(_ *moderncsqlite.FunctionContext, _ []driver.Value) (driver.Value, error) {
+			if _, err := fmt.Fprintln(os.Stdout, a19BeforeEventMarker); err != nil {
+				return nil, err
+			}
+			select {}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	} else if mode != "after-commit" {
+		t.Fatalf("unknown crash child mode %q", mode)
+	}
+	path := os.Getenv(a19CrashDBPathEnv)
+	generation, err := strconv.ParseInt(os.Getenv(a19CrashGenerationEnv), 10, 64)
+	if err != nil {
+		t.Fatalf("parse lease generation: %v", err)
+	}
+	db, err := platsqlite.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	lease := delegate_jobs.Lease{
+		JobID: os.Getenv(a19CrashJobIDEnv), WorkerID: os.Getenv(a19CrashWorkerIDEnv), Generation: generation,
+	}
+	if err := repo.Complete(context.Background(), lease, "a19-lineage", "a19-step", a19PrivateOutput, time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if mode == "before-event" {
+		t.Fatal("Complete returned without invoking the pre-event trigger")
+	}
+	if _, err := fmt.Fprintln(os.Stdout, a19AfterCommitMarker); err != nil {
+		t.Fatal(err)
+	}
+	select {}
 }
