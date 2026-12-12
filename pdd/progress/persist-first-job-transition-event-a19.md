@@ -1,6 +1,6 @@
 # Plan: Verificar evento durable junto a una transición de job (A19)
 
-Status: plan
+Status: progress
 
 ## 1. Descripción y alcance
 Verificar evento durable junto a una transición de job (A19)
@@ -9,7 +9,7 @@ Tamaño estimado: M (~100-400 líneas).
 Estrategia de entrega: Un PR de pruebas y evidencia PDD a develop, máximo 600 líneas frente a su base inmediata; no añadir producción ni esquema salvo que se demuestre una brecha y se apruebe el alcance actualizado.
 
 ## 2. Dependencias previas
-- A18 (#44): PR #113 integrado; issue aún abierta, por lo que A19 no pasa a progreso ni implementación hasta que se cierre
+- A18 (#44): PR #113 integrado y issue cerrada por el usuario antes de iniciar A19.
 
 ## 3. Specs numeradas
 - **S1**: Confirmar mecanismo actual y seleccionar una transición — Revalidar en develop la escritura durable existente y elegir una transición ya soportada, preferentemente Complete running→done, que permita verificar estado, evento y payload no sensible sin crear un segundo journal.
@@ -35,8 +35,10 @@ Usar únicamente bases SQLite, directorios y procesos hijos temporales en t.Temp
 
 ## 8. Estado de planificación
 - Plan preparado en `plan/a19-durable-transition-event`, desde `develop` actualizado a `a2b1367`.
-- Aprobación humana y modo de ejecución: pendientes. No se ha iniciado implementación ni delegación.
-- A18 (#44) está integrada en `develop` mediante PR #113, pero sigue abierta en GitHub. A19 (#45) depende de su cierre; se puede aprobar y publicar el plan, pero no pasar a `progress` ni delegar hasta que la dependencia quede satisfecha.
+- Plan aprobado por el usuario y modo Pandorx autorizado; el ticket está en progreso, antes de encolar la implementación.
+- A18 (#44) se cerró por autorización expresa después de integrar el PR #113; dependencia satisfecha.
+- Política consultada con `pandorx delegation status`: `allowed=true`, ámbito `global`. Perfil efectivo: implementer `antigravity/gemini-3.8-flash-medium`; en A18 la asignación efectiva del CLI usó Junie por `role_assignments`, así que se registrará el proveedor/modelo real que informe el job A19.
+- Reviewer automático no autorizado; el resultado deberá quedar para revisión humana.
 - La auditoría A18 ya observó que `mutateWithEvent` escribe estado y evento en la misma transacción para numerosas transiciones. Por tanto el plan prioriza demostrar recuperación ante caída para una transición existente; no presupone que falte código de producción.
 - Riesgo de diseño por resolver: la prueba de caída antes del commit debe terminar abruptamente un proceso de prueba en un punto determinista sin añadir hooks de producción. Si el enfoque exige ampliar Section 7 o cambiar el criterio, detenerse y pedir aprobación.
 
