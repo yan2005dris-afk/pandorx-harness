@@ -151,3 +151,107 @@ func TestConcurrentConnectionsAppendOnlyWinningClaim(t *testing.T) {
 		t.Fatalf("journal contains losing claim: %+v", events)
 	}
 }
+
+func TestCancellationTransitionsAreDurableIdempotentAndAttemptFenced(t *testing.T) {
+	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "cancel.db"))
+	cancellationTestNoError(t, err)
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	cancellationTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "cancel-queued", Role: "implementer", Task: "queued"}))
+	queued, err := repo.RequestCancellation(ctx, "cancel-queued")
+	if err != nil || queued.State != project.DelegateJobCancelled || !queued.Changed {
+		t.Fatalf("queued cancellation = %+v, %v", queued, err)
+	}
+	queuedEvents, err := repo.ListJobEvents(ctx, "cancel-queued", 0, 10)
+	if err != nil || len(queuedEvents) != 2 || queuedEvents[1].CauseCode != project.JobEventCauseCancellationRequested {
+		t.Fatalf("queued cancellation journal = %+v, %v", queuedEvents, err)
+	}
+	cancellationTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "cancel-running", Role: "implementer", Task: "running"}))
+	claimed, err := repo.Claim(ctx, "worker", time.Minute)
+	cancellationTestNoError(t, err)
+	lease := delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}
+	requested, err := repo.RequestCancellation(ctx, claimed.ID)
+	if err != nil || requested.State != project.DelegateJobCancelling || !requested.Changed || requested.AttemptID != claimed.AttemptID || requested.LeaseGeneration != claimed.LeaseGeneration {
+		t.Fatalf("running cancellation = %+v, %v; claimed=%+v", requested, err, claimed)
+	}
+	repeated, err := repo.RequestCancellation(ctx, claimed.ID)
+	if err != nil || repeated.Changed {
+		t.Fatalf("repeated running cancellation = %+v, %v", repeated, err)
+	}
+	events, err := repo.ListJobEvents(ctx, claimed.ID, 0, 10)
+	if err != nil || len(events) != 3 || events[2].Actor != project.JobEventActorHuman || events[2].CauseCode != project.JobEventCauseCancellationRequested {
+		t.Fatalf("running cancellation journal = %+v, %v", events, err)
+	}
+	if err := repo.Heartbeat(ctx, lease, time.Now().UTC().Add(time.Minute)); !errors.Is(err, delegate_jobs.ErrCancellationRequested) {
+		t.Fatalf("heartbeat = %v, want cancellation requested", err)
+	}
+	stale := lease
+	stale.AttemptID = "old-attempt"
+	if err := repo.ConfirmCancellation(ctx, stale, "lineage", "step", "partial output", time.Now().UTC()); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("stale attempt confirmation = %v, want lease lost", err)
+	}
+	cancellationTestNoError(t, repo.ConfirmCancellation(ctx, lease, "lineage", "step", "partial output", time.Now().UTC()))
+	got, err := repo.Get(ctx, claimed.ID)
+	if err != nil || got.State != string(project.DelegateJobCancelled) || got.LineageID != "lineage" || got.StepID != "step" || got.Output != "partial output" {
+		t.Fatalf("confirmed cancellation = %+v, %v", got, err)
+	}
+	if err := repo.Complete(ctx, lease, "wrong-lineage", "wrong-step", "wrong-output", time.Now().UTC()); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("stale completion = %v, want lease lost", err)
+	}
+	finalEvents, err := repo.ListJobEvents(ctx, claimed.ID, 0, 10)
+	if err != nil || len(finalEvents) != 4 || finalEvents[3].State != string(project.DelegateJobCancelled) || finalEvents[3].CauseCode != project.JobEventCauseCancellationConfirmed {
+		t.Fatalf("confirmed cancellation journal = %+v, %v", finalEvents, err)
+	}
+}
+
+func cancellationTestNoError(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCancellationEventFailureRollsBackAndCompleteRaceHasOneWinner(t *testing.T) {
+	first, second := openTwoConnections(t)
+	repoA, repoB := projectsqlite.NewDelegateJobRepositorySQLite(first.DB), projectsqlite.NewDelegateJobRepositorySQLite(second.DB)
+	ctx := context.Background()
+	cancellationTestNoError(t, repoA.Enqueue(ctx, &project.DelegateJob{ID: "cancel-rollback", Role: "implementer", Task: "task"}))
+	_, err := first.ExecContext(ctx, `CREATE TRIGGER reject_cancel_event BEFORE INSERT ON delegation_group_events WHEN NEW.cause_code = 'cancellation_requested' BEGIN SELECT RAISE(ABORT, 'reject cancellation'); END`)
+	cancellationTestNoError(t, err)
+	if _, err := repoA.RequestCancellation(ctx, "cancel-rollback"); err == nil {
+		t.Fatal("cancellation succeeded despite event append failure")
+	}
+	unchanged, err := repoA.Get(ctx, "cancel-rollback")
+	if err != nil || unchanged.State != string(project.DelegateJobQueued) {
+		t.Fatalf("event failure did not roll back cancellation: %+v, %v", unchanged, err)
+	}
+	_, err = first.ExecContext(ctx, "DROP TRIGGER reject_cancel_event")
+	cancellationTestNoError(t, err)
+	cancellationTestNoError(t, repoA.Enqueue(ctx, &project.DelegateJob{ID: "cancel-complete-race", Role: "implementer", Task: "task"}))
+	claimed, err := repoA.Claim(ctx, "worker", time.Minute)
+	cancellationTestNoError(t, err)
+	lease := delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}
+	start := make(chan struct{})
+	requestResults, completeResults := make(chan error, 1), make(chan error, 1)
+	go func() {
+		<-start
+		_, err := repoB.RequestCancellation(ctx, claimed.ID)
+		requestResults <- err
+	}()
+	go func() {
+		<-start
+		completeResults <- repoA.Complete(ctx, lease, "lineage", "step", "output", time.Now().UTC())
+	}()
+	close(start)
+	requestErr, completeErr := <-requestResults, <-completeResults
+	got, err := repoA.Get(ctx, claimed.ID)
+	cancellationTestNoError(t, err)
+	if got.State == string(project.DelegateJobCancelling) {
+		if requestErr != nil || !errors.Is(completeErr, delegate_jobs.ErrLeaseLost) {
+			t.Fatalf("cancellation winner/complete fencing = %v / %v", requestErr, completeErr)
+		}
+	} else if got.State != string(project.DelegateJobDone) || !errors.Is(requestErr, delegate_jobs.ErrNotCancelable) || completeErr != nil {
+		t.Fatalf("complete/cancel race state=%q results=%v/%v", got.State, requestErr, completeErr)
+	}
+}

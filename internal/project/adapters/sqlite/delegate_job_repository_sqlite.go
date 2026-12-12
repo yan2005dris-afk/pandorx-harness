@@ -774,8 +774,9 @@ func (r *DelegateJobRepositorySQLite) Heartbeat(ctx context.Context, lease deleg
 		UPDATE delegation_jobs
 		SET lease_expires_at = ?, heartbeat_at = ?
 		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
-		  AND state = 'running' AND lease_expires_at > ?`,
-		leaseExpiresAt, time.Now().UTC(), lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
+		  AND state = 'running' AND lease_expires_at > ?
+		  AND EXISTS (SELECT 1 FROM delegation_attempts a WHERE a.id = ? AND a.job_id = delegation_jobs.id AND a.lease_generation = delegation_jobs.lease_generation)`,
+		leaseExpiresAt, time.Now().UTC(), lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC(), lease.AttemptID)
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: heartbeat: %w", err)
 	}
@@ -784,7 +785,124 @@ func (r *DelegateJobRepositorySQLite) Heartbeat(ctx context.Context, lease deleg
 		return fmt.Errorf("delegate_jobs: heartbeat rows: %w", err)
 	}
 	if n == 0 {
+		var state string
+		err := r.db.QueryRowContext(ctx, `SELECT state FROM delegation_jobs j
+			WHERE j.id = ? AND j.claimed_by = ? AND j.lease_generation = ?
+			  AND EXISTS (SELECT 1 FROM delegation_attempts a WHERE a.id = ? AND a.job_id = j.id AND a.lease_generation = j.lease_generation)`,
+			lease.JobID, lease.WorkerID, lease.Generation, lease.AttemptID).Scan(&state)
+		if errors.Is(err, sql.ErrNoRows) {
+			return delegate_jobs.ErrLeaseLost
+		}
+		if err != nil {
+			return fmt.Errorf("delegate_jobs: heartbeat state: %w", err)
+		}
+		if state == string(project.DelegateJobCancelling) {
+			return delegate_jobs.ErrCancellationRequested
+		}
 		return delegate_jobs.ErrLeaseLost
+	}
+	return nil
+}
+
+// RequestCancellation persists cancellation without starting or signaling a process from the CLI.
+func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, id string) (delegate_jobs.Cancellation, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: job id is required")
+	}
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobQueued, project.DelegateJobCancelled, project.DelegateJobActorHumanCancel); err != nil {
+		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: queued cancellation transition: %w", err)
+	}
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobCancelling, project.DelegateJobActorHumanCancel); err != nil {
+		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: running cancellation transition: %w", err)
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: begin cancellation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	result := delegate_jobs.Cancellation{}
+	now := time.Now().UTC()
+	changed, err := tx.ExecContext(ctx, `UPDATE delegation_jobs SET state = 'cancelled', finished_at = ? WHERE id = ? AND state = 'queued'`, now, id)
+	if err != nil {
+		return result, fmt.Errorf("delegate_jobs: cancel queued job: %w", err)
+	}
+	n, err := changed.RowsAffected()
+	if err != nil {
+		return result, fmt.Errorf("delegate_jobs: cancel queued rows: %w", err)
+	}
+	fromState := string(project.DelegateJobQueued)
+	if n > 0 {
+		result.State = project.DelegateJobCancelled
+	} else {
+		changed, err = tx.ExecContext(ctx, `UPDATE delegation_jobs SET state = 'cancelling'
+			WHERE id = ? AND state = 'running' AND lease_expires_at > ?
+			  AND EXISTS (SELECT 1 FROM delegation_attempts a WHERE a.job_id = delegation_jobs.id AND a.lease_generation = delegation_jobs.lease_generation)`, id, now)
+		if err != nil {
+			return result, fmt.Errorf("delegate_jobs: request running cancellation: %w", err)
+		}
+		n, err = changed.RowsAffected()
+		if err != nil {
+			return result, fmt.Errorf("delegate_jobs: request running cancellation rows: %w", err)
+		}
+		fromState = string(project.DelegateJobRunning)
+		if n > 0 {
+			result.State = project.DelegateJobCancelling
+			if err := tx.QueryRowContext(ctx, `SELECT a.id, j.lease_generation FROM delegation_jobs j
+				JOIN delegation_attempts a ON a.job_id = j.id AND a.lease_generation = j.lease_generation
+				WHERE j.id = ?`, id).Scan(&result.AttemptID, &result.LeaseGeneration); err != nil {
+				return result, fmt.Errorf("delegate_jobs: read cancellation attempt: %w", err)
+			}
+		} else {
+			var state string
+			if err := tx.QueryRowContext(ctx, `SELECT state, lease_generation FROM delegation_jobs WHERE id = ?`, id).Scan(&state, &result.LeaseGeneration); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return result, delegate_jobs.ErrNotFound
+				}
+				return result, fmt.Errorf("delegate_jobs: read cancellation state: %w", err)
+			}
+			result.State = project.DelegateJobState(state)
+			if result.State == project.DelegateJobCancelling {
+				if err := tx.QueryRowContext(ctx, `SELECT id FROM delegation_attempts WHERE job_id = ? AND lease_generation = ?`, id, result.LeaseGeneration).Scan(&result.AttemptID); err != nil {
+					return result, fmt.Errorf("delegate_jobs: read pending cancellation attempt: %w", err)
+				}
+			} else if result.State != project.DelegateJobCancelled {
+				return result, fmt.Errorf("%w: job is %s", delegate_jobs.ErrNotCancelable, state)
+			}
+			return result, nil
+		}
+	}
+	if err := appendJobEventTx(ctx, tx, id, fromState, project.JobEventActorHuman, project.JobEventCauseCancellationRequested); err != nil {
+		return result, fmt.Errorf("delegate_jobs: append cancellation event: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return result, fmt.Errorf("delegate_jobs: commit cancellation: %w", err)
+	}
+	result.Changed = true
+	return result, nil
+}
+
+// ConfirmCancellation is called only after the managed executor has returned.
+func (r *DelegateJobRepositorySQLite) ConfirmCancellation(ctx context.Context, lease delegate_jobs.Lease, lineageID, stepID, output string, finishedAt time.Time) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobCancelling, project.DelegateJobCancelled, project.DelegateJobActorWorkerLease); err != nil {
+		return fmt.Errorf("delegate_jobs: confirm cancellation transition: %w", err)
+	}
+	if finishedAt.IsZero() {
+		finishedAt = time.Now().UTC()
+	}
+	err := r.mutateWithEvent(ctx, lease.JobID, string(project.DelegateJobCancelling), project.JobEventActorWorker, project.JobEventCauseCancellationConfirmed, delegate_jobs.ErrLeaseLost, `
+		UPDATE delegation_jobs
+		SET state = 'cancelled',
+		    lineage_id = coalesce(nullif(?, ''), lineage_id),
+		    step_id = coalesce(nullif(?, ''), step_id),
+		    output = coalesce(nullif(?, ''), output),
+		    finished_at = ?
+		WHERE id = ? AND state = 'cancelling' AND claimed_by = ? AND lease_generation = ?
+		  AND EXISTS (SELECT 1 FROM delegation_attempts a WHERE a.id = ? AND a.job_id = delegation_jobs.id AND a.lease_generation = delegation_jobs.lease_generation)`,
+		lineageID, stepID, output, finishedAt, lease.JobID, lease.WorkerID, lease.Generation, lease.AttemptID)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: confirm cancellation: %w", err)
 	}
 	return nil
 }
@@ -794,8 +912,9 @@ func (r *DelegateJobRepositorySQLite) VerifyLease(ctx context.Context, lease del
 	var owned int
 	err := r.db.QueryRowContext(ctx, `SELECT 1 FROM delegation_jobs
 		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
-		  AND state = 'running' AND lease_expires_at > ?`,
-		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC()).Scan(&owned)
+		  AND state = 'running' AND lease_expires_at > ?
+		  AND EXISTS (SELECT 1 FROM delegation_attempts a WHERE a.id = ? AND a.job_id = delegation_jobs.id AND a.lease_generation = delegation_jobs.lease_generation)`,
+		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC(), lease.AttemptID).Scan(&owned)
 	if errors.Is(err, sql.ErrNoRows) {
 		return delegate_jobs.ErrLeaseLost
 	}

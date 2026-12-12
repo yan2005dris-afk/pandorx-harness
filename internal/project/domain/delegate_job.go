@@ -16,6 +16,8 @@ type DelegateJobState string
 const (
 	DelegateJobQueued                 DelegateJobState = "queued"
 	DelegateJobRunning                DelegateJobState = "running"
+	DelegateJobCancelling             DelegateJobState = "cancelling"
+	DelegateJobCancelled              DelegateJobState = "cancelled"
 	DelegateJobNeedsInput             DelegateJobState = "needs_input"
 	DelegateJobAwaitingReviewApproval DelegateJobState = "awaiting_review_approval"
 	DelegateJobDone                   DelegateJobState = "done"
@@ -82,8 +84,8 @@ type DelegateJob struct {
 	// differ in provider, model, skills, phase or execution options.
 	RequestHash string `db:"request_hash" json:"request_hash,omitempty"`
 
-	// State is the current state of the job: queued, running, needs_input, awaiting_review_approval, done, failed, expired, skipped.
-	State string `db:"state" jsonschema:"the current state of the job: queued, running, needs_input, awaiting_review_approval, done, failed, expired, skipped"`
+	// State is the current state of the job.
+	State string `db:"state" jsonschema:"the current state of the job: queued, running, cancelling, cancelled, needs_input, awaiting_review_approval, done, failed, expired, skipped"`
 
 	// Question is the structured question recorded when the job transitions to needs_input.
 	HasInputCheckpoint bool                     `json:"-"`

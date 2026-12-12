@@ -83,7 +83,7 @@ func (s *Service) Claim(ctx context.Context, claimedBy string, leaseTTL time.Dur
 			queuedAt = job.CreatedAt
 		}
 		if !job.Recovered && s.queueTTL > 0 && !queuedAt.IsZero() && now.Sub(queuedAt) > s.queueTTL {
-			lease := Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration}
+			lease := Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration, AttemptID: job.AttemptID}
 			if err := s.repository.ExpireClaimed(ctx, lease, "job expired in queue", now); err != nil {
 				return nil, err
 			}
@@ -157,6 +157,24 @@ func (s *Service) List(ctx context.Context, kind ...string) ([]project.DelegateJ
 // Heartbeat updates the lease on a claimed job.
 func (s *Service) Heartbeat(ctx context.Context, lease Lease, leaseExpiresAt time.Time) error {
 	return s.repository.Heartbeat(ctx, lease, leaseExpiresAt)
+}
+
+// RequestCancellation persists a cancellation request for one job.
+func (s *Service) RequestCancellation(ctx context.Context, id string) (Cancellation, error) {
+	repository, ok := s.repository.(CancellationRepository)
+	if !ok {
+		return Cancellation{}, ErrCancellationUnavailable
+	}
+	return repository.RequestCancellation(ctx, id)
+}
+
+// ConfirmCancellation records cancellation after the executor has returned.
+func (s *Service) ConfirmCancellation(ctx context.Context, lease Lease, lineageID, stepID, output string, finishedAt time.Time) error {
+	repository, ok := s.repository.(CancellationRepository)
+	if !ok {
+		return ErrCancellationUnavailable
+	}
+	return repository.ConfirmCancellation(ctx, lease, lineageID, stepID, output, finishedAt)
 }
 
 // VerifyLease checks ownership without extending the lease.

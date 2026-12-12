@@ -18,6 +18,15 @@ var ErrNotFound = errors.New("job not found")
 // state. The write is rejected without mutating the row.
 var ErrLeaseLost = errors.New("delegation job lease lost")
 
+// ErrCancellationRequested is returned to the current worker after an accepted cancellation request.
+var ErrCancellationRequested = errors.New("delegation job cancellation requested")
+
+// ErrNotCancelable is returned when a job is not in a cancellable state.
+var ErrNotCancelable = errors.New("delegation job is not cancellable")
+
+// ErrCancellationUnavailable is returned when a repository cannot cancel jobs.
+var ErrCancellationUnavailable = errors.New("delegation job cancellation unavailable")
+
 // ErrIdempotencyConflict is returned when an idempotency key is reused with a
 // different request configuration.
 var ErrIdempotencyConflict = errors.New("delegation job idempotency key reused with a different request")
@@ -30,6 +39,15 @@ type Lease struct {
 	JobID      string
 	WorkerID   string
 	Generation int64
+	AttemptID  string
+}
+
+// Cancellation describes the durable state after a cancellation request.
+type Cancellation struct {
+	State           project.DelegateJobState
+	AttemptID       string
+	LeaseGeneration int64
+	Changed         bool
 }
 
 // JobRepository is the port that operates on delegation jobs.
@@ -100,4 +118,10 @@ type JobRepository interface {
 
 	// CountQueued returns the number of jobs in queued state.
 	CountQueued(ctx context.Context) (int, error)
+}
+
+// CancellationRepository is an optional job-store capability implemented by the SQLite adapter.
+type CancellationRepository interface {
+	RequestCancellation(ctx context.Context, id string) (Cancellation, error)
+	ConfirmCancellation(ctx context.Context, lease Lease, lineageID, stepID, output string, finishedAt time.Time) error
 }

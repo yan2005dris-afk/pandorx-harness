@@ -30,6 +30,11 @@ const (
 	JobEventCauseLegacyGroupState     = "legacy_group_state"
 )
 
+const (
+	JobEventCauseCancellationRequested = "cancellation_requested"
+	JobEventCauseCancellationConfirmed = "cancellation_confirmed"
+)
+
 // DelegateJobGroup records group-wide behavior that must survive process restarts.
 type DelegateJobGroup struct {
 	ID                string    `json:"id"`
