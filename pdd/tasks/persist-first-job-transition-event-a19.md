@@ -17,11 +17,14 @@ S4. Registrar evidencia y límites: Documentar comandos, resultados, semántica 
 
 ## Tasks
 
-- [ ] T1: Verificar la transición y las garantías actuales en develop
-- [ ] T2: Diseñar una simulación determinista de caída antes del commit
-- [ ] T3: Añadir prueba de recuperación después del commit
-- [ ] T4: Registrar evidencia, límites y revisión PDD
+- [x] T1: Verificar la transición y las garantías actuales en develop
+- [x] T2: Diseñar una simulación determinista de caída antes del commit
+- [x] T3: Añadir prueba de recuperación después del commit
+- [x] T4: Registrar evidencia, límites y revisión PDD
 
 ## Log
 
 - L1: Task scaffolded for slug "persist-first-job-transition-event-a19": Verificar evento durable junto a una transición de job (A19).
+- L2: S1 revalidado contra `develop` en `a2b1367`: `Complete` usa running→done y `mutateWithEvent` ejecuta el UPDATE, el append del evento y el commit en una misma transacción.
+- L3: S2/S3 cubiertos con subprocesses y DB temporales; el precommit detiene el hijo dentro de un trigger de prueba, sin seam de producción. No se añadió producción ni esquema.
+- L4: Evidencia, límites y checks se registran en `pdd/progress/persist-first-job-transition-event-a19.md`; el resultado queda pendiente de revisión humana.
