@@ -173,6 +173,39 @@ func TestExecuteJobExternalCancellationStopsProviderAndCleansUp(t *testing.T) {
 	}
 }
 
+func TestExecuteJobCancellationWaitsForProviderReturn(t *testing.T) {
+	ctx := context.Background()
+	provider := newLeaseCancellationProvider()
+	cfg, cmd, jobSvc, repoB, events := newWorkerLeaseFixture(t, provider)
+	t.Cleanup(provider.finish)
+	job := enqueueAndClaimWorkerLeaseJob(t, ctx, jobSvc, "job-cancel-request", "worker-a", 150*time.Millisecond)
+	finished := make(chan error, 1)
+	go func() { finished <- executeJob(ctx, cmd, cfg, jobSvc, job, 150*time.Millisecond) }()
+	waitWorkerLeaseSignal(t, provider.started, "provider start")
+	requested, err := delegate_jobs.NewService(repoB).RequestCancellation(ctx, job.ID)
+	if err != nil || requested.State != project.DelegateJobCancelling || requested.AttemptID != job.AttemptID || requested.LeaseGeneration != job.LeaseGeneration {
+		t.Fatalf("cancellation request = %+v, %v", requested, err)
+	}
+	if cause := waitWorkerLeaseCause(t, provider.canceled); !errors.Is(cause, delegate_jobs.ErrCancellationRequested) {
+		t.Fatalf("provider cancellation cause = %v", cause)
+	}
+	beforeReturn, err := jobSvc.Get(ctx, job.ID)
+	if err != nil || beforeReturn.State != string(project.DelegateJobCancelling) {
+		t.Fatalf("job before provider return = %+v, %v", beforeReturn, err)
+	}
+	provider.finish()
+	if err := waitWorkerLeaseResult(t, finished); err != nil {
+		t.Fatalf("executeJob after confirmed cancellation = %v", err)
+	}
+	got, err := jobSvc.Get(ctx, job.ID)
+	if err != nil || got.State != string(project.DelegateJobCancelled) {
+		t.Fatalf("job after provider return = %+v, %v", got, err)
+	}
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobCancelled) {
+		t.Fatalf("cancellation completion = %+v", event)
+	}
+}
+
 func TestExecuteJobSuccessfulFlowPublishesCompletion(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
