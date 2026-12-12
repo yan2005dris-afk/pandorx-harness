@@ -37,7 +37,7 @@ Usar únicamente bases SQLite, directorios y procesos hijos temporales en t.Temp
 
 ### Aprobación y delegación
 - Plan preparado en `plan/a19-durable-transition-event`, desde `develop` actualizado a `a2b1367`.
-- Plan aprobado y delegado mediante Pandorx; ticket en progreso. Job `job-1797095066169354952`, linaje `fed13cdd4e61788f`, implementer real Junie `junie/junie-lite`. El reviewer automático no se ejecutó.
+- Plan aprobado y delegado mediante Pandorx; el ticket pasó a review tras la revisión manual. Job `job-1797095066169354952`, linaje `fed13cdd4e61788f`, implementer real Junie `junie/junie-lite`. El reviewer automático no se ejecutó.
 - A18 (#44) se cerró por autorización expresa después de integrar el PR #113; dependencia satisfecha.
 - Política consultada con `pandorx delegation status`: `allowed=true`, ámbito `global`. Perfil efectivo: implementer `antigravity/gemini-3.8-flash-medium`; en A18 la asignación efectiva del CLI usó Junie por `role_assignments`, así que se registrará el proveedor/modelo real que informe el job A19.
 - La auditoría A18 ya observó que `mutateWithEvent` escribe estado y evento en la misma transacción para numerosas transiciones. Por tanto el plan prioriza demostrar recuperación ante caída para una transición existente; no presupone que falte código de producción.
@@ -49,7 +49,7 @@ Usar únicamente bases SQLite, directorios y procesos hijos temporales en t.Temp
 - **S3 — Required: yes; state: passed.** Command: `go test ./internal/project/adapters/sqlite -run '^TestJobTransitionCrashRecovery$' -count=1 -v`; exit code: 0. Observed: postcommit subprocess returned from public `Complete`, emitted its marker, was killed before other caller work, and the reopened DB held the done state and exactly one completion event with cursor and metadata. Link: none (local output).
 - **S2/S3/S4 targeted suite — Required: yes; state: passed.** Command: `go test ./internal/project/adapters/sqlite -run '^(TestJobEventsAreOrderedAndExcludeJobContent|TestJobEventAppendFailureRollsBackTransition|TestJobTransitionCrashRecovery)$' -count=1`; exit code: 0. Observed: `ok github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite 0.094s`. Link: none (local output).
 - **S4 diff-check — Required: yes; state: passed.** Command: `git diff --check develop`; exit code: 0. Observed: no output (no whitespace errors). Link: none (local output).
-- **S4 worktree size — Required: yes; state: passed.** Command: `git diff --numstat develop && git diff --shortstat develop`; exit code: 0. Observed: `234 0` test lines, `61 0` progress lines, `30 0` task lines; `3 files changed, 325 insertions(+)`, below the 600-line limit. Link: none (local output).
+- **S4 worktree size — Required: yes; state: passed.** Command: `git diff --numstat develop && git diff --shortstat develop`; exit code: 0. Observed: `234 0` test lines, `61 0` progress lines, `30 0` task lines and `70 0` review-document lines; `3 files changed, 334 insertions(+)`, below the 600-line limit after manual review. Link: none (local output).
 - **S4 PR size — Required: yes; state: passed.** Command: `pandorx pdd pr-size --base develop --head HEAD`; rerun after the job checkpoint returned `PR diff develop...HEAD (merge base a2b136734162c1820ad129eaaedfe3a6eb4eda03): +325 -0, 325/600 lines`. This final measurement includes the committed test and PDD evidence. Link: none (local output).
 
 ### Límites de la simulación
