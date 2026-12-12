@@ -26,6 +26,11 @@ func newNativeFallbackCmd() *cobra.Command {
 			Short: "Read a native fallback request from standard input",
 			Args:  cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
+				if action == "begin" {
+					if err := requireParentOrchestrator("native-fallback begin"); err != nil {
+						return err
+					}
+				}
 				return runNativeFallback(cmd, action)
 			},
 		})
