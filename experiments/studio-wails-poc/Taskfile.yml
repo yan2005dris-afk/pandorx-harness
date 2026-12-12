@@ -1,0 +1,28 @@
+version: '3'
+
+vars:
+  APP_NAME: pandorx-studio-poc
+  BIN_DIR: bin
+  GOOS: '{{.GOOS | default OS}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+
+tasks:
+  build:
+    cmds:
+      - task: '{{.GOOS}}:build'
+
+  package:
+    cmds:
+      - task: '{{.GOOS}}:package'
+
+  run:
+    cmds:
+      - task: '{{.GOOS}}:run'
+
+  dev:
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
