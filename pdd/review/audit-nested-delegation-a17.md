@@ -1,6 +1,6 @@
 # Plan: [A17] Auditar y limitar delegación anidada
 
-Status: progress
+Status: review
 
 ## 1. Descripción y alcance
 Auditar y reforzar el límite de delegación anidada sobre develop después de A16. Reconstruir el camino padre-orquestador → Job/worker → propuestas y Jobs hijos, además del native fallback; verificar qué límites ya existen, de dónde proviene la profundidad declarada y si cada entrypoint de creación está realmente protegido. Mantener los agentes hoja: un rol delegado no puede iniciar otra delegación ni reservar otro fallback. Si falta una guarda efectiva, añadirla en el entrypoint antes de abrir la base o reservar recursos. No crear un scheduler, árbol de ejecución, columna de profundidad o coordinador global nuevo. Caracterizar que el padre se pausa/libera su slot antes de despachar hijos y que la admisión existente evita claims por encima de la concurrencia configurada. Sin cerrar issues relacionadas.
@@ -45,8 +45,8 @@ Las pruebas verifican que los roles delegados no puedan iniciar otro trabajo y q
 - Base: rama `plan/a17-nested-delegation` desde `develop` en `9ccb5c5`.
 - Política efectiva consultada con `pandorx delegation status`: `allowed=true`, ámbito `global`.
 - Se confirmó que no había jobs `queued` en la cola del proyecto antes de iniciar el worker.
-- Implementación en el worktree asignado al rol implementer; este agente no recibió `job_id` ni `lineage_id` y no inició workers. El orquestador padre conserva la coordinación.
-- Revisión automática no ejecutada; queda pendiente la revisión humana.
+- Job Pandorx: `job-1797042956071765109`; linaje `3ea15a8a0e476b90`; implementer Junie, modelo `junie/junie-lite`. La primera tentativa falló antes de implementar porque la rama base no existía en origin; se publicó la base y la segunda tentativa completó el encargo.
+- Revisión automática no ejecutada; el usuario eligió revisión manual porque el agente reviewer no está disponible.
 - Preflight del plan: `pandorx task show 'audit-nested-delegation-a17' --workspace '/home/yan2005dris-afk/Documentos/GitHub/pandorx-projects/pandorx-harness' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-harness/pandorx.db' --json` salió 0; devolvió `status=progress` y los requisitos S1–S4 y Section 7 usados aquí.
 - Memoria del proyecto: `pandorx memory search 'native fallback requireParentOrchestrator delegated role Depth command guard before SQLite' --workspace '/home/yan2005dris-afk/Documentos/GitHub/pandorx-projects/pandorx-harness' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-harness/pandorx.db' --source memory` salió 0 con cinco resultados; la coincidencia A01 resume estado SQLite/lease/eventos, pero no aporta una decisión específica para este guard.
 
@@ -72,3 +72,10 @@ Cada fila es una ejecución independiente. Los comandos locales no generaron un 
 | Límite de tamaño (T4) | Sí | `git diff --stat 9ccb5c5 && git diff --numstat 9ccb5c5` | 0 | `5 files changed, 150 insertions(+)`; el cambio medido queda por debajo de 600 líneas. | passed | — |
 | Rutas permitidas (T4) | Sí | `git diff --name-only 9ccb5c5` | 0 | `cmd/pandorx/job_children_test.go`, `cmd/pandorx/native_fallback_cmd.go`, `cmd/pandorx/native_fallback_cmd_test.go`, `pdd/progress/audit-nested-delegation-a17.md`, `pdd/tasks/audit-nested-delegation-a17.md`; todas pertenecen a Section 7. | passed | — |
 | CI | No | Job CI: ninguno ejecutado desde este worktree | No aplica | No se inició CI; se ejecutó la suite Go local completa. | not_run | — |
+
+## 9. Revisión manual
+
+- Inspección manual del diff contra `develop` en commit `34ba5e8`: la guarda de `native-fallback begin` ocurre antes de `runNativeFallback` y por tanto antes de abrir la base SQLite del workspace; `finish` y `status` conservan su comportamiento. La prueba de regresión usa un workspace temporal, política autorizada, rol `implementer` y `Depth=0`; verifica rechazo y que no se cree la DB de workspace. La prueba existente confirma que el flujo raíz de fallback sigue funcionando.
+- S4 conserva el límite ya aprobado: el padre debe quedar en `needs_input` sin owner/lease antes de que el hijo reclame el único slot; la prueba valida esa liberación y reanudación. No se introducen límites globales ni cambios de esquema.
+- Hallazgos bloqueantes: ninguno. Límite documentado: esta guarda identifica procesos Pandorx delegados mediante `PANDORX_DELEGATED_ROLE`; `Depth` sigue siendo autodeclarado para otras superficies de host-native y no se presenta como una frontera de seguridad universal.
+- Verificación del implementer: `PANDORX_DELEGATED_ROLE= go test ./...` pasó; las pruebas dirigidas, formato, `git diff --check` y tamaño pasaron. CI no ejecutado. Reviewer automático no ejecutado por decisión del usuario.
