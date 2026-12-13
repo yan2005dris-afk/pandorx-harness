@@ -1,0 +1,26 @@
+version: '3'
+
+includes:
+  common: ../Taskfile.yml
+
+tasks:
+  build:
+    deps:
+      - task: common:go:mod:tidy
+      - task: common:build:frontend
+    env:
+      GOOS: linux
+      CGO_ENABLED: '1'
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - '{{if eq .DEV "true"}}go build -buildvcs=false -gcflags=all="-l" -o {{.BIN_DIR}}/{{.APP_NAME}} .{{else}}go build -tags production -trimpath -buildvcs=false -ldflags="-w -s" -o {{.BIN_DIR}}/{{.APP_NAME}} .{{end}}'
+
+  package:
+    deps:
+      - task: build
+    cmds:
+      - wails3 tool package -name "{{.APP_NAME}}" -format rpm -config ./build/linux/nfpm/nfpm.yaml -out {{.BIN_DIR}}
+
+  run:
+    cmds:
+      - '{{.BIN_DIR}}/{{.APP_NAME}}'

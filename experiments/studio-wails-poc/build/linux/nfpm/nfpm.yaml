@@ -1,0 +1,20 @@
+name: pandorx-studio-poc
+arch: ${GOARCH}
+platform: linux
+version: 0.1.0
+section: development
+priority: optional
+maintainer: Pandorx PoC
+description: Experimental Wails desktop shell for Studio
+vendor: Pandorx
+homepage: https://wails.io/
+license: Apache-2.0
+release: '1'
+
+contents:
+  - src: ./bin/pandorx-studio-poc
+    dst: /usr/bin/pandorx-studio-poc
+
+depends:
+  - gtk4
+  - webkitgtk6.0
