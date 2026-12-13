@@ -1,6 +1,6 @@
 # Plan: Transporte STDIO bidireccional para suscripción de Jobs (A25)
 
-Status: progress
+Status: review
 
 ## 1. Descripción y alcance
 Transporte STDIO bidireccional para suscripción de Jobs (A25)
@@ -50,7 +50,7 @@ No ampliar las rutas afectadas sin aprobación. No reintroducir `pandorx mcp std
 
 ## 8. Verificación y evidencia
 - WU1/PR1 quedó en `044bc7f`; base real `origin/develop` en `47c94f6`. El proceso hijo usa SQLite y Jobs sintéticos en `t.TempDir`; la prueba verifica correlación, orden y resume exclusivo por cursor, cierre/EOF inocuos, privacidad y canales stdout/stderr.
-- WU2/PR2 se apila sobre `044bc7f`; implementa consulta/respuesta `needs_input`, transición durable, rechazo en estado no respondible y cobertura restante de robustez del binding. No incluir estas rutas en PR1.
+- WU2/PR2 quedó en `f47de08`, apilado sobre PR1 `044bc7f`; implementa consulta/respuesta `needs_input`, transición durable, rechazo en estado no respondible y cobertura de robustez. No incluir estas rutas en PR1.
 - Cada check tiene un único estado (`passed`, `failed`, `not_run` o `inconclusive`), specs, requisito, comando/job CI exacto, exit code/resultado, salida observada y enlace si existe. No hay artefactos de salida persistidos; se conserva el texto observado abajo.
 
 | Check | Specs | Required | Comando / CI job | Estado | Resultado observado / salida |
@@ -65,7 +65,7 @@ No ampliar las rutas afectadas sin aprobación. No reintroducir `pandorx mcp std
 | Espacios del commit WU1 | S1, S2, S4, S5 | sí | `git show --check --oneline 044bc7f` | passed | exit 0; mostró `044bc7f feat(job): add stdio subscription transport (WU1)` sin hallazgos. |
 | Tamaño WU1 contra base real | S1, S2, S4, S5 | sí | `pandorx pdd pr-size --base origin/develop --head HEAD` | passed | exit 0; `+594 -1, 595/600`; warning: supera recomendación 400. No hay link de log persistido. |
 | Tamaño con ref local `develop` | S1, S2, S4, S5 | no (ref local obsoleto; base real es `origin/develop`) | `pandorx pdd pr-size --base develop --head HEAD` | failed | exit 1; `+850 -1, 851/600`; el merge-base local fue `ddd09e3`, no la base vigente `47c94f6`. |
-| Tamaño WU2 contra PR1 | S3-S5 | sí | `pandorx pdd pr-size --base 044bc7f --head HEAD` | not_run | Pendiente de crear el commit WU2; se ejecutará contra la base apilada real. |
+| Tamaño WU2 contra PR1 | S3-S5 | sí | `pandorx pdd pr-size --base 044bc7f --head HEAD` | passed | exit 0; `+386 -28, 414/600`; warning: supera objetivo recomendado de 400 por 14 líneas, sin exceder el límite absoluto. |
 | CI remoto | S1-S5 | no | Sin job CI invocado | not_run | No se abrió PR ni se lanzó CI, según la instrucción; no hay logs que verificar. |
 - PR2 debe medirse con `pandorx pdd pr-size --base 044bc7f --head <WU2_HEAD>`; el gate máximo por PR es 600 líneas.
 - No afirmar compatibilidad con MCP, Wails ni hosts específicos: la evidencia demuestra solo el contrato STDIO local y sus flujos aprobados.
