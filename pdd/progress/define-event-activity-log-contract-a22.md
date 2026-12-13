@@ -61,7 +61,22 @@ No modificar código de producción, schema ni otras pruebas sin detenerse y ped
 
 ## 8. Evidencia verificable
 
-Pendiente. Registrar la revisión de `develop`, comandos exactos, salidas de pruebas y gates, decisión final sobre retención/cursor y límites de replay.
+### Hallazgos revalidados en `develop` (`2b883291`)
+
+- `delegation_group_events` contiene eventos `job_state` y `pr_published`. `appendJobEventTx` registra metadatos de ciclo de vida en la misma transacción que el CAS; el payload no incluye task, output, error ni líneas de log.
+- `ListJobEvents` filtra por `job_id`, usa `cursor > afterCursor`, orden ascendente y límite; `ListGroupEvents` filtra por `group_id` y también usa cursor global ascendente exclusivo. Los huecos son normales al filtrar un cursor global. No hay pruning implementado; la retención actual es indefinida.
+- `status --watch` emite snapshots con observación, estado, fase, actividad derivada del Job y del tail de log, heartbeat y review. Fsnotify/database son señales de despertar y el polling detecta cambios sin escritura; los snapshots no tienen cursor durable.
+- `status --follow-checkpoints` consume eventos durables por cursor, pero la pregunta se lee del estado actual del Job. `job wait --group` combina eventos de grupo con Jobs actuales; su watcher del directorio SQLite solo despierta al consumidor.
+- Logs por Job son archivos con append best-effort y lectura acotada a 256 KiB / 20 líneas por defecto. Job output/error son campos del Job actual. Los spans viven en `agent_spans`, se consultan por trace y secuencia y no forman parte del cursor de Job.
+- El contrato resultante está en `docs/architecture/job-event-activity-log-contract.md`. La prueba de `job events --json` exige un evento durable de estado y rechaza campos de actividad/contenido.
+
+### Verificación
+
+- `go test ./cmd/pandorx -run '^TestJobEventsCommandPaginatesJSONWithoutJobContent$' -count=1`: pasó (`ok github.com/yan2005dris-afk/pandorx/cmd/pandorx 0.017s`). El primer intento fue bloqueado por escritura de caché en sandbox; se reintentó con permiso y pasó.
+- `git diff --check`: pasó.
+- `pandorx pdd pr-size --base develop --head HEAD`: pendiente después de completar la prueba.
+
+No se modificó código de producción, schema ni persistencia. La prueba no promete replay de actividad, logs, Job output o spans.
 
 ## 9. Memoria y revisión
 
