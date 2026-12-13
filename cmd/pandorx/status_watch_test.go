@@ -254,15 +254,20 @@ func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing
 			t.Fatalf("%s: error = %v", state, err)
 		}
 	}
-	cancelled := orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "cancelled", Summary: "worker cancellation error"}
-	cancelList := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
-		return []project.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: "cancelling"}, {Cursor: 2, JobID: "job-1", State: "cancelled"}}, nil
-	}
-	emitted := 0
-	final, cancelErr := followJobCheckpoints(context.Background(), "job-1", 0,
-		func(context.Context) (orchdelegation.TaskStatusOutput, error) { return cancelled, nil }, cancelList, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { emitted++; return nil })
-	if final.Status != "cancelled" || emitted != 2 || cancelErr == nil || !strings.Contains(cancelErr.Error(), cancelled.Summary) {
-		t.Fatalf("final=%+v error=%v", final, cancelErr)
+	for _, tc := range []struct{ resultCode, want string }{
+		{"", "job-1 ended cancelled"},
+		{"user_cancelled", "job-1 ended cancelled (user_cancelled)"},
+	} {
+		cancelled := orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "cancelled", ResultCode: tc.resultCode, Summary: "normal truncated job output"}
+		cancelList := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
+			return []project.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: "cancelling"}, {Cursor: 2, JobID: "job-1", State: "cancelled"}}, nil
+		}
+		emitted := 0
+		final, err := followJobCheckpoints(context.Background(), "job-1", 0,
+			func(context.Context) (orchdelegation.TaskStatusOutput, error) { return cancelled, nil }, cancelList, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { emitted++; return nil })
+		if final.Status != "cancelled" || emitted != 2 || err == nil || err.Error() != tc.want {
+			t.Fatalf("final=%+v error=%v", final, err)
+		}
 	}
 	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
 		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
