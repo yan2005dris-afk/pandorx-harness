@@ -1,0 +1,8 @@
+{
+  "protocol": "pandorx.job-subscription",
+  "version": 1,
+  "type": "subscribe",
+  "request_id": "req-a24-001",
+  "job_id": "job-synthetic-001",
+  "after_cursor": 54
+}
