@@ -14,7 +14,7 @@ Frames are limited to 1 MiB and writes are serialized.
 |---|---|---|
 | `jobs/subscribe` | v1 `subscribe`, `job_id`, exclusive non-negative `after_cursor` | A24 `accepted`; then ordered `jobs/event` notifications from the durable feed. |
 | `jobs/checkpoint` | v1 `checkpoint` for the subscribed Job | Current state; includes question/options only while it is a human `needs_input` checkpoint. |
-| `jobs/answer` | v1 `answer` with text or selection(s) | Reuses `job answer` validation and CAS. `answer_accepted` acknowledges the operation; a later durable event confirms the transition. |
+| `jobs/answer` | v1 `answer` with text or selection(s) | Reuses `job answer` validation and CAS. `answer_accepted` acknowledges the applied mutation; a later durable event confirms the transition. A runner-start failure is diagnostic only and returns `job_state: queued` with `runner_status: unavailable`; a database close failure after the mutation is also diagnostic only. |
 | `jobs/close` | v1 `close` for the subscribed Job | Acknowledges and ends the subscription; the process may accept another subscription. |
 
 Notifications use method `jobs/event` and the A24 v1 `job_event` envelope,

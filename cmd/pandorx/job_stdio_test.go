@@ -158,6 +158,61 @@ func TestJobStdioProcessAnswersNeedsInputAndPublishesDurableTransition(t *testin
 	process.wait(t)
 }
 
+func TestJobStdioAnswerAcknowledgesCommittedResumeWhenPostMutationStepsFail(t *testing.T) {
+	workspace := t.TempDir()
+	dbPath := workerDBPath(workspace)
+	t.Setenv("PANDORX_DB", dbPath)
+	seedNeedsInputJob(t, dbPath, "stdio-answer-failure", "Choose a mode")
+
+	closeErr := errors.New("simulated database close failure")
+	runnerErr := errors.New("simulated runner start failure")
+	var diagnostics bytes.Buffer
+	runnerCalled := false
+	session := &jobStdioSession{
+		workspace:    workspace,
+		diagnostics:  &diagnostics,
+		subscription: &jobSubscription{jobID: "stdio-answer-failure"},
+		closeDatabase: func(close func() error) error {
+			if err := close(); err != nil {
+				return err
+			}
+			return closeErr
+		},
+		ensureRunner: func(context.Context, string, string) error {
+			runnerCalled = true
+			return runnerErr
+		},
+	}
+	request := jobRPCRequest{
+		JSONRPC: "2.0",
+		IDText:  "answer-failure-1",
+		Method:  "jobs/answer",
+		Params: mustJSON(t, map[string]any{
+			"protocol": "pandorx.job-subscription", "version": 1, "type": "answer",
+			"request_id": "answer-failure-1", "job_id": "stdio-answer-failure", "answer": "continue",
+		}),
+	}
+	result, rpcErr := session.handle(context.Background(), request)
+	if rpcErr != nil {
+		t.Errorf("answer RPC error = %#v, want successful acknowledgement", rpcErr)
+	}
+	if resultMap, ok := result.(map[string]any); !ok {
+		t.Errorf("answer result = %#v, want answer_accepted result", result)
+	} else if resultMap["type"] != "answer_accepted" || resultMap["job_state"] != "queued" || resultMap["runner_status"] != "unavailable" {
+		t.Errorf("answer result = %#v, want accepted queued job with unavailable runner", resultMap)
+	}
+	if !runnerCalled {
+		t.Error("runner was not attempted after database close error")
+	}
+	if !strings.Contains(diagnostics.String(), closeErr.Error()) || !strings.Contains(diagnostics.String(), runnerErr.Error()) {
+		t.Errorf("diagnostics = %q, want both post-mutation errors", diagnostics.String())
+	}
+	stored := getJob(t, dbPath, "stdio-answer-failure")
+	if stored.State != "queued" || stored.UserAnswer != "continue" {
+		t.Errorf("stored job after RPC = state %q answer %q, want queued/continue", stored.State, stored.UserAnswer)
+	}
+}
+
 func TestJobStdioRejectsInvalidRequestsAndOversizedFrames(t *testing.T) {
 	for _, test := range []struct {
 		name   string

@@ -89,10 +89,12 @@ type jobSubscription struct {
 }
 
 type jobStdioSession struct {
-	workspace    string
-	writer       *jobStdioWriter
-	diagnostics  io.Writer
-	subscription *jobSubscription
+	workspace     string
+	writer        *jobStdioWriter
+	diagnostics   io.Writer
+	subscription  *jobSubscription
+	closeDatabase func(close func() error) error
+	ensureRunner  func(context.Context, string, string) error
 }
 
 type jobStdioWriter struct {
@@ -294,7 +296,11 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 			}
 			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
 			err = resumeJobInputCheckpoint(ctx, repo, params.JobID, params.Answer, params.Selections)
-			closeErr := db.Close()
+			closeDatabase := db.Close
+			if s.closeDatabase != nil {
+				closeDatabase = func() error { return s.closeDatabase(db.Close) }
+			}
+			closeErr := closeDatabase()
 			if err != nil {
 				if errors.Is(err, errJobAnswerNotRespondable) {
 					return nil, rpcError(-32001, "job is not respondable", "not_respondable")
@@ -306,11 +312,18 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 				return nil, rpcError(-32000, "job unavailable", "internal_error")
 			}
 			if closeErr != nil {
-				return nil, rpcError(-32000, "job unavailable", "internal_error")
+				_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: database close failed after answer was applied for job %s: %v\n", params.JobID, closeErr)
 			}
-			if _, err := orchprocess.NewWorkerSpawnerExec(s.workspace, workerDBPath(s.workspace)).EnsureRunner(ctx, 1); err != nil {
-				_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: runner start failed for job %s: %v\n", params.JobID, err)
-				return nil, rpcError(-32000, "runner unavailable", "internal_error")
+			ensureRunner := s.ensureRunner
+			if ensureRunner == nil {
+				ensureRunner = func(ctx context.Context, workspace, dbPath string) error {
+					_, err := orchprocess.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
+					return err
+				}
+			}
+			if err := ensureRunner(ctx, s.workspace, workerDBPath(s.workspace)); err != nil {
+				_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: runner start failed for job %s; answer accepted and job remains queued for a runner: %v\n", params.JobID, err)
+				return map[string]any{"protocol": params.Protocol, "version": 1, "type": "answer_accepted", "request_id": params.RequestID, "job_id": params.JobID, "job_state": "queued", "runner_status": "unavailable"}, nil
 			}
 			return map[string]any{"protocol": params.Protocol, "version": 1, "type": "answer_accepted", "request_id": params.RequestID, "job_id": params.JobID}, nil
 		default:
