@@ -67,5 +67,5 @@ Pendiente. Registrar la revisión de `develop`, comandos exactos, salidas de pru
 
 - Recuperados como antecedentes de ejecución: `3570b9297f69c9b3` (A18), `fed13cdd4e61788f` (A19) y `40b3c88c9d111820` (A20). Son registros de trabajo, no decisiones duraderas ni evidencia del código vigente.
 - Issue y dependencias comprobadas en GitHub el 2026-12-13: #44, #46 y #47 cerradas; #48 abierta.
-- Aprobación humana de este plan: pendiente.
-- Ejecución y modo: pendientes de aprobación.
+- Plan aprobado por el usuario el 2026-12-13; modo elegido: directo en el Orquestador.
+- Revisión automática no autorizada; al terminar, el resultado se presentará para revisión manual.
