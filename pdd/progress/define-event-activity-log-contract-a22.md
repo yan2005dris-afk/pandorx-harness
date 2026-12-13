@@ -74,7 +74,7 @@ No modificar código de producción, schema ni otras pruebas sin detenerse y ped
 
 - `go test ./cmd/pandorx -run '^TestJobEventsCommandPaginatesJSONWithoutJobContent$' -count=1`: pasó (`ok github.com/yan2005dris-afk/pandorx/cmd/pandorx 0.017s`). El primer intento fue bloqueado por escritura de caché en sandbox; se reintentó con permiso y pasó.
 - `git diff --check`: pasó.
-- `pandorx pdd pr-size --base develop --head HEAD`: pendiente después de completar la prueba.
+- `pandorx pdd pr-size --base develop --head HEAD`: pasó, `206/600` líneas (`+206 -0`, merge base `2b88329135f368d82ac2cec3b2212ba99cded4c9`). Incluye el snapshot PDD inicial versionado en la rama.
 
 No se modificó código de producción, schema ni persistencia. La prueba no promete replay de actividad, logs, Job output o spans.
 
