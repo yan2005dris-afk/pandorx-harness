@@ -62,10 +62,10 @@ Solo datos ficticios locales. No conectar Wails IPC, API, SQLite, worker, provid
 
 No se ejecutó CI ni reviewer automático. El build creó `pnpm-lock.yaml` durante la resolución automática de pnpm; se eliminó y no se incluye en el cambio. La primera corrida combinada de BiDi terminó con exit 1 por una suposición de foco del guion al entrar al viewport estrecho; se repitió la comprobación móvil separadamente y pasó. Los resultados de CRUD anteriores a ese fallo fueron exitosos.
 
-| S5 | Sí | pandorx pdd pr-size --base develop --head HEAD (tras el checkpoint) | passed | +525 -2, 527/600 counted lines; rama limpia. | Salida CLI local. | passed |
+| S5 | Sí | pandorx pdd pr-size --base develop --head HEAD (tras el checkpoint) | passed | +528 -2, 530/600 counted lines; rama limpia. | Salida CLI local. | passed |
 
 ## 9. Memoria del proyecto
-- Revisión manual del orquestador: sin hallazgos bloqueantes en el aislamiento mock, los límites de la capacidad Tasks, el flujo de teclado/foco ni el layout responsive. El diff final es 527/600 líneas; supera en 127 el objetivo recomendado de 400, pero queda bajo el máximo. Las capturas de Firefox están en /tmp y no son artefactos persistentes del PR.
+- Revisión manual del orquestador: sin hallazgos bloqueantes en el aislamiento mock, los límites de la capacidad Tasks, el flujo de teclado/foco ni el layout responsive. El diff final es 530/600 líneas; supera en 130 el objetivo recomendado de 400, pero queda bajo el máximo. Las capturas de Firefox están en /tmp y no son artefactos persistentes del PR.
 - Seguir la decisión aprobada `Studio frontend: capacidades con límites hexagonales`: capacidades de primer nivel, límites hexagonales pragmáticos, `app/` para composición, `shared/ui/` solo para piezas genéricas y `theme/` para tokens.
 - Se intentó `pandorx memory search "U04 Studio tasks board task detail mock frontend hexagonal Screaming Architecture"`; fue inconclusive: no existe `pandorx.db` inicializada para este worktree. Se siguió la decisión aprobada recuperada en el contexto de la tarea y el árbol U03 integrado.
 - U04 no modifica ADR 0020 ni introduce contratos de backend; no se registra una nueva decisión arquitectónica por construir una vista con mock.
