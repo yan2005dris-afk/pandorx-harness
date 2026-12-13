@@ -19,18 +19,25 @@ const (
 	MaxPRDiffLines         = 600
 )
 
-// PRDiff counts committed textual changes since the merge base of a pull request.
+// PRDiff separates counted text changes from files excluded from the size limit.
 type PRDiff struct {
 	Base, Head, MergeBase string
 	Additions, Deletions  int
 	BinaryFiles           []string
+	ExcludedFiles         []PRDiffFile
+}
+
+// PRDiffFile records a textual file excluded from the review-size limit.
+type PRDiffFile struct {
+	Path                 string
+	Additions, Deletions int
 }
 
 // Warning reports an accepted diff that exceeds the recommended size.
 func (d PRDiff) Warning() string {
 	total := d.Additions + d.Deletions
 	if total > RecommendedPRDiffLines && total <= MaxPRDiffLines {
-		return fmt.Sprintf("PR diff has %d lines, above the recommended %d: consider splitting it into smaller PRs",
+		return fmt.Sprintf("PR diff has %d counted lines, above the recommended %d: consider splitting it into smaller PRs",
 			total, RecommendedPRDiffLines)
 	}
 	return ""
@@ -39,10 +46,14 @@ func (d PRDiff) Warning() string {
 func (d PRDiff) CheckLimit() error {
 	total := d.Additions + d.Deletions
 	if total > MaxPRDiffLines {
-		return fmt.Errorf("PR diff from %s to %s has %d lines, limit %d: split the change into reviewable stacked PRs",
+		return fmt.Errorf("PR diff from %s to %s has %d counted lines, limit %d: split the change into reviewable stacked PRs",
 			d.Base, d.Head, total, MaxPRDiffLines)
 	}
 	return nil
+}
+
+func excludedFromPRDiffLimit(path string) bool {
+	return path == "pnpm-lock.yaml" || strings.HasSuffix(path, "/pnpm-lock.yaml")
 }
 
 func MeasurePRDiff(ctx context.Context, workspace, base, head string) (PRDiff, error) {
@@ -91,6 +102,10 @@ func MeasurePRDiff(ctx context.Context, workspace, base, head string) (PRDiff, e
 		deleted, deleteErr := strconv.Atoi(fields[1])
 		if addErr != nil || deleteErr != nil {
 			return diff, fmt.Errorf("invalid git numstat counts for %q", path)
+		}
+		if excludedFromPRDiffLimit(path) {
+			diff.ExcludedFiles = append(diff.ExcludedFiles, PRDiffFile{Path: path, Additions: added, Deletions: deleted})
+			continue
 		}
 		diff.Additions += added
 		diff.Deletions += deleted
