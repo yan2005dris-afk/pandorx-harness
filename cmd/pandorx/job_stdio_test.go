@@ -5,10 +5,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -91,6 +94,202 @@ func TestJobStdioProcessStreamsDurableEventsAndDisconnectDoesNotMutateJob(t *tes
 	if stored.State != "needs_input" {
 		t.Fatalf("job after close/EOF = %q, want needs_input", stored.State)
 	}
+}
+
+func TestJobStdioProcessAnswersNeedsInputAndPublishesDurableTransition(t *testing.T) {
+	workspace := t.TempDir()
+	dbPath := workerDBPath(workspace)
+	t.Setenv("PANDORX_DB", dbPath)
+	seedNeedsInputJob(t, dbPath, "stdio-answer", "Choose a mode")
+	process := startJobStdioProcess(t, workspace, dbPath)
+	defer process.stop(t)
+	process.send(t, map[string]any{
+		"jsonrpc": "2.0", "id": "sub-answer", "method": "jobs/subscribe",
+		"params": map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "subscribe", "request_id": "sub-answer", "job_id": "stdio-answer", "after_cursor": 0},
+	})
+	process.response(t, "sub-answer")
+	checkpointEvent := process.event(t, func(event map[string]any) bool { return event["state"] == "needs_input" })
+	process.send(t, map[string]any{
+		"jsonrpc": "2.0", "id": "checkpoint-1", "method": "jobs/checkpoint",
+		"params": map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "checkpoint", "request_id": "checkpoint-1", "job_id": "stdio-answer"},
+	})
+	checkpoint := process.response(t, "checkpoint-1")["result"].(map[string]any)
+	if checkpoint["type"] != "checkpoint" || checkpoint["state"] != "needs_input" || checkpoint["question"] != "Choose a mode" {
+		t.Fatalf("checkpoint response = %#v", checkpoint)
+	}
+	process.send(t, map[string]any{
+		"jsonrpc": "2.0", "id": "answer-1", "method": "jobs/answer",
+		"params": map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "answer", "request_id": "answer-1", "job_id": "stdio-answer", "answer": "continue"},
+	})
+	answer := process.response(t, "answer-1")["result"].(map[string]any)
+	if answer["type"] != "answer_accepted" || answer["request_id"] != "answer-1" {
+		t.Fatalf("answer response = %#v", answer)
+	}
+	resumedEvent := process.event(t, func(event map[string]any) bool {
+		return event["from_state"] == "needs_input" && event["state"] == "queued"
+	})
+	if resumedEvent["cursor"].(float64) <= checkpointEvent["cursor"].(float64) {
+		t.Fatalf("resume event cursor %v did not follow checkpoint %v", resumedEvent["cursor"], checkpointEvent["cursor"])
+	}
+	events, err := listDurableJobEvents(context.Background(), workspace, "stdio-answer", int64(checkpointEvent["cursor"].(float64)), 100)
+	if err != nil || len(events) != 1 || events[0].Cursor != int64(resumedEvent["cursor"].(float64)) {
+		t.Fatalf("durable answer transitions = %+v, error = %v", events, err)
+	}
+	process.send(t, map[string]any{
+		"jsonrpc": "2.0", "id": "checkpoint-2", "method": "jobs/checkpoint",
+		"params": map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "checkpoint", "request_id": "checkpoint-2", "job_id": "stdio-answer"},
+	})
+	current := process.response(t, "checkpoint-2")["result"].(map[string]any)
+	if current["state"] != "queued" || current["question"] != nil || current["options"] != nil {
+		t.Fatalf("checkpoint after answer = %#v", current)
+	}
+	process.send(t, map[string]any{
+		"jsonrpc": "2.0", "id": "answer-2", "method": "jobs/answer",
+		"params": map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "answer", "request_id": "answer-2", "job_id": "stdio-answer", "answer": "duplicate"},
+	})
+	if process.response(t, "answer-2")["error"] == nil {
+		t.Fatal("answer outside needs_input was not rejected")
+	}
+	stored := getJob(t, dbPath, "stdio-answer")
+	if stored.State != "queued" || stored.UserAnswer != "continue" {
+		t.Fatalf("answered job = state %q answer %q", stored.State, stored.UserAnswer)
+	}
+	process.closeInput(t)
+	process.wait(t)
+}
+
+func TestJobStdioRejectsInvalidRequestsAndOversizedFrames(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		params map[string]any
+		code   string
+	}{
+		{name: "version", params: map[string]any{"protocol": "pandorx.job-subscription", "version": 2, "type": "subscribe", "request_id": "version", "job_id": "job", "after_cursor": 0}, code: "unsupported_version"},
+		{name: "negative cursor", params: map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "subscribe", "request_id": "cursor", "job_id": "job", "after_cursor": -1}, code: "invalid_cursor"},
+		{name: "fractional cursor", params: map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "subscribe", "request_id": "cursor", "job_id": "job", "after_cursor": 1.5}, code: "invalid_cursor"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var output bytes.Buffer
+			session := &jobStdioSession{writer: &jobStdioWriter{out: &output}}
+			request := map[string]any{"jsonrpc": "2.0", "id": test.params["request_id"], "method": "jobs/subscribe", "params": test.params}
+			frame, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := session.dispatch(context.Background(), frame); err != nil {
+				t.Fatal(err)
+			}
+			var response jobRPCResponse
+			if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &response); err != nil {
+				t.Fatal(err)
+			}
+			if response.Error == nil {
+				t.Fatal("expected RPC error response")
+			}
+			data, ok := response.Error.Data.(map[string]any)
+			appError, appErrorOK := data["error"].(map[string]any)
+			if !ok || !appErrorOK || appError["code"] != test.code {
+				t.Fatalf("error response = %#v, want %q", response.Error, test.code)
+			}
+		})
+	}
+
+	var output, diagnostics bytes.Buffer
+	frame := strings.Repeat("x", jobStdioMaxFrame+1) + "\n"
+	err := serveJobStdio(context.Background(), strings.NewReader(frame), &output, &diagnostics, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "size limit") {
+		t.Fatalf("oversized frame error = %v", err)
+	}
+	var response jobRPCResponse
+	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &response); err != nil || response.Error == nil || response.Error.Code != -32700 {
+		t.Fatalf("oversized frame response = %#v, decode error = %v", response, err)
+	}
+}
+
+func TestJobStdioWriterSerializesConcurrentFrames(t *testing.T) {
+	var output bytes.Buffer
+	writer := &jobStdioWriter{out: &output}
+	const count = 64
+	var wait sync.WaitGroup
+	for i := 0; i < count; i++ {
+		wait.Add(1)
+		go func(id int) {
+			defer wait.Done()
+			if err := writer.write(jobRPCResponse{JSONRPC: "2.0", ID: json.RawMessage(fmt.Sprintf("%d", id)), Result: id}); err != nil {
+				t.Errorf("write response: %v", err)
+			}
+		}(i)
+	}
+	wait.Wait()
+	scanner := bufio.NewScanner(bytes.NewReader(output.Bytes()))
+	seen := make(map[int]bool, count)
+	for scanner.Scan() {
+		var response jobRPCResponse
+		if err := json.Unmarshal(scanner.Bytes(), &response); err != nil {
+			t.Fatalf("invalid output frame %q: %v", scanner.Text(), err)
+		}
+		var id int
+		if err := json.Unmarshal(response.ID, &id); err != nil {
+			t.Fatal(err)
+		}
+		seen[id] = true
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != count {
+		t.Fatalf("received %d serialized frames, want %d", len(seen), count)
+	}
+}
+
+func TestDecodeJobRPCRequestRejectsMalformedAndUncorrelatedRequests(t *testing.T) {
+	for _, frame := range []string{"{", `{"jsonrpc":"1.0","id":"bad-version","method":"jobs/subscribe"}`, `{"jsonrpc":"2.0","id":"","method":"jobs/subscribe"}`} {
+		if _, rpcErr := decodeJobRPCRequest([]byte(frame)); rpcErr == nil {
+			t.Errorf("decodeJobRPCRequest(%q) succeeded", frame)
+		}
+	}
+}
+
+func TestJobStdioWriterReturnsPipeError(t *testing.T) {
+	err := (&jobStdioWriter{out: failingJobStdioWriter{}}).write(map[string]any{"jsonrpc": "2.0"})
+	if !errors.Is(err, errJobStdioPipeClosed) {
+		t.Fatalf("writer error = %v, want %v", err, errJobStdioPipeClosed)
+	}
+}
+
+func TestJobStdioContextCancellationClosesInput(t *testing.T) {
+	reader, input := io.Pipe()
+	defer input.Close()
+	workspace := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- serveJobStdio(ctx, reader, io.Discard, io.Discard, workspace)
+	}()
+	cancel()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("serveJobStdio after cancellation: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("serveJobStdio did not stop after context cancellation")
+	}
+}
+
+func TestJobAnswerRejectsTextAndSelectionsTogether(t *testing.T) {
+	if err := resumeJobInputCheckpoint(context.Background(), nil, "job", "answer", []string{"choice"}); !errors.Is(err, errJobAnswerInvalid) {
+		t.Fatalf("answer with selections error = %v, want invalid-answer error", err)
+	}
+}
+
+type failingJobStdioWriter struct{}
+
+var errJobStdioPipeClosed = errors.New("test pipe closed")
+
+func (failingJobStdioWriter) Write([]byte) (int, error) {
+	return 0, errJobStdioPipeClosed
 }
 
 type jobStdioProcess struct {
