@@ -136,11 +136,11 @@ func followJobCheckpoints(ctx context.Context, jobID string, afterCursor int64,
 			}
 			cursor = event.Cursor
 			if terminalJobState(event.State) {
-				return status, terminalJobStateError(jobID, event.State, status.ResultCode)
+				return status, terminalJobStateError(jobID, event.State, status.ResultCode, status.Summary)
 			}
 		}
 		if terminalJobState(status.Status) {
-			return status, terminalJobStateError(jobID, status.Status, status.ResultCode)
+			return status, terminalJobStateError(jobID, status.Status, status.ResultCode, status.Summary)
 		}
 		if len(events) >= jobEventPageSize {
 			continue
@@ -159,15 +159,18 @@ func followJobCheckpoints(ctx context.Context, jobID string, afterCursor int64,
 
 func terminalJobState(state string) bool {
 	switch state {
-	case "done", "completed", "failed", "expired", "skipped":
+	case "done", "completed", "failed", "expired", "skipped", "cancelled":
 		return true
 	default:
 		return false
 	}
 }
 
-func terminalJobStateError(jobID, state, resultCode string) error {
-	if state != "failed" && state != "expired" && state != "skipped" {
+func terminalJobStateError(jobID, state, resultCode, summary string) error {
+	if state == "cancelled" && resultCode == "" {
+		resultCode = summary
+	}
+	if state != "failed" && state != "expired" && state != "skipped" && state != "cancelled" {
 		return nil
 	}
 	if resultCode != "" {

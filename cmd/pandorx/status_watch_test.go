@@ -254,6 +254,16 @@ func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing
 			t.Fatalf("%s: error = %v", state, err)
 		}
 	}
+	cancelled := orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "cancelled", Summary: "worker cancellation error"}
+	cancelList := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
+		return []project.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: "cancelling"}, {Cursor: 2, JobID: "job-1", State: "cancelled"}}, nil
+	}
+	emitted := 0
+	final, cancelErr := followJobCheckpoints(context.Background(), "job-1", 0,
+		func(context.Context) (orchdelegation.TaskStatusOutput, error) { return cancelled, nil }, cancelList, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { emitted++; return nil })
+	if final.Status != "cancelled" || emitted != 2 || cancelErr == nil || !strings.Contains(cancelErr.Error(), cancelled.Summary) {
+		t.Fatalf("final=%+v error=%v", final, cancelErr)
+	}
 	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
 		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 	}
@@ -270,32 +280,21 @@ func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing
 }
 
 func TestFollowJobCheckpointsHonoursCancellationAndTimeout(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
 	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
 		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 	}
-	listed := make(chan struct{}, 1)
 	list := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
-		listed <- struct{}{}
+		cancel()
 		return nil, nil
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		_, err := followJobCheckpoints(ctx, "job-1", 0, load, list, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { return nil })
-		done <- err
-	}()
-	select {
-	case <-listed:
-	case <-time.After(time.Second):
-		t.Fatal("checkpoint watcher did not query events")
-	}
-	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
+	if _, err := followJobCheckpoints(ctx, "job-1", 0, load, list, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { return nil }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel error = %v", err)
 	}
 	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	if _, err := followJobCheckpoints(ctx, "job-1", 0, load, list, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { return nil }); !errors.Is(err, context.DeadlineExceeded) {
+	idleList := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) { return nil, nil }
+	if _, err := followJobCheckpoints(ctx, "job-1", 0, load, idleList, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { return nil }); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout error = %v", err)
 	}
 }
