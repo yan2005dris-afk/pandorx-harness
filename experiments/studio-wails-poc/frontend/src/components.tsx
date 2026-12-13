@@ -1,0 +1,43 @@
+import { useId, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes } from 'react'
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary'
+}
+
+export function Button({ variant = 'primary', className = '', ...props }: ButtonProps) {
+  return <button className={`button button--${variant} ${className}`.trim()} {...props} />
+}
+
+export function Surface({ className = '', ...props }: HTMLAttributes<HTMLElement>) {
+  return <section className={`surface ${className}`.trim()} {...props} />
+}
+
+type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
+  label: string
+  helperText?: string
+  error?: string
+}
+
+export function Field({ id, label, helperText, error, ...inputProps }: FieldProps) {
+  const generatedId = useId()
+  const inputId = id ?? `field-${generatedId}`
+  const message = error ?? helperText
+  const messageId = message ? `${inputId}-message` : undefined
+
+  return (
+    <div className="field">
+      <label htmlFor={inputId}>{label}</label>
+      <input
+        {...inputProps}
+        id={inputId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={messageId}
+      />
+      {message && (
+        <p id={messageId} className={`field-message${error ? ' field-message--error' : ''}`} role={error ? 'alert' : undefined}>
+          {message}
+        </p>
+      )}
+    </div>
+  )
+}

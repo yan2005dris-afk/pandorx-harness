@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Studio theme preferences",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "mode": { "type": "string", "enum": ["system", "light", "dark"], "default": "system" },
+    "overrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "color-surface-canvas": { "$ref": "#/$defs/hexColor" },
+        "color-surface-raised": { "$ref": "#/$defs/hexColor" },
+        "color-surface-muted": { "$ref": "#/$defs/hexColor" },
+        "color-text-primary": { "$ref": "#/$defs/hexColor" },
+        "color-text-secondary": { "$ref": "#/$defs/hexColor" },
+        "color-accent": { "$ref": "#/$defs/hexColor" },
+        "color-accent-hover": { "$ref": "#/$defs/hexColor" },
+        "color-on-accent": { "$ref": "#/$defs/hexColor" },
+        "color-border": { "$ref": "#/$defs/hexColor" },
+        "color-focus": { "$ref": "#/$defs/hexColor" },
+        "color-error": { "$ref": "#/$defs/hexColor" },
+        "color-success": { "$ref": "#/$defs/hexColor" },
+        "color-warning": { "$ref": "#/$defs/hexColor" },
+        "color-disabled-surface": { "$ref": "#/$defs/hexColor" },
+        "color-disabled-text": { "$ref": "#/$defs/hexColor" }
+      }
+    }
+  },
+  "$defs": { "hexColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" } }
+}
