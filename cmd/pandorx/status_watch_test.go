@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 func TestWatchTaskStatusEmitsOnlyChangesUntilTerminal(t *testing.T) {
@@ -176,5 +179,123 @@ func TestWatchTaskStatusHonoursCancellation(t *testing.T) {
 	}
 	if _, err := watchTaskStatus(ctx, load, make(chan struct{}), time.Hour, func(statusEvent) {}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestFollowJobCheckpointsReplaysPagesAcrossHumanDecisions(t *testing.T) {
+	const after = int64(4)
+	page := make([]project.DelegateJobEvent, jobEventPageSize)
+	for i := range page {
+		page[i] = project.DelegateJobEvent{Cursor: after + int64(i) + 1, JobID: "job-1", State: "running", CauseCode: "claimed"}
+	}
+	page[len(page)-1] = project.DelegateJobEvent{Cursor: after + jobEventPageSize, JobID: "job-1", FromState: "running", State: "needs_input", Actor: "worker", CauseCode: "needs_input"}
+	resumed := []project.DelegateJobEvent{
+		{Cursor: after + jobEventPageSize + 1, JobID: "job-1", FromState: "needs_input", State: "queued", Actor: "human", CauseCode: "human_answer"},
+		{Cursor: after + jobEventPageSize + 2, JobID: "job-1", FromState: "queued", State: "awaiting_review_approval", Actor: "worker", CauseCode: "awaiting_review"},
+		{Cursor: after + jobEventPageSize + 3, JobID: "job-1", FromState: "awaiting_review_approval", State: "running", Actor: "human", CauseCode: "review_approved"},
+		{Cursor: after + jobEventPageSize + 4, JobID: "job-1", FromState: "running", State: "done", Actor: "worker", CauseCode: "completed"},
+	}
+	statuses := []orchdelegation.TaskStatusOutput{
+		{JobID: "job-1", Status: "needs_input", Question: "Choose a target", UserAnswer: "secret answer", Title: "secret prompt", RecentOutput: "secret log"},
+		{JobID: "job-1", Status: "done", UserAnswer: "secret answer", Title: "secret prompt", RecentOutput: "secret log"},
+	}
+	var afterCursors []int64
+	statusIndex := 0
+	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+		status := statuses[statusIndex]
+		statusIndex++
+		return status, nil
+	}
+	list := func(_ context.Context, jobID string, cursor int64, limit int) ([]project.DelegateJobEvent, error) {
+		if jobID != "job-1" || limit != jobEventPageSize {
+			t.Fatalf("ListJobEvents(job=%q, limit=%d)", jobID, limit)
+		}
+		afterCursors = append(afterCursors, cursor)
+		if len(afterCursors) == 1 {
+			return page, nil
+		}
+		return resumed, nil
+	}
+	var emitted []statusCheckpointEvent
+	final, err := followJobCheckpoints(context.Background(), "job-1", after, load, list, make(chan struct{}), time.Hour,
+		func(event statusCheckpointEvent) error { emitted = append(emitted, event); return nil })
+	if err != nil || final.Status != "done" || len(emitted) != jobEventPageSize+len(resumed) {
+		t.Fatalf("final=%+v events=%d error=%v", final, len(emitted), err)
+	}
+	if len(afterCursors) != 2 || afterCursors[0] != after || afterCursors[1] != page[len(page)-1].Cursor {
+		t.Fatalf("exclusive page cursors = %v", afterCursors)
+	}
+	checkpoint := emitted[len(page)-1]
+	if checkpoint.Question != "Choose a target" || emitted[len(page)+2].CauseCode != "review_approved" {
+		t.Fatalf("checkpoint/resume events = %+v %+v", checkpoint, emitted[len(page):])
+	}
+	encoded, _ := json.Marshal(emitted)
+	if !strings.Contains(string(encoded), `"cursor":1004`) || !strings.Contains(string(encoded), `"cause_code":"review_approved"`) {
+		t.Fatalf("NDJSON event fields missing: %s", encoded)
+	}
+	for _, secret := range []string{"secret answer", "secret prompt", "secret log"} {
+		if strings.Contains(string(encoded), secret) {
+			t.Fatalf("checkpoint output leaked %q", secret)
+		}
+	}
+}
+
+func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing.T) {
+	for _, state := range []string{"failed", "expired", "skipped"} {
+		load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+			return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: state, ResultCode: "provider_auth_failed"}, nil
+		}
+		list := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
+			return []project.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: state, CauseCode: "worker_failed"}}, nil
+		}
+		_, err := followJobCheckpoints(context.Background(), "job-1", 0, load, list, make(chan struct{}), time.Hour,
+			func(statusCheckpointEvent) error { return nil })
+		if err == nil || !strings.Contains(err.Error(), state) || !strings.Contains(err.Error(), "provider_auth_failed") {
+			t.Fatalf("%s: error = %v", state, err)
+		}
+	}
+	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+	}
+	listCalls := 0
+	list := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
+		listCalls++
+		return []project.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: "running", CauseCode: "claimed"}}, nil
+	}
+	_, err := followJobCheckpoints(context.Background(), "job-1", 0, load, list, make(chan struct{}), time.Hour,
+		func(statusCheckpointEvent) error { return io.ErrClosedPipe })
+	if !errors.Is(err, io.ErrClosedPipe) || listCalls != 1 {
+		t.Fatalf("error=%v list calls=%d, want closed pipe and one read", err, listCalls)
+	}
+}
+
+func TestFollowJobCheckpointsHonoursCancellationAndTimeout(t *testing.T) {
+	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+	}
+	listed := make(chan struct{}, 1)
+	list := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
+		listed <- struct{}{}
+		return nil, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := followJobCheckpoints(ctx, "job-1", 0, load, list, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { return nil })
+		done <- err
+	}()
+	select {
+	case <-listed:
+	case <-time.After(time.Second):
+		t.Fatal("checkpoint watcher did not query events")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel error = %v", err)
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if _, err := followJobCheckpoints(ctx, "job-1", 0, load, list, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { return nil }); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("timeout error = %v", err)
 	}
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"reflect"
 	"time"
+
+	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // errWorkerLost ends a watch whose running job stopped renewing its lease.
@@ -77,4 +79,99 @@ func watchTaskStatus(ctx context.Context, load func(context.Context) (orchdelega
 		case <-time.After(tick):
 		}
 	}
+}
+
+const jobEventPageSize = 1000
+
+type statusCheckpointEvent struct {
+	Time      time.Time `json:"time"`
+	JobID     string    `json:"job_id"`
+	Cursor    int64     `json:"cursor"`
+	FromState string    `json:"from_state,omitempty"`
+	State     string    `json:"state"`
+	Actor     string    `json:"actor,omitempty"`
+	CauseCode string    `json:"cause_code"`
+	Question  string    `json:"question,omitempty"`
+}
+
+func followJobCheckpoints(ctx context.Context, jobID string, afterCursor int64,
+	load func(context.Context) (orchdelegation.TaskStatusOutput, error),
+	list func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error),
+	wake <-chan struct{}, tick time.Duration, emit func(statusCheckpointEvent) error) (orchdelegation.TaskStatusOutput, error) {
+	if jobID == "" {
+		return orchdelegation.TaskStatusOutput{}, fmt.Errorf("job checkpoint watch: job id is required")
+	}
+	if afterCursor < 0 {
+		return orchdelegation.TaskStatusOutput{}, fmt.Errorf("job checkpoint watch: event cursor must not be negative")
+	}
+	cursor := afterCursor
+	for {
+		if err := ctx.Err(); err != nil {
+			return orchdelegation.TaskStatusOutput{}, err
+		}
+		status, err := load(ctx)
+		if err != nil {
+			return status, err
+		}
+		events, err := list(ctx, jobID, cursor, jobEventPageSize)
+		if err != nil {
+			return status, err
+		}
+		for _, event := range events {
+			if event.JobID != jobID {
+				return status, fmt.Errorf("job checkpoint watch: event cursor %d belongs to job %q, not %q", event.Cursor, event.JobID, jobID)
+			}
+			if event.Cursor <= cursor {
+				return status, fmt.Errorf("job checkpoint watch: event cursor %d is not greater than %d", event.Cursor, cursor)
+			}
+			out := statusCheckpointEvent{
+				Time: event.CreatedAt, JobID: event.JobID, Cursor: event.Cursor,
+				FromState: event.FromState, State: event.State, Actor: event.Actor, CauseCode: event.CauseCode,
+			}
+			if event.State == "needs_input" && status.Status == "needs_input" {
+				out.Question = status.Question
+			}
+			if err := emit(out); err != nil {
+				return status, err
+			}
+			cursor = event.Cursor
+			if terminalJobState(event.State) {
+				return status, terminalJobStateError(jobID, event.State, status.ResultCode)
+			}
+		}
+		if terminalJobState(status.Status) {
+			return status, terminalJobStateError(jobID, status.Status, status.ResultCode)
+		}
+		if len(events) >= jobEventPageSize {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return status, ctx.Err()
+		case _, ok := <-wake:
+			if !ok {
+				wake = nil
+			}
+		case <-time.After(tick):
+		}
+	}
+}
+
+func terminalJobState(state string) bool {
+	switch state {
+	case "done", "completed", "failed", "expired", "skipped":
+		return true
+	default:
+		return false
+	}
+}
+
+func terminalJobStateError(jobID, state, resultCode string) error {
+	if state != "failed" && state != "expired" && state != "skipped" {
+		return nil
+	}
+	if resultCode != "" {
+		return fmt.Errorf("%s ended %s (%s)", jobID, state, resultCode)
+	}
+	return fmt.Errorf("%s ended %s", jobID, state)
 }
