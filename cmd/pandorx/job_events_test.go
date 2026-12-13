@@ -59,6 +59,18 @@ func TestJobEventsCommandPaginatesJSONWithoutJobContent(t *testing.T) {
 	if len(events) != 1 || events[0].CauseCode != project.JobEventCauseCreated {
 		t.Fatalf("events = %+v", events)
 	}
+	if events[0].Cursor <= 0 || events[0].Kind != project.GroupEventJobState || events[0].State != string(project.DelegateJobQueued) {
+		t.Fatalf("event does not describe a durable lifecycle transition: %+v", events[0])
+	}
+	var payload []map[string]json.RawMessage
+	if err := json.Unmarshal(out.output.Bytes(), &payload); err != nil {
+		t.Fatalf("decode event payload: %v", err)
+	}
+	for _, field := range []string{"activity", "activity_at", "recent_output", "output", "error", "log", "phase", "heartbeat_alive"} {
+		if _, ok := payload[0][field]; ok {
+			t.Errorf("durable event unexpectedly includes live activity or content field %q", field)
+		}
+	}
 }
 
 func TestListDurableJobEventsResumesExclusivelyAndClosesReadOnlyDatabase(t *testing.T) {
