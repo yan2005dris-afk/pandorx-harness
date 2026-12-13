@@ -71,6 +71,7 @@ Cada fila tiene exactamente un estado. No hay enlaces persistentes para salidas 
 | S5 | No (PR no autorizado por el alcance) | CI | No iniciado | No se abrió PR ni se inició CI, conforme a la instrucción. | No disponible. | not_run |
 
 ## 9. Memoria del proyecto
+- Revisión manual del orquestador: sin hallazgos bloqueantes en cursor durable, wake coalescing, cancelación entre eventos, reanudación ni alcance de retención. El diff se midió en la rama aislada tras checkpoint y queda dentro del límite de 600 líneas.
 - La decisión aprobada `Journal durable de transiciones de Jobs` fija cursor global compartido y retención inicial indefinida; A23 debe conservar ambos.
 - La búsqueda `pandorx memory search "A23 recovery slow subscribers bounded buffer cursor reconnect retention"` no encontró una decisión A23 previa. Los contratos base se verifican en los PRs integrados A20/A21 y A22.
 - No se registra una decisión nueva antes de caracterizar si el comportamiento actual ya cumple los criterios.
