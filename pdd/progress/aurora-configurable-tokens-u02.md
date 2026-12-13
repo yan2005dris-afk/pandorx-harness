@@ -6,6 +6,61 @@ El plan aprobado completo permanece en el task SQLite `aurora-configurable-token
 
 ## 8. Ejecución y evidencia
 
+### Corrección del hallazgo de revisión manual (2026-12-12)
+
+- **C30 — Contrato ARIA de `Field`** — Specs: S2, S3; requerido: sí; estado: `passed`. Comando exacto en el bloque; cwd `experiments/studio-wails-poc/frontend`; código 0; seis casos pasan: combinación y orden estable de `aria-describedby`, deduplicación, conservación de `aria-invalid` true/false sin error, `true` forzado con error, etiqueta y anuncio `role="alert"`. Antes de la corrección, el reproductor equivalente dio cinco fallos; después pasan los seis. Sin CI ni enlace de salida persistente.
+- **C31 — Build frontend** — Specs: S6; requerido: sí; estado: `passed`. Comando: `pnpm run build` (cwd frontend); código 0; TypeScript y Vite 8.2.4 compilaron 16 módulos; CSS 3.33 kB y JS 142.90 kB. El build creó temporalmente `pnpm-lock.yaml`; C33 registra la detección y C34 la limpieza/verificación final.
+- **C32 — Instalación prescrita** — Specs: S6; requerido: sí; estado: `passed`. Comando: `pnpm install --lockfile=false` (cwd frontend); código 0; `Already up to date`, pnpm 12.26.0.
+- **C33 — Ausencia inmediata de lockfile** — Specs: S5, S6; requerido: no; estado: `failed`. Comando: `test ! -e pnpm-lock.yaml && test ! -e experiments/studio-wails-poc/frontend/pnpm-lock.yaml && printf 'No frontend or workspace pnpm lockfile\n'` (cwd frontend); código 1, sin stdout; el lockfile temporal del build aún existía. No queda en el árbol final; C34 verifica su retirada.
+- **C34 — Alcance, tamaño e higiene final** — Specs: S5, S6; requerido: sí; estado: `passed`. Comando exacto abajo (cwd frontend); código 0; diff de código 193/400 líneas, total con PDD 458/600, siete archivos dentro de Section 7, sin archivos sin seguimiento, `git diff --check` limpio y lockfile ausente. Sin CI ni enlace de salida persistente.
+- Sin CI; las salidas locales se registran aquí, sin enlace persistente. El PDD permanece en `progress` para revisión humana; no se abrió PR, no se cerró la issue ni se solicitó revisión Pandorx.
+
+```sh
+node --input-type=module <<'NODE'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import ts from 'typescript'
+const require = createRequire(`${process.cwd()}/package.json`)
+const source = readFileSync('src/components.tsx', 'utf8')
+const code = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
+const component = { exports: {} }
+new Function('require', 'module', 'exports', code)(require, component, component.exports)
+const React = require('react')
+const render = (props) => require('react-dom/server').renderToStaticMarkup(React.createElement(component.exports.Field, props))
+const input = (html) => html.match(/<input\b[^>]*>/)?.[0] ?? ''
+const cases = [
+  ['consumer description combines before helper id', { id: 'profile', label: 'Profile', helperText: 'Helpful', 'aria-describedby': 'hint legal' }, (html) => /aria-describedby="hint legal profile-message"/.test(input(html))],
+  ['describedby references deduplicate in stable order', { id: 'profile', label: 'Profile', helperText: 'Helpful', 'aria-describedby': 'hint profile-message hint' }, (html) => /aria-describedby="hint profile-message"/.test(input(html))],
+  ['explicit aria-invalid=false remains without error', { id: 'profile', label: 'Profile', 'aria-invalid': false }, (html) => /aria-invalid="false"/.test(input(html))],
+  ['explicit aria-invalid=true remains without error', { id: 'profile', label: 'Profile', 'aria-invalid': true }, (html) => /aria-invalid="true"/.test(input(html))],
+  ['error forces invalid and keeps description, label, and alert', { id: 'profile', label: 'Profile', error: 'Required', 'aria-describedby': 'hint', 'aria-invalid': false }, (html) => /aria-describedby="hint profile-message"/.test(input(html)) && /aria-invalid="true"/.test(input(html)) && html.includes('<label for="profile">Profile</label>') && /<p id="profile-message"[^>]*role="alert">Required<\/p>/.test(html)],
+  ['consumer description remains without helper or error', { id: 'profile', label: 'Profile', 'aria-describedby': 'hint' }, (html) => /aria-describedby="hint"/.test(input(html))],
+]
+for (const [name, props, verify] of cases) { assert.ok(verify(render(props)), name); console.log(`PASS ${name}`) }
+NODE
+```
+
+```text
+PASS consumer description combines before helper id
+PASS describedby references deduplicate in stable order
+PASS explicit aria-invalid=false remains without error
+PASS explicit aria-invalid=true remains without error
+PASS error forces invalid and keeps description, label, and alert
+PASS consumer description remains without helper or error
+```
+
+```sh
+cd ../../../ && git diff --check && node -e 'const cp=require("node:child_process"),rows=cp.execFileSync("git",["diff","--numstat","origin/develop"],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean).map(x=>{const [a,d,...p]=x.split("\t");return {add:Number(a),del:Number(d),path:p.join("\t")}}),allowed=new Set(["experiments/studio-wails-poc/frontend/src/App.tsx","experiments/studio-wails-poc/frontend/src/App.css","experiments/studio-wails-poc/frontend/src/components.tsx","experiments/studio-wails-poc/frontend/src/theme/README.md","experiments/studio-wails-poc/frontend/src/theme/aurora-theme.example.json","experiments/studio-wails-poc/frontend/src/theme/aurora-theme.schema.json","pdd/progress/aurora-configurable-tokens-u02.md"]),code=rows.filter(x=>!x.path.startsWith("pdd/")).reduce((n,x)=>n+x.add+x.del,0),total=rows.reduce((n,x)=>n+x.add+x.del,0),untracked=cp.execFileSync("git",["ls-files","--others","--exclude-standard"],{encoding:"utf8"}).trim();if(rows.some(x=>!allowed.has(x.path)))throw Error("out-of-scope tracked file");if(untracked)throw Error(`untracked files: ${untracked}`);if(code>400||total>600)throw Error(`size gate failed: code ${code}/400; total ${total}/600`);console.log(`PASS: code diff ${code}/400 lines; total including PDD ${total}/600 lines; ${rows.length} changed files within Section 7; no untracked files.`)' && test ! -e experiments/studio-wails-poc/frontend/pnpm-lock.yaml && printf 'PASS: frontend pnpm-lock.yaml absent\n' && git status --short --untracked-files=all
+```
+
+```text
+PASS: code diff 193/400 lines; total including PDD 458/600 lines; 7 changed files within Section 7; no untracked files.
+PASS: frontend pnpm-lock.yaml absent
+ M experiments/studio-wails-poc/frontend/src/components.tsx
+ M pdd/progress/aurora-configurable-tokens-u02.md
+```
+
 ### Final verification (2026-12-12)
 - **C22 install** — S6; required: yes; state: `passed`; `pnpm install --lockfile=false` (cwd frontend); exit 0; `Already up to date`, pnpm 12.26.0; no saved log.
 - **C23 build** — S6; required: yes; state: `passed`; `pnpm run build` (cwd frontend); exit 0; TypeScript/Vite 8.2.4 built 16 modules; CSS 3.33 kB, JS 142.78 kB. A temporary 802-line lockfile appeared during verification and was removed; C29 confirms it is absent.

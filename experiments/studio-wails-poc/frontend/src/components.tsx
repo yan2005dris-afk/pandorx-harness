@@ -23,6 +23,11 @@ export function Field({ id, label, helperText, error, ...inputProps }: FieldProp
   const inputId = id ?? `field-${generatedId}`
   const message = error ?? helperText
   const messageId = message ? `${inputId}-message` : undefined
+  const describedBy = Array.from(
+    new Set(
+      [inputProps['aria-describedby'], messageId].flatMap((ids) => ids?.split(/\s+/).filter(Boolean) ?? []),
+    ),
+  ).join(' ') || undefined
 
   return (
     <div className="field">
@@ -30,8 +35,8 @@ export function Field({ id, label, helperText, error, ...inputProps }: FieldProp
       <input
         {...inputProps}
         id={inputId}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={messageId}
+        aria-invalid={error ? true : inputProps['aria-invalid']}
+        aria-describedby={describedBy}
       />
       {message && (
         <p id={messageId} className={`field-message${error ? ' field-message--error' : ''}`} role={error ? 'alert' : undefined}>
