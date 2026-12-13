@@ -4,21 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/fsnotify/fsnotify"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/spf13/cobra"
+	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // newStatusCmd returns `pandorx status [<id>]`: the project overview without an
 // id, or one view of a job or lineage (job, lineage, review, heartbeat).
 func newStatusCmd() *cobra.Command {
-	var jsonOut, watch bool
+	var jsonOut, watch, followCheckpoints bool
+	var afterCursor int64
 	var timeout time.Duration
 	var workspaceFlag string
 	cmd := &cobra.Command{
@@ -34,8 +36,20 @@ func newStatusCmd() *cobra.Command {
 			if ctx == nil {
 				ctx = context.Background()
 			}
+			if followCheckpoints && !watch {
+				return fmt.Errorf("status: --follow-checkpoints requires --watch")
+			}
+			if cmd.Flags().Changed("after") && !followCheckpoints {
+				return fmt.Errorf("status: --after requires --follow-checkpoints")
+			}
+			if afterCursor < 0 {
+				return fmt.Errorf("status: --after cursor must not be negative")
+			}
 			if watch && len(args) == 0 {
 				return fmt.Errorf("status: --watch needs a job or lineage id")
+			}
+			if followCheckpoints && orchdelegation.StatusSourceOf(args[0]) != "job" {
+				return fmt.Errorf("status: --follow-checkpoints requires a job id (job-…)")
 			}
 			if len(args) == 0 {
 				workspace := strings.TrimSpace(workspaceFlag)
@@ -63,6 +77,9 @@ func newStatusCmd() *cobra.Command {
 					defer cancel()
 				}
 				cmd.SetContext(ctx)
+				if followCheckpoints {
+					return runStatusFollowCheckpoints(cmd, workspaceFlag, args[0], jsonOut, afterCursor)
+				}
 				return runStatusWatch(cmd, workspaceFlag, args[0], jsonOut)
 			}
 			status, err := loadTaskStatus(cmd, workspaceFlag, args[0])
@@ -78,6 +95,8 @@ func newStatusCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit JSON (with --watch: one NDJSON event per change)")
 	cmd.Flags().BoolVar(&watch, "watch", false, "follow the job live until it reaches a terminal state")
+	cmd.Flags().BoolVar(&followCheckpoints, "follow-checkpoints", false, "with --watch, follow durable job transitions through human checkpoints")
+	cmd.Flags().Int64Var(&afterCursor, "after", 0, "with --follow-checkpoints, resume after this exclusive global event cursor")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "with --watch, stop after this long (e.g. 30m)")
 	cmd.Flags().StringVar(&workspaceFlag, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then the current directory)")
 	return cmd
@@ -217,6 +236,55 @@ func runStatusWatch(cmd *cobra.Command, workspaceFlag, id string, jsonOut bool) 
 	}
 	_, err = watchTaskStatus(ctx, load, wake, 30*time.Second, emit)
 	return err
+}
+
+func runStatusFollowCheckpoints(cmd *cobra.Command, workspaceFlag, id string, jsonOut bool, afterCursor int64) error {
+	ctx := cmd.Context()
+	workspace, err := resolveJobWorkspace(workspaceFlag)
+	if err != nil {
+		return err
+	}
+	cfg, closeSink, err := commandDelegationConfig(cmd, workspace, "pandorx status")
+	if err != nil {
+		return err
+	}
+	defer closeSink()
+	id = strings.TrimSpace(id)
+	logDir := cfg.JobLogDir
+	if logDir == "" {
+		logDir = delegate_jobs.JobLogDir()
+	}
+	wake, closeWatcher := statusWatchWakeups(ctx, workspace, logDir)
+	defer closeWatcher()
+	load := func(ctx context.Context) (orchdelegation.TaskStatusOutput, error) {
+		return orchdelegation.TaskStatus(ctx, cfg, "job", id)
+	}
+	list := func(ctx context.Context, jobID string, after int64, limit int) ([]project.DelegateJobEvent, error) {
+		return listDurableJobEvents(ctx, workspace, jobID, after, limit)
+	}
+	out := cmd.OutOrStdout()
+	enc := json.NewEncoder(out)
+	emit := func(event statusCheckpointEvent) error {
+		if jsonOut {
+			return enc.Encode(event)
+		}
+		_, err := fmt.Fprintln(out, renderStatusCheckpointEvent(event))
+		return err
+	}
+	_, err = followJobCheckpoints(ctx, id, afterCursor, load, list, wake, 30*time.Second, emit)
+	return err
+}
+
+func renderStatusCheckpointEvent(event statusCheckpointEvent) string {
+	line := fmt.Sprintf("%s  #%d %s", event.JobID, event.Cursor, event.State)
+	if event.FromState != "" {
+		line = fmt.Sprintf("%s  #%d %s -> %s", event.JobID, event.Cursor, event.FromState, event.State)
+	}
+	line += fmt.Sprintf(" actor=%s cause=%s", event.Actor, event.CauseCode)
+	if event.Question != "" {
+		line += "\n  pregunta pendiente: " + event.Question
+	}
+	return line
 }
 
 var newStatusWatchFSWatcher = fsnotify.NewWatcher

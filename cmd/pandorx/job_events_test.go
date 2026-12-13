@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -57,6 +58,46 @@ func TestJobEventsCommandPaginatesJSONWithoutJobContent(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].CauseCode != project.JobEventCauseCreated {
 		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestListDurableJobEventsResumesExclusivelyAndClosesReadOnlyDatabase(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "workspace.db")
+	db, err := platsqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	job := &project.DelegateJob{ID: "checkpoint-events", Role: "implementer", Task: "private prompt", State: "queued"}
+	if err := repo.Enqueue(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Claim(context.Background(), "event-worker", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	var journalMode string
+	if err := db.QueryRow("PRAGMA journal_mode=DELETE").Scan(&journalMode); err != nil || journalMode != "delete" {
+		t.Fatalf("journal_mode = %q, error = %v", journalMode, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PANDORX_DB", dbPath)
+	events, err := listDurableJobEvents(context.Background(), t.TempDir(), job.ID, 0, 10)
+	if err != nil || len(events) != 2 || events[0].CauseCode != project.JobEventCauseCreated || events[1].CauseCode != project.JobEventCauseClaimed {
+		t.Fatalf("initial events = %+v, error = %v", events, err)
+	}
+	resumed, err := listDurableJobEvents(context.Background(), t.TempDir(), job.ID, events[0].Cursor, 1)
+	if err != nil || len(resumed) != 1 || resumed[0].Cursor <= events[0].Cursor || resumed[0].CauseCode != project.JobEventCauseClaimed {
+		t.Fatalf("resumed events = %+v, error = %v", resumed, err)
+	}
+	writer, err := platsqlite.OpenReadWrite(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.Exec("CREATE TABLE a21_writer_probe (id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatalf("read-only query left a blocking database handle open: %v", err)
 	}
 }
 
