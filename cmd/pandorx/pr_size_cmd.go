@@ -19,8 +19,11 @@ func newPRSizeCmd() *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "PR diff %s...%s (merge base %s): +%d -%d, %d/%d lines\n",
+			fmt.Fprintf(out, "PR diff %s...%s (merge base %s): +%d -%d, %d/%d counted lines\n",
 				diff.Base, diff.Head, diff.MergeBase, diff.Additions, diff.Deletions, diff.Additions+diff.Deletions, orchestration.MaxPRDiffLines)
+			for _, file := range diff.ExcludedFiles {
+				fmt.Fprintf(out, "Excluded generated lockfile %q: +%d -%d lines\n", file.Path, file.Additions, file.Deletions)
+			}
 			for _, path := range diff.BinaryFiles {
 				fmt.Fprintf(out, "Binary file for review: %q\n", path)
 			}
