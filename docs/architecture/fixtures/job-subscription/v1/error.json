@@ -1,0 +1,9 @@
+{
+  "protocol": "pandorx.job-subscription",
+  "version": 1,
+  "type": "error",
+  "request_id": "req-a24-002",
+  "error": {
+    "code": "invalid_cursor"
+  }
+}
