@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "mode": "system",
+  "overrides": {
+    "color-accent": "#2e5298",
+    "color-focus": "#174fcb"
+  }
+}
