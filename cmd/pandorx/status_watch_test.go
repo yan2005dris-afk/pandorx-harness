@@ -8,12 +8,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
 func TestWatchTaskStatusEmitsOnlyChangesUntilTerminal(t *testing.T) {
@@ -301,5 +305,135 @@ func TestFollowJobCheckpointsHonoursCancellationAndTimeout(t *testing.T) {
 	idleList := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) { return nil, nil }
 	if _, err := followJobCheckpoints(ctx, "job-1", 0, load, idleList, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { return nil }); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout error = %v", err)
+	}
+}
+
+func TestFollowJobCheckpointsSlowClientDoesNotBlockProducerAndCanResume(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "jobs.db")
+	db, err := platsqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	job := &project.DelegateJob{ID: "slow-client-job", Role: "implementer", Task: "synthetic", State: "queued"}
+	if err := repo.Enqueue(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repo.Claim(ctx, "worker", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}
+	writerDB, err := platsqlite.OpenReadWrite(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writerDB.Close()
+	writerRepo := projectsqlite.NewDelegateJobRepositorySQLite(writerDB.DB)
+	t.Setenv("PANDORX_DB", dbPath)
+
+	load := func(ctx context.Context) (orchdelegation.TaskStatusOutput, error) {
+		current, err := repo.Get(ctx, job.ID)
+		if err != nil {
+			return orchdelegation.TaskStatusOutput{}, err
+		}
+		return orchdelegation.TaskStatusOutput{JobID: job.ID, Status: current.State}, nil
+	}
+	list := func(ctx context.Context, jobID string, after int64, limit int) ([]project.DelegateJobEvent, error) {
+		if limit != jobEventPageSize {
+			t.Errorf("event page limit = %d, want bounded page size %d", limit, jobEventPageSize)
+		}
+		return listDurableJobEvents(ctx, filepath.Dir(dbPath), jobID, after, limit)
+	}
+
+	followCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	wake := make(chan struct{}, 1)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseClient := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseClient()
+	var emitted []statusCheckpointEvent
+	type result struct {
+		status orchdelegation.TaskStatusOutput
+		err    error
+	}
+	finished := make(chan result, 1)
+	go func() {
+		status, err := followJobCheckpoints(followCtx, job.ID, 0, load, list, wake, time.Hour,
+			func(event statusCheckpointEvent) error {
+				emitted = append(emitted, event)
+				if len(emitted) == 1 {
+					close(entered)
+					<-release
+				}
+				return nil
+			})
+		finished <- result{status: status, err: err}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("slow client did not receive the initial event")
+	}
+
+	writerDone := make(chan error, 1)
+	go func() {
+		writerDone <- writerRepo.Complete(ctx, lease, "lineage", "step", "synthetic output", time.Now().UTC())
+	}()
+	select {
+	case err := <-writerDone:
+		if err != nil {
+			cancel()
+			releaseClient()
+			t.Fatalf("producer could not commit while client output was blocked: %v", err)
+		}
+	case <-time.After(time.Second):
+		cancel()
+		releaseClient()
+		t.Fatal("producer commit blocked behind the slow status client")
+	}
+
+	for range 32 {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+	if cap(wake) != 1 || len(wake) != 1 {
+		cancel()
+		releaseClient()
+		t.Fatalf("wake channel capacity/occupancy = %d/%d, want bounded coalescing capacity 1", cap(wake), len(wake))
+	}
+	cancel()
+	releaseClient()
+	var first result
+	select {
+	case first = <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("status watcher did not stop after cancellation")
+	}
+	if !errors.Is(first.err, context.Canceled) {
+		t.Fatalf("status watcher error = %v, want context.Canceled", first.err)
+	}
+	if len(emitted) != 1 {
+		t.Fatalf("events after cancellation = %+v, want only the successfully emitted first event", emitted)
+	}
+	lastCursor := emitted[0].Cursor
+
+	var resumed []statusCheckpointEvent
+	final, err := followJobCheckpoints(ctx, job.ID, lastCursor, load, list, make(chan struct{}, 1), time.Hour,
+		func(event statusCheckpointEvent) error {
+			resumed = append(resumed, event)
+			return nil
+		})
+	if err != nil || final.Status != "done" {
+		t.Fatalf("resumed status = %+v, error = %v; want done", final, err)
+	}
+	if len(resumed) != 2 || resumed[0].Cursor <= lastCursor || resumed[1].Cursor <= resumed[0].Cursor || resumed[1].State != "done" {
+		t.Fatalf("resumed events = %+v, want ordered running and done events after cursor %d", resumed, lastCursor)
 	}
 }
