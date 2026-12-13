@@ -1,6 +1,6 @@
 # Plan: Definir el contrato entre eventos, actividad y logs (A22)
 
-Status: progress
+Status: review
 
 ## 1. Descripción y alcance
 
