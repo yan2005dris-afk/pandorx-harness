@@ -118,6 +118,9 @@ func followJobCheckpoints(ctx context.Context, jobID string, afterCursor int64,
 			return status, err
 		}
 		for _, event := range events {
+			if err := ctx.Err(); err != nil {
+				return status, err
+			}
 			if event.JobID != jobID {
 				return status, fmt.Errorf("job checkpoint watch: event cursor %d belongs to job %q, not %q", event.Cursor, event.JobID, jobID)
 			}
