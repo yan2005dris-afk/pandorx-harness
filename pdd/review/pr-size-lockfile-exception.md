@@ -74,10 +74,10 @@ Sin cambios a `.github/workflows/pr-size.yml`, `go.mod`, dependencias ni configu
 
 - C1 — `gofmt -w internal/orchestration/domain/pr_diff.go internal/orchestration/domain/pr_diff_test.go cmd/pandorx/pr_size_cmd.go && go test ./internal/orchestration/domain -run 'TestMeasurePRDiffExcludesPnpmLockfileFromLimit|TestPRDiffAgainstStackBase|TestCheckPRDiffLimit' -count=1`; exit `0`, `ok .../internal/orchestration/domain 0.275s`.
 - C2 — `go test ./internal/orchestration/domain -count=1`; primer intento tras refactorizar la tabla falló porque faltaba `rejects: true` en el caso combinado. Se corrigió solo la expectativa del test; repetición exit `0`, `ok .../internal/orchestration/domain 0.290s`.
-- C3 — `go run ./cmd/pandorx pdd pr-size --base 8f6f5f77f8d968dd459cdc07cf5619f085dca056 --head 334658ba794ad5a6f65112a5ff617823d090e94e`; exit `0`. El diff de código/Taskfile queda en `3/600`; el lockfile excluido se informa como `+802 -0`.
+- C3 — `go run ./cmd/pandorx pdd pr-size --base b41a66276978e9e7c0b5a359137fde62719607dc --head 4ea7495`; exit `0`. El diff de código/Taskfile queda en `3/600`; el lockfile excluido se informa como `+802 -0`.
 - C4 — Las pruebas de dominio cubren lockfile pnpm grande permitido, cambio normal de 601 líneas rechazado, código sobre el límite junto con lockfile grande rechazado y `package-lock.json` grande contado.
 - C5 — `go vet ./internal/orchestration/domain ./cmd/pandorx && git diff --check`; exit `0`, sin observaciones.
-- C6 — `go run ./cmd/pandorx pdd pr-size --base develop --head 8f6f5f77f8d968dd459cdc07cf5619f085dca056`; exit `0`, primer PR de U01: `552/600 counted lines`; aviso existente sobre recomendación de 400.
+- C6 — `go run ./cmd/pandorx pdd pr-size --base develop --head b41a66276978e9e7c0b5a359137fde62719607dc`; exit `0`, primer PR de U01: `552/600 counted lines`; aviso existente sobre recomendación de 400.
 - La instalación congelada y el build frontend de U01 pasaron con pnpm `12.26.0` mediante `wails3 task common:build:frontend`; esta comprobación se ejecutó en el worktree de U01.
 - CI remoto no ejecutado. Revisión manual sin hallazgos: la exclusión solo coincide con `pnpm-lock.yaml`, los contadores excluidos se imprimen en CLI y los archivos restantes siguen pasando por el límite existente.
 
