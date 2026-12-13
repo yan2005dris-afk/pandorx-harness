@@ -1,0 +1,77 @@
+import type { ReactNode } from 'react'
+import { Button, Surface } from '../shared/ui/components'
+
+export type SectionId = 'overview' | 'providers' | 'capabilities' | 'settings'
+
+const sections: { id: SectionId; label: string; description: string }[] = [
+  { id: 'overview', label: 'Resumen', description: 'Un punto de partida claro para tu espacio de Studio.' },
+  { id: 'providers', label: 'Proveedores', description: 'Un espacio reservado para futuras conexiones de proveedores.' },
+  { id: 'capabilities', label: 'Capacidades', description: 'Un espacio reservado para descubrir capacidades.' },
+  { id: 'settings', label: 'Ajustes', description: 'Un espacio reservado para preferencias futuras.' },
+]
+
+type StudioShellProps = {
+  activeSection: SectionId
+  onNavigate: (section: SectionId) => void
+  children?: ReactNode
+}
+
+export function StudioShell({ activeSection, onNavigate, children }: StudioShellProps) {
+  const active = sections.find((section) => section.id === activeSection) ?? sections[0]
+
+  return (
+    <div className="studio-shell">
+      <a className="skip-link" href="#main-content">Saltar al contenido</a>
+      <aside className="sidebar">
+        <a className="brand" href="#main-content" aria-label="Studio, inicio">
+          <span className="brand-mark" aria-hidden="true">S</span>
+          <span>Studio<small>Espacio de trabajo</small></span>
+        </a>
+        <p className="sidebar-label">Navegación</p>
+        <nav aria-label="Navegación principal">
+          <ul className="nav-list">
+            {sections.map((section) => (
+              <li key={section.id}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="nav-item"
+                  aria-current={activeSection === section.id ? 'page' : undefined}
+                  onClick={() => onNavigate(section.id)}
+                >
+                  <span className="nav-marker" aria-hidden="true" />{section.label}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="sidebar-note"><strong>Vista de demostración</strong>Solo datos locales y ficticios.</div>
+      </aside>
+
+      <div className="main-column">
+        <header className="topbar">
+          <p className="breadcrumb"><span>Studio</span><span aria-hidden="true">/</span><span aria-current="page">{active.label}</span></p>
+          <span className="demo-flag"><span aria-hidden="true">●</span> Demo · datos ficticios</span>
+        </header>
+        <main id="main-content" className="main-content" tabIndex={-1}>
+          <header className="page-heading">
+            <div>
+              <p className="eyebrow">Studio workspace</p>
+              <h1>{active.label}</h1>
+              <p className="summary">{active.description}</p>
+            </div>
+            <span className="workspace-mark" aria-hidden="true">S</span>
+          </header>
+          {children ?? (
+            <Surface className="placeholder">
+              <p className="eyebrow">Próximamente</p>
+              <h2>{active.label}</h2>
+              <p>Esta sección es un marcador de navegación; no ejecuta acciones ni conecta servicios.</p>
+            </Surface>
+          )}
+        </main>
+        <footer className="statusbar">Studio · prototipo navegable · sin conexión a servicios reales</footer>
+      </div>
+    </div>
+  )
+}
