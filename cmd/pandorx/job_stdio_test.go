@@ -47,7 +47,10 @@ func TestJobStdioProcessStreamsDurableEventsAndDisconnectDoesNotMutateJob(t *tes
 		"params": map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "subscribe", "request_id": "sub-1", "job_id": "stdio-subscription", "after_cursor": 0},
 	})
 	accepted := process.response(t, "sub-1")
-	result := accepted["result"].(map[string]any)
+	result, ok := accepted["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("subscribe response missing result: response=%s; stderr=%q", mustJSON(t, accepted), process.stderr.String())
+	}
 	if result["type"] != "accepted" || result["job_id"] != "stdio-subscription" || result["after_cursor"] != float64(0) {
 		t.Fatalf("subscribe result = %#v", result)
 	}
