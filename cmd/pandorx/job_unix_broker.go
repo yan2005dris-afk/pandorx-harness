@@ -3,36 +3,23 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"net"
 	"os"
-	"sync"
-	"time"
 
 	"github.com/spf13/cobra"
 )
 
 const (
-	jobUnixBrokerMaxConnections = 8
-	jobUnixBrokerReadTimeout    = 30 * time.Second
-	jobUnixBrokerWriteTimeout   = 5 * time.Second
+	jobUnixBrokerMaxConnections = jobSubscriptionBrokerMaxConnections
+	jobUnixBrokerReadTimeout    = jobSubscriptionBrokerReadTimeout
+	jobUnixBrokerWriteTimeout   = jobSubscriptionBrokerWriteTimeout
 )
 
-var defaultJobUnixBrokerLimits = jobUnixBrokerLimits{
-	maxConnections: jobUnixBrokerMaxConnections,
-	readTimeout:    jobUnixBrokerReadTimeout,
-	writeTimeout:   jobUnixBrokerWriteTimeout,
-}
+type jobUnixBrokerLimits = jobSubscriptionBrokerLimits
 
-type jobUnixBrokerLimits struct {
-	maxConnections int
-	readTimeout    time.Duration
-	writeTimeout   time.Duration
-}
+var defaultJobUnixBrokerLimits = defaultJobSubscriptionBrokerLimits
 
 func newJobUnixBrokerCmd() *cobra.Command {
 	var workspace string
@@ -86,101 +73,5 @@ func serveJobUnixBrokerWithLimitsAndDiagnostics(ctx context.Context, socketPath,
 	if err != nil {
 		return err
 	}
-
-	var activeMu sync.Mutex
-	active := make(map[*net.UnixConn]struct{})
-	closeActive := func() {
-		activeMu.Lock()
-		defer activeMu.Unlock()
-		for conn := range active {
-			_ = conn.Close()
-		}
-	}
-	stopOnCancel := context.AfterFunc(ctx, func() {
-		_ = endpoint.Close()
-		closeActive()
-	})
-
-	connections := make(chan struct{}, limits.maxConnections)
-	var handlers sync.WaitGroup
-	var serveErr error
-	for {
-		conn, acceptErr := endpoint.AcceptUnix()
-		if acceptErr != nil {
-			if ctx.Err() != nil {
-				break
-			}
-			var opErr *net.OpError
-			if !errors.As(acceptErr, &opErr) {
-				continue
-			}
-			serveErr = fmt.Errorf("accept unix broker connection: %w", acceptErr)
-			break
-		}
-
-		select {
-		case connections <- struct{}{}:
-		default:
-			_ = conn.Close()
-			continue
-		}
-
-		activeMu.Lock()
-		if ctx.Err() != nil {
-			activeMu.Unlock()
-			<-connections
-			_ = conn.Close()
-			break
-		}
-		active[conn] = struct{}{}
-		handlers.Add(1)
-		activeMu.Unlock()
-
-		go func(conn *net.UnixConn) {
-			defer handlers.Done()
-			defer func() {
-				activeMu.Lock()
-				delete(active, conn)
-				activeMu.Unlock()
-				<-connections
-				_ = conn.Close()
-			}()
-
-			client := &jobUnixBrokerConn{UnixConn: conn, readTimeout: limits.readTimeout, writeTimeout: limits.writeTimeout}
-			_ = serveJobStdioWithDB(ctx, client, client, diagnostics, workspace, dbPath)
-		}(conn)
-	}
-
-	stopOnCancel()
-	closeActive()
-	handlers.Wait()
-	return errors.Join(serveErr, endpoint.Close())
-}
-
-type jobUnixBrokerConn struct {
-	*net.UnixConn
-	readTimeout  time.Duration
-	writeTimeout time.Duration
-	readFrameSet bool
-}
-
-func (c *jobUnixBrokerConn) Read(p []byte) (int, error) {
-	if !c.readFrameSet {
-		if err := c.UnixConn.SetReadDeadline(time.Now().Add(c.readTimeout)); err != nil {
-			return 0, err
-		}
-		c.readFrameSet = true
-	}
-	n, err := c.UnixConn.Read(p)
-	if bytes.IndexByte(p[:n], '\n') >= 0 {
-		c.readFrameSet = false
-	}
-	return n, err
-}
-
-func (c *jobUnixBrokerConn) Write(p []byte) (int, error) {
-	if err := c.UnixConn.SetWriteDeadline(time.Now().Add(c.writeTimeout)); err != nil {
-		return 0, err
-	}
-	return c.UnixConn.Write(p)
+	return serveJobSubscriptionBroker(ctx, endpoint, workspace, dbPath, limits, diagnostics)
 }
