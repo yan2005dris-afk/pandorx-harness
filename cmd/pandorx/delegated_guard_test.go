@@ -14,6 +14,7 @@ func TestDelegatedRolesCannotCreateWork(t *testing.T) {
 			for _, args := range [][]string{
 				{"delegate", "--role", "implementer", "--task", "nested work", "--background"},
 				{"worker", "--once"},
+				{"job", "stdio"},
 			} {
 				_, err := executeCapability(t, args...)
 				if err == nil || !strings.Contains(err.Error(), "delegated role \""+role+"\" cannot run this command") {
