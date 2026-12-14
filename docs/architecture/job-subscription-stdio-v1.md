@@ -8,7 +8,10 @@ JSON-RPC 2.0 over newline-delimited JSON on stdin/stdout. Each input line is a
 JSON-RPC request with a non-empty string `id`; its `params.request_id` must
 match that ID. Every output line is one complete JSON-RPC response or
 notification. stdout has protocol frames only; diagnostics go to stderr.
-Frames are limited to 1 MiB and writes are serialized.
+Frames are limited to 1 MiB and writes are serialized. Input is dispatched
+sequentially with at most one frame queued. Durable events are polled every
+100 ms in batches of at most 1,000; output writes are synchronous and do not
+accumulate an unbounded queue.
 
 | JSON-RPC method | Application request | Result / effect |
 |---|---|---|
@@ -29,5 +32,12 @@ otherwise mutates the Job. Answer is accepted only for a respondable human
 `needs_input` checkpoint and never cancels a Job. Checkpoint question/options are
 read from current SQLite state and never copied into durable events. Events do
 not include task, output, error, logs, or spans.
+
+At startup the child resolves its workspace and effective SQLite path once;
+the initial non-empty `PANDORX_DB` override is honored, and later environment
+changes do not redirect an active session. STDIO relies on inherited pipes owned
+by the trusted host and the operating-system account boundary; it does not
+isolate a hostile process running under the same account.
 This local binding does not implement MCP, a network listener, daemon, or replay
-for transient activity.
+for transient activity. Because STDIO has no listener, it introduces no global
+process-count cap.

@@ -69,6 +69,27 @@ jobs:
       - name: Fuzz skill frontmatter
         run: go test ./internal/orchestration/app/apply_skills -run '^$' -fuzz '^FuzzParseSkill$' -fuzztime=15s -parallel=2
 
+  job-stdio:
+    name: job stdio (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: "-trimpath"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run focused STDIO tests
+        run: go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace)' -count=1 -timeout 3m
+
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

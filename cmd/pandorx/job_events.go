@@ -45,7 +45,11 @@ func newJobEventsCmd() *cobra.Command {
 }
 
 func listDurableJobEvents(ctx context.Context, workspace, jobID string, after int64, limit int) ([]project.DelegateJobEvent, error) {
-	db, err := platsqlite.OpenReadOnly(workerDBPath(workspace))
+	return listDurableJobEventsFromDB(ctx, workerDBPath(workspace), jobID, after, limit)
+}
+
+func listDurableJobEventsFromDB(ctx context.Context, dbPath, jobID string, after int64, limit int) ([]project.DelegateJobEvent, error) {
+	db, err := platsqlite.OpenReadOnly(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("open project database: %w", err)
 	}
