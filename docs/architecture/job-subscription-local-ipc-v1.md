@@ -31,6 +31,30 @@ this transport; see A28.2. The CLI process owns the listener and exits when its
 context is cancelled. It does not create, manage, or persist client cursors.
 Clients supply their own exclusive `after_cursor` on each subscription.
 
+## Client cursor and delivery
+
+The Linux/macOS Unix client uses the existing A25 `jobs/subscribe` request and
+`jobs/event` notifications. It validates the protocol version, subscription,
+Job ID, and strictly increasing global cursor. A filtered Job feed may have
+valid gaps; the client resumes exclusively after the cursor of the last event
+accepted by its consumer.
+
+The client stores only that numeric cursor in a private `job-cursors` directory
+adjacent to the effective database. Its identity includes the canonical
+workspace and database paths, Job ID, protocol/version, and filter. The
+directory and cursor file are owned by the current OS user with modes `0700`
+and `0600`; updates use a synced temporary file and atomic rename. Missing
+state starts at cursor zero. Corrupt, inaccessible, or insecure state is an
+error and is never silently reset. No event payload is persisted and no
+database migration is required.
+
+Cursor persistence occurs only after the consumer returns success. A failure
+or process exit between delivery and persistence can redeliver that event
+(at-least-once delivery); it cannot silently skip an unconfirmed event. On a
+socket interruption the client reconnects from its latest durable cursor.
+Cancellation or close ends only the local client session and does not answer,
+pause, cancel, or otherwise mutate the Job.
+
 ## Connection behavior and resource bounds
 
 Each accepted connection has an independent A25 session and dispatcher. At
