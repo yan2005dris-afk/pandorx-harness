@@ -97,6 +97,13 @@ func TestJobStdioProcessStreamsDurableEventsAndDisconnectDoesNotMutateJob(t *tes
 	}
 }
 
+func TestEffectiveWorkerDBPathRejectsInvalidWorkspace(t *testing.T) {
+	t.Setenv("PANDORX_DB", "")
+	if _, err := effectiveWorkerDBPath("invalid\x00workspace"); err == nil {
+		t.Fatal("effectiveWorkerDBPath accepted an invalid workspace")
+	}
+}
+
 func TestJobStdioPinsDatabaseOverrideForSession(t *testing.T) {
 	workspace := t.TempDir()
 	initialDB := filepath.Join(workspace, "initial.db")

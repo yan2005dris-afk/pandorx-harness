@@ -1,75 +1,49 @@
 # Plan: Endurecer identidad y límites del STDIO local (A27 / #53)
 Status: progress
-## 1. Descripción y alcance
-Implementar A27 sobre el transporte STDIO existente de A25, de acuerdo con ADR 0032: la sesión usa los pipes heredados del proceso hijo y confía en la frontera de cuenta del sistema operativo; procesos de la misma cuenta están dentro del límite de confianza. Fijar el workspace y la ruta efectiva de SQLite al iniciar la sesión, para que todas las lecturas, respuestas y reanudaciones usen el mismo proyecto. Codificar con pruebas los límites y el aislamiento por una sola suscripción/Job. No crear broker, socket, named pipe, daemon, token ni autenticación de aplicación; ese transporte separado es A28 (#54). No afirmar que la política A aísla procesos hostiles de la misma cuenta.
 
-Tamaño estimado: M (~100-400 líneas).
-Estrategia de entrega: Mantener el cambio propio, incluido este PDD, en un máximo de 400 líneas; no abrir PR según el encargo actual.
+## 1. Descripción y alcance
+Implementar A27 sobre el STDIO de A25 según ADR 0032: pipes heredados y confianza en la cuenta del sistema; fijar workspace y DB por sesión, y cubrir los límites de recursos y la suscripción/Job. No añadir broker/socket/named pipe/daemon/token/auth de aplicación ni prometer aislamiento same-user (eso corresponde a A28). Mantener este cambio bajo 400 líneas y no abrir PR.
+Dependencias: A24 (#50), A25 (#51), ADR 0032 aceptado en PR #129.
+
 ## 2. Dependencias previas
-- A24 (#50) protocolo versionado, A25 (#51) STDIO integrado, ADR 0032 aceptado en PR #129
+A24 (#50) protocolo versionado; A25 (#51) STDIO integrado; ADR 0032.
+
 ## 3. Specs numeradas
 - **S1**: Fijar contexto del proyecto por sesión — Resolver el workspace y la ruta efectiva de DB una sola vez al arrancar `pandorx job stdio`; pasar ambos al servicio y reutilizarlos en polling, subscribe, checkpoint, answer y runner. Honrar `PANDORX_DB` como override inicial existente, sin permitir que el destino cambie durante la sesión.
 - **S2**: Hacer explícito el límite de autorización — Mantener STDIO como canal por pipes heredados entregados por el host confiable; aplicar una sola suscripción por proceso y exigir el mismo Job en checkpoint/answer/close. `jobs/answer` conserva la validación de estado/entrada humana. El límite de cuenta A está aprobado; no añadir token ni afirmar aislamiento same-user.
 - **S3**: Conservar y verificar límites de recursos — Codificar los topes actuales de 1 MiB por frame, una trama en cola, despacho secuencial, una suscripción y batches durables limitados a 1000 eventos por poll de 100 ms. La escritura es síncrona y no acumula una cola de salida sin límite; registrar que no se introduce un tope global de procesos porque STDIO no tiene listener.
 - **S4**: Cubrir aislamiento y abuso en pruebas — Usar únicamente SQLite/Jobs sintéticos en `t.TempDir`; probar DB fijada aun si cambia `PANDORX_DB`, acceso a Job distinto, segunda suscripción, answer inválido/estado no respondable, límite de frame y desconexión/cancelación sin mutación no autorizada.
 - **S5**: Validar el STDIO en sistemas soportados — Añadir una suite CI enfocada en `cmd/pandorx` para Ubuntu, macOS y Windows si las pruebas de proceso existentes son portables; registrar resultados nativos. Mantener el límite de 400 líneas y dejar autenticación/ACL del broker para A28.
+
 ## 4. Contrato de entrada
-Issue #53 y sus criterios; ADR 0032 (same-account trust); A24 `docs/architecture/job-subscription-protocol-v1.md`; A25 `docs/architecture/job-subscription-stdio-v1.md` y `cmd/pandorx/job_stdio.go`; proposal de A27. El STDIO actual no es un listener. `PANDORX_DB` es un override inicial deliberado, no una identidad del cliente.
+Issue #53; ADR 0032 (same-account trust); A24 `docs/architecture/job-subscription-protocol-v1.md`; A25 `docs/architecture/job-subscription-stdio-v1.md` y `cmd/pandorx/job_stdio.go`. `PANDORX_DB` es un override inicial, no una identidad.
+
 ## 5. Contrato de salida
-Cambios mínimos a `cmd/pandorx/job_stdio.go`/`job_events.go`, pruebas `cmd/pandorx/job_stdio_test.go`, matriz enfocada en `.github/workflows/ci.yml` y actualización de la documentación A25 si cambia el contrato. PDD con evidencia S1-S5 y medición del diff. No implementar socket/named pipe, daemon, token ni cerrar #53/#54.
+Cambios en `cmd/pandorx/job_stdio.go`, `job_events.go`, `worker_cmd.go`, `job_stdio_test.go`, `.github/workflows/ci.yml` y docs A25. Sin cerrar #53/#54.
+
 ## 6. Seguridad y resiliencia
-No incluir identidad de aplicación ni protección same-user que ADR 0032 excluye. Rechazar fallos al fijar el contexto del proyecto; nunca continuar con workspace/DB distintos durante la sesión. No ampliar datos expuestos por evento/checkpoint ni cambiar la validación de answer.
-- Destructive Testing Plan:
-  Ejecutar pruebas destructivas solo con bases SQLite y Jobs sintéticos bajo t.TempDir(); verificar aislamiento y estado final; nunca apuntar tests a ~/.pandorx ni a Jobs reales.
+No alterar validación de answer ni datos expuestos; fallar al resolver el contexto y reutilizar DB fijada. Pruebas destructivas solo con SQLite/Jobs sintéticos en `t.TempDir`; nunca usar `~/.pandorx` ni Jobs reales.
+
 ## 7. Archivos afectados
-- `cmd/pandorx/job_stdio.go`, `cmd/pandorx/job_events.go`, `cmd/pandorx/worker_cmd.go`
-- `cmd/pandorx/job_stdio_test.go`
-- `.github/workflows/ci.yml`, `docs/architecture/job-subscription-stdio-v1.md`
-- `pdd/tasks/implement-local-ipc-auth-bounds-a27.md`, `pdd/progress/implement-local-ipc-auth-bounds-a27.md`
+`cmd/pandorx/{job_stdio.go,job_events.go,worker_cmd.go,job_stdio_test.go}`, `.github/workflows/ci.yml`, `docs/architecture/job-subscription-stdio-v1.md`, `pdd/progress/implement-local-ipc-auth-bounds-a27.md`.
+
 ## 8. Verificación y evidencia
-- **S1 | Requerido: sí | Estado: failed — Reproducción TDD antes de fijar las lecturas de sesión.**
-  - Comando exacto: `go test ./cmd/pandorx -run '^TestJobStdioPinsDatabaseOverrideForSession$' -count=1 -timeout 3m`.
-  - Resultado observado: código 1; el checkpoint cambió a la base redirigida cuando se simuló la búsqueda anterior por petición.
-  - Salida observada: `checkpoint after PANDORX_DB changed = ... "question":"Redirected database question" ..., want initial database question`.
-  - Enlace de salida: no disponible; resultado histórico local sin URL persistente.
-- **S1–S5 | Requerido: sí | Estado: passed — Suite enfocada, ejecución nativa Linux.**
-  - Comando exacto: `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPath)' -count=1 -timeout 3m`.
-  - Resultado observado: código 0; `ok github.com/yan2005dris-afk/pandorx/cmd/pandorx 0.733s`.
-  - Salida observada: cobertura de override absoluto fijado aunque cambie `PANDORX_DB`, answer/poll/runner sobre la DB capturada, Job distinto y segunda suscripción sin mutación, límite de 1000 eventos/cursor; las pruebas existentes cubren answer inválido/no respondible, frame y desconexión/cancelación. La revisión de `job_stdio.go`/docs confirma cola de una trama, despacho secuencial, polling de 100 ms y ausencia de cap global de procesos porque STDIO no tiene listener.
-  - Enlace de salida: no disponible; salida local de terminal sin URL persistente.
-- **S1–S4 | Requerido: sí | Estado: passed — `go vet`.**
-  - Comando exacto: `go vet ./cmd/pandorx`.
-  - Resultado observado: código 0, sin salida (ejecución actual).
-  - Enlace de salida: no disponible; salida local de terminal sin URL persistente.
-- **S1–S4 | Requerido: sí | Estado: passed — Formato Go.**
-  - Comando exacto: `gofmt -l cmd/pandorx/job_stdio.go cmd/pandorx/job_events.go cmd/pandorx/worker_cmd.go cmd/pandorx/job_stdio_test.go`.
-  - Resultado observado: código 0, salida vacía (sin archivos pendientes de formatear; ejecución actual).
-  - Enlace de salida: no disponible; salida local de terminal sin URL persistente.
-- **S1–S5 | Requerido: sí | Estado: passed — Higiene del diff rastreado y del PDD.**
-  - Comando exacto: `git diff --check && awk '/[ \t]+$/{print NR ": trailing whitespace"; bad=1} END{exit bad}' pdd/progress/implement-local-ipc-auth-bounds-a27.md`.
-  - Resultado observado: código 0, sin salida.
-  - Enlace de salida: no disponible; salida local de terminal sin URL persistente.
-- **S1–S5 | Requerido: sí | Estado: passed — Tamaño del diff.**
-  - Comando exacto: `pdd_lines=$(wc -l < pdd/progress/implement-local-ipc-auth-bounds-a27.md); git diff --numstat | awk -v pdd="$pdd_lines" '{added += $1; deleted += $2} END {total = added + deleted + pdd; printf "tracked=%d; pdd=%d; total=%d/400\n", added + deleted, pdd, total; if (total > 400) exit 1}'`.
-  - Resultado observado: código 0; `tracked=322; pdd=74; total=396/400`, reducción de 44 respecto de las 440 iniciales.
-  - Enlace de salida: no disponible; salida local de terminal sin URL persistente.
-- **S1–S5 | Requerido: no | Estado: failed — Suite completa del paquete (comprobación ampliada).**
-  - Comando exacto: `go test ./cmd/pandorx -count=1 -timeout 10m`.
-  - Resultado observado: código 1; las pruebas que ejecutan `pandorx delegate` fueron rechazadas por la restricción del rol implementer (`delegated role "implementer" cannot run this command; send any request for additional work to the parent orchestrator`). No se eliminó ni omitió ninguna prueba; la suite enfocada requerida pasó.
-  - Enlace de salida: no disponible; resultado local histórico sin URL persistente.
-- **S5 | Requerido: sí | Estado: not_run — CI Ubuntu.**
-  - Job y comando exactos: `job stdio (ubuntu-latest)` en `.github/workflows/ci.yml`; `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPath)' -count=1 -timeout 3m`.
-  - Resultado observado: el job CI no se ejecutó; el comando Linux local separado sí pasó, pero no sustituye evidencia del job. Sin enlace o logs CI; no se inició CI ni se abrió PR.
-- **S5 | Requerido: sí | Estado: not_run — CI macOS.**
-  - Job y comando exactos: `job stdio (macos-latest)` en `.github/workflows/ci.yml`; `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPath)' -count=1 -timeout 3m`.
-  - Resultado observado: pendiente de runner macOS; el job CI no fue lanzado. Sin enlace o logs CI; requiere evidencia nativa posterior.
-- **S5 | Requerido: sí | Estado: not_run — CI Windows.**
-  - Job y comando exactos: `job stdio (windows-latest)` en `.github/workflows/ci.yml`; `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPath)' -count=1 -timeout 3m`.
-  - Resultado observado: pendiente de runner Windows; el job CI no fue lanzado. Sin enlace o logs CI; requiere evidencia nativa posterior.
+Cada fila indica specs, obligatoriedad, único estado, comando/job exacto, resultado/salida y enlace (no disponible para salidas locales).
+| Specs | Requerido | Estado | Comando o job exacto | Resultado / salida observada | Enlace |
+|---|---|---|---|---|---|
+| S1 | sí | passed | `go test ./cmd/pandorx -run '^TestEffectiveWorkerDBPathRejectsInvalidWorkspace$' -count=1 -timeout 3m` (antes del fix) | exit 1; reprodujo `effectiveWorkerDBPath accepted an invalid workspace`, como se esperaba antes de corregir. | no disponible |
+| S1 | sí | passed | `go test ./cmd/pandorx -run '^TestEffectiveWorkerDBPathRejectsInvalidWorkspace$' -count=1 -timeout 3m` (después del fix) | exit 0; `ok github.com/yan2005dris-afk/pandorx/cmd/pandorx 0.006s`. | no disponible |
+| S1–S5 | sí | passed | `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace)' -count=1 -timeout 3m` | exit 0; `ok github.com/yan2005dris-afk/pandorx/cmd/pandorx 1.688s`. | no disponible |
+| S1–S5 | sí | passed | `go vet ./...` | exit 0; salida vacía. | no disponible |
+| S1–S5 | sí | passed | `gofmt -w cmd/pandorx/worker_cmd.go cmd/pandorx/job_stdio_test.go && test -z "$(gofmt -l ./cmd ./internal)"` | exit 0; salida vacía, sin archivos pendientes. | no disponible |
+| S1–S5 | sí | passed | `git diff --check` | exit 0; salida vacía tras actualizar el PDD. | no disponible |
+| S1–S5 | sí | passed | `git diff --numstat origin/develop | awk '{added += $1; deleted += $2} END {total = added + deleted; printf "effective=%d/400 lines (added=%d deleted=%d)\n", total, added, deleted; if (total > 400) exit 1}'` | exit 0; `effective=389/400 lines (added=374 deleted=15)`. | no disponible |
+| S1–S5 | no | failed | `go test ./cmd/pandorx -count=1 -timeout 10m` (ejecución histórica ampliada) | exit 1; la restricción del rol implementer rechazó pruebas que ejecutan `pandorx delegate`; no se omitió ni eliminó ninguna prueba. | no disponible |
+| S5 | sí | not_run | `job stdio (ubuntu-latest)`; `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace)' -count=1 -timeout 3m` | CI no lanzado para no abrir PR; el test local pasó, no sustituye runner/logs CI. | no disponible |
+| S5 | sí | not_run | `job stdio (macos-latest)`; `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace)' -count=1 -timeout 3m` | CI no lanzado; falta salida nativa macOS. | no disponible |
+| S5 | sí | not_run | `job stdio (windows-latest)`; `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace)' -count=1 -timeout 3m` | CI no lanzado; falta salida nativa Windows. | no disponible |
 
 ## 9. Memoria y procedencia
-- El ticket y `plan_markdown` se leyeron con `pandorx task show 'implement-local-ipc-auth-bounds-a27' --workspace '/home/yan2005dris-afk/.pandorx/worktrees/pandorx-harness/a27-implementation-plan' --db '/home/yan2005dris-afk/.pandorx/projects/a27-implementation-plan-a4ea1882/pandorx.db' --json`; estado SQLite: `progress`.
-- `pandorx memory search 'local IPC authentication bounds captured database SQLite session event limit PDD S1 S5' --workspace '/home/yan2005dris-afk/.pandorx/worktrees/pandorx-harness/a27-implementation-plan' --db '/home/yan2005dris-afk/.pandorx/projects/a27-implementation-plan-a4ea1882/pandorx.db' --source memory` devolvió `No matches found`.
-- ADR 0032 revisado: `docs/decisions/0032-local-ipc-account-trust-boundary.md`; mantiene STDIO A25 y no promete aislamiento same-user. La auditoría opcional `docs/architecture/local-job-stdio-security-a27.md` no existe en el workspace de origen indicado.
-- No se añadió broker, socket, named pipe, daemon, token ni auth de aplicación; no se cerraron issues, no se abrió PR y no se ejecutó reviewer automático.
-- El worktree existente y sus cambios parciales se conservaron. No se lanzó otra delegación con `--resume-ticket` desde este rol implementer: el harness reserva ese control al orquestador, y la suite amplia registra el rechazo del rol al ejecutar `pandorx delegate`.
+Plan leído con `pandorx task show 'implement-local-ipc-auth-bounds-a27' --workspace '/home/yan2005dris-afk/.pandorx/worktrees/pandorx-harness/a27-implementation-plan' --db '/home/yan2005dris-afk/.pandorx/projects/a27-implementation-plan-a4ea1882/pandorx.db' --json` (SQLite: `progress`).
+`pandorx memory search 'worker effective database path invalid workspace resolution CI filter tests S1 S5 PDD evidence' --workspace '/home/yan2005dris-afk/.pandorx/worktrees/pandorx-harness/a27-implementation-plan' --db '/home/yan2005dris-afk/.pandorx/projects/a27-implementation-plan-a4ea1882/pandorx.db' --source memory`: `No matches found`.
+Se conservó el trabajo existente; no se abrió PR, no se cerraron issues y no se ejecutó reviewer automático. No se lanzaron jobs CI; falta su evidencia S5 nativa.

@@ -709,7 +709,18 @@ func workerDBPath(workspace string) string {
 }
 
 func effectiveWorkerDBPath(workspace string) (string, error) {
-	path, err := filepath.Abs(workerDBPath(workspace))
+	if env := os.Getenv("PANDORX_DB"); env != "" {
+		path, err := filepath.Abs(env)
+		if err != nil {
+			return "", fmt.Errorf("resolve project database path: %w", err)
+		}
+		return path, nil
+	}
+	path, err := storage.ProjectDBPath(workspace)
+	if err != nil {
+		return "", fmt.Errorf("resolve project database path: %w", err)
+	}
+	path, err = filepath.Abs(path)
 	if err != nil {
 		return "", fmt.Errorf("resolve project database path: %w", err)
 	}
