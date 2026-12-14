@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
@@ -54,6 +56,8 @@ type jobProtocolParams struct {
 	RequestID   string          `json:"request_id"`
 	JobID       string          `json:"job_id"`
 	AfterCursor json.RawMessage `json:"after_cursor"`
+	Answer      string          `json:"answer"`
+	Selections  []string        `json:"selections"`
 }
 
 type jobSubscriptionAccepted struct {
@@ -66,6 +70,18 @@ type jobSubscriptionAccepted struct {
 	AfterCursor    int64  `json:"after_cursor"`
 }
 
+type jobCheckpoint struct {
+	Protocol    string                   `json:"protocol"`
+	Version     int                      `json:"version"`
+	Type        string                   `json:"type"`
+	RequestID   string                   `json:"request_id"`
+	JobID       string                   `json:"job_id"`
+	State       string                   `json:"state"`
+	Question    string                   `json:"question,omitempty"`
+	Options     []sdomain.QuestionOption `json:"options,omitempty"`
+	MultiSelect bool                     `json:"multi_select,omitempty"`
+}
+
 type jobSubscription struct {
 	jobID          string
 	subscriptionID string
@@ -73,10 +89,12 @@ type jobSubscription struct {
 }
 
 type jobStdioSession struct {
-	workspace    string
-	writer       *jobStdioWriter
-	diagnostics  io.Writer
-	subscription *jobSubscription
+	workspace     string
+	writer        *jobStdioWriter
+	diagnostics   io.Writer
+	subscription  *jobSubscription
+	closeDatabase func(close func() error) error
+	ensureRunner  func(context.Context, string, string) error
 }
 
 type jobStdioWriter struct {
@@ -252,15 +270,66 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 		subscriptionID := "sub-" + params.RequestID
 		s.subscription = &jobSubscription{jobID: params.JobID, subscriptionID: subscriptionID, cursor: afterCursor}
 		return jobSubscriptionAccepted{Protocol: params.Protocol, Version: 1, Type: "accepted", RequestID: params.RequestID, SubscriptionID: subscriptionID, JobID: params.JobID, AfterCursor: afterCursor}, nil
-	case "jobs/close":
+	case "jobs/checkpoint", "jobs/answer", "jobs/close":
 		if s.subscription == nil || params.JobID != s.subscription.jobID {
 			return nil, rpcError(-32602, "no matching subscription", "subscription_not_found")
 		}
-		if params.Type != "close" {
+		expected := map[string]string{"jobs/checkpoint": "checkpoint", "jobs/answer": "answer", "jobs/close": "close"}[request.Method]
+		if params.Type != expected {
 			return nil, rpcError(-32602, "invalid params", "invalid_params")
 		}
-		s.subscription = nil
-		return map[string]any{"protocol": params.Protocol, "version": 1, "type": "closed", "request_id": params.RequestID, "job_id": params.JobID}, nil
+		switch request.Method {
+		case "jobs/checkpoint":
+			job, err := getJobReadOnly(ctx, s.workspace, params.JobID)
+			if err != nil {
+				return nil, rpcError(-32000, "job unavailable", "internal_error")
+			}
+			checkpoint := jobCheckpoint{Protocol: params.Protocol, Version: 1, Type: "checkpoint", RequestID: params.RequestID, JobID: job.ID, State: job.State}
+			if job.State == string(project.DelegateJobNeedsInput) && !strings.HasPrefix(job.Question, project.ChildDelegationPrefix) {
+				checkpoint.Question, checkpoint.Options, checkpoint.MultiSelect = job.Question, job.Options, job.MultiSelect
+			}
+			return checkpoint, nil
+		case "jobs/answer":
+			db, err := platsqlite.Open(workerDBPath(s.workspace), platsqlite.ScopeWorkspace)
+			if err != nil {
+				return nil, rpcError(-32000, "job unavailable", "internal_error")
+			}
+			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+			err = resumeJobInputCheckpoint(ctx, repo, params.JobID, params.Answer, params.Selections)
+			closeDatabase := db.Close
+			if s.closeDatabase != nil {
+				closeDatabase = func() error { return s.closeDatabase(db.Close) }
+			}
+			closeErr := closeDatabase()
+			if err != nil {
+				if errors.Is(err, errJobAnswerNotRespondable) {
+					return nil, rpcError(-32001, "job is not respondable", "not_respondable")
+				}
+				if errors.Is(err, errJobAnswerInvalid) {
+					return nil, rpcError(-32602, "invalid answer", "invalid_answer")
+				}
+				_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: answer failed for job %s: %v\n", params.JobID, err)
+				return nil, rpcError(-32000, "job unavailable", "internal_error")
+			}
+			if closeErr != nil {
+				_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: database close failed after answer was applied for job %s: %v\n", params.JobID, closeErr)
+			}
+			ensureRunner := s.ensureRunner
+			if ensureRunner == nil {
+				ensureRunner = func(ctx context.Context, workspace, dbPath string) error {
+					_, err := orchprocess.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
+					return err
+				}
+			}
+			if err := ensureRunner(ctx, s.workspace, workerDBPath(s.workspace)); err != nil {
+				_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: runner start failed for job %s; answer accepted and job remains queued for a runner: %v\n", params.JobID, err)
+				return map[string]any{"protocol": params.Protocol, "version": 1, "type": "answer_accepted", "request_id": params.RequestID, "job_id": params.JobID, "job_state": "queued", "runner_status": "unavailable"}, nil
+			}
+			return map[string]any{"protocol": params.Protocol, "version": 1, "type": "answer_accepted", "request_id": params.RequestID, "job_id": params.JobID}, nil
+		default:
+			s.subscription = nil
+			return map[string]any{"protocol": params.Protocol, "version": 1, "type": "closed", "request_id": params.RequestID, "job_id": params.JobID}, nil
+		}
 	default:
 		return nil, rpcError(-32601, "method not found", "method_not_found")
 	}
