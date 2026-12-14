@@ -1,6 +1,6 @@
 # Job subscription STDIO binding v1
 
-Status: WU1 transport and durable subscription implemented; not an MCP server
+Status: WU1 transport/subscription and WU2 checkpoint interaction implemented; not an MCP server
 
 `pandorx job stdio --workspace <path>` binds the application messages in
 [`job-subscription-protocol-v1.md`](job-subscription-protocol-v1.md) to local
@@ -13,6 +13,8 @@ Frames are limited to 1 MiB and writes are serialized.
 | JSON-RPC method | Application request | Result / effect |
 |---|---|---|
 | `jobs/subscribe` | v1 `subscribe`, `job_id`, exclusive non-negative `after_cursor` | A24 `accepted`; then ordered `jobs/event` notifications from the durable feed. |
+| `jobs/checkpoint` | v1 `checkpoint` for the subscribed Job | Current state; includes question/options only while it is a human `needs_input` checkpoint. |
+| `jobs/answer` | v1 `answer` with text or selection(s) | Reuses `job answer` validation and CAS. `answer_accepted` acknowledges the applied mutation; a later durable event confirms the transition. A runner-start failure is diagnostic only and returns `job_state: queued` with `runner_status: unavailable`; a database close failure after the mutation is also diagnostic only. |
 | `jobs/close` | v1 `close` for the subscribed Job | Acknowledges and ends the subscription; the process may accept another subscription. |
 
 Notifications use method `jobs/event` and the A24 v1 `job_event` envelope,
@@ -23,8 +25,9 @@ envelope in JSON-RPC `error.data` with a stable code.
 
 Only one subscription is active per process. EOF or process-context cancellation
 ends the transport and releases the subscription; neither closes, cancels, nor
-otherwise mutates the Job. The WU1 binding has no checkpoint-answer or Job
-cancellation method. Events do not include task, output, error, logs, or spans.
-Checkpoint query and answer are reserved for the separately stacked WU2 PR.
+otherwise mutates the Job. Answer is accepted only for a respondable human
+`needs_input` checkpoint and never cancels a Job. Checkpoint question/options are
+read from current SQLite state and never copied into durable events. Events do
+not include task, output, error, logs, or spans.
 This local binding does not implement MCP, a network listener, daemon, or replay
 for transient activity.
