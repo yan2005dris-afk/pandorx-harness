@@ -183,15 +183,17 @@ func TestJobUnixEndpointClosePreservesReplacement(t *testing.T) {
 func tempJobUnixSocketPath(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "s")
-	if len(path) < 90 {
-		return path
+	if len(filepath.Join(dir, "s")) >= 90 {
+		// Keep test sockets below the platform sockaddr path limit.
+		var err error
+		dir, err = os.MkdirTemp("/tmp", "a28-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	}
-	// Keep test sockets below the platform sockaddr path limit.
-	dir, err := os.MkdirTemp("/tmp", "a28-")
-	if err != nil {
+	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return filepath.Join(dir, "s")
 }
