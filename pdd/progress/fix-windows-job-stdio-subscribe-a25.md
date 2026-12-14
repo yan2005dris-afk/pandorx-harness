@@ -20,7 +20,7 @@ Tamaño estimado: S–M, condicionado a confirmar el origen; un solo PR desde `d
 - **S2 — Confirmar causa Windows:** Repetir el job Windows. Contrastar el error y stderr con el camino de `effectiveWorkerDBPath` y `sqlite.OpenReadOnly`. Hipótesis a comprobar: `internal/shared/platform/sqlite/engine.go` genera con `url.URL` una URI `file://D:/...`, que interpreta `D:` como autoridad.
 - **S3 — Corregir y cubrir:** Si S2 confirma la hipótesis, construir una URI de archivo válida para rutas absolutas Windows y añadir regresión a `internal/shared/platform/sqlite/engine_test.go`. Mantener `mode=ro`, `query_only` y el resto de semántica. Si la causa no corresponde a estos paths, detener implementación y pedir aprobación de una revisión del alcance.
 - **S4 — Regresión de STDIO:** Reejecutar en Windows `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace)' -count=1 -timeout 3m`; ejecutar además los tests focalizados en Linux y el test `OpenReadOnly` de SQLite.
-- **S5 — Evidencia y límites:** Registrar resultados reales, formato, vet, diff-check y tamaño contra `origin/develop`. No cerrar #51 ni modificar el PR #131; no abrir PR hasta que CI Windows esté verde.
+- **S5 — Evidencia y límites:** Registrar resultados reales, formato, vet, diff-check y tamaño contra `origin/develop`. No cerrar #51 ni modificar el PR #131. Abrir un PR en borrador para ejecutar Windows CI con el diagnóstico; mantenerlo en borrador hasta identificar la causa, corregirla dentro del alcance aprobado y dejar los checks en verde.
 
 ## 4. Contrato de entrada
 
@@ -65,4 +65,4 @@ Estados posibles por check: `passed`, `failed`, `not_run`, `inconclusive`.
 - `pandorx task show 'fix-windows-job-stdio-subscribe-a25' --workspace '/tmp/pandorx-a25-windows-stdio-plan' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-a25-windows-stdio-plan-be6ffb24/pandorx.db' --json`: exit 0; confirmó `Status: progress` y el plan aprobado.
 - `pandorx memory search 'A25 STDIO Windows workflow job test DB path JSON-RPC' --workspace '/tmp/pandorx-a25-windows-stdio-plan' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-a25-windows-stdio-plan-be6ffb24/pandorx.db' --source memory`: exit 0; no se encontraron coincidencias.
 - `HEAD`, `origin/develop` y merge-base coinciden en `ef2080e6ee5358469ae071932b5c5bf78926b737`; rama `fix/fix-windows-job-stdio-subscribe-a25`.
-- Se consultaron logs de CI existentes sin modificar #131. Este es un checkpoint humano; no se modificará producción ni se abrirá PR hasta obtener respuesta JSON-RPC y stderr del Windows actualizado.
+- Se consultaron logs de CI existentes sin modificar #131. El usuario autorizó abrir un PR borrador diagnóstico para que Windows CI ejecute la aserción nueva y revele la respuesta JSON-RPC y stderr. El PR permanecerá en borrador durante diagnóstico y corrección.
