@@ -708,6 +708,14 @@ func workerDBPath(workspace string) string {
 	return path
 }
 
+func effectiveWorkerDBPath(workspace string) (string, error) {
+	path, err := filepath.Abs(workerDBPath(workspace))
+	if err != nil {
+		return "", fmt.Errorf("resolve project database path: %w", err)
+	}
+	return path, nil
+}
+
 func ticketCompleted(ctx context.Context, board orchdelegation.WorkBoard, ticketID string) bool {
 	id := strings.TrimSpace(ticketID)
 	if id == "" || board == nil {

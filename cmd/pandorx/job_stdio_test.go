@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -96,6 +97,223 @@ func TestJobStdioProcessStreamsDurableEventsAndDisconnectDoesNotMutateJob(t *tes
 	}
 }
 
+func TestJobStdioPinsDatabaseOverrideForSession(t *testing.T) {
+	workspace := t.TempDir()
+	initialDB := filepath.Join(workspace, "initial.db")
+	redirectedDB := filepath.Join(workspace, "redirected.db")
+	seedNeedsInputJob(t, initialDB, "stdio-pinned-db", "Initial database question")
+	seedNeedsInputJob(t, redirectedDB, "stdio-pinned-db", "Redirected database question")
+	t.Setenv("PANDORX_DB", initialDB)
+
+	var requests bytes.Buffer
+	encoder := json.NewEncoder(&requests)
+	for _, request := range []map[string]any{
+		{"jsonrpc": "2.0", "id": "sub", "method": "jobs/subscribe", "params": map[string]any{
+			"protocol": "pandorx.job-subscription", "version": 1, "type": "subscribe", "request_id": "sub", "job_id": "stdio-pinned-db", "after_cursor": 0,
+		}},
+		{"jsonrpc": "2.0", "id": "checkpoint", "method": "jobs/checkpoint", "params": map[string]any{
+			"protocol": "pandorx.job-subscription", "version": 1, "type": "checkpoint", "request_id": "checkpoint", "job_id": "stdio-pinned-db",
+		}},
+		{"jsonrpc": "2.0", "id": "close", "method": "jobs/close", "params": map[string]any{
+			"protocol": "pandorx.job-subscription", "version": 1, "type": "close", "request_id": "close", "job_id": "stdio-pinned-db",
+		}},
+	} {
+		if err := encoder.Encode(request); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var output bytes.Buffer
+	input := &envChangingReader{reader: bytes.NewReader(requests.Bytes()), name: "PANDORX_DB", value: redirectedDB}
+	if err := serveJobStdio(context.Background(), input, &output, io.Discard, workspace); err != nil {
+		t.Fatalf("serveJobStdio: %v", err)
+	}
+	var checkpoint map[string]any
+	scanner := bufio.NewScanner(&output)
+	for scanner.Scan() {
+		var message map[string]any
+		if err := json.Unmarshal(scanner.Bytes(), &message); err != nil {
+			t.Fatal(err)
+		}
+		if message["id"] == "checkpoint" {
+			checkpoint = message["result"].(map[string]any)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if checkpoint == nil || checkpoint["question"] != "Initial database question" {
+		t.Fatalf("checkpoint after PANDORX_DB changed = %#v, want initial database question", checkpoint)
+	}
+}
+
+func TestJobStdioSessionKeepsDatabaseForAnswerPollAndRunner(t *testing.T) {
+	workspace := t.TempDir()
+	initialDB := filepath.Join(workspace, "initial.db")
+	redirectedDB := filepath.Join(workspace, "redirected.db")
+	seedNeedsInputJob(t, initialDB, "stdio-pinned-answer", "Initial question")
+	seedNeedsInputJob(t, redirectedDB, "stdio-pinned-answer", "Redirected question")
+	t.Setenv("PANDORX_DB", initialDB)
+	dbPath := workerDBPath(workspace)
+	runnerCalled := false
+	session := &jobStdioSession{
+		workspace:    workspace,
+		dbPath:       dbPath,
+		diagnostics:  io.Discard,
+		subscription: &jobSubscription{jobID: "stdio-pinned-answer"},
+		ensureRunner: func(_ context.Context, gotWorkspace, gotDBPath string) error {
+			if gotWorkspace != workspace || gotDBPath != initialDB {
+				return fmt.Errorf("runner context = %q, %q; want %q, %q", gotWorkspace, gotDBPath, workspace, initialDB)
+			}
+			runnerCalled = true
+			return nil
+		},
+	}
+	t.Setenv("PANDORX_DB", redirectedDB)
+
+	request := jobRPCRequest{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage(`"answer"`),
+		IDText:  "answer",
+		Method:  "jobs/answer",
+		Params: mustJSON(t, map[string]any{
+			"protocol": "pandorx.job-subscription", "version": 1, "type": "answer",
+			"request_id": "answer", "job_id": "stdio-pinned-answer", "answer": "continue",
+		}),
+	}
+	result, rpcErr := session.handle(context.Background(), request)
+	if rpcErr != nil {
+		t.Fatalf("answer using captured database = %#v", rpcErr)
+	}
+	if !runnerCalled || result.(map[string]any)["type"] != "answer_accepted" {
+		t.Fatalf("answer result = %#v, runner called = %t", result, runnerCalled)
+	}
+	initial := getJob(t, initialDB, "stdio-pinned-answer")
+	redirected := getJob(t, redirectedDB, "stdio-pinned-answer")
+	if initial.State != "queued" || initial.UserAnswer != "continue" || redirected.State != "needs_input" || redirected.UserAnswer != "" {
+		t.Fatalf("initial DB state = %q/%q; redirected DB state = %q/%q", initial.State, initial.UserAnswer, redirected.State, redirected.UserAnswer)
+	}
+	events, err := listDurableJobEventsFromDB(context.Background(), session.dbPath, "stdio-pinned-answer", 0, jobStdioEventPollLimit)
+	if err != nil || len(events) == 0 || events[len(events)-1].State != "queued" {
+		t.Fatalf("poll from captured database = %+v, error = %v", events, err)
+	}
+}
+
+func TestJobStdioRejectsOtherJobsAndSecondActiveSubscription(t *testing.T) {
+	workspace := t.TempDir()
+	dbPath := filepath.Join(workspace, "jobs.db")
+	t.Setenv("PANDORX_DB", dbPath)
+	seedNeedsInputJob(t, dbPath, "stdio-owner-job", "Owner question")
+	seedNeedsInputJob(t, dbPath, "stdio-other-job", "Other question")
+	process := startJobStdioProcess(t, workspace, dbPath)
+	defer process.stop(t)
+
+	process.send(t, map[string]any{
+		"jsonrpc": "2.0", "id": "owner-sub", "method": "jobs/subscribe",
+		"params": map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "subscribe", "request_id": "owner-sub", "job_id": "stdio-owner-job", "after_cursor": 0},
+	})
+	if process.response(t, "owner-sub")["result"] == nil {
+		t.Fatal("owner subscription was not accepted")
+	}
+
+	for _, test := range []struct {
+		id, method, kind, jobID, wantCode string
+		params                            map[string]any
+	}{
+		{id: "second-sub", method: "jobs/subscribe", kind: "subscribe", jobID: "stdio-other-job", wantCode: "subscription_exists", params: map[string]any{"after_cursor": 0}},
+		{id: "other-checkpoint", method: "jobs/checkpoint", kind: "checkpoint", jobID: "stdio-other-job", wantCode: "subscription_not_found"},
+		{id: "other-answer", method: "jobs/answer", kind: "answer", jobID: "stdio-other-job", wantCode: "subscription_not_found", params: map[string]any{"answer": "unauthorized"}},
+		{id: "other-close", method: "jobs/close", kind: "close", jobID: "stdio-other-job", wantCode: "subscription_not_found"},
+	} {
+		params := map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": test.kind, "request_id": test.id, "job_id": test.jobID}
+		for key, value := range test.params {
+			params[key] = value
+		}
+		process.send(t, map[string]any{"jsonrpc": "2.0", "id": test.id, "method": test.method, "params": params})
+		response := process.response(t, test.id)
+		failure, ok := response["error"].(map[string]any)
+		data, _ := failure["data"].(map[string]any)
+		appError, _ := data["error"].(map[string]any)
+		if !ok || appError["code"] != test.wantCode {
+			t.Fatalf("%s response = %#v, want error %q", test.id, response, test.wantCode)
+		}
+	}
+
+	for _, jobID := range []string{"stdio-owner-job", "stdio-other-job"} {
+		job := getJob(t, dbPath, jobID)
+		if job.State != "needs_input" || job.UserAnswer != "" {
+			t.Fatalf("job %s after cross-job requests = state %q answer %q", jobID, job.State, job.UserAnswer)
+		}
+	}
+	process.send(t, map[string]any{
+		"jsonrpc": "2.0", "id": "owner-close", "method": "jobs/close",
+		"params": map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "close", "request_id": "owner-close", "job_id": "stdio-owner-job"},
+	})
+	if process.response(t, "owner-close")["result"] == nil {
+		t.Fatal("owner subscription did not close")
+	}
+	process.closeInput(t)
+	process.wait(t)
+}
+
+func TestJobStdioPollBatchIsLimitedTo1000Events(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "jobs.db")
+	const jobID = "stdio-poll-limit"
+	seedNeedsInputJob(t, dbPath, jobID, "Synthetic question")
+	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.DB.Begin()
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	statement, err := tx.Prepare(`INSERT INTO delegation_group_events
+		(group_id, kind, job_id, state, actor, cause_code, lease_generation, created_at)
+		VALUES ('', 'job_state', ?, 'needs_input', 'test', 'synthetic', 0, ?)`)
+	if err != nil {
+		tx.Rollback()
+		db.Close()
+		t.Fatal(err)
+	}
+	for i := 0; i < jobStdioEventPollLimit+1; i++ {
+		if _, err := statement.Exec(jobID, time.Now().UTC()); err != nil {
+			statement.Close()
+			tx.Rollback()
+			db.Close()
+			t.Fatalf("insert synthetic event %d: %v", i, err)
+		}
+	}
+	if err := statement.Close(); err != nil {
+		tx.Rollback()
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := listDurableJobEventsFromDB(context.Background(), dbPath, jobID, 0, jobStdioEventPollLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1000 {
+		t.Fatalf("first poll returned %d events, want 1000", len(events))
+	}
+	remaining, err := listDurableJobEventsFromDB(context.Background(), dbPath, jobID, events[len(events)-1].Cursor, jobStdioEventPollLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) == 0 || len(remaining) > jobStdioEventPollLimit || remaining[0].Cursor <= events[len(events)-1].Cursor {
+		t.Fatalf("next poll events = %d, first cursor = %d after %d", len(remaining), remaining[0].Cursor, events[len(events)-1].Cursor)
+	}
+}
+
 func TestJobStdioProcessAnswersNeedsInputAndPublishesDurableTransition(t *testing.T) {
 	workspace := t.TempDir()
 	dbPath := workerDBPath(workspace)
@@ -170,6 +388,7 @@ func TestJobStdioAnswerAcknowledgesCommittedResumeWhenPostMutationStepsFail(t *t
 	runnerCalled := false
 	session := &jobStdioSession{
 		workspace:    workspace,
+		dbPath:       dbPath,
 		diagnostics:  &diagnostics,
 		subscription: &jobSubscription{jobID: "stdio-answer-failure"},
 		closeDatabase: func(close func() error) error {
@@ -342,6 +561,18 @@ func TestJobAnswerRejectsTextAndSelectionsTogether(t *testing.T) {
 type failingJobStdioWriter struct{}
 
 var errJobStdioPipeClosed = errors.New("test pipe closed")
+
+type envChangingReader struct {
+	reader io.Reader
+	name   string
+	value  string
+	once   sync.Once
+}
+
+func (r *envChangingReader) Read(data []byte) (int, error) {
+	r.once.Do(func() { _ = os.Setenv(r.name, r.value) })
+	return r.reader.Read(data)
+}
 
 func (failingJobStdioWriter) Write([]byte) (int, error) {
 	return 0, errJobStdioPipeClosed

@@ -20,7 +20,12 @@ import (
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
-const jobStdioMaxFrame = 1 << 20
+const (
+	jobStdioMaxFrame       = 1 << 20
+	jobStdioQueuedFrames   = 1
+	jobStdioPollInterval   = 100 * time.Millisecond
+	jobStdioEventPollLimit = 1000
+)
 
 type jobRPCRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -90,6 +95,7 @@ type jobSubscription struct {
 
 type jobStdioSession struct {
 	workspace     string
+	dbPath        string
 	writer        *jobStdioWriter
 	diagnostics   io.Writer
 	subscription  *jobSubscription
@@ -116,7 +122,11 @@ func newJobStdioCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serveJobStdio(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), dir)
+			dbPath, err := effectiveWorkerDBPath(dir)
+			if err != nil {
+				return err
+			}
+			return serveJobStdioWithDB(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), dir, dbPath)
 		},
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then the current directory)")
@@ -124,6 +134,14 @@ func newJobStdioCmd() *cobra.Command {
 }
 
 func serveJobStdio(ctx context.Context, input io.Reader, output, diagnostics io.Writer, workspace string) error {
+	dbPath, err := effectiveWorkerDBPath(workspace)
+	if err != nil {
+		return err
+	}
+	return serveJobStdioWithDB(ctx, input, output, diagnostics, workspace, dbPath)
+}
+
+func serveJobStdioWithDB(ctx context.Context, input io.Reader, output, diagnostics io.Writer, workspace, dbPath string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -131,10 +149,10 @@ func serveJobStdio(ctx context.Context, input io.Reader, output, diagnostics io.
 		return err
 	}
 	writer := &jobStdioWriter{out: output}
-	session := &jobStdioSession{workspace: workspace, writer: writer, diagnostics: diagnostics}
-	frames := make(chan stdioFrame, 1)
+	session := &jobStdioSession{workspace: workspace, dbPath: dbPath, writer: writer, diagnostics: diagnostics}
+	frames := make(chan stdioFrame, jobStdioQueuedFrames)
 	go readStdioFrames(ctx, input, frames)
-	ticker := time.NewTicker(100 * time.Millisecond)
+	ticker := time.NewTicker(jobStdioPollInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -163,7 +181,7 @@ func serveJobStdio(ctx context.Context, input io.Reader, output, diagnostics io.
 			if session.subscription == nil {
 				continue
 			}
-			events, err := listDurableJobEvents(ctx, workspace, session.subscription.jobID, session.subscription.cursor, 1000)
+			events, err := listDurableJobEventsFromDB(ctx, session.dbPath, session.subscription.jobID, session.subscription.cursor, jobStdioEventPollLimit)
 			if err != nil {
 				_, _ = fmt.Fprintf(diagnostics, "pandorx job stdio: event polling failed: %v\n", err)
 				return err
@@ -260,7 +278,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 		if s.subscription != nil {
 			return nil, rpcError(-32602, "subscription already open", "subscription_exists")
 		}
-		if _, err := getJobReadOnly(ctx, s.workspace, params.JobID); err != nil {
+		if _, err := getJobReadOnly(ctx, s.dbPath, params.JobID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, rpcError(-32004, "job not found", "job_not_found")
 			}
@@ -280,7 +298,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 		}
 		switch request.Method {
 		case "jobs/checkpoint":
-			job, err := getJobReadOnly(ctx, s.workspace, params.JobID)
+			job, err := getJobReadOnly(ctx, s.dbPath, params.JobID)
 			if err != nil {
 				return nil, rpcError(-32000, "job unavailable", "internal_error")
 			}
@@ -290,7 +308,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 			}
 			return checkpoint, nil
 		case "jobs/answer":
-			db, err := platsqlite.Open(workerDBPath(s.workspace), platsqlite.ScopeWorkspace)
+			db, err := platsqlite.Open(s.dbPath, platsqlite.ScopeWorkspace)
 			if err != nil {
 				return nil, rpcError(-32000, "job unavailable", "internal_error")
 			}
@@ -321,7 +339,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 					return err
 				}
 			}
-			if err := ensureRunner(ctx, s.workspace, workerDBPath(s.workspace)); err != nil {
+			if err := ensureRunner(ctx, s.workspace, s.dbPath); err != nil {
 				_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: runner start failed for job %s; answer accepted and job remains queued for a runner: %v\n", params.JobID, err)
 				return map[string]any{"protocol": params.Protocol, "version": 1, "type": "answer_accepted", "request_id": params.RequestID, "job_id": params.JobID, "job_state": "queued", "runner_status": "unavailable"}, nil
 			}
@@ -335,8 +353,8 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 	}
 }
 
-func getJobReadOnly(ctx context.Context, workspace, jobID string) (*project.DelegateJob, error) {
-	db, err := platsqlite.OpenReadOnly(workerDBPath(workspace))
+func getJobReadOnly(ctx context.Context, dbPath, jobID string) (*project.DelegateJob, error) {
+	db, err := platsqlite.OpenReadOnly(dbPath)
 	if err != nil {
 		return nil, err
 	}
