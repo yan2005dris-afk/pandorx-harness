@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -108,6 +109,40 @@ func TestOpenReadOnlyReadsExistingDatabaseWithoutChangingData(t *testing.T) {
 	}
 	if !bytes.Equal(before, after) {
 		t.Fatal("read-only access changed the database file")
+	}
+}
+
+func TestOpenReadOnlyWindowsDrivePath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires a Windows drive-letter path")
+	}
+	dbPath := filepath.Join(t.TempDir(), "windows path.sqlite")
+	writer, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if _, err := writer.Exec("CREATE TABLE read_only_regression (value TEXT)"); err != nil {
+		_ = writer.Close()
+		t.Fatalf("create test table: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close writer: %v", err)
+	}
+
+	reader, err := sqlite.OpenReadOnly(dbPath)
+	if err != nil {
+		t.Fatalf("OpenReadOnly with Windows drive path: %v", err)
+	}
+	defer reader.Close()
+	var queryOnly int
+	if err := reader.QueryRow("PRAGMA query_only").Scan(&queryOnly); err != nil {
+		t.Fatalf("read query_only: %v", err)
+	}
+	if queryOnly != 1 {
+		t.Fatalf("query_only = %d, want 1", queryOnly)
+	}
+	if _, err := reader.Exec("INSERT INTO read_only_regression VALUES ('write')"); err == nil {
+		t.Fatal("OpenReadOnly allowed a write")
 	}
 }
 

@@ -78,7 +78,11 @@ func OpenReadOnly(path string) (*DB, error) {
 		return nil, fmt.Errorf("sqlite: read-only database %s is not a regular file", path)
 	}
 
-	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
+	uriPath := filepath.ToSlash(path)
+	if volume := filepath.VolumeName(path); len(volume) == 2 && volume[1] == ':' && filepath.IsAbs(path) {
+		uriPath = "/" + uriPath
+	}
+	uri := url.URL{Scheme: "file", Path: uriPath}
 	query := url.Values{}
 	query.Set("mode", "ro")
 	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", defaultBusyTimeout))

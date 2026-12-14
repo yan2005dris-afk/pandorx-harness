@@ -47,7 +47,10 @@ func TestJobStdioProcessStreamsDurableEventsAndDisconnectDoesNotMutateJob(t *tes
 		"params": map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "subscribe", "request_id": "sub-1", "job_id": "stdio-subscription", "after_cursor": 0},
 	})
 	accepted := process.response(t, "sub-1")
-	result := accepted["result"].(map[string]any)
+	result, ok := accepted["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("subscribe response missing result: response=%s; stderr=%q", mustJSON(t, accepted), process.stderr.String())
+	}
 	if result["type"] != "accepted" || result["job_id"] != "stdio-subscription" || result["after_cursor"] != float64(0) {
 		t.Fatalf("subscribe result = %#v", result)
 	}
@@ -131,26 +134,42 @@ func TestJobStdioPinsDatabaseOverrideForSession(t *testing.T) {
 	}
 
 	var output bytes.Buffer
+	var stderr bytes.Buffer
 	input := &envChangingReader{reader: bytes.NewReader(requests.Bytes()), name: "PANDORX_DB", value: redirectedDB}
-	if err := serveJobStdio(context.Background(), input, &output, io.Discard, workspace); err != nil {
+	if err := serveJobStdio(context.Background(), input, &output, &stderr, workspace); err != nil {
 		t.Fatalf("serveJobStdio: %v", err)
 	}
 	var checkpoint map[string]any
+	var checkpointResponse []byte
 	scanner := bufio.NewScanner(&output)
 	for scanner.Scan() {
 		var message map[string]any
 		if err := json.Unmarshal(scanner.Bytes(), &message); err != nil {
 			t.Fatal(err)
 		}
+		if message["id"] == "sub" {
+			result, ok := message["result"].(map[string]any)
+			if !ok {
+				t.Fatalf("subscribe response missing result: response=%s; stderr=%q", scanner.Bytes(), stderr.String())
+			}
+			if result["type"] != "accepted" {
+				t.Fatalf("subscribe response = %s; stderr=%q", scanner.Bytes(), stderr.String())
+			}
+		}
 		if message["id"] == "checkpoint" {
-			checkpoint = message["result"].(map[string]any)
+			checkpointResponse = append(checkpointResponse[:0], scanner.Bytes()...)
+			var ok bool
+			checkpoint, ok = message["result"].(map[string]any)
+			if !ok {
+				t.Fatalf("checkpoint response missing result: response=%s; stderr=%q", checkpointResponse, stderr.String())
+			}
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
 	if checkpoint == nil || checkpoint["question"] != "Initial database question" {
-		t.Fatalf("checkpoint after PANDORX_DB changed = %#v, want initial database question", checkpoint)
+		t.Fatalf("checkpoint after PANDORX_DB changed = %#v, want initial database question; response=%s; stderr=%q", checkpoint, checkpointResponse, stderr.String())
 	}
 }
 
