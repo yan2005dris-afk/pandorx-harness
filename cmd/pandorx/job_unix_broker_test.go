@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"os"
 	"testing"
 	"time"
 )
@@ -66,9 +67,8 @@ func startJobUnixBrokerForTest(t *testing.T, workspace, dbPath string, limits jo
 		}
 	})
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socketPath, Net: "unix"})
-		if err == nil {
-			_ = conn.Close()
+		info, err := os.Lstat(socketPath)
+		if err == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0600 {
 			return socketPath
 		}
 	}
