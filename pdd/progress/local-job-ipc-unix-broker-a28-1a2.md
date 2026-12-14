@@ -5,8 +5,13 @@ Status: progress
 ## 1. Descripción y alcance
 A28.1a.2 — Broker opt-in A25 sobre socket Unix
 
-Tamaño estimado: M (~100-400 líneas).
-Base: una rama nueva desde `develop`, que ya contiene el PR #131 (merge commit `a8494cad01aafb407633d8ca160d8387e09e9e6e`) y el PR #132. No es un PR apilado. Medir contra la base inmediata (objetivo ≤400 líneas; máximo 600). El cliente persistente A28.1b depende de este PR.
+Tamaño estimado: L/XL (alcance A28.1a.2 completo).
+Estrategia: Stacked PRs; medir cada PR contra su base inmediata, con un objetivo de ≤400 líneas. El cliente persistente A28.1b depende de PR2.
+
+| PR | Base y dependencia | Objetivo verificable | Estimación |
+|---|---|---|---|
+| PR1 | `develop` (incluye PR #131 y #132); primer commit de la pila | Añadir el comando opt-in y el broker Unix que despacha A25, con pruebas núcleo de conexión/dispatch/cursor y ejecución local satisfactoria. | ≤400 líneas |
+| PR2 | Base: rama de PR1; depende de PR1 y se rebaseará sobre `develop` tras integrarse PR1 | Completar hardening y pruebas adversariales/restantes, ampliar filtros CI Linux/macOS, documentación de arquitectura y evidencia PDD, sin duplicar cambios de PR1. | ≤300 líneas |
 
 ## 2. Dependencias previas
 - A28.1a.1 / PR #131 mergeado a `develop`; el listener autenticado por UID está en `cmd/pandorx/job_unix_endpoint.go`.
@@ -38,3 +43,41 @@ No abrir endpoint si falla identidad/permisos; aplicar límites finitos; cierre 
 - `.github/workflows/ci.yml` (ampliar el filtro de pruebas en los jobs nativos Linux/macOS; no añadir runner nuevo)
 - `docs/architecture/job-subscription-local-ipc-v1.md`
 - `pdd/progress/local-job-ipc-unix-broker-a28-1a2.md`
+
+## 8. Verificación y evidencia
+
+Las pruebas usaron únicamente DB/Jobs sintéticos y directorios temporales. `—` indica que la salida local no tiene URL persistente.
+
+| Specs | Req. | Comando / job | Código / resultado y salida observada | Enlace | Estado |
+|---|---|---|---|---|---|
+| S1–S3 | Sí | `pandorx task show 'local-job-ipc-unix-broker-a28-1a2' --workspace '/home/yan2005dris-afk/Documentos/GitHub/pandorx-projects/pandorx-harness' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-harness/pandorx.db' --json` | Exit 0; SQLite reportó `status=progress` y `plan_markdown` con las specs S1–S3. | — | passed |
+| S1–S2 | No (contexto) | `pandorx memory search 'A28.1a.1 Unix endpoint UID permissions; A25 STDIO dispatcher framing and cursor semantics' --workspace '/home/yan2005dris-afk/Documentos/GitHub/pandorx-projects/pandorx-harness' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-harness/pandorx.db' --source memory` | Exit 0; 5 coincidencias; las decisiones principales confirman opt-in, dispatcher A25 y límite de cuenta OS. | — | passed |
+| S1–S3 | Sí (intento previo) | Job Pandorx `job-1797265526133812810` (`pandorx status job-1797265526133812810 --json --workspace '/home/yan2005dris-afk/Documentos/GitHub/pandorx-projects/pandorx-harness'`) | Query exit 0; el job terminó `failed`, `result_code=diff_budget_exceeded`; salida: 528 líneas sobre el máximo 400 sin stack declarado. | — | failed |
+| S1–S3 | Sí (intento previo) | `pandorx pdd pr-size --base origin/develop --head HEAD` (salida del job previo) | Reportó `+66 -0, 66/600`; sólo midió refs comprometidas y omitió cambios del worktree, por lo que no evidenciaba el tamaño real del borrador. | — | inconclusive |
+| S1–S3 | Sí | `pandorx pdd pr-size --base origin/develop --head 6bb383d` | Exit 0; merge base `a8494cad01aafb407633d8ca160d8387e09e9e6e`; `+392 -1, 393/600` líneas contadas (≤400). | — | passed |
+| S1–S3 | Sí | PR1 branch `feat/local-job-ipc-unix-broker-a28-1a2`: `go test ./cmd/pandorx -run '^(TestJobStdio\|TestJobAnswer\|TestEffectiveWorkerDBPathRejectsInvalidWorkspace\|TestJobUnixBroker\|TestJobUnixEndpoint\|TestListenJobUnixEndpoint)' -count=1 -timeout 3m` | Exit 0; `ok github.com/yan2005dris-afk/pandorx/cmd/pandorx 0.927s` sobre el SHA PR1 `6bb383d4…`. | — | passed |
+| S1–S3 | Sí | `pandorx pdd pr-size --base 6bb383d4a0cdac87051c23ac97ebb55f69456ea1 --head feat/local-job-ipc-unix-broker-a28-1a2-pr2` | Exit 0; base inmediata PR1 `6bb383d4…`; `+185 -6, 191/600` líneas contadas (≤300 estimadas y ≤400 requeridas). | — | passed |
+| S1–S3 | Sí (intento corregido) | `go test ./cmd/pandorx -run '^(TestJobStdio\|TestJobAnswer\|TestEffectiveWorkerDBPathRejectsInvalidWorkspace\|TestJobUnixBroker\|TestJobUnixEndpoint\|TestListenJobUnixEndpoint)' -count=1 -timeout 3m` | Exit 1; `connection reset by peer` al leer la respuesta de fast: el helper de readiness consumía un slot antes de la prueba. Se cambió a esperar el socket seguro por `Lstat`. | — | failed |
+| S1–S3 | Sí (intento corregido) | `go test ./cmd/pandorx -run '^(TestJobStdio\|TestJobAnswer\|TestEffectiveWorkerDBPathRejectsInvalidWorkspace\|TestJobUnixBroker\|TestJobUnixEndpoint\|TestListenJobUnixEndpoint)' -count=1 -timeout 3m` | Exit 1; `slow client read error = <nil>, want EOF`: la aserción leyó el newline terminal antes de EOF; se cambió a decodificar el stream. | — | failed |
+| S1–S3 | Sí (intento corregido) | `go test ./cmd/pandorx -run '^TestJobUnixBrokerBoundsConnectionsAndIsolatesSlowClient$' -count=1 -timeout 3m` | Exit 1; apareció un segundo `-32700 parse_error` antes del cierre; el test ahora valida 1–2 errores de parseo y exige EOF dentro del deadline. | — | failed |
+| S1–S3 | Sí | `go test ./cmd/pandorx -run '^(TestJobStdio\|TestJobAnswer\|TestEffectiveWorkerDBPathRejectsInvalidWorkspace\|TestJobUnixBroker\|TestJobUnixEndpoint\|TestListenJobUnixEndpoint)' -count=1 -timeout 3m` | Exit 0; `ok github.com/yan2005dris-afk/pandorx/cmd/pandorx 3.016s`; pasó el filtro usado por `job-stdio` en Linux. | — | passed |
+| S1–S3 | No (auxiliar) | `go test -race ./cmd/pandorx -run '^TestJobUnixBroker' -count=1 -timeout 3m` | Exit 0; `ok github.com/yan2005dris-afk/pandorx/cmd/pandorx 3.812s`. | — | passed |
+| S1–S3 | Sí | `go vet ./...` | Exit 0; sin salida. | — | passed |
+| S1–S3 | No (auxiliar) | `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/pandorx-a28-windows.exe ./cmd/pandorx` | Exit 0; compilación cruzada Windows completada sin salida; no fue ejecución Windows nativa. | — | passed |
+| S3 | No (auxiliar) | `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go test -c -o /tmp/pandorx-a28-darwin.test ./cmd/pandorx` | Exit 0; compilación cruzada del test binary Darwin sin salida; los tests no se ejecutaron en macOS. | — | passed |
+| S1–S3 | Sí | `files=$(gofmt -l cmd/pandorx/job_cmd.go cmd/pandorx/job_unix_broker.go cmd/pandorx/job_unix_broker_test.go cmd/pandorx/job_unix_broker_hardening_test.go cmd/pandorx/job_unix_unsupported.go); if [ -n "$files" ]; then printf '%s\n' "$files"; exit 1; fi; printf 'gofmt check clean\n'` | Exit 0; `gofmt check clean`. | — | passed |
+| S1–S3 | Sí | `git diff --cached --check` | Exit 0; sin salida; pasó con el documento de evidencia PDD staged para el commit final de PR2. | — | passed |
+| S1–S3 | Sí | `git diff --check` | Exit 0; sin salida; PDD y cambios tracked sin errores de whitespace. | — | passed |
+| S1–S3 | Sí | `git merge-base --is-ancestor origin/develop 6bb383d && git merge-base --is-ancestor 6bb383d HEAD` | Exit 0; `origin/develop` es ancestro de PR1 y el SHA de PR1 es ancestro de HEAD de la rama PR2. | — | passed |
+| S3 | Sí | CI `job-stdio (ubuntu-latest)` — `go test ./cmd/pandorx -run '^(TestJobStdio\|TestJobAnswer\|TestEffectiveWorkerDBPathRejectsInvalidWorkspace\|TestJobUnixBroker\|TestJobUnixEndpoint\|TestListenJobUnixEndpoint)' -count=1 -timeout 3m` | No se abrió PR ni se despachó workflow, por instrucción; el comando equivalente local pasó arriba. | — | not_run |
+| S3 | Sí | CI `job-stdio (macos-latest)` — el mismo comando focalizado | No se abrió PR ni se despachó workflow; no se afirma ejecución nativa macOS. | — | not_run |
+| S3 | Sí | CI `job-stdio (windows-latest)` — el mismo comando focalizado | No se abrió PR ni se despachó workflow; la compilación cruzada Windows pasó, pero no sustituye al job CI. | — | not_run |
+| S3 | Sí | CI `test (ubuntu-latest)` — `go test ./... -count=1 -timeout 10m` con los skips configurados en `.github/workflows/ci.yml` | No se abrió PR ni se despachó workflow; no ejecutado localmente como suite completa. | — | not_run |
+| S3 | Sí | CI `lint and vet (ubuntu-latest)` — `gofmt -l ./cmd ./internal` y `go vet ./...` | No se abrió PR ni se despachó workflow; los equivalentes locales de formato y vet pasaron. | — | not_run |
+| S1–S3 | Sí | CI `build (ubuntu-latest)` — `go build -o bin/pandorx ./cmd/pandorx` | No se abrió PR ni se despachó workflow. | — | not_run |
+| S1–S3 | Sí | CI `build (macos-latest)` — `go build -o bin/pandorx ./cmd/pandorx` | No se abrió PR ni se despachó workflow; la compilación cruzada Darwin no sustituye al job nativo. | — | not_run |
+| S1–S3 | Sí | CI `build (windows-latest)` — `go build -o bin/pandorx.exe ./cmd/pandorx` | No se abrió PR ni se despachó workflow; la compilación cruzada Windows no sustituye al job CI. | — | not_run |
+
+## 9. Revisión y checkpoint
+
+Checkpoint humano pendiente. No se ejecutó reviewer automático, no se abrieron PRs y no se cerró #54. PR1 y PR2 están comprometidos en ramas apiladas; PR2 se rebaseará sobre `develop` después de integrar PR1. El `plan_markdown` SQLite conserva el texto inicial de PR único; la entrega apilada se aprobó explícitamente y queda reflejada aquí, sin cambiar specs ni alcance.
