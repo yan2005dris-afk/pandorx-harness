@@ -170,13 +170,21 @@ func (e *jobWindowsEndpoint) acceptSlot(slot *jobWindowsEndpointSlot, handle, ev
 	if errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
 		err = nil
 	} else if errors.Is(err, windows.ERROR_IO_PENDING) {
+		select {
+		case <-e.done:
+			_ = windows.CancelIoEx(handle, nil)
+			_ = windows.SetEvent(event)
+		default:
+		}
 		var result uint32
 		if wait, waitErr := windows.WaitForSingleObject(event, windows.INFINITE); waitErr != nil {
 			err = waitErr
 		} else if wait != windows.WAIT_OBJECT_0 {
 			err = fmt.Errorf("wait for named-pipe connection returned %#x", wait)
 		} else {
-			err = windows.GetOverlappedResult(handle, overlapped, &result, false)
+			if err = windows.ResetEvent(event); err == nil {
+				err = windows.GetOverlappedResult(handle, overlapped, &result, true)
+			}
 		}
 	}
 	if err != nil {
@@ -277,6 +285,8 @@ func (e *jobWindowsEndpoint) Close() error {
 		for i := range e.slots {
 			if handle := e.slots[i].handle; handle != windows.InvalidHandle {
 				_ = windows.CancelIoEx(handle, nil)
+				// Wake the accept worker so it can wait for cancellation completion.
+				_ = windows.SetEvent(e.slots[i].event)
 			}
 		}
 		e.mu.Unlock()
