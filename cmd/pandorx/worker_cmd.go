@@ -34,19 +34,34 @@ func newWorkerCmd() *cobra.Command {
 	var maxQueued int
 	var leaseDuration time.Duration
 	var queueTTL time.Duration
+	var shutdownGrace time.Duration
 	c := &cobra.Command{
 		Use:   "worker",
 		Short: "Run the delegation job worker",
 		Long: "Run the delegation job worker. It claims queued jobs from the " +
 			"job store, runs the delegated flow for each, and updates the " +
 			"job state. Use --once to drain the queue and exit, or run without " +
-			"it for continuous operation.",
+			"it for continuous operation. Continuous mode stops claiming on " +
+			"a shutdown signal and gives active jobs --shutdown-grace to finish.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requireParentOrchestrator("worker"); err != nil {
 				return err
 			}
 			ctx := cmd.Context()
+			if !once {
+				if shutdownGrace <= 0 {
+					return errors.New("--shutdown-grace must be positive")
+				}
+				parentCtx := ctx
+				var stopSignals context.CancelFunc
+				ctx, stopSignals = workerShutdownSignalContext(ctx)
+				cmd.SetContext(ctx)
+				defer func() {
+					stopSignals()
+					cmd.SetContext(parentCtx)
+				}()
+			}
 
 			// The worker resolves its workspace the same way the MCP server
 			// does: the declared variable first, the working directory last.
@@ -120,7 +135,7 @@ func newWorkerCmd() *cobra.Command {
 				}
 				return nil
 			}
-			return runContinuously(ctx, cmd, cfg, jobSvc, gate, concurrency, leaseDuration)
+			return runContinuously(ctx, cmd, cfg, jobSvc, gate, concurrency, leaseDuration, shutdownGrace)
 		},
 	}
 	c.Flags().BoolVar(&once, "once", false, "drain the queue and exit")
@@ -128,6 +143,7 @@ func newWorkerCmd() *cobra.Command {
 	c.Flags().IntVar(&maxQueued, "max-queued", 0, "maximum queued jobs allowed (0 = unlimited)")
 	c.Flags().DurationVar(&leaseDuration, "lease", 30*time.Minute, "lease TTL for claimed jobs")
 	c.Flags().DurationVar(&queueTTL, "queue-ttl", delegate_jobs.DefaultQueuedTTL, "expiration TTL for stale queued jobs (0 = unlimited)")
+	c.Flags().DurationVar(&shutdownGrace, "shutdown-grace", 30*time.Second, "time for active jobs to finish after continuous worker shutdown is requested")
 	return c
 }
 
@@ -171,8 +187,15 @@ func runOnce(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config,
 	return err
 }
 
-func runContinuously(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
-	return newCommandWorkerPool(cmd, cfg, jobSvc, gate, concurrency, leaseDuration).Serve(ctx)
+func runContinuously(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration, shutdownGrace time.Duration) error {
+	if shutdownGrace <= 0 {
+		return errors.New("--shutdown-grace must be positive")
+	}
+	err := newCommandWorkerPool(cmd, cfg, jobSvc, gate, concurrency, leaseDuration).ServeGracefully(ctx, shutdownGrace)
+	if errors.Is(err, workerpool.ErrDrainDeadlineExceeded) {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker shutdown grace expired; active jobs were asked to stop and cleanup completed")
+	}
+	return err
 }
 
 type commandAdmission struct{ gate *admissionGate }

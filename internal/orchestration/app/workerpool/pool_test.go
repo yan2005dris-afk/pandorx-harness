@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"sync"
 	"testing"
 	"time"
@@ -261,4 +263,261 @@ func TestServeContinuesAfterRunnerFailure(t *testing.T) {
 	if running, _ := admission.counts(); running != 0 {
 		t.Fatalf("admission reservations left after Serve = %d", running)
 	}
+}
+
+func TestServeGracefullyStopsLocalClaimsAndLetsActiveRunnersFinish(t *testing.T) {
+	for _, concurrency := range []int{1, 3} {
+		t.Run(fmt.Sprintf("concurrency_%d", concurrency), func(t *testing.T) {
+			jobs := make([]*project.DelegateJob, concurrency*2)
+			for i := range jobs {
+				jobs[i] = &project.DelegateJob{ID: fmt.Sprintf("job-%d", i)}
+			}
+			claimer := &testClaimer{jobs: jobs}
+			admission := &testAdmission{}
+			started := make(chan context.Context, concurrency)
+			release := make(chan struct{})
+			pool := New(Config{Concurrency: concurrency, PollInterval: time.Millisecond}, claimer, admission, RunnerFunc(func(ctx context.Context, _ *project.DelegateJob, _ time.Duration) error {
+				started <- ctx
+				select {
+				case <-release:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}), Observer{})
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- pool.ServeGracefully(ctx, time.Second) }()
+
+			runnerContexts := make([]context.Context, 0, concurrency)
+			for i := 0; i < concurrency; i++ {
+				select {
+				case runnerCtx := <-started:
+					runnerContexts = append(runnerContexts, runnerCtx)
+				case <-time.After(2 * time.Second):
+					cancel()
+					close(release)
+					t.Fatalf("only %d runners started", i)
+				}
+			}
+			cancel()
+			for _, runnerCtx := range runnerContexts {
+				if runnerCtx.Err() != nil {
+					close(release)
+					t.Fatalf("active runner was canceled before grace expired: %v", runnerCtx.Err())
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
+			if got := claimer.claimCount(); got != concurrency {
+				close(release)
+				t.Fatalf("claims after drain barrier = %d, want %d", got, concurrency)
+			}
+			close(release)
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("ServeGracefully returned %v, want nil", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("ServeGracefully did not wait for active runners to finish")
+			}
+			if running, _ := admission.counts(); running != 0 {
+				t.Fatalf("admission reservations left after graceful drain = %d", running)
+			}
+		})
+	}
+}
+
+func TestServeGracefullyCancelsActiveRunnerAfterGrace(t *testing.T) {
+	claimer := &testClaimer{jobs: []*project.DelegateJob{{ID: "job-active"}, {ID: "job-queued"}}}
+	admission := &testAdmission{}
+	started := make(chan struct{}, 1)
+	pool := New(Config{Concurrency: 1, PollInterval: time.Millisecond}, claimer, admission, RunnerFunc(func(ctx context.Context, _ *project.DelegateJob, _ time.Duration) error {
+		started <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}), Observer{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- pool.ServeGracefully(ctx, 20*time.Millisecond) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("runner did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrDrainDeadlineExceeded) {
+			t.Fatalf("ServeGracefully error = %v, want ErrDrainDeadlineExceeded", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ServeGracefully did not cancel and join its runner")
+	}
+	if got := claimer.claimCount(); got != 1 {
+		t.Fatalf("claims after drain barrier = %d, want 1", got)
+	}
+	if running, _ := admission.counts(); running != 0 {
+		t.Fatalf("admission reservations left after expired drain = %d", running)
+	}
+}
+
+func TestServeGracefullyTracksClaimCompletedAfterBarrier(t *testing.T) {
+	claimStarted := make(chan struct{})
+	claimResult := make(chan struct{})
+	claimer := &blockingClaim{started: claimStarted, result: claimResult, job: &project.DelegateJob{ID: "claimed-before-barrier"}}
+	admission := &testAdmission{}
+	runnerStarted := make(chan struct{}, 1)
+	runnerRelease := make(chan struct{})
+	pool := New(Config{Concurrency: 1}, claimer, admission, RunnerFunc(func(ctx context.Context, _ *project.DelegateJob, _ time.Duration) error {
+		runnerStarted <- struct{}{}
+		select {
+		case <-runnerRelease:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}), Observer{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- pool.ServeGracefully(ctx, time.Second) }()
+	select {
+	case <-claimStarted:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("claim did not begin")
+	}
+	cancel()
+	close(claimResult)
+	select {
+	case <-runnerStarted:
+	case <-time.After(2 * time.Second):
+		close(runnerRelease)
+		t.Fatal("successful in-flight claim was not run")
+	}
+	select {
+	case err := <-done:
+		close(runnerRelease)
+		t.Fatalf("ServeGracefully returned before the in-flight claim's runner finished: %v", err)
+	default:
+	}
+	close(runnerRelease)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("ServeGracefully returned %v, want nil", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ServeGracefully did not finish after the in-flight runner")
+	}
+}
+
+func TestServeGracefullyTreatsCanceledClaimAsNormalShutdown(t *testing.T) {
+	claimer := &contextBlockingClaim{started: make(chan struct{})}
+	claimErrors := make(chan error, 1)
+	pool := New(Config{Concurrency: 1}, claimer, &testAdmission{}, RunnerFunc(func(context.Context, *project.DelegateJob, time.Duration) error {
+		t.Fatal("runner called without a claimed job")
+		return nil
+	}), Observer{ClaimError: func(err error) { claimErrors <- err }})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- pool.ServeGracefully(ctx, time.Second) }()
+	select {
+	case <-claimer.started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("claim did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("ServeGracefully returned %v, want nil", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ServeGracefully did not stop after the claim context was canceled")
+	}
+	select {
+	case err := <-claimErrors:
+		t.Fatalf("shutdown cancellation was reported as a claim failure: %v", err)
+	default:
+	}
+}
+
+func TestServeGracefullyCancelsControlledChildAfterGrace(t *testing.T) {
+	claimer := &testClaimer{jobs: []*project.DelegateJob{{ID: "job-with-child"}}}
+	started := make(chan struct{}, 1)
+	pool := New(Config{Concurrency: 1}, claimer, &testAdmission{}, RunnerFunc(func(ctx context.Context, _ *project.DelegateJob, _ time.Duration) error {
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestControlledWorkerChild$")
+		cmd.Env = append(os.Environ(), "PANDORX_CONTROLLED_WORKER_CHILD=1")
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		started <- struct{}{}
+		return cmd.Wait()
+	}), Observer{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- pool.ServeGracefully(ctx, 20*time.Millisecond) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("controlled child process did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrDrainDeadlineExceeded) {
+			t.Fatalf("ServeGracefully error = %v, want ErrDrainDeadlineExceeded", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("ServeGracefully did not cancel and wait for the controlled child")
+	}
+}
+
+func TestControlledWorkerChild(t *testing.T) {
+	if os.Getenv("PANDORX_CONTROLLED_WORKER_CHILD") != "1" {
+		return
+	}
+	for {
+		time.Sleep(time.Second)
+	}
+}
+
+func TestServeGracefullyRejectsNonPositiveGrace(t *testing.T) {
+	claimer := &testClaimer{jobs: []*project.DelegateJob{{ID: "must-not-be-claimed"}}}
+	pool := New(Config{Concurrency: 1}, claimer, &testAdmission{}, RunnerFunc(func(context.Context, *project.DelegateJob, time.Duration) error {
+		t.Fatal("runner called for invalid grace period")
+		return nil
+	}), Observer{})
+	if err := pool.ServeGracefully(context.Background(), 0); err == nil {
+		t.Fatal("ServeGracefully accepted a zero grace period")
+	}
+	if claims := claimer.claimCount(); claims != 0 {
+		t.Fatalf("claims with invalid grace period = %d, want 0", claims)
+	}
+}
+
+type blockingClaim struct {
+	started chan struct{}
+	result  chan struct{}
+	job     *project.DelegateJob
+}
+
+type contextBlockingClaim struct {
+	started chan struct{}
+}
+
+func (c *contextBlockingClaim) Claim(ctx context.Context, _ string, _ time.Duration) (*project.DelegateJob, error) {
+	close(c.started)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (c *blockingClaim) Claim(context.Context, string, time.Duration) (*project.DelegateJob, error) {
+	close(c.started)
+	<-c.result
+	return c.job, nil
 }
