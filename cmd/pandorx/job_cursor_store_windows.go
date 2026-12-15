@@ -91,11 +91,16 @@ func replaceCursorFile(source, target string) error {
 }
 
 func readCursorFile(path string) (data []byte, err error) {
-	name, err := windows.UTF16PtrFromString(path)
+	dirHandle, _, err := openVerifiedCursorPath(filepath.Dir(path), true)
 	if err != nil {
 		return nil, err
 	}
-	handle, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	defer func() {
+		if closeErr := windows.CloseHandle(dirHandle); err == nil {
+			err = closeErr
+		}
+	}()
+	handle, info, err := openVerifiedCursorPath(path, false)
 	if err != nil {
 		return nil, err
 	}
@@ -104,24 +109,6 @@ func readCursorFile(path string) (data []byte, err error) {
 			err = closeErr
 		}
 	}()
-	var info windows.ByHandleFileInformation
-	if err = windows.GetFileInformationByHandle(handle, &info); err != nil {
-		return nil, err
-	}
-	if info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
-		return nil, fmt.Errorf("cursor path has an unsafe file type")
-	}
-	sd, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		return nil, fmt.Errorf("inspect cursor owner and DACL: %w", err)
-	}
-	sid, err := jobCursorUserSID()
-	if err != nil {
-		return nil, err
-	}
-	if err := validateJobCursorSecurityDescriptor(sd, sid, false); err != nil {
-		return nil, err
-	}
 	size := uint64(info.FileSizeHigh)<<32 | uint64(info.FileSizeLow)
 	if size < 2 || size > 21 {
 		return nil, fmt.Errorf("invalid cursor file size %d", size)
@@ -135,6 +122,46 @@ func readCursorFile(path string) (data []byte, err error) {
 		return nil, fmt.Errorf("incomplete durable job cursor read")
 	}
 	return data, nil
+}
+
+func openVerifiedCursorPath(path string, directory bool) (handle windows.Handle, info windows.ByHandleFileInformation, err error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, info, err
+	}
+	flags := uint32(windows.FILE_FLAG_OPEN_REPARSE_POINT)
+	if directory {
+		flags |= windows.FILE_FLAG_BACKUP_SEMANTICS
+	}
+	handle, err = windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, flags, 0)
+	if err != nil {
+		return 0, info, err
+	}
+	valid := false
+	defer func() {
+		if !valid {
+			_ = windows.CloseHandle(handle)
+		}
+	}()
+	if err = windows.GetFileInformationByHandle(handle, &info); err != nil {
+		return 0, info, err
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || (info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0) != directory {
+		return 0, info, fmt.Errorf("cursor path has an unsafe file type")
+	}
+	sd, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return 0, info, fmt.Errorf("inspect cursor owner and DACL: %w", err)
+	}
+	sid, err := jobCursorUserSID()
+	if err != nil {
+		return 0, info, err
+	}
+	if err := validateJobCursorSecurityDescriptor(sd, sid, directory); err != nil {
+		return 0, info, err
+	}
+	valid = true
+	return handle, info, nil
 }
 
 func syncCursorDirectory(string) error {

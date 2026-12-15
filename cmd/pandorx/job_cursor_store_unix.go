@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 func createCursorDirectory(path string) error {
@@ -24,6 +25,24 @@ func replaceCursorFile(source, target string) error {
 }
 
 func readCursorFile(path string) ([]byte, error) {
+	dir := filepath.Dir(path)
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyCursorPath(dir, info, true, 0o700); err != nil {
+		return nil, err
+	}
+	info, err = os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyCursorPath(path, info, false, 0o600); err != nil {
+		return nil, err
+	}
+	if info.Size() < 2 || info.Size() > 21 {
+		return nil, fmt.Errorf("invalid cursor file size %d", info.Size())
+	}
 	return os.ReadFile(path)
 }
 

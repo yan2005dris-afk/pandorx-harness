@@ -73,31 +73,10 @@ func (s *jobCursorStore) load() (int64, error) {
 }
 
 func (s *jobCursorStore) loadLocked() (int64, error) {
-	dir := filepath.Dir(s.path)
-	info, err := os.Lstat(dir)
-	if os.IsNotExist(err) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("inspect cursor directory: %w", err)
-	}
-	if err := verifyCursorPath(dir, info, true, 0o700); err != nil {
-		return 0, err
-	}
-	info, err = os.Lstat(s.path)
-	if os.IsNotExist(err) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("inspect cursor file: %w", err)
-	}
-	if err := verifyCursorPath(s.path, info, false, 0o600); err != nil {
-		return 0, err
-	}
-	if info.Size() < 2 || info.Size() > 21 {
-		return 0, fmt.Errorf("invalid cursor file size %d", info.Size())
-	}
 	data, err := readCursorFile(s.path)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, fmt.Errorf("read durable job cursor: %w", err)
 	}
