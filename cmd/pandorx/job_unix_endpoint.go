@@ -175,6 +175,17 @@ func (e *jobUnixEndpoint) AcceptUnix() (*net.UnixConn, error) {
 	return conn, nil
 }
 
+func (e *jobUnixEndpoint) Accept() (net.Conn, error) {
+	return e.AcceptUnix()
+}
+
+func (e *jobUnixEndpoint) Addr() net.Addr {
+	if e == nil || e.listener == nil {
+		return nil
+	}
+	return e.listener.Addr()
+}
+
 func (e *jobUnixEndpoint) Close() error {
 	if e == nil {
 		return nil
