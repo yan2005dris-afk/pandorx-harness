@@ -3,8 +3,11 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -157,6 +160,86 @@ func TestJobStdioUnixClientRejectsTrailingJSON(t *testing.T) {
 	var message map[string]any
 	if err := decodeJobUnixJSON([]byte(`{"first":1} {"second":2}`), &message); err == nil {
 		t.Fatal("multiple JSON values in one NDJSON frame were accepted")
+	}
+}
+
+func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *testing.T) {
+	workspace, dbPath := t.TempDir(), filepath.Join(t.TempDir(), "jobs.db")
+	store, err := newJobCursorStore(workspace, dbPath, "shared-client-job", jobSubscriptionClientProtocol+"/1", "job_id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientConn, serverConn := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events := make(chan project.DelegateJobEvent, 1)
+	client := &jobSubscriptionClient{
+		dial:  func(context.Context) (net.Conn, error) { return clientConn, nil },
+		jobID: "shared-client-job",
+		store: store,
+		consume: func(_ context.Context, event project.DelegateJobEvent) error {
+			events <- event
+			cancel()
+			return nil
+		},
+	}
+	serverErr := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		scanner := bufio.NewScanner(serverConn)
+		if !scanner.Scan() {
+			serverErr <- errors.New("client did not send a subscription request")
+			return
+		}
+		var request jobRPCRequest
+		if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
+			serverErr <- err
+			return
+		}
+		var params jobProtocolParams
+		if err := json.Unmarshal(request.Params, &params); err != nil {
+			serverErr <- err
+			return
+		}
+		accepted := jobSubscriptionAccepted{
+			Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "accepted",
+			RequestID: params.RequestID, SubscriptionID: "shared-subscription",
+			JobID: params.JobID, AfterCursor: 0,
+		}
+		encoder := json.NewEncoder(serverConn)
+		if err := encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: request.ID, Result: accepted}); err != nil {
+			serverErr <- err
+			return
+		}
+		envelope := jobSubscriptionEventEnvelope{
+			Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "job_event",
+			SubscriptionID: accepted.SubscriptionID,
+			Event:          project.DelegateJobEvent{JobID: params.JobID, Cursor: 42},
+		}
+		if err := encoder.Encode(jobRPCNotification{JSONRPC: "2.0", Method: "jobs/event", Params: envelope}); err != nil {
+			serverErr <- err
+			return
+		}
+		serverErr <- nil
+	}()
+	done := make(chan error, 1)
+	go func() { done <- client.Run(ctx) }()
+	select {
+	case event := <-events:
+		if event.JobID != "shared-client-job" || event.Cursor != 42 {
+			t.Fatalf("shared client event = %+v, want job cursor 42", event)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("shared client did not consume the event over the injected stream")
+	}
+	if err := <-serverErr; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if cursor, err := store.load(); err != nil || cursor != 42 {
+		t.Fatalf("persisted shared cursor = %d, %v; want 42", cursor, err)
 	}
 }
 
