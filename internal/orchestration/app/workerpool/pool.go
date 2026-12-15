@@ -35,6 +35,10 @@ type Runner interface {
 // failed during execution.
 var ErrJobsFailed = errors.New("worker: some jobs failed")
 
+// ErrDrainDeadlineExceeded reports that graceful drain required cancellation
+// of active runners after the configured grace period.
+var ErrDrainDeadlineExceeded = errors.New("worker: shutdown grace period expired")
+
 // RunnerFunc adapts a function to Runner.
 type RunnerFunc func(context.Context, *project.DelegateJob, time.Duration) error
 
@@ -166,14 +170,54 @@ func (p *Pool) Drain(ctx context.Context) error {
 // Serve continuously claims and executes jobs until ctx is cancelled. Claim
 // and runner failures are observed but do not stop the polling workers.
 func (p *Pool) Serve(ctx context.Context) error {
+	done := p.startServe(ctx, ctx)
+	<-ctx.Done()
+	<-done
+	return ctx.Err()
+}
+
+// ServeGracefully stops this process's claim loops when ctx is cancelled,
+// allows active runners to finish during grace, then cancels their shared
+// execution context and waits for their cleanup. It does not coordinate other
+// worker processes. A runner that does not respond to cancellation can extend
+// the wait beyond grace; this method never reports success while it is active.
+func (p *Pool) ServeGracefully(ctx context.Context, grace time.Duration) error {
+	if grace <= 0 {
+		return errors.New("worker: shutdown grace period must be positive")
+	}
+
+	runCtx, cancelRuns := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelRuns()
+	claimCtx, cancelClaims := context.WithCancel(ctx)
+	defer cancelClaims()
+
+	done := p.startServe(claimCtx, runCtx)
+	<-ctx.Done()
+	cancelClaims()
+
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return nil
+	case <-timer.C:
+		// Prefer a drain that completed at the deadline over canceling a runner
+		// whose completion notification is already available.
+		select {
+		case <-done:
+			return nil
+		default:
+		}
+		cancelRuns()
+		<-done
+		return fmt.Errorf("%w after %s", ErrDrainDeadlineExceeded, grace)
+	}
+}
+
+func (p *Pool) startServe(claimCtx, runCtx context.Context) <-chan struct{} {
 	if p.observer.PoolStart != nil {
 		p.observer.PoolStart()
 	}
-	defer func() {
-		if p.observer.PoolStop != nil {
-			p.observer.PoolStop()
-		}
-	}()
 
 	var wg sync.WaitGroup
 	for i := 0; i < p.config.Concurrency; i++ {
@@ -182,25 +226,26 @@ func (p *Pool) Serve(ctx context.Context) error {
 			defer wg.Done()
 			workerID := p.config.WorkerID(index)
 			for {
-				if ctx.Err() != nil {
+				if claimCtx.Err() != nil {
 					return
 				}
-				if p.admission.Acquire(ctx) != nil {
+				if p.admission.Acquire(claimCtx) != nil {
 					return
 				}
-				job, err := p.jobs.Claim(ctx, workerID, p.config.LeaseTTL)
+				job, err := p.jobs.Claim(claimCtx, workerID, p.config.LeaseTTL)
 				if err != nil || job == nil {
 					p.admission.Release()
-					if err != nil && !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+					if err != nil && !errors.Is(err, delegate_jobs.ErrNoQueuedJob) &&
+						!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 						p.notifyClaimError(err)
 					}
-					if !wait(ctx, p.config.PollInterval) {
+					if !wait(claimCtx, p.config.PollInterval) {
 						return
 					}
 					continue
 				}
 				p.notifyStarted(job)
-				err = p.runner.Run(ctx, job, p.config.LeaseTTL)
+				err = p.runner.Run(runCtx, job, p.config.LeaseTTL)
 				p.admission.Release()
 				if err != nil {
 					p.notifyFailed(job, err)
@@ -209,9 +254,15 @@ func (p *Pool) Serve(ctx context.Context) error {
 		}(i)
 	}
 
-	<-ctx.Done()
-	wg.Wait()
-	return ctx.Err()
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		if p.observer.PoolStop != nil {
+			p.observer.PoolStop()
+		}
+		close(done)
+	}()
+	return done
 }
 
 func (p *Pool) notifyClaimError(err error) {

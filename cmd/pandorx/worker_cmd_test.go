@@ -36,6 +36,7 @@ func TestWorkerConfigFlagDefaults(t *testing.T) {
 		{name: "max-queued", want: "0"},
 		{name: "lease", want: "30m0s"},
 		{name: "queue-ttl", want: "30m0s"},
+		{name: "shutdown-grace", want: "30s"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
