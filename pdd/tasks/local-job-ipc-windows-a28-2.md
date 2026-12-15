@@ -6,7 +6,7 @@ Date: 2026-12-14
 
 ## Context
 
-Completar la issue #54 con cliente/broker local Windows y recuperación durable del cursor, reutilizando A24/A25 y A28.1b. El cursor Windows ya está integrado; PR3a parte de `origin/develop` `c782b46` (merge del spike #143) y entrega solo el endpoint Win32 y sus pruebas nativas. No cerrar #54 hasta completar las pruebas nativas en Linux, macOS y Windows.
+Completar la issue #54 con cliente/broker local Windows y recuperación durable del cursor, reutilizando A24/A25 y A28.1b. El cursor Windows y el endpoint Win32 de PR3a están integrados en PR #144; PR3b implementa el broker y cliente sobre el merge `86128a04763e5522fdd020e274718615ad2e6b97`. No cerrar #54 hasta completar las pruebas nativas en Linux, macOS y Windows.
 
 ## Specs
 
@@ -17,18 +17,20 @@ S4. Evidencia: Windows nativo verifica ACL/owner, colisión, acceso adicional de
 
 ## Delivery
 
-PR1a cliente común y PR1b broker común están integrados en #139/#140; PR2 (cursor Windows) y el spike #143 también están en `develop`. PR3a parte de `c782b46`, implementa endpoint/tests/CI `job-stdio` solamente; PR3b se apilará sobre el merge real de PR3a e integrará broker, cliente y documentación. Objetivo ≤400 y máximo estricto 600 líneas por unidad. El usuario aprobó este corte; el detalle y criterios están en `pdd/progress/local-job-ipc-windows-a28-2.md`.
+PR1a cliente común y PR1b broker común están integrados en #139/#140; PR2 (cursor Windows) y el spike #143 también están en `develop`. PR3a (#144) añadió endpoint/tests al job `job-stdio`; PR3b se apila sobre su merge real y añade broker, cliente, pruebas de integración y documentación. Objetivo ≤400 y máximo estricto 600 líneas por unidad. El usuario aprobó este corte; el detalle y criterios están en `pdd/progress/local-job-ipc-windows-a28-2.md`.
 
 ## Tasks
 
 - [ ] T1: Caracterizar la interfaz y validar go-winio v0.6.4 frente a APIs Win32, incluyendo DACL efectiva, derechos, remote reject y cierre.
 - [ ] T3: Implementar store de cursor Windows con ACL explícita y pruebas nativas (PR2).
-- [ ] T4: PR3a entrega endpoint Win32 y pruebas de seguridad. Broker/cliente y sus pruebas de integración quedan pendientes para PR3b.
+- [x] T4: PR3a entregó endpoint Win32 y pruebas de seguridad en PR #144.
+- [ ] T5: PR3b integra broker/cliente Windows, pruebas nativas y documentación; pendiente de CI Windows y revisión manual.
 
 ## Decisions
 
 - La frontera de autorización aprobada es la cuenta del SO; no se promete identidad de ejecutable ni aislamiento de procesos de la misma cuenta.
 - No se depende de ACL por defecto ni se degrada si controles no disponibles.
+- El cliente inspecciona owner y DACL con `GetSecurityInfo` en el handle del pipe; `READ_CONTROL` se pide solo para esa lectura y el ACE de datos conserva exactamente los derechos aprobados. No se usa `GetNamedPipeServerProcessId`, cuya documentación exige un handle `CreateNamedPipe` del servidor, no el handle cliente de `CreateFile`.
 - PRs apilados porque la abstracción, persistencia Windows y transporte tienen validaciones separables.
 - PR3a es solo endpoint: usar ocho slots con `FILE_FLAG_FIRST_PIPE_INSTANCE`, DACL/owner por cuenta y `PIPE_REJECT_REMOTE_CLIENTS`; el test debe usar Win32 directo y no depender del cliente/broker PR3b.
 
@@ -39,3 +41,4 @@ PR1a cliente común y PR1b broker común están integrados en #139/#140; PR2 (cu
 - L3: PR1b apilado sobre PR1a incluye broker común/adaptador y ambos PDD; `pandorx pdd pr-size --base 9bd3081 --head HEAD` pasó con 449/600 líneas.
 - L4: PR3a aprobado contra `origin/develop` `c782b46`: endpoint Win32 de ocho slots y test directo del endpoint; no integrar cliente/broker, no cerrar #54 ni abrir/marcar PR ready. `job-stdio` se amplía en su lugar. UNC a loopback no prueba acceso desde un host remoto; la ejecución nativa de PR3a queda pendiente de CI Windows.
 - L5: Suite focalizada Linux (5.763s), vet Linux/Windows, cross-compile Windows, formato, whitespace y `pandorx pdd doctor` pasaron. Medición manual completa 585/600; Windows nativo sigue `not_run` en host Linux.
+- L6: PR3b autorizado en el tablero SQLite y basado en el merge real de PR #144 `86128a04763e5522fdd020e274718615ad2e6b97`. Cliente/broker Windows y tests sintéticos implementados; tests Linux focalizados (5.764s), vet Linux/Windows, cross-compile, formato, whitespace y PDD doctor pasaron. El job `job-stdio` ya selecciona `TestJobWindowsIPC.*`; no hubo cambio de workflow. Worktree: 588/600 líneas (objetivo orientativo 400); `pr-size` no mide cambios sin commit. CI Windows nativo y suite completa siguen pendientes; dejar checkpoint manual, no cerrar #54 ni marcar PR ready.
