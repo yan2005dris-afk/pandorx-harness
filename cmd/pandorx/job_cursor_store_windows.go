@@ -5,6 +5,7 @@ package main
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -85,10 +86,26 @@ func replaceCursorFile(source, target string) error {
 	if err != nil {
 		return err
 	}
+	result, _, callErr := replaceFileW.Call(
+		uintptr(unsafe.Pointer(to)),
+		uintptr(unsafe.Pointer(from)),
+		0,
+		0,
+		0,
+		0,
+	)
+	if result != 0 {
+		return nil
+	}
+	if !errors.Is(callErr, windows.ERROR_FILE_NOT_FOUND) {
+		return callErr
+	}
 	const moveFileReplaceExisting = 0x1
 	const moveFileWriteThrough = 0x8
 	return windows.MoveFileEx(from, to, moveFileReplaceExisting|moveFileWriteThrough)
 }
+
+var replaceFileW = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReplaceFileW")
 
 func readCursorFile(path string) (data []byte, err error) {
 	dirHandle, _, err := openVerifiedCursorPath(filepath.Dir(path), true)
