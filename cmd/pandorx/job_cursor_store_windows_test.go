@@ -77,8 +77,15 @@ finished:
 	assertJobWindowsCursorSecurity(t, filepath.Dir(store.path), true)
 	assertJobWindowsCursorSecurity(t, store.path, false)
 	entries, err := os.ReadDir(filepath.Dir(store.path))
-	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(store.path) {
-		t.Fatalf("cursor directory entries = %v, %v; want only durable cursor", entries, err)
+	wantNames := map[string]bool{filepath.Base(store.path): true, filepath.Base(other.path): true}
+	if err != nil || len(entries) != len(wantNames) {
+		t.Fatalf("cursor directory entries = %v, %v; want exactly the two scoped cursors", entries, err)
+	}
+	for _, entry := range entries {
+		if !wantNames[entry.Name()] {
+			t.Fatalf("unexpected cursor directory entry %q", entry.Name())
+		}
+		delete(wantNames, entry.Name())
 	}
 }
 
