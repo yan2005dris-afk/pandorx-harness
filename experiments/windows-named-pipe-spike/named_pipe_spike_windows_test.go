@@ -23,7 +23,7 @@ const (
 	pipeOverlapped     = 0x40000000
 	pipeRejectRemote   = 0x00000008
 	pipeCreateInstance = 0x00000004
-	pipeClientAccess   = windows.FILE_READ_DATA | windows.FILE_WRITE_DATA | windows.SYNCHRONIZE
+	pipeClientAccess   = windows.FILE_READ_DATA | windows.FILE_WRITE_DATA | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
 	pipeBufferSize     = 4096
 	pipeInstanceLimit  = 1
 )
