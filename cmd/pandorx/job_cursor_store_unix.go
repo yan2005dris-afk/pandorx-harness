@@ -23,6 +23,10 @@ func replaceCursorFile(source, target string) error {
 	return os.Rename(source, target)
 }
 
+func readCursorFile(path string) ([]byte, error) {
+	return os.ReadFile(path)
+}
+
 func syncCursorDirectory(path string) error {
 	dir, err := os.Open(path)
 	if err != nil {

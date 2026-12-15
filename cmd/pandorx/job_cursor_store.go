@@ -97,7 +97,7 @@ func (s *jobCursorStore) loadLocked() (int64, error) {
 	if info.Size() < 2 || info.Size() > 21 {
 		return 0, fmt.Errorf("invalid cursor file size %d", info.Size())
 	}
-	data, err := os.ReadFile(s.path)
+	data, err := readCursorFile(s.path)
 	if err != nil {
 		return 0, fmt.Errorf("read durable job cursor: %w", err)
 	}
