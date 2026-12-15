@@ -9,18 +9,18 @@ Tamaño estimado: XL (aprox. 900–1.200 líneas totales, repartidas en cuatro P
 
 **Estrategia de entrega: Stacked PRs**
 
-1. **PR1a → `develop` — Cliente compartido** (objetivo ≤400 líneas; máximo 600): extraer la sesión del cliente sobre un stream inyectable, conservar el adaptador Unix y probar el cliente compartido. No añade transporte Windows ni documentos PDD.
-2. **PR1b → rama de PR1a — Broker compartido** (objetivo ≤400 líneas; máximo 600): extraer el servicio/dispatcher del broker sobre conexiones inyectables y conservar el adaptador/endpoint Unix y sus pruebas; incluye las actualizaciones PDD de la división y evidencia.
-3. **PR2 → rama de PR1b — Store de cursor Windows** (objetivo ≤400 líneas; máximo 600): hacer portable el store y añadir creación/validación de archivos con ACL Windows explícita, con pruebas nativas. No añade named pipe.
-4. **PR3 → rama de PR2 — Transporte Windows** (objetivo ≤400 líneas; máximo 600): broker/cliente named pipe, DACL explícita, rechazo remoto, pruebas de integración Windows, job CI y documentación. Tras cada merge se rebasea la rama siguiente sobre la base real y se vuelve a medir con `pandorx pdd pr-size`.
+1. **PR1a → `develop` — Cliente compartido** (objetivo ≤400 líneas; máximo 600): extraer la sesión del cliente sobre un stream inyectable, conservar el adaptador Unix y probar el cliente compartido. Integrado en PR #139 (`402f08d`).
+2. **PR1b → rama de PR1a — Broker compartido** (objetivo ≤400 líneas; máximo 600): extraer el servicio/dispatcher del broker sobre conexiones inyectables y conservar el adaptador/endpoint Unix y sus pruebas. Integrado en PR #140 (`fa67849`).
+3. **PR2 → `develop` actualizado — Store de cursor Windows** (objetivo ≤400 líneas; máximo 600): hacer portable el store y añadir creación/validación de archivos con ACL Windows explícita, las pruebas nativas del cursor y extender el job existente `job-stdio` para ejecutar `TestJobWindowsCursor.*` en `windows-latest`. No añade named pipe.
+4. **PR3 → rama de PR2 — Transporte Windows** (objetivo ≤400 líneas; máximo 600): broker/cliente named pipe, DACL explícita, rechazo remoto y pruebas de integración Windows; ampliar el mismo job `job-stdio` con los tests de named pipe, sin duplicar runner, además de documentación. Tras cada merge se rebasea la rama siguiente sobre la base real y se vuelve a medir con `pandorx pdd pr-size`.
 
 Las estimaciones son iniciales. Si un PR proyecta más de 600 líneas, detenerse antes de ampliar el cambio y proponer una subdivisión adicional sin reducir criterios de aceptación.
 
 La propuesta de biblioteca es `github.com/Microsoft/go-winio` v0.6.4 para `net.Listener`, `net.Conn`, SDDL y dial con contexto, condicionada a pruebas nativas de cancelación/cierre, ACL y rechazo remoto. Si una garantía necesaria no se puede verificar con esa API, detener PR3 y presentar la evidencia antes de sustituirla por llamadas Win32 directas. No incorporar una dependencia diferente sin documentarla en la evidencia del PR.
 
 ## 2. Dependencias previas
-- Base actual comprobada en `origin/develop`: `5952a48` (incluye los PR #136 y #137 mergeados).
-- #136: store durable del cursor; #137: cliente Unix y reconexión.
+- Base actual comprobada en `origin/develop`: `fa67849d5a5378457995b85c079b319208002db9` (incluye PR #136, #137, #139 y #140).
+- #136: store durable del cursor; #137: cliente Unix y reconexión; #139: núcleo de cliente compartido; #140: núcleo de broker compartido.
 - A24 (#50), A25 (#51) y A27 (#53).
 - Issue #54 permanece abierta; este plan cubre la pieza Windows restante de A28.
 - Decisión A27: límite de confianza por cuenta del sistema operativo. No se promete aislamiento entre procesos de la misma cuenta. Windows puede usar el SID de inicio de sesión para restringir otras sesiones, pero esa garantía no se añade salvo que la caracterización demuestre que la cuenta aprobada la requiere.
@@ -30,7 +30,7 @@ La propuesta de biblioteca es `github.com/Microsoft/go-winio` v0.6.4 para `net.L
 - **S2 — Cursor durable Windows.** Reutilizar identidad y formato existentes: workspace y DB canónicos, Job, protocolo/versión y filtro. En Windows, crear y verificar el archivo y su directorio con owner y DACL restringidos a la cuenta autorizada; no tratar `os.Chmod` como control de ACL. Rechazar rutas reparse/symlink, DACL/owner inesperados, corrupción y fallos de lectura/escritura/sync. Mantener la semántica at-least-once: confirmar solo tras aceptar el evento; nunca reiniciar silenciosamente a cursor cero.
 - **S3 — Named pipe local y opt-in.** Añadir cliente y broker Windows por named pipe al núcleo compartido. Aplicar DACL explícita al crear la primera instancia, permitir el principal local acordado y configurar rechazo de clientes remotos. Usar solo los derechos necesarios para leer/escribir; no conceder a clientes `FILE_CREATE_PIPE_INSTANCE`. Si la creación, ACL, principal o rechazo remoto no se puede establecer/verificar, fallar cerrado y cerrar el endpoint.
 - **S4 — Ciclo de vida y recursos.** Fijar workspace/DB al iniciar el broker, mantener el límite de conexiones, deadlines y buffers del broker existente, reconectar desde el último cursor confirmado, conservar redelivery en fallo parcial y hacer que cancelación/EOF solo cierre la sesión, sin mutar el Job.
-- **S5 — Evidencia Windows nativa.** Probar en `windows-latest` conexión autorizada, rechazo de acceso fuera de la DACL cuando sea representable, DACL efectiva, rechazo remoto por el transporte, reconexión/reinicio, orden/gaps, redelivery, cierre/cancelación no mutante, frames y límites, cliente lento y compatibilidad A25. Añadir un job Windows de tests; el workflow actual construye y ejecuta `version` en Windows, pero sus pruebas de STDIO/broker corren solo en Linux/macOS.
+- **S5 — Evidencia Windows nativa.** Probar en `windows-latest` conexión autorizada, rechazo de acceso fuera de la DACL cuando sea representable, DACL efectiva, rechazo remoto por el transporte, reconexión/reinicio, orden/gaps, redelivery, cierre/cancelación no mutante, frames y límites, cliente lento y compatibilidad A25. Reutilizar el job `job-stdio` cuya matriz ya incluye `windows-latest`: PR2 añade `TestJobWindowsCursor.*` y PR3 amplía el mismo regex con los tests de named pipe; no crear un runner/job duplicado.
 
 ## 4. Contrato de entrada
 - Contrato A25: `jobs/subscribe`, `jobs/event`, cursores globales exclusivos, NDJSON y semántica de `jobs/answer` existente.
@@ -66,11 +66,13 @@ La propuesta de biblioteca es `github.com/Microsoft/go-winio` v0.6.4 para `net.L
 - `pdd/progress/local-job-ipc-windows-a28-2.md` (evidencia de ambas unidades)
 - `pdd/tasks/local-job-ipc-windows-a28-2.md` (alcance y división de unidades)
 
-**PR2 — Cursor Windows, apilado sobre PR1b:**
+**PR2 — Cursor Windows, contra el `develop` que integra PR #139/#140:**
 - `cmd/pandorx/job_cursor_store.go` (identidad/formato comunes y límites por plataforma)
+- `cmd/pandorx/job_cursor_store_unix.go` (adaptador Unix)
 - `cmd/pandorx/job_cursor_store_windows.go` (nuevo, ACL/owner/reparse)
 - `cmd/pandorx/job_cursor_store_windows_test.go` (nuevo)
 - `cmd/pandorx/job_cursor_store_test.go`
+- `.github/workflows/ci.yml` (extender `job-stdio` con `TestJobWindowsCursor.*`; su matriz existente ejecuta `windows-latest`)
 
 **PR3 — Named pipe Windows, apilado sobre PR2:**
 - `cmd/pandorx/job_windows_endpoint.go` (nuevo listener, DACL y rechazo remoto)
@@ -78,18 +80,18 @@ La propuesta de biblioteca es `github.com/Microsoft/go-winio` v0.6.4 para `net.L
 - `cmd/pandorx/job_windows_client.go` (nuevo dialer/cliente Windows)
 - `cmd/pandorx/job_unix_unsupported.go` (conservar el stub solo para plataformas no soportadas)
 - `cmd/pandorx/job_windows_ipc_test.go` (nuevo suite nativo)
-- `.github/workflows/ci.yml` (job de pruebas en `windows-latest`)
+- `.github/workflows/ci.yml` (ampliar el mismo job `job-stdio` con pruebas named-pipe; no duplicar runner)
 - `docs/architecture/job-subscription-local-ipc-v1.md` (matriz, garantías y operación Windows)
 - `pdd/progress/local-job-ipc-windows-a28-2.md` (evidencia al iniciar implementación)
 
-Si la inspección de T1 requiere otra ruta, detenerse y actualizar este plan antes de editar producción. Los documentos PDD se incluyen en PR1b, que registra los resultados medidos y la evidencia de PR1a y PR1b.
+Si la inspección de T1 requiere otra ruta, detenerse y actualizar este plan antes de editar producción. Los PDD ya se integraron mediante PR #140; PR2 actualiza la evidencia de su nueva base y sus checks.
 
 ## 8. Verificación y evidencia
 
 | Especificación | Estado | Verificación / evidencia |
 |---|---|---|
-| S1–S5 contexto del repo | passed | Inspeccionados `job_unix_client.go`, `job_unix_broker.go`, `job_unix_endpoint.go`, `job_cursor_store.go`, `job_unix_unsupported.go`, `job_cmd.go`, CI y docs en `origin/develop` `5952a48`. Confirmado que las implementaciones Unix son platform-tagged y el store valida UID/modos Unix. |
-| S5 workflow actual | passed | `.github/workflows/ci.yml`: la matriz `build` incluye `windows-latest`, pero el job `Run focused STDIO tests` corre solo Linux/macOS; se requiere job de tests Windows. |
+| S1–S5 contexto del repo | passed | Inspeccionados `job_subscription_client.go`, `job_subscription_broker.go`, adaptadores Unix, `job_cursor_store.go`, CI y docs en `origin/develop` `fa67849`. Confirmado que la base incluye PR #139/#140 y el job `job-stdio` ya tiene matriz Linux/macOS/Windows. |
+| S5 workflow actual | passed | `.github/workflows/ci.yml`: `job-stdio` ya ejecuta `windows-latest`, pero el regex actual no incluye `TestJobWindowsCursor.*`; PR2 amplía ese job y PR3 lo reutiliza para named pipes, sin crear otro runner. |
 | S3 biblioteca candidata | passed | La fuente etiquetada `go-winio v0.6.4` expone `PipeConfig.SecurityDescriptor`, conversión SDDL, `ListenPipe` y dial con contexto; su listener configura `FILE_PIPE_REJECT_REMOTE_CLIENTS`. Condición: confirmar en Windows la versión fijada, cierre/cancelación, DACL efectiva, acceso mínimo y manejo de nombre ocupado antes de adoptarla. |
 | S3 seguridad de Windows | passed | Microsoft documenta que una named pipe con descriptor nulo hereda una DACL que permite lectura a `Everyone` y anónimos; recomienda DACL explícita y describe el logon SID para separar sesiones. El plan mantiene la decisión aprobada de frontera por cuenta y documenta el límite por sesión. |
 | S1 pruebas dirigidas Unix | passed | `go test ./cmd/pandorx -run '^(TestJobStdioUnixClient.*|TestJobUnixBroker.*|TestJobSubscriptionClient.*|TestListenJobUnixEndpoint.*)' -count=1 -timeout 3m` pasó en 3.343s en Linux. |
@@ -113,6 +115,8 @@ Si la inspección de T1 requiere otra ruta, detenerse y actualizar este plan ant
 | PR1b final | S1 | sí | `pandorx pdd pr-size --base 9bd3081 --head HEAD` (0) | passed | `+334 -115, 449/600 counted lines`; supera la recomendación de 400, pero respeta el máximo estricto de 600. Incluye broker y ambos PDD. | Sin enlace persistente disponible. |
 | Verificación nativa Windows | S2, S3, S5 | sí | Job `windows-latest` aún no añadido/ejecutado | not_run | Falta implementar cursor/pipe y agregar el job CI requerido; la compilación cruzada no sustituye este check. | Pendiente. |
 | Base de memoria local | S1–S5 | no | `pandorx memory search "A28.2 local IPC Windows plan split PRs shared broker client cursor store"` (1) | inconclusive | CLI informó que no existe la base del proyecto para este worktree; se usa la decisión explícita del usuario y el PDD aprobado. | Sin enlace persistente disponible. |
+| Base actual tras integrar PR #139/#140 | S1, S2, S5 | sí | `git rev-parse origin/develop && git log origin/develop -6 --oneline` (0) | passed | `origin/develop=fa67849d5a5378457995b85c079b319208002db9`; commits recientes incluyen PR #139 (`402f08d`) y PR #140 (`fa67849`). `job_subscription_broker.go`, adaptadores Unix, CI y ambos PDD existen en esa base. | Sin enlace persistente disponible. |
+| Actualización previa a producción del plan | S2, S5 | sí | Revisión de esta actualización del PDD antes de reaplicar cursor | passed | PR2 apunta directamente a `develop` fa67849 e incluye extensión del job `job-stdio` con `TestJobWindowsCursor.*`; PR3 ampliará ese job, sin duplicarlo. No se había cambiado producción al actualizar este plan. | En el diff de este checkpoint. |
 
 Los checks de implementación se registrarán por unidad con spec IDs, obligatoriedad, comando/job exacto, estado único (`passed`, `failed`, `not_run` o `inconclusive`), resultado observado y enlace de salida cuando exista. No se ocultarán los checks requeridos pendientes. El tamaño de cada unidad se medirá contra su base real con `pandorx pdd pr-size`; al superar 600 líneas se detiene el trabajo.
 
@@ -123,6 +127,6 @@ Referencias técnicas consultadas:
 - [go-winio issue #338: pipe squatting](https://github.com/microsoft/go-winio/issues/338) (abierta; evaluar contra la frontera de confianza aprobada y fallar si afecta el endpoint)
 
 ## 9. Revisión y checkpoint
-Plan preparado en rama aislada `plan/local-job-ipc-windows-a28-2` desde `origin/develop` `5952a48`. Los PR #136 y #137 están mergeados. El checkout principal conserva sus cambios locales.
+Plan preparado en rama aislada desde `origin/develop` `5952a48`; PR #139/#140 integrados en `fa67849`. PR2 se reaplica directamente sobre esa base actualizada. El checkout principal conserva sus cambios locales.
 
 Plan aprobado por el usuario el 2026-12-14; modo autorizado: delegación Pandorx con checkpoint de revisión manual. La implementación comenzará en una rama desde este plan basado en develop; #54 permanece abierta.
