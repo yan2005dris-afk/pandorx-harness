@@ -1,4 +1,4 @@
-//go:build linux || darwin
+//go:build linux || darwin || windows
 
 package main
 
@@ -73,31 +73,10 @@ func (s *jobCursorStore) load() (int64, error) {
 }
 
 func (s *jobCursorStore) loadLocked() (int64, error) {
-	dir := filepath.Dir(s.path)
-	info, err := os.Lstat(dir)
+	data, err := readCursorFile(s.path)
 	if os.IsNotExist(err) {
 		return 0, nil
 	}
-	if err != nil {
-		return 0, fmt.Errorf("inspect cursor directory: %w", err)
-	}
-	if err := verifyCursorPath(info, true, 0o700); err != nil {
-		return 0, err
-	}
-	info, err = os.Lstat(s.path)
-	if os.IsNotExist(err) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("inspect cursor file: %w", err)
-	}
-	if err := verifyCursorPath(info, false, 0o600); err != nil {
-		return 0, err
-	}
-	if info.Size() < 2 || info.Size() > 21 {
-		return 0, fmt.Errorf("invalid cursor file size %d", info.Size())
-	}
-	data, err := os.ReadFile(s.path)
 	if err != nil {
 		return 0, fmt.Errorf("read durable job cursor: %w", err)
 	}
@@ -124,7 +103,7 @@ func (s *jobCursorStore) save(cursor int64) error {
 	}
 	dir := filepath.Dir(s.path)
 	if _, err := os.Lstat(dir); os.IsNotExist(err) {
-		if err := os.Mkdir(dir, 0o700); err != nil {
+		if err := createCursorDirectory(dir); err != nil {
 			return fmt.Errorf("create cursor directory: %w", err)
 		}
 	}
@@ -132,18 +111,18 @@ func (s *jobCursorStore) save(cursor int64) error {
 	if err != nil {
 		return fmt.Errorf("inspect cursor directory: %w", err)
 	}
-	if err := verifyCursorPath(info, true, 0o700); err != nil {
+	if err := verifyCursorPath(dir, info, true, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".cursor-*")
+	tmp, err := createCursorTemp(dir)
 	if err != nil {
 		return fmt.Errorf("create temporary cursor: %w", err)
 	}
 	name := tmp.Name()
 	defer os.Remove(name)
-	if err := tmp.Chmod(0o600); err != nil {
+	if err := secureCursorTemp(tmp); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("secure temporary cursor: %w", err)
+		return fmt.Errorf("verify temporary cursor security: %w", err)
 	}
 	if _, err := fmt.Fprintf(tmp, "%d\n", cursor); err != nil {
 		_ = tmp.Close()
@@ -156,33 +135,11 @@ func (s *jobCursorStore) save(cursor int64) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temporary cursor: %w", err)
 	}
-	if err := os.Rename(name, s.path); err != nil {
+	if err := replaceCursorFile(name, s.path); err != nil {
 		return fmt.Errorf("replace durable job cursor: %w", err)
 	}
-	dirFile, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open cursor directory for sync: %w", err)
-	}
-	defer dirFile.Close()
-	if err := dirFile.Sync(); err != nil {
+	if err := syncCursorDirectory(dir); err != nil {
 		return fmt.Errorf("sync cursor directory: %w", err)
-	}
-	return nil
-}
-
-func verifyCursorPath(info os.FileInfo, directory bool, mode os.FileMode) error {
-	if info.Mode()&os.ModeSymlink != 0 || (directory && !info.IsDir()) || (!directory && !info.Mode().IsRegular()) {
-		return fmt.Errorf("cursor path has an unsafe file type")
-	}
-	if info.Mode().Perm() != mode {
-		return fmt.Errorf("cursor path must have mode %04o, got %04o", mode, info.Mode().Perm())
-	}
-	uid, err := unixFileUID(info)
-	if err != nil {
-		return err
-	}
-	if uid != uint32(os.Getuid()) {
-		return fmt.Errorf("cursor path is owned by uid %d, want %d", uid, os.Getuid())
 	}
 	return nil
 }

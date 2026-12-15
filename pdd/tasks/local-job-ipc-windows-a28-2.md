@@ -6,7 +6,7 @@ Date: 2026-12-14
 
 ## Context
 
-Completar la issue #54 con cliente/broker local Windows y recuperación durable del cursor, reutilizando A24/A25 y A28.1b. La base de trabajo es `origin/develop` `5952a48`, que incluye los PR #136 y #137. No cerrar #54 hasta completar las pruebas nativas en Linux, macOS y Windows.
+Completar la issue #54 con cliente/broker local Windows y recuperación durable del cursor, reutilizando A24/A25 y A28.1b. La base de trabajo actual es `origin/develop` `fa67849d5a5378457995b85c079b319208002db9`, que incluye los PR #136, #137, #139 y #140. No cerrar #54 hasta completar las pruebas nativas en Linux, macOS y Windows.
 
 ## Specs
 
@@ -17,16 +17,13 @@ S4. Evidencia: pruebas nativas Windows para ACL/pipe/cliente/cursor/reconexión/
 
 ## Delivery
 
-Cuatro PRs apilados y medidos contra su base real: PR1a cliente compartido + adaptador/pruebas Unix (`develop`); PR1b broker compartido + adaptador/endpoint/pruebas Unix y ambos documentos PDD (base PR1a); PR2 store de cursor Windows y pruebas nativas (base PR1b); PR3 named pipe, integración, CI y documentación (base PR2). Objetivo ≤400 y máximo estricto 600 líneas por unidad. El diff previo de tres unidades midió 906 líneas y excedía el máximo; el usuario aprobó este split adicional. El detalle y criterios están en `pdd/progress/local-job-ipc-windows-a28-2.md`.
+Cuatro PRs en el split aprobado: PR1a cliente común integrado en #139 y PR1b broker común integrado en #140. La unidad restante PR2 contiene cursor Windows, pruebas y extensión del job `job-stdio`, apunta directamente a `develop` en `fa67849`; PR3 añade named pipe y amplía el mismo job, sin runner duplicado. Objetivo ≤400 y máximo estricto 600 líneas por unidad. El diff previo de tres unidades midió 906 líneas y excedía el máximo; el usuario aprobó este split. El detalle y criterios están en `pdd/progress/local-job-ipc-windows-a28-2.md`.
 
 ## Tasks
 
 - [ ] T1: Caracterizar la interfaz y validar go-winio v0.6.4 frente a APIs Win32, incluyendo DACL efectiva, derechos, remote reject y cierre.
-- [ ] T2a: Extraer el cliente común, conservar el adaptador Unix y probar la sesión cliente (PR1a).
-- [ ] T2b: Extraer el broker común, conservar adaptador/endpoint Unix y probar el despacho (PR1b).
 - [ ] T3: Implementar store de cursor Windows con ACL explícita y pruebas nativas (PR2).
 - [ ] T4: Añadir broker/cliente named pipe al núcleo y pruebas de seguridad (PR3).
-- [ ] T5: Añadir CI Windows y documentar matriz/garantías (PR3).
 
 ## Decisions
 
