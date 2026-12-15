@@ -12,11 +12,11 @@ Tamaño estimado: XL (aprox. 900–1.200 líneas totales, repartidas en cuatro P
 1. **PR1a → `develop` — Cliente compartido** (objetivo ≤400 líneas; máximo 600): extraer la sesión del cliente sobre un stream inyectable, conservar el adaptador Unix y probar el cliente compartido. No añade transporte Windows ni documentos PDD.
 2. **PR1b → rama de PR1a — Broker compartido** (objetivo ≤400 líneas; máximo 600): extraer el servicio/dispatcher del broker sobre conexiones inyectables y conservar el adaptador/endpoint Unix y sus pruebas; incluye las actualizaciones PDD de la división y evidencia.
 3. **PR2 → `develop` actualizado — Store de cursor Windows** (objetivo ≤400 líneas; máximo 600): hacer portable el store y añadir creación/validación de archivos con ACL Windows explícita, las pruebas nativas del cursor y extender el job existente `job-stdio` para ejecutar `TestJobWindowsCursor.*` en `windows-latest`. No añade named pipe.
-4. **PR3 → rama de PR2 — Transporte Windows** (objetivo ≤400 líneas; máximo 600): broker/cliente named pipe, DACL explícita, rechazo remoto y pruebas de integración Windows; ampliar el mismo job `job-stdio` con los tests de named pipe, sin duplicar runner, además de documentación. Tras cada merge se rebasea la rama siguiente sobre la base real y se vuelve a medir con `pandorx pdd pr-size`.
+4. **PR3a → `develop` `c782b46` — Endpoint Win32** (máximo 600 líneas): ocho slots exclusivos, DACL/owner por cuenta, rechazo remoto y tests directos; ampliar el job existente `job-stdio`. **PR3b → merge real de PR3a — Broker/cliente** más integración, documentación y pruebas restantes. Tras cada merge se rebasea la rama siguiente sobre la base real y se vuelve a medir con `pandorx pdd pr-size`.
 
 Las estimaciones son iniciales. Si un PR proyecta más de 600 líneas, detenerse antes de ampliar el cambio y proponer una subdivisión adicional sin reducir criterios de aceptación.
 
-La propuesta de biblioteca es `github.com/Microsoft/go-winio` v0.6.4 para `net.Listener`, `net.Conn`, SDDL y dial con contexto, condicionada a pruebas nativas de cancelación/cierre, ACL y rechazo remoto. Si una garantía necesaria no se puede verificar con esa API, detener PR3 y presentar la evidencia antes de sustituirla por llamadas Win32 directas. No incorporar una dependencia diferente sin documentarla en la evidencia del PR.
+`github.com/Microsoft/go-winio` v0.6.4 se evaluó para `net.Listener`/`net.Conn`, pero `ListenPipe` pide `GENERIC_WRITE` al crear instancias posteriores, incompatible con S3. El spike #143 verificó las primitivas Win32 directas; PR3a usa esas primitivas sin añadir dependencia. No conceder acceso genérico para conservar el wrapper.
 
 ## 2. Dependencias previas
 - #136: store durable del cursor; #137: cliente Unix y reconexión.
@@ -27,9 +27,9 @@ La propuesta de biblioteca es `github.com/Microsoft/go-winio` v0.6.4 para `net.L
 ## 3. Specs numeradas
 - **S1 — Núcleo compartido de transporte.** Extraer el protocolo/sesión del cliente y el despacho/servicio del broker para que acepten streams y transportes inyectables. Mantener socket Unix en Linux/macOS sin cambios en A25, límites, orden, cursor, backpressure, cancelación o cierre no mutante. No copiar el JSON-RPC, el framing ni el feed.
 - **S2 — Cursor durable Windows.** Reutilizar identidad y formato existentes: workspace y DB canónicos, Job, protocolo/versión y filtro. En Windows, crear y verificar el archivo y su directorio con owner y DACL restringidos a la cuenta autorizada; no tratar `os.Chmod` como control de ACL. Rechazar rutas reparse/symlink, DACL/owner inesperados, corrupción y fallos de lectura/escritura/sync. Mantener la semántica at-least-once: confirmar solo tras aceptar el evento; nunca reiniciar silenciosamente a cursor cero.
-- **S3 — Named pipe local y opt-in.** Añadir cliente y broker Windows por named pipe al núcleo compartido. Aplicar DACL explícita al crear la primera instancia, permitir el principal local acordado y configurar rechazo de clientes remotos. Usar solo los derechos necesarios para leer/escribir; no conceder a clientes `FILE_CREATE_PIPE_INSTANCE`. Si la creación, ACL, principal o rechazo remoto no se puede establecer/verificar, fallar cerrado y cerrar el endpoint.
+- **S3 — Named pipe local y opt-in.** PR3a añade el endpoint Win32 de ocho slots: primera instancia exclusiva por nombre, DACL/owner por SID de cuenta y `PIPE_REJECT_REMOTE_CLIENTS`; acceso cliente exactamente `FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE`, sin `FILE_CREATE_PIPE_INSTANCE`, `FILE_APPEND_DATA` ni `GENERIC_WRITE`. PR3b añade cliente y broker Windows al núcleo compartido. Si la creación, ACL, principal o rechazo remoto no se puede establecer/verificar, fallar cerrado y cerrar el endpoint.
 - **S4 — Ciclo de vida y recursos.** Fijar workspace/DB al iniciar el broker, mantener el límite de conexiones, deadlines y buffers del broker existente, reconectar desde el último cursor confirmado, conservar redelivery en fallo parcial y hacer que cancelación/EOF solo cierre la sesión, sin mutar el Job.
-- **S5 — Evidencia Windows nativa.** Probar en `windows-latest` conexión autorizada, rechazo de acceso fuera de la DACL cuando sea representable, DACL efectiva, rechazo remoto por el transporte, reconexión/reinicio, orden/gaps, redelivery, cierre/cancelación no mutante, frames y límites, cliente lento y compatibilidad A25. Reutilizar el job `job-stdio` cuya matriz ya incluye `windows-latest`: PR2 añade `TestJobWindowsCursor.*` y PR3 amplía el mismo regex con los tests de named pipe; no crear un runner/job duplicado.
+- **S5 — Evidencia Windows nativa.** PR3a prueba en `windows-latest` ACL/owner, colisión, acceso adicional denegado, ocho conexiones, round-trip, deadline, cierre/recreación y rechazo UNC a loopback (sin afirmar prueba desde host remoto). PR3b valida la integración: reconexión/reinicio, orden/gaps, redelivery, cancelación no mutante, frames/límites, cliente lento y A25. Reutilizar `job-stdio` y su regex existente; no crear un runner/job duplicado.
 
 ## 4. Contrato de entrada
 - Contrato A25: `jobs/subscribe`, `jobs/event`, cursores globales exclusivos, NDJSON y semántica de `jobs/answer` existente.
@@ -71,20 +71,21 @@ La propuesta de biblioteca es `github.com/Microsoft/go-winio` v0.6.4 para `net.L
 - `cmd/pandorx/job_cursor_store_windows_test.go` (nuevo)
 - `cmd/pandorx/job_cursor_store_test.go`
 
-**PR3 — Named pipe Windows, apilado sobre PR2:**
-- `cmd/pandorx/job_windows_endpoint.go` (nuevo listener, DACL y rechazo remoto)
-- `cmd/pandorx/job_windows_broker.go` (nuevo broker Windows)
-- `cmd/pandorx/job_windows_client.go` (nuevo dialer/cliente Windows)
-- `cmd/pandorx/job_unix_unsupported.go` (conservar el stub solo para plataformas no soportadas)
-- `cmd/pandorx/job_windows_ipc_test.go` (nuevo suite nativo)
-- `.github/workflows/ci.yml` (job de pruebas en `windows-latest`)
-- `docs/architecture/job-subscription-local-ipc-v1.md` (matriz, garantías y operación Windows)
-- `pdd/progress/local-job-ipc-windows-a28-2.md` (evidencia al iniciar implementación)
+**PR3a — Endpoint Win32 y seguridad, contra `origin/develop` `c782b46` (merge del spike #143):**
+- `cmd/pandorx/job_windows_endpoint.go` (nuevo listener de ocho slots, DACL/owner por cuenta y rechazo remoto)
+- `cmd/pandorx/job_windows_ipc_test.go` (tests nativos del endpoint con cliente Win32 directo)
+- `.github/workflows/ci.yml` (ampliar solo el job existente `job-stdio`)
+- `pdd/progress/local-job-ipc-windows-a28-2.md` y `pdd/tasks/local-job-ipc-windows-a28-2.md` (corte, evidencia y limitaciones)
 
-**Spike técnico aprobado por el usuario el 2026-12-15 (solo harness aislado; sin integración de producción):**
+**PR3b — Diferido hasta integrar PR3a y rebasar sobre su merge real:**
+- `cmd/pandorx/job_windows_broker.go`, `cmd/pandorx/job_windows_client.go` y `cmd/pandorx/job_unix_unsupported.go`
+- `docs/architecture/job-subscription-local-ipc-v1.md`
+- Pruebas de reconexión, cursor, backpressure, cancelación y documentación; ampliar el mismo `job-stdio`, sin duplicarlo.
+
+**Spike técnico mergeado en #143 (evidencia previa del endpoint, harness aislado):**
 - `experiments/windows-named-pipe-spike` (directorio completo del harness temporal)
 - `experiments/windows-named-pipe-spike/named_pipe_spike_windows_test.go`
-- `.github/workflows/ci.yml` (solo el paso condicional de Windows que ejecuta el spike dentro de `job-stdio`)
+- `.github/workflows/ci.yml` (el paso condicional de spike fue reemplazado por tests del endpoint en el mismo `job-stdio`)
 - `pdd/progress/local-job-ipc-windows-a28-2.md` (diseño aprobado, resultados del spike y límites de evidencia)
 
 Si la inspección de T1 requiere otra ruta, detenerse y actualizar este plan antes de editar producción. Los documentos PDD se incluyen en PR1b, que registra los resultados medidos y la evidencia de PR1a y PR1b.
@@ -94,7 +95,7 @@ Si la inspección de T1 requiere otra ruta, detenerse y actualizar este plan ant
 | Especificación | Estado | Verificación / evidencia |
 |---|---|---|
 | S1–S5 contexto del repo | passed | Inspeccionados `job_unix_client.go`, `job_unix_broker.go`, `job_unix_endpoint.go`, `job_cursor_store.go`, `job_unix_unsupported.go`, `job_cmd.go`, CI y docs en `origin/develop` `5952a48`. Confirmado que las implementaciones Unix son platform-tagged y el store valida UID/modos Unix. |
-| S5 workflow actual | passed | `.github/workflows/ci.yml`: la matriz `build` incluye `windows-latest`, pero el job `Run focused STDIO tests` corre solo Linux/macOS; se requiere job de tests Windows. |
+| S5 workflow actual | passed | Antes de PR3a, `job-stdio` no seleccionaba tests Windows del endpoint. Este corte amplía el regex de su paso focalizado existente con `TestJobWindowsIPC.*`; no crea job ni runner adicional. |
 | S3 biblioteca candidata | inconclusive | `go-winio v0.6.4` expone SDDL y `DialPipeAccess`, pero `ListenPipe` crea instancias posteriores con `GENERIC_READ | GENERIC_WRITE`, incompatible con S3. Se descarta su listener para el servidor; la prueba técnica evaluará el API nativo y acceso explícito del cliente. |
 | S3 seguridad de Windows | passed | Microsoft documenta que una named pipe con descriptor nulo hereda una DACL que permite lectura a `Everyone` y anónimos; recomienda DACL explícita y describe el logon SID para separar sesiones. El plan mantiene la decisión aprobada de frontera por cuenta y documenta el límite por sesión. |
 | S1 pruebas dirigidas Unix | passed | `go test ./cmd/pandorx -run '^(TestJobStdioUnixClient.*|TestJobUnixBroker.*|TestJobSubscriptionClient.*|TestListenJobUnixEndpoint.*)' -count=1 -timeout 3m` pasó en 3.343s en Linux. |
@@ -155,7 +156,7 @@ Diseño candidato para conservar S3 y el límite actual de ocho conexiones:
 
 Prueba técnica requerida antes de producción, ejecutada en `windows-latest`: crear ocho slots; comprobar la DACL efectiva y que un cliente sin `FILE_CREATE_PIPE_INSTANCE` puede conectar; comprobar que no puede crear otra instancia; rechazar nombre ocupado mediante `FILE_FLAG_FIRST_PIPE_INSTANCE`; conectar, cerrar y recrear slots; validar conexión remota rechazada; probar concurrencia, reconexión, límites y cancelación. Si no se demuestra recreación segura tras el cierre o el wrapper de stream no cumple `net.Conn`, detenerse y traer una alternativa.
 
-Esta propuesta conserva el protocolo, cursor durable, límite de ocho clientes, redelivery y frontera de confianza por cuenta. El usuario aprobó el 2026-12-15 avanzar con la prueba técnica descrita; esa autorización no cubre integrar el adaptador en producción. La implementación queda pendiente de revisar los resultados Windows y aprobar el siguiente alcance. Estado: diseño aprobado para spike; aún no validado en Windows.
+Esta propuesta conserva el protocolo, cursor durable, límite de ocho clientes, redelivery y frontera de confianza por cuenta. La autorización inicial del 2026-12-15 cubrió solo el spike descrito arriba. El plan SQLite aprobado después autoriza PR3a como corte de producción limitado al endpoint Win32, sus tests directos y CI `job-stdio`; no autoriza broker/cliente, integración A25 ni documentación. La ejecución nativa de PR3a aún requiere Windows CI.
 
 ### Evidencia del spike técnico PR3
 
@@ -182,7 +183,31 @@ El spike está aislado en `experiments/windows-named-pipe-spike/named_pipe_spike
 | Inspección manual de alcance por implementer | S3, S5 | sí | Lectura completa de `experiments/windows-named-pipe-spike/named_pipe_spike_windows_test.go` y revisión del diff de `.github/workflows/ci.yml`/PDD | completada | El harness permanece aislado, el paso CI está condicionado a Windows y no hay cambios de producción. Las comprobaciones de deadlines, cierre, DACL y rechazo remoto siguen siendo aserciones pendientes de ejecución nativa. | Sin enlace persistente | passed |
 | Revisión manual independiente | S3, S5 | sí | Inspección manual del harness, CI y diff final | revisada | No vi cambios de producción ni fuera del alcance. El harness cubre las garantías previstas como pruebas; el intento UNC a `127.0.0.1` solo será evidencia útil si Windows devuelve `ERROR_ACCESS_DENIED`, y aun así no sustituye una prueba desde un host remoto. DACL efectiva, `net.Conn`, deadlines, cierre y rechazo remoto continúan pendientes de ejecutar en Windows. Esto revisa el spike, no aprueba la integración PR3. | Sin enlace persistente | inconclusive |
 
+### Registro de ejecución PR3a (2026-12-15)
+
+| Check | Specs | Requerido | Comando/job exacto | Código / resultado | Salida observada | Enlace | Estado |
+|---|---|---:|---|---|---|---|---|
+| Plan SQLite aprobado | S3, S5 | sí | `pandorx task show 'local-job-ipc-windows-a28-2-pr3a' --workspace '/home/yan2005dris-afk/Documentos/GitHub/pandorx-projects/pandorx-harness' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-harness/pandorx.db' --json` | 0 | `plan_markdown` confirma base `c782b46`, rutas, ocho slots, derechos exactos, no cliente/broker y máximo 600 líneas. | Sin enlace persistente disponible. | passed |
+| Memoria del proyecto | S3, S5 | sí | `pandorx memory search 'Windows named pipe PR3a endpoint DACL owner slots rights' --workspace '/home/yan2005dris-afk/Documentos/GitHub/pandorx-projects/pandorx-harness' --db '/home/yan2005dris-afk/.pandorx/projects/pandorx-harness/pandorx.db' --source memory` | 0 | Un resultado A28 (score 0.95): transporte opt-in y límite de identidad por cuenta del SO. | Sin enlace persistente disponible. | passed |
+| Base y alcance del worktree | S3, S5 | sí | `git rev-parse HEAD origin/develop && git status --short --branch` | 0 | Ambos refs son `c782b46aa5714184d3828b0e8a8abbd1068d6617`; solo están modificados CI y los dos PDD declarados, más los dos Go nuevos declarados. | Sin enlace persistente disponible. | passed |
+| Tests focalizados `job-stdio` en Linux | S3, S5 | sí | `go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace|TestJobUnixBroker|TestJobUnixEndpoint|TestListenJobUnixEndpoint|TestJobWindowsCursor.*|TestJobWindowsIPC.*)' -count=1 -timeout 3m` | 0 | `ok github.com/yan2005dris-afk/pandorx/cmd/pandorx 5.448s`; los tests Windows se excluyen por build tag en Linux. | Sin enlace persistente disponible. | passed |
+| Vet Linux | S3, S5 | sí | `go vet ./cmd/pandorx` | 0 | Sin salida; vet completado. | Sin enlace persistente disponible. | passed |
+| Vet Windows | S3, S5 | sí | `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./cmd/pandorx` | 0 | Sin salida; análisis estático del código Windows completado. | Sin enlace persistente disponible. | passed |
+| Cross-compile Windows inicial | S3, S5 | no | `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o /dev/null ./cmd/pandorx` | 1 | Falló por `undefined: windows.FILE_CREATE_PIPE_INSTANCE`; el bit se definió localmente y la validación final pasó. | Sin enlace persistente disponible. | failed |
+| Cross-compile Windows final | S3, S5 | sí | `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o /dev/null ./cmd/pandorx` | 0 | Binario de tests compilado sin salida; no ejecuta APIs Windows. | Sin enlace persistente disponible. | passed |
+| Formato Go | S3, S5 | sí | `gofmt -d cmd/pandorx/job_windows_endpoint.go cmd/pandorx/job_windows_ipc_test.go` | 0 | Sin diferencias de formato. | Sin enlace persistente disponible. | passed |
+| Whitespace de cambios tracked | S3, S5 | sí | `git diff --check origin/develop` | 0 | Sin errores. | Sin enlace persistente disponible. | passed |
+| Whitespace de Go nuevos | S3, S5 | sí | `awk '/[[:blank:]]$/ { printf "%s:%d: trailing whitespace\n", FILENAME, FNR; bad=1 } END { exit bad }' cmd/pandorx/job_windows_endpoint.go cmd/pandorx/job_windows_ipc_test.go` | 0 | Sin salida; ningún espacio final. | Sin enlace persistente disponible. | passed |
+| Medición manual completa staged vs base | S3, S5 | sí | `git diff --cached --numstat c782b46 && git diff --cached --stat c782b46` | 0 | Incluye los cinco paths staged y los archivos nuevos: 558 adiciones + 28 eliminaciones = 586/600 líneas. | Sin enlace persistente disponible. | passed |
+| Validación de PDD | S3, S5 | sí | `pandorx pdd doctor` | 0 | `No stale items found.` | Sin enlace persistente disponible. | passed |
+| Inventario staged y whitespace contra base | S3, S5 | sí | `git status --short --branch && git diff --cached --stat c782b46 && git diff --cached --numstat c782b46 && git diff --cached --check c782b46` | 0 | Solo están staged los cinco paths autorizados de PR3a; el diff incluye ambos Go nuevos y `--check` no detectó errores. | Sin enlace persistente disponible. | passed |
+| Tamaño con `pandorx pdd pr-size` antes de stage | S3, S5 | sí | `pandorx pdd pr-size --base c782b46 --head HEAD` | 0 | `PR diff c782b46...HEAD (merge base c782b46aa5714184d3828b0e8a8abbd1068d6617): +0 -0, 0/600 counted lines`; no representaba los cambios del worktree. | Sin enlace persistente disponible. | inconclusive |
+| Tamaño con `pandorx pdd pr-size` con PR3a staged | S3, S5 | sí | `pandorx pdd pr-size --base c782b46 --head HEAD` | 0 | Volvió a informar `+0 -0, 0/600 counted lines` aunque `git diff --cached` contiene 558 adiciones y 28 eliminaciones. El CLI solo midió el `HEAD` comprometido, idéntico a la base; el gate no verifica el corte staged y no se creó commit. | Sin enlace persistente disponible. | inconclusive |
+
 ## 9. Revisión y checkpoint
 Plan preparado en rama aislada `plan/local-job-ipc-windows-a28-2` desde `origin/develop` `5952a48`. Los PR #136 y #137 están mergeados. El checkout principal conserva sus cambios locales.
 
-Plan aprobado por el usuario el 2026-12-14; modo autorizado: delegación Pandorx con checkpoint de revisión manual. El 2026-12-15, el usuario autorizó expresamente que solo PR #142 supere el máximo de 600 líneas para conservar la corrección y los criterios. El CI final (run 49461486240) pasó en Linux, macOS y Windows, incluidos el caso de reemplazo concurrente y la suite completa Ubuntu. El check de tamaño falló en 698/600 por la excepción autorizada para PR #142, que el usuario confirmó mergeado. #54 permanece abierta. El primer PR3 delegado terminó sin cambios y bloqueado por S3. El usuario aprobó el diseño alternativo exclusivamente para la prueba técnica el 2026-12-15; el spike no habilita integración de producción. PR #143 se publicó en borrador para ejecutar la prueba nativa: el primer intento falló en `CreateFile` con `ERROR_ACCESS_DENIED` y máscara `0x100003` (run 49474318805, job 152302080807). Tras añadir solo `FILE_READ_ATTRIBUTES` al acceso explícito, ambos tests nativos pasaron (run 49476194281, job 152308256278), junto con el CI focalizado de Linux/macOS, builds y lint/vet; la suite completa Ubuntu seguía en curso al registrar este resultado. La DACL no concede `FILE_CREATE_PIPE_INSTANCE`, `FILE_APPEND_DATA` ni `GENERIC_WRITE`. El caso UNC a loopback no sustituye una prueba desde un host remoto. La integración de producción sigue fuera del alcance aprobado.
+Plan aprobado por el usuario el 2026-12-14; modo autorizado: delegación Pandorx con checkpoint de revisión manual. El 2026-12-15, el usuario autorizó expresamente que solo PR #142 supere el máximo de 600 líneas para conservar la corrección y los criterios. El CI final (run 49461486240) pasó en Linux, macOS y Windows, incluidos el caso de reemplazo concurrente y la suite completa Ubuntu. El check de tamaño falló en 698/600 por la excepción autorizada para PR #142, que el usuario confirmó mergeado. #54 permanece abierta. El primer PR3 delegado terminó sin cambios y bloqueado por S3. El usuario aprobó el diseño alternativo exclusivamente para la prueba técnica el 2026-12-15; el spike no habilitaba integración de producción. PR #143 se publicó en borrador para ejecutar la prueba nativa: el primer intento falló en `CreateFile` con `ERROR_ACCESS_DENIED` y máscara `0x100003` (run 49474318805, job 152302080807). Tras añadir solo `FILE_READ_ATTRIBUTES` al acceso explícito, ambos tests nativos pasaron (run 49476194281, job 152308256278), junto con el CI focalizado de Linux/macOS, builds y lint/vet; la suite completa Ubuntu seguía en curso al registrar este resultado. La DACL no concede `FILE_CREATE_PIPE_INSTANCE`, `FILE_APPEND_DATA` ni `GENERIC_WRITE`. El caso UNC a loopback no sustituye una prueba desde un host remoto.
+
+### Checkpoint actual PR3a
+El item SQLite `local-job-ipc-windows-a28-2-pr3a` está aprobado y en `progress`; el worktree parte exactamente de `origin/develop` `c782b46`. Esta unidad implementa solo endpoint, test directo y extensión del `job-stdio`; PR3b (broker/cliente y documentación) sigue diferido. El diff staged medido manualmente es 586/600 líneas; `pandorx pdd pr-size` es inconcluso porque solo ve el `HEAD` base y no incluye cambios staged. Detuve verificaciones posteriores conforme a la instrucción; Windows nativo y revisión manual siguen pendientes. #54 permanece abierta y no se inició publicación ni reviewer automático.
