@@ -773,6 +773,66 @@ func TestWorkerRunOnceContinuousDrain(t *testing.T) {
 	}
 }
 
+func TestRunContinuouslyDrainsActiveJobBeforeShutdown(t *testing.T) {
+	provider := &blockingProvider{started: make(chan struct{}, 1), release: make(chan struct{}), inner: mock.New()}
+	cmd, cfg, jobSvc := newWorkerTestHarness(t, provider)
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	completed := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseProvider := func() { releaseOnce.Do(func() { close(provider.release) }) }
+	t.Cleanup(func() {
+		cancel()
+		releaseProvider()
+		select {
+		case <-completed:
+		case <-time.After(5 * time.Second):
+			t.Error("continuous worker did not stop during cleanup")
+		}
+	})
+
+	for _, id := range []string{"job-shutdown-active", "job-shutdown-queued"} {
+		if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{ID: id, RequireReviewApproval: new(bool), Role: "implementer", Task: id}); err != nil {
+			t.Fatalf("enqueue %s: %v", id, err)
+		}
+	}
+
+	go func() {
+		defer close(completed)
+		runDone <- runContinuously(ctx, cmd, cfg, jobSvc, newAdmissionGate(0, nil), 1, time.Minute, time.Minute)
+	}()
+	select {
+	case <-provider.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("continuous worker did not start the active job")
+	}
+
+	cancel()
+	select {
+	case err := <-runDone:
+		t.Fatalf("runContinuously returned before active work was released: %v", err)
+	default:
+	}
+	releaseProvider()
+	select {
+	case err := <-runDone:
+		if err != nil {
+			t.Fatalf("runContinuously returned %v, want clean drain", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("runContinuously did not return after active work completed")
+	}
+
+	active, err := jobSvc.Get(context.Background(), "job-shutdown-active")
+	if err != nil || active.State != string(project.DelegateJobDone) {
+		t.Fatalf("active job = %+v, %v; want done", active, err)
+	}
+	queued, err := jobSvc.Get(context.Background(), "job-shutdown-queued")
+	if err != nil || queued.State != string(project.DelegateJobQueued) {
+		t.Fatalf("queued job = %+v, %v; want queued after local shutdown", queued, err)
+	}
+}
+
 type staticBoard struct {
 	tickets []worklog.BoardTicket
 }

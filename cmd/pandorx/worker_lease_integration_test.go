@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/workerpool"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -203,6 +205,79 @@ func TestExecuteJobCancellationWaitsForProviderReturn(t *testing.T) {
 	}
 	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobCancelled) {
 		t.Fatalf("cancellation completion = %+v", event)
+	}
+}
+
+func TestRunContinuouslyDeadlineWaitsForRunnerCleanup(t *testing.T) {
+	provider := newLeaseCancellationProvider()
+	cfg, cmd, jobSvc, _, _ := newWorkerLeaseFixture(t, provider)
+	t.Cleanup(provider.finish)
+	home := t.TempDir()
+	t.Setenv("PANDORX_HOME", home)
+	var output bytes.Buffer
+	cmd.SetErr(&output)
+
+	jobID := "job-shutdown-deadline"
+	if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{
+		ID: jobID, Role: "implementer", Provider: "mock", Model: "a-model", Task: "shutdown cleanup",
+		RequireReviewApproval: new(bool),
+	}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	completed := make(chan struct{})
+	t.Cleanup(func() {
+		cancel()
+		provider.finish()
+		select {
+		case <-completed:
+		case <-time.After(5 * time.Second):
+			t.Error("continuous worker did not stop during cleanup")
+		}
+	})
+	go func() {
+		defer close(completed)
+		runDone <- runContinuously(ctx, cmd, cfg, jobSvc, newAdmissionGate(0, nil), 1, time.Minute, 100*time.Millisecond)
+	}()
+	waitWorkerLeaseSignal(t, provider.started, "worker provider start")
+	tempDir := filepath.Join(home, "tmp", jobID)
+	if _, err := os.Stat(tempDir); err != nil {
+		t.Fatalf("job temp dir was not created: %v", err)
+	}
+
+	cancel()
+	if cause := waitWorkerLeaseCause(t, provider.canceled); !errors.Is(cause, context.Canceled) {
+		t.Fatalf("provider cancellation cause = %v, want context.Canceled", cause)
+	}
+	select {
+	case err := <-runDone:
+		t.Fatalf("runContinuously returned before provider and cleanup finished: %v", err)
+	default:
+	}
+	active, err := jobSvc.Get(context.Background(), jobID)
+	if err != nil || active.State != string(project.DelegateJobRunning) {
+		t.Fatalf("active job before provider return = %+v, %v; want running", active, err)
+	}
+	if _, err := os.Stat(tempDir); err != nil {
+		t.Fatalf("job temp dir closed before runner cleanup: %v", err)
+	}
+
+	provider.finish()
+	err = waitWorkerLeaseResult(t, runDone)
+	if !errors.Is(err, workerpool.ErrDrainDeadlineExceeded) {
+		t.Fatalf("runContinuously error = %v, want ErrDrainDeadlineExceeded", err)
+	}
+	if !strings.Contains(output.String(), "worker shutdown grace expired; active jobs were asked to stop and cleanup completed") {
+		t.Fatalf("shutdown output = %q, want explicit expired-grace message", output.String())
+	}
+	failed, err := jobSvc.Get(context.Background(), jobID)
+	if err != nil || failed.State != string(project.DelegateJobFailed) {
+		t.Fatalf("job after canceled execution = %+v, %v; want failed under existing policy", failed, err)
+	}
+	if _, err := os.Stat(tempDir); !os.IsNotExist(err) {
+		t.Fatalf("job temp dir remains after runContinuously returned: %v", err)
 	}
 }
 
