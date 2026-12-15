@@ -216,7 +216,7 @@ func TestJobSubscriptionObservabilityReport(t *testing.T) {
 		len(sorted), percentileDuration(sorted, .50), percentileDuration(sorted, .95), percentileDuration(sorted, .99), runtime.Version(), version, runtime.GOOS, runtime.GOARCH, jobStdioPollInterval)
 	t.Logf("logical polling: one ListJobEvents call per active subscriber per ticker event, established by cmd/pandorx/job_stdio.go; ticker events themselves are not exposed as runtime telemetry")
 	for _, count := range measureSubscriptionHeap(t, dbPath, listener.Addr().String(), repo) {
-		t.Logf("subscribers=%d retained_heap_delta=%d bytes after 2 poll ticks and GC", count.subscribers, count.delta)
+		t.Logf("subscribers=%d median_retained_heap_delta=%d bytes across 3 samples after 2 poll ticks and GC", count.subscribers, count.delta)
 	}
 }
 
@@ -269,39 +269,56 @@ func readObservedJobEvent(t *testing.T, scanner *bufio.Scanner, jobID string) pr
 
 type subscriptionHeapPoint struct {
 	subscribers int
-	delta       uint64
+	delta       int64
 }
 
 func measureSubscriptionHeap(t *testing.T, dbPath, address string, repo *projectsqlite.DelegateJobRepositorySQLite) []subscriptionHeapPoint {
 	t.Helper()
-	points := make([]subscriptionHeapPoint, 0, 5)
-	for _, n := range []int{0, 1, 2, 4, 8} {
-		connections := make([]net.Conn, 0, n)
-		for i := 0; i < n; i++ {
-			jobID := fmt.Sprintf("heap-%d-%d", n, i)
-			seedNeedsInputJob(t, dbPath, jobID, "synthetic heap question")
-			events, err := repo.ListJobEvents(t.Context(), jobID, 0, jobStdioEventPollLimit)
-			if err != nil || len(events) == 0 {
-				t.Fatalf("seed heap subscriber %s: %v", jobID, err)
-			}
-			conn, _ := subscribeForObservation(t, address, jobID, events[len(events)-1].Cursor)
-			connections = append(connections, conn)
+	const repetitions = 3
+	subscriberCounts := []int{0, 1, 2, 4, 8}
+	jobIDs := make([]string, 8)
+	cursors := make([]int64, 8)
+	for i := range jobIDs {
+		jobIDs[i] = fmt.Sprintf("heap-fixture-%d", i)
+		seedNeedsInputJob(t, dbPath, jobIDs[i], "synthetic heap question")
+		events, err := repo.ListJobEvents(t.Context(), jobIDs[i], 0, jobStdioEventPollLimit)
+		if err != nil || len(events) == 0 {
+			t.Fatalf("seed heap subscriber %s: %v", jobIDs[i], err)
 		}
-		time.Sleep(2 * jobStdioPollInterval)
-		runtime.GC()
-		var stats runtime.MemStats
-		runtime.ReadMemStats(&stats)
-		points = append(points, subscriptionHeapPoint{subscribers: n, delta: stats.HeapAlloc})
-		for _, conn := range connections {
-			_ = conn.Close()
-		}
-		time.Sleep(jobStdioPollInterval)
+		cursors[i] = events[len(events)-1].Cursor
 	}
-	baseline := points[0].delta
-	for i := range points {
-		points[i].delta -= baseline
+
+	points := make([]subscriptionHeapPoint, 0, len(subscriberCounts))
+	for _, n := range subscriberCounts {
+		deltas := make([]int64, 0, repetitions)
+		for trial := 0; trial < repetitions; trial++ {
+			time.Sleep(2 * jobStdioPollInterval)
+			baseline := retainedHeapBytes()
+			connections := make([]net.Conn, 0, n)
+			for i := 0; i < n; i++ {
+				conn, _ := subscribeForObservation(t, address, jobIDs[i], cursors[i])
+				connections = append(connections, conn)
+			}
+			time.Sleep(2 * jobStdioPollInterval)
+			delta := int64(retainedHeapBytes()) - int64(baseline)
+			deltas = append(deltas, delta)
+			for _, conn := range connections {
+				_ = conn.Close()
+			}
+			time.Sleep(2 * jobStdioPollInterval)
+		}
+		sort.Slice(deltas, func(i, j int) bool { return deltas[i] < deltas[j] })
+		points = append(points, subscriptionHeapPoint{subscribers: n, delta: deltas[len(deltas)/2]})
 	}
 	return points
+}
+
+func retainedHeapBytes() uint64 {
+	runtime.GC()
+	runtime.GC()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	return stats.HeapAlloc
 }
 
 func percentileDuration(sorted []time.Duration, p float64) time.Duration {

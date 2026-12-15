@@ -6,7 +6,7 @@ Status: review
 
 approved
 
-La revisión manual no encontró defectos bloqueantes dentro del alcance aprobado. Los valores de rendimiento quedan documentados como una muestra descriptiva del host, no como garantías.
+La revisión manual no encontró defectos bloqueantes dentro del alcance aprobado. Los valores de rendimiento quedan documentados como muestras descriptivas del host, no como garantías.
 
 ## Specs
 
@@ -17,8 +17,7 @@ La revisión manual no encontró defectos bloqueantes dentro del alcance aprobad
 
 ## Verificación observada
 
-- `go test ./cmd/pandorx -run 'TestJobSubscription(PollQueryCount|ObservabilityReport)$' -count=1 -v` → PASS; p50 48.52 ms, p95 93.77 ms, p99 98.67 ms; 4 consultas instrumentadas más `select 1` de Ping; heap delta 0/8112/29032/54408/131064 B para 0/1/2/4/8 suscriptores.
-- `go test ./cmd/pandorx -run 'TestJob(Stdio|Subscription)' -count=1` → PASS en 8.082 s.
+- `CGO_ENABLED=0 go test ./cmd/pandorx -run 'TestJob(Stdio|Subscription)' -count=1 -v` → PASS en 15.659 s; p50 49.65 ms, p95 97.38 ms, p99 100.75 ms; 4 consultas instrumentadas más `select 1` de Ping; heap delta mediano 0/9952/10976/28040/43040 B para 0/1/2/4/8 suscriptores.
 - `pandorx pdd validate plan pdd/progress/measure-subscription-observability-a29.md --strict` y `git diff --cached --check` → PASS.
 - `go test ./cmd/pandorx` no emitió salida durante más de un minuto; se interrumpió y no se considera completado.
 
@@ -68,9 +67,8 @@ Dependencia técnica para la medición aislada del driver: [modernc.org/sqlite v
 
 ## 8. Evidencia verificable
 
-- Ejecución directa en el worktree `plan/measure-subscription-observability-a29`, basado en `develop` con PR #145 (`cbe87fb`). No se modificó el checkout principal ni código de producción.
-- `go test ./cmd/pandorx -run 'TestJobSubscription(PollQueryCount|ObservabilityReport)$' -count=1 -v`: pasó; n=50, p50 48.52 ms, p95 93.77 ms, p99 98.67 ms; 4 llamadas SQL interceptadas más `select 1` de Ping; heap delta para 0/1/2/4/8 suscriptores: 0/8112/29032/54408/131064 B.
-- `go test ./cmd/pandorx -run 'TestJob(Stdio|Subscription)' -count=1`: pasó en 8.082 s, incluyendo las pruebas existentes de STDIO y las de A29.
+- Ejecución directa en el worktree `feat/measure-subscription-observability-a29`, basado en `develop` con PR #145 (`cbe87fb`). No se modificó el checkout principal ni código de producción.
+- `CGO_ENABLED=0 go test ./cmd/pandorx -run 'TestJob(Stdio|Subscription)' -count=1 -v`: pasó en 15.659 s, incluyendo las pruebas existentes de STDIO y las de A29; n=50, p50 49.65 ms, p95 97.38 ms, p99 100.75 ms; 4 llamadas SQL interceptadas más `select 1` de Ping; heap delta mediano 0/9952/10976/28040/43040 B para 0/1/2/4/8 suscriptores.
 - `pandorx pdd validate plan pdd/progress/measure-subscription-observability-a29.md --strict`: pasó antes de mover el plan a review. `git diff --cached --check` pasó tras quitar espacios finales del documento.
 - `go test ./cmd/pandorx` no terminó en más de un minuto sin emitir salida y fue interrumpido; no se considera una ejecución aprobada. La validación dirigida anterior sí pasó.
 - La evidencia completa, el método y las limitaciones están en `docs/architecture/job-subscription-observability-a29.md`.

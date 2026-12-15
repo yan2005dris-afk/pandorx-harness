@@ -33,7 +33,7 @@ Los datos y Jobs viven en `t.TempDir`. El test abre un broker TCP en loopback, c
 
 El test de consultas usa `modernc.org/sqlite.NewConnector` envuelto localmente en el test: no registra un driver global ni cambia el camino de producción. Reproduce las comprobaciones realizadas por `OpenReadOnly` y luego llama al repositorio de eventos real. Cuenta 4 llamadas SQL interceptadas: dos búsquedas de tablas en `sqlite_master`, una lectura de `schema_migrations` y el `SELECT` de eventos. Cuenta por separado un `Ping`; en la versión efectiva del driver, `Ping` ejecuta además `select 1`, por lo que son 5 sentencias SQL en total para una base workspace con el esquema actual. El test falla si cambia el conteo interceptado o desaparece el ping, lo que obliga a revisar el informe si cambia ese camino.
 
-La memoria se obtiene con `runtime.ReadMemStats().HeapAlloc` después de dos ticks y GC, comparando 0, 1, 2, 4 y 8 conexiones suscritas contra un broker local y una base sintética. El delta es heap Go retenido por el conjunto de proceso/handlers/clientes en esa muestra; no representa RSS, memoria nativa de SQLite, buffers TCP del kernel ni costo aislado de una conexión.
+La memoria se obtiene con `runtime.ReadMemStats().HeapAlloc` después de dos ticks y GC, comparando 0, 1, 2, 4 y 8 conexiones suscritas contra un broker local y una base sintética. Cada punto se repite tres veces con fixtures ya preparados y se informa la mediana de los deltas con signo. El delta es heap Go retenido por el conjunto de proceso/handlers/clientes en esa muestra; no representa RSS, memoria nativa de SQLite, buffers TCP del kernel ni costo aislado de una conexión.
 
 ## Resultados observados
 
@@ -41,19 +41,19 @@ Entorno: `go1.27.5-X:nodwarf5`, SQLite `3.54.1`, `linux/amd64`; intervalo del ti
 
 | Medición | Resultado |
 |---|---:|
-| Latencia commit → recepción, n=50, p50 | 48.52 ms |
-| Latencia commit → recepción, n=50, p95 | 93.77 ms |
-| Latencia commit → recepción, n=50, p99 | 98.67 ms |
+| Latencia commit → recepción, n=50, p50 | 49.65 ms |
+| Latencia commit → recepción, n=50, p95 | 97.38 ms |
+| Latencia commit → recepción, n=50, p99 | 100.75 ms |
 | Llamadas SQL explícitas contadas por sondeo | 4 |
 | Sentencia adicional del `Ping` de modernc SQLite | 1 (`select 1`) |
 | Sentencias SQL por sondeo en esta ruta/esquema | 5 |
 | Heap retenido delta, 0 suscriptores | 0 B (base) |
-| Heap retenido delta, 1 suscriptor | 8,112 B |
-| Heap retenido delta, 2 suscriptores | 29,032 B |
-| Heap retenido delta, 4 suscriptores | 54,408 B |
-| Heap retenido delta, 8 suscriptores | 131,064 B |
+| Heap retenido delta mediano, 1 suscriptor | 9,952 B |
+| Heap retenido delta mediano, 2 suscriptores | 10,976 B |
+| Heap retenido delta mediano, 4 suscriptores | 28,040 B |
+| Heap retenido delta mediano, 8 suscriptores | 43,040 B |
 
-Los valores de latencia son compatibles con el polling de 100 ms y se tomaron en un solo host. Los valores de heap son una única muestra descriptiva y varían con runtime, sistema, actividad concurrente y GC. No deben usarse para prometer límites ni compararse como regresión entre máquinas.
+Los valores de latencia son compatibles con el polling de 100 ms y se tomaron en un solo host. Los valores de heap son medianas de tres muestras descriptivas y varían con runtime, sistema, actividad concurrente y GC. No deben usarse para prometer límites ni compararse como regresión entre máquinas.
 
 ## Coste derivado y límites
 

@@ -25,4 +25,4 @@ S4. Documentar límites y relación con JOB-12: Comparar los resultados con lím
 ## Log
 
 - L1: Task scaffolded for slug "measure-subscription-observability-a29": [A29] Medir observabilidad de la suscripción.
-- L2: `go test ./cmd/pandorx -run 'TestJobSubscription(PollQueryCount|ObservabilityReport)$' -count=1 -v` pasó el 2026-12-15 en Go 1.27.5-X:nodwarf5, SQLite 3.54.1, linux/amd64. Midió n=50: p50 48.52 ms, p95 93.77 ms, p99 98.67 ms; 4 llamadas SQL interceptadas más el `select 1` de Ping por poll; heap delta (0/1/2/4/8) 0/8112/29032/54408/131064 B. Resultados completos y límites: `docs/architecture/job-subscription-observability-a29.md`.
+- L2: `CGO_ENABLED=0 go test ./cmd/pandorx -run 'TestJob(Stdio|Subscription)' -count=1 -v` pasó el 2026-12-15 en Go 1.27.5-X:nodwarf5, SQLite 3.54.1, linux/amd64. Midió n=50: p50 49.65 ms, p95 97.38 ms, p99 100.75 ms; 4 llamadas SQL interceptadas más el `select 1` de Ping por poll; heap delta mediano (0/1/2/4/8) 0/9952/10976/28040/43040 B. Resultados completos y límites: `docs/architecture/job-subscription-observability-a29.md`.
