@@ -88,7 +88,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Run focused STDIO tests
-        run: go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace|TestJobUnixBroker|TestJobUnixEndpoint|TestListenJobUnixEndpoint)' -count=1 -timeout 3m
+        run: go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace|TestJobUnixBroker|TestJobUnixEndpoint|TestListenJobUnixEndpoint|TestJobWindowsCursor.*)' -count=1 -timeout 3m
 
   build:
     name: build (${{ matrix.os }})
