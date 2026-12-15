@@ -12,7 +12,7 @@ Status: review
 ## Verificación observada
 
 - Suite workerpool, prueba dirigida con `-race`, `go vet`, `git diff --check` y validación del PDD ejecutadas localmente.
-- CI no ejecutado; se abrirá el PR después de esta revisión local.
+- CI pendiente en el PR #147; no se ejecutó CI localmente.
 
 ## 1. Descripción y alcance
 [A30] Evaluar la contención del worker actual y comparar los resultados con la propuesta de pipeline con canales de #14. El objetivo es decidir si la complejidad propuesta responde a un problema medido.
@@ -82,6 +82,6 @@ La revisión manual no encontró defectos bloqueantes dentro del alcance. El tes
 
 - La medición es una ejecución sintética local; no es un benchmark ni un gate de rendimiento.
 - `Claim` no expone cuántos reintentos busy/locked terminaron correctamente; se observa su posible coste en la latencia.
-- Gates de CI pendientes en el PR.
+- PR #147 abierto; gates de CI pendientes.
 
 El PDD se movió a `review` con `pandorx pdd move evaluate-worker-pipeline-a30 review`. La decisión sobre #14 queda como evidencia para revisión humana; la issue permanece abierta.
