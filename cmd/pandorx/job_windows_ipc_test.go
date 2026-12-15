@@ -3,15 +3,23 @@
 package main
 
 import (
+	"bufio"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"golang.org/x/sys/windows"
 )
 
@@ -192,4 +200,286 @@ func TestJobWindowsIPCEndpointSecurityMaskIsExact(t *testing.T) {
 			t.Fatalf("client access %#x includes forbidden right %#x", jobWindowsPipeClientAccess, forbidden)
 		}
 	}
+}
+
+func TestJobWindowsIPCClientReconnectsFromDurableCursorAndRedelivers(t *testing.T) {
+	workspace := t.TempDir()
+	dbPath := filepath.Join(workspace, "jobs.db")
+	seedInterleavedWindowsJobs(t, dbPath, "windows-job", "other-windows-job")
+	endpointName := fmt.Sprintf(`\\.\pipe\pandorx-client-%d`, time.Now().UnixNano())
+	stop := startJobWindowsBrokerForTest(t, endpointName, workspace, dbPath, defaultJobWindowsBrokerLimits)
+	defer func() { stop() }()
+
+	failure := errors.New("synthetic consumer failure")
+	failed := newTestJobWindowsClient(t, endpointName, workspace, dbPath, "windows-job")
+	var firstCursor int64
+	failed.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+		firstCursor = event.Cursor
+		return failure
+	}
+	if err := failed.Run(context.Background()); !errors.Is(err, failure) {
+		t.Fatalf("client error = %v; want consumer failure", err)
+	}
+	if cursor, err := failed.store.load(); err != nil || cursor != 0 {
+		t.Fatalf("cursor after failed delivery = %d, %v; want 0", cursor, err)
+	}
+
+	stop()
+	stop = startJobWindowsBrokerForTest(t, endpointName, workspace, dbPath, defaultJobWindowsBrokerLimits)
+	redelivered := runJobWindowsClientOnce(t, newTestJobWindowsClient(t, endpointName, workspace, dbPath, "windows-job"))
+	if redelivered != firstCursor {
+		t.Fatalf("redelivered cursor = %d, want %d", redelivered, firstCursor)
+	}
+
+	stop()
+	stop = startJobWindowsBrokerForTest(t, endpointName, workspace, dbPath, defaultJobWindowsBrokerLimits)
+	resumedClient := newTestJobWindowsClient(t, endpointName, workspace, dbPath, "windows-job")
+	resumed := runJobWindowsClientOnce(t, resumedClient)
+	if resumed <= redelivered || resumed == redelivered+1 {
+		t.Fatalf("resumed cursor = %d; want an ordered global cursor gap after %d", resumed, redelivered)
+	}
+	if cursor, err := resumedClient.store.load(); err != nil || cursor != resumed {
+		t.Fatalf("durable cursor after accepted event = %d, %v; want %d", cursor, err, resumed)
+	}
+
+	stop()
+	stop = startJobWindowsBrokerForTest(t, endpointName, workspace, dbPath, defaultJobWindowsBrokerLimits)
+	failedAgain := newTestJobWindowsClient(t, endpointName, workspace, dbPath, "windows-job")
+	var secondCursor int64
+	failedAgain.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+		secondCursor = event.Cursor
+		return failure
+	}
+	if err := failedAgain.Run(context.Background()); !errors.Is(err, failure) {
+		t.Fatalf("second client error = %v; want consumer failure", err)
+	}
+	if cursor, err := failedAgain.store.load(); err != nil || cursor != resumed {
+		t.Fatalf("cursor after second failed delivery = %d, %v; want %d", cursor, err, resumed)
+	}
+
+	stop()
+	stop = startJobWindowsBrokerForTest(t, endpointName, workspace, dbPath, defaultJobWindowsBrokerLimits)
+	redeliveredAgain := runJobWindowsClientOnce(t, newTestJobWindowsClient(t, endpointName, workspace, dbPath, "windows-job"))
+	if redeliveredAgain != secondCursor {
+		t.Fatalf("second redelivered cursor = %d, want %d", redeliveredAgain, secondCursor)
+	}
+	if job := getJob(t, dbPath, "windows-job"); job.State != "needs_input" {
+		t.Fatalf("job after reconnect, redelivery, and cancellation = %q, want needs_input", job.State)
+	}
+}
+
+func TestJobWindowsIPCBrokerBoundsSlowClientsAndFrames(t *testing.T) {
+	workspace := t.TempDir()
+	dbPath := filepath.Join(workspace, "jobs.db")
+	seedNeedsInputJob(t, dbPath, "windows-broker-fixture", "Synthetic test question")
+	endpointName := fmt.Sprintf(`\\.\pipe\pandorx-limits-%d`, time.Now().UnixNano())
+	limits := jobWindowsBrokerLimits{maxConnections: 2, readTimeout: 250 * time.Millisecond, writeTimeout: time.Second}
+	stop := startJobWindowsBrokerForTest(t, endpointName, workspace, dbPath, limits)
+	defer func() { stop() }()
+
+	slow, err := dialJobWindowsClientPipe(context.Background(), endpointName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slow.Close()
+	if _, err := io.WriteString(slow, `{"jsonrpc":"2.0"`); err != nil {
+		t.Fatal(err)
+	}
+	fast, err := dialJobWindowsClientPipe(context.Background(), endpointName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeJobWindowsRequest(t, fast, "fast", "jobs/subscribe", map[string]any{
+		"protocol": jobSubscriptionClientProtocol, "version": 1, "type": "subscribe", "request_id": "fast", "job_id": "windows-broker-fixture", "after_cursor": 100,
+	})
+	accepted := readJobWindowsResponse(t, fast)
+	if result, ok := accepted["result"].(map[string]any); !ok || result["type"] != "accepted" {
+		t.Fatalf("fast client response = %#v", accepted)
+	}
+	writeJobWindowsRequest(t, fast, "checkpoint", "jobs/checkpoint", map[string]any{
+		"protocol": jobSubscriptionClientProtocol, "version": 1, "type": "checkpoint", "request_id": "checkpoint", "job_id": "windows-broker-fixture",
+	})
+	checkpoint := readJobWindowsResponse(t, fast)
+	if result, ok := checkpoint["result"].(map[string]any); !ok || result["type"] != "checkpoint" || result["state"] != "needs_input" || result["question"] != "Synthetic test question" {
+		t.Fatalf("A25 checkpoint response = %#v", checkpoint)
+	}
+	writeJobWindowsRequest(t, fast, "invalid-answer", "jobs/answer", map[string]any{
+		"protocol": jobSubscriptionClientProtocol, "version": 1, "type": "answer", "request_id": "invalid-answer", "job_id": "windows-broker-fixture", "answer": "",
+	})
+	invalidAnswer := readJobWindowsResponse(t, fast)
+	if failure, ok := invalidAnswer["error"].(map[string]any); !ok || failure["code"] != float64(-32602) || failure["message"] != "invalid answer" {
+		t.Fatalf("A25 invalid answer response = %#v", invalidAnswer)
+	}
+
+	overLimit, err := dialJobWindowsClientPipe(context.Background(), endpointName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer overLimit.Close()
+	if err := overLimit.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := overLimit.Read(make([]byte, 1)); n != 0 || err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("connection over configured limit read = %d, %v; want closed", n, err)
+	}
+	_ = fast.Close()
+
+	if err := slow.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	parseError := readJobWindowsResponse(t, slow)
+	if failure, ok := parseError["error"].(map[string]any); !ok || failure["code"] != float64(-32700) {
+		t.Fatalf("slow client timeout response = %#v", parseError)
+	}
+	_ = slow.Close()
+	_ = overLimit.Close()
+	stop()
+	endpointName = fmt.Sprintf(`\\.\pipe\pandorx-frame-%d`, time.Now().UnixNano())
+	stop = startJobWindowsBrokerForTest(t, endpointName, workspace, dbPath, defaultJobWindowsBrokerLimits)
+
+	framed, err := dialJobWindowsClientPipe(context.Background(), endpointName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer framed.Close()
+	oversized := append([]byte(strings.Repeat("x", jobStdioMaxFrame+1)), '\n')
+	for len(oversized) > 0 {
+		written, err := framed.Write(oversized)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if written == 0 {
+			t.Fatal("oversized frame write made no progress")
+		}
+		oversized = oversized[written:]
+	}
+	_ = framed.SetReadDeadline(time.Now().Add(time.Second))
+	oversizedResponse := readJobWindowsResponse(t, framed)
+	if failure, ok := oversizedResponse["error"].(map[string]any); !ok || failure["code"] != float64(-32700) {
+		t.Fatalf("oversized frame response = %#v", oversizedResponse)
+	}
+	if job := getJob(t, dbPath, "windows-broker-fixture"); job.State != "needs_input" {
+		t.Fatalf("job after invalid answer and connection cleanup = %q, want needs_input", job.State)
+	}
+}
+
+func newTestJobWindowsClient(t *testing.T, endpoint, workspace, dbPath, jobID string) *jobWindowsClient {
+	t.Helper()
+	client, err := newJobWindowsClient(endpoint, workspace, dbPath, jobID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func runJobWindowsClientOnce(t *testing.T, client *jobWindowsClient) int64 {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var cursor int64
+	client.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+		cursor = event.Cursor
+		cancel()
+		return nil
+	}
+	if err := client.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return cursor
+}
+
+func seedInterleavedWindowsJobs(t *testing.T, dbPath, jobID, otherID string) {
+	t.Helper()
+	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	for _, id := range []string{jobID, otherID} {
+		if err := repo.Enqueue(ctx, &project.DelegateJob{ID: id, Role: "implementer", Task: "synthetic", State: "queued"}); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+	}
+	claimed, err := repo.Claim(ctx, "windows-client-test-worker", time.Minute)
+	if err != nil || claimed == nil || claimed.ID != jobID {
+		_ = db.Close()
+		t.Fatalf("claim target synthetic job = %+v, %v", claimed, err)
+	}
+	other, err := repo.Claim(ctx, "windows-client-test-worker", time.Minute)
+	if err != nil || other == nil || other.ID != otherID {
+		_ = db.Close()
+		t.Fatalf("claim other synthetic job = %+v, %v", other, err)
+	}
+	for _, job := range []*project.DelegateJob{claimed, other} {
+		if err := repo.PauseNeedsInput(ctx, leaseOf(job), "Synthetic question", "synthetic-lineage", "synthetic-step"); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startJobWindowsBrokerForTest(t *testing.T, endpointName, workspace, dbPath string, limits jobWindowsBrokerLimits) func() {
+	t.Helper()
+	endpoint, err := listenJobWindowsEndpoint(endpointName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- serveJobSubscriptionBroker(ctx, &jobWindowsListener{jobWindowsEndpoint: endpoint}, workspace, dbPath, limits, io.Discard)
+	}()
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("Windows broker exited: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("Windows broker did not stop after cancellation")
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+func writeJobWindowsRequest(t *testing.T, conn net.Conn, id, method string, params any) {
+	t.Helper()
+	data := append(mustJSON(t, map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}), '\n')
+	for len(data) > 0 {
+		written, err := conn.Write(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if written == 0 {
+			t.Fatal("request write made no progress")
+		}
+		data = data[written:]
+	}
+}
+
+func readJobWindowsResponse(t *testing.T, conn net.Conn) map[string]any {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	scanner := bufio.NewScanner(conn)
+	scanner.Buffer(make([]byte, 4096), jobStdioMaxFrame+1)
+	if !scanner.Scan() {
+		t.Fatalf("read Windows broker response: %v", scanner.Err())
+	}
+	var message map[string]any
+	if err := json.Unmarshal(scanner.Bytes(), &message); err != nil {
+		t.Fatalf("decode Windows broker response %q: %v", scanner.Text(), err)
+	}
+	return message
 }

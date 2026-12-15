@@ -1,13 +1,13 @@
 # Job subscription local IPC v1
 
-Status: A25 STDIO binding implemented; explicit Unix broker implemented on Linux and macOS
+Status: A25 STDIO binding and Unix broker implemented; Windows named-pipe broker/client in progress, native integration CI pending
 
 This document describes the local transports for the versioned subscription
 contract in [`job-subscription-protocol-v1.md`](job-subscription-protocol-v1.md)
 and the existing STDIO binding in
 [`job-subscription-stdio-v1.md`](job-subscription-stdio-v1.md). Both transports
 reuse the A25 dispatcher, framing, event feed, cursor semantics, and job
-operations; the Unix broker does not define a second protocol.
+operations; local brokers do not define a second protocol.
 
 ## Explicit broker lifecycle
 
@@ -26,15 +26,25 @@ a verified stale socket owned by that user, and authenticates accepted peers
 against the same OS user ID. This is an account boundary, not isolation from
 another process running as the same user.
 
-The broker is available on Linux and macOS. Windows named pipes are not part of
-this transport; see A28.2. The CLI process owns the listener and exits when its
-context is cancelled. It does not create, manage, or persist client cursors.
-Clients supply their own exclusive `after_cursor` on each subscription.
+Windows uses an explicit named-pipe endpoint instead:
+
+```text
+pandorx job broker --pipe \\.\pipe\pandorx-jobs [--workspace <path>]
+```
+
+The Windows command has no default pipe and does not start a daemon. Its eight
+exclusive instances use the current account as owner, a protected DACL with
+only the approved stream rights, and `PIPE_REJECT_REMOTE_CLIENTS`. The client
+checks the pipe owner and DACL before using the connection. These controls
+enforce an account boundary, not executable identity or isolation from another
+process running as the same user. The CLI process owns the listener and exits
+when its context is cancelled. It does not create, manage, or persist client
+cursors. Clients supply their own exclusive `after_cursor` on each subscription.
 
 ## Client cursor and delivery
 
-The Linux/macOS Unix client uses the existing A25 `jobs/subscribe` request and
-`jobs/event` notifications. It validates the protocol version, subscription,
+The Unix and Windows clients use the existing A25 `jobs/subscribe` request and
+`jobs/event` notifications. They validate the protocol version, subscription,
 Job ID, and strictly increasing global cursor. A filtered Job feed may have
 valid gaps; the client resumes exclusively after the cursor of the last event
 accepted by its consumer.
