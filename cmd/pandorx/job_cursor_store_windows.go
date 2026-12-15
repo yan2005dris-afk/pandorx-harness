@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -150,9 +151,15 @@ func openVerifiedCursorPath(path string, directory bool) (handle windows.Handle,
 	if directory {
 		flags |= windows.FILE_FLAG_BACKUP_SEMANTICS
 	}
-	handle, err = windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, flags, 0)
-	if err != nil {
-		return 0, info, err
+	for attempt := 0; ; attempt++ {
+		handle, err = windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, flags, 0)
+		if err == nil {
+			break
+		}
+		if directory || !errors.Is(err, windows.ERROR_SHARING_VIOLATION) || attempt >= 99 {
+			return 0, info, err
+		}
+		time.Sleep(time.Millisecond)
 	}
 	valid := false
 	defer func() {
