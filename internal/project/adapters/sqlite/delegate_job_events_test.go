@@ -39,7 +39,7 @@ func TestJobEventsAreOrderedAndExcludeJobContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Complete(ctx, delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration}, "lineage", "step", "secret output", time.Now()); err != nil {
+	if err := repo.Complete(ctx, leaseOf(claimed), "lineage", "step", "secret output", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	events, err := repo.ListJobEvents(ctx, job.ID, 0, 2)
@@ -92,19 +92,14 @@ func TestJobEventPaginationResumesAfterReopenAndFiltersByJob(t *testing.T) {
 	if err := repo.Enqueue(ctx, secondJob); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.Claim(ctx, "worker", time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.Claim(ctx, "worker", time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	claimed, err := repo.Get(ctx, firstJob.ID)
+	firstClaim, err := repo.Claim(ctx, "worker", time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Complete(ctx, delegate_jobs.Lease{
-		JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration,
-	}, "lineage", "step", "output", time.Now().UTC()); err != nil {
+	if _, err := repo.Claim(ctx, "worker", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Complete(ctx, leaseOf(firstClaim), "lineage", "step", "output", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -185,7 +180,7 @@ func TestJobEventAppendFailureRollsBackTransition(t *testing.T) {
 	if _, err := db.Exec(`CREATE TRIGGER reject_lifecycle_event BEFORE INSERT ON delegation_group_events WHEN NEW.kind='job_state' BEGIN SELECT RAISE(ABORT, 'injected append failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	err = repo.Complete(ctx, delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration}, "l", "s", "output", time.Now())
+	err = repo.Complete(ctx, leaseOf(claimed), "l", "s", "output", time.Now())
 	if err == nil {
 		t.Fatal("Complete succeeded despite event append failure")
 	}
@@ -195,6 +190,13 @@ func TestJobEventAppendFailureRollsBackTransition(t *testing.T) {
 	}
 	if stored.State != "running" || stored.Output != "" {
 		t.Fatalf("transition was not rolled back: %+v", stored)
+	}
+	var attemptState string
+	if err := db.QueryRow(`SELECT state FROM delegation_attempts WHERE id = ?`, claimed.AttemptID).Scan(&attemptState); err != nil {
+		t.Fatal(err)
+	}
+	if attemptState != string(project.DelegateAttemptClaimed) {
+		t.Fatalf("attempt transition survived event rollback: state=%q", attemptState)
 	}
 	events, err := repo.ListJobEvents(ctx, claimed.ID, 0, 10)
 	if err != nil {
@@ -362,6 +364,7 @@ const (
 	a19CrashJobIDEnv      = "PANDORX_A19_CRASH_JOB_ID"
 	a19CrashWorkerIDEnv   = "PANDORX_A19_CRASH_WORKER_ID"
 	a19CrashGenerationEnv = "PANDORX_A19_CRASH_GENERATION"
+	a19CrashAttemptIDEnv  = "PANDORX_A19_CRASH_ATTEMPT_ID"
 	a19PauseBeforeEvent   = "pandorx_a19_pause_before_event"
 	a19BeforeEventMarker  = "A19_BEFORE_EVENT"
 	a19AfterCommitMarker  = "A19_AFTER_COMMIT"
@@ -487,7 +490,7 @@ func prepareA19CrashJob(t *testing.T, pauseBeforeEvent bool) (string, delegate_j
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return path, delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration}, events[1].Cursor
+	return path, leaseOf(claimed), events[1].Cursor
 }
 
 func runA19CrashChildUntilKilled(t *testing.T, mode, path string, lease delegate_jobs.Lease, marker string) {
@@ -505,6 +508,7 @@ func runA19CrashChildUntilKilled(t *testing.T, mode, path string, lease delegate
 		a19CrashJobIDEnv+"="+lease.JobID,
 		a19CrashWorkerIDEnv+"="+lease.WorkerID,
 		a19CrashGenerationEnv+"="+strconv.FormatInt(lease.Generation, 10),
+		a19CrashAttemptIDEnv+"="+lease.AttemptID,
 	)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -568,7 +572,7 @@ func runA19CrashChild(t *testing.T, mode string) {
 	}
 	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
 	lease := delegate_jobs.Lease{
-		JobID: os.Getenv(a19CrashJobIDEnv), WorkerID: os.Getenv(a19CrashWorkerIDEnv), Generation: generation,
+		JobID: os.Getenv(a19CrashJobIDEnv), WorkerID: os.Getenv(a19CrashWorkerIDEnv), Generation: generation, AttemptID: os.Getenv(a19CrashAttemptIDEnv),
 	}
 	if err := repo.Complete(context.Background(), lease, "a19-lineage", "a19-step", a19PrivateOutput, time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)

@@ -261,6 +261,9 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 		}
 	}()
 	ctx = execCtx
+	if err := jobSvc.StartAttempt(ctx, lease, time.Now().UTC()); err != nil {
+		return fmt.Errorf("start job attempt: %w", err)
+	}
 
 	logJob(job.ID, fmt.Sprintf("job=%s state=running role=%s task=%q claimed_by=%s", job.ID, job.Role, job.Task, job.ClaimedBy))
 
@@ -468,6 +471,8 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 		Background:            false,
 		RequireReviewApproval: job.RequireReviewApproval,
 	})
+	lease.Provider = out.Provider
+	lease.Model = out.Model
 	lineageID = out.LineageID
 	resultCode = out.ResultCode
 	stepID, partialOutput = out.StepID, out.Output

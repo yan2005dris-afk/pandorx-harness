@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
+	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
@@ -24,6 +26,22 @@ func appendJobEventTx(ctx context.Context, tx *sql.Tx, jobID, fromState, actor, 
 }
 
 func (r *DelegateJobRepositorySQLite) mutateWithEvent(ctx context.Context, jobID, fromState, actor, cause string, noRows error, query string, args ...any) error {
+	return r.mutateWithEventAndAttempt(ctx, jobID, fromState, actor, cause, noRows, nil, query, args...)
+}
+
+type delegateAttemptUpdate struct {
+	lease      delegate_jobs.Lease
+	state      project.DelegateAttemptState
+	provider   string
+	model      string
+	resultCode string
+	errorCode  string
+	lineageID  string
+	stepID     string
+	finishedAt time.Time
+}
+
+func (r *DelegateJobRepositorySQLite) mutateWithEventAndAttempt(ctx context.Context, jobID, fromState, actor, cause string, noRows error, attempt *delegateAttemptUpdate, query string, args ...any) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin lifecycle transition: %w", err)
@@ -40,6 +58,27 @@ func (r *DelegateJobRepositorySQLite) mutateWithEvent(ctx context.Context, jobID
 	if n == 0 {
 		return noRows
 	}
+	if attempt != nil {
+		res, err := tx.ExecContext(ctx, `UPDATE delegation_attempts
+			SET state = ?, provider = COALESCE(NULLIF(?, ''), provider), model = COALESCE(NULLIF(?, ''), model),
+				result_code = COALESCE(NULLIF(?, ''), result_code), error_code = COALESCE(NULLIF(?, ''), error_code),
+				lineage_id = COALESCE(NULLIF(?, ''), lineage_id), step_id = COALESCE(NULLIF(?, ''), step_id), finished_at = ?
+			WHERE id = ? AND job_id = ? AND lease_generation = ? AND claimed_by = ?
+			  AND state IN ('claimed', 'running')`,
+			string(attempt.state), attempt.provider, attempt.model, sanitizeAttemptCode(attempt.resultCode), sanitizeAttemptCode(attempt.errorCode),
+			nullString(attempt.lineageID).String, nullString(attempt.stepID).String, attempt.finishedAt,
+			attempt.lease.AttemptID, attempt.lease.JobID, attempt.lease.Generation, attempt.lease.WorkerID)
+		if err != nil {
+			return fmt.Errorf("update attempt lifecycle: %w", err)
+		}
+		attemptRows, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if attemptRows == 0 {
+			return delegate_jobs.ErrLeaseLost
+		}
+	}
 	if err := appendJobEventTx(ctx, tx, jobID, fromState, actor, cause); err != nil {
 		return fmt.Errorf("append lifecycle event: %w", err)
 	}
@@ -47,6 +86,20 @@ func (r *DelegateJobRepositorySQLite) mutateWithEvent(ctx context.Context, jobID
 		return fmt.Errorf("commit lifecycle transition: %w", err)
 	}
 	return nil
+}
+
+func sanitizeAttemptCode(code string) string {
+	code = strings.TrimSpace(strings.ToLower(code))
+	if len(code) > 64 {
+		return ""
+	}
+	for _, r := range code {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
+			continue
+		}
+		return ""
+	}
+	return code
 }
 
 func scanJobEvent(row interface{ Scan(...any) error }) (project.DelegateJobEvent, error) {

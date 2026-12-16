@@ -41,6 +41,95 @@ func enqueueJob(t *testing.T, repo *projectsqlite.DelegateJobRepositorySQLite, i
 	}
 }
 
+func TestAttemptLifecycleStoresEffectiveMetadataWithoutExecutionContent(t *testing.T) {
+	first, _ := openTwoConnections(t)
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	ctx := context.Background()
+	enqueueJob(t, repo, "job-attempt-lifecycle")
+	claimed, err := repo.Claim(ctx, "worker-lifecycle", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := leaseOf(claimed)
+	var state string
+	var provider, model sql.NullString
+	if err := first.QueryRowContext(ctx, `SELECT state, provider, model FROM delegation_attempts WHERE id = ?`, lease.AttemptID).Scan(&state, &provider, &model); err != nil {
+		t.Fatal(err)
+	}
+	if state != string(project.DelegateAttemptClaimed) || provider.Valid || model.Valid {
+		t.Fatalf("claim snapshot = state %q provider %v model %v; want claimed with unresolved provider/model", state, provider, model)
+	}
+	startedAt := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	if err := repo.StartAttempt(ctx, lease, startedAt); err != nil {
+		t.Fatal(err)
+	}
+	lease.Provider, lease.Model = "resolved-provider", "resolved-model"
+	finishedAt := startedAt.Add(time.Minute)
+	if err := repo.Complete(ctx, lease, "lineage-lifecycle", "step-lifecycle", "private output", finishedAt); err != nil {
+		t.Fatal(err)
+	}
+	var attemptNumber, generation int64
+	var claimedBy, resultCode, lineageID, stepID string
+	var errorCode sql.NullString
+	var storedStart, storedFinish time.Time
+	if err := first.QueryRowContext(ctx, `SELECT attempt_number, lease_generation, claimed_by, provider, model, state,
+		started_at, finished_at, result_code, error_code, lineage_id, step_id
+		FROM delegation_attempts WHERE id = ?`, lease.AttemptID).Scan(
+		&attemptNumber, &generation, &claimedBy, &provider, &model, &state, &storedStart, &storedFinish,
+		&resultCode, &errorCode, &lineageID, &stepID); err != nil {
+		t.Fatal(err)
+	}
+	if attemptNumber != 1 || generation != 1 || claimedBy != "worker-lifecycle" || provider.String != lease.Provider || model.String != lease.Model ||
+		state != string(project.DelegateAttemptSucceeded) || !storedStart.Equal(startedAt) || !storedFinish.Equal(finishedAt) ||
+		resultCode != "succeeded" || errorCode.Valid || lineageID != "lineage-lifecycle" || stepID != "step-lifecycle" {
+		t.Fatalf("stored attempt lifecycle: number=%d generation=%d owner=%q provider/model=%v/%v state=%q start/finish=%v/%v result/error=%q/%v lineage/step=%q/%q",
+			attemptNumber, generation, claimedBy, provider, model, state, storedStart, storedFinish, resultCode, errorCode, lineageID, stepID)
+	}
+	columns := columnNamesForTable(t, first.DB, "delegation_attempts")
+	for _, forbidden := range []string{"task", "question", "user_answer", "output", "error", "logs"} {
+		for _, column := range columns {
+			if column == forbidden {
+				t.Fatalf("attempt schema contains execution content field %q: %v", forbidden, columns)
+			}
+		}
+	}
+}
+
+func TestAttemptFailureStoresSanitizedCodeOnly(t *testing.T) {
+	first, _ := openTwoConnections(t)
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	ctx := context.Background()
+	enqueueJob(t, repo, "job-attempt-failure")
+	claimed, err := repo.Claim(ctx, "worker-failure", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := leaseOf(claimed)
+	if err := repo.StartAttempt(ctx, lease, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	lease.Provider, lease.Model = "resolved-provider", "resolved-model"
+	if err := repo.FailProvider(ctx, lease, "lineage-failed", "provider_unavailable", "sensitive provider failure", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	var state, provider, model, resultCode, errorCode, lineageID string
+	if err := first.QueryRowContext(ctx, `SELECT state, provider, model, result_code, error_code, lineage_id
+		FROM delegation_attempts WHERE id = ?`, lease.AttemptID).Scan(&state, &provider, &model, &resultCode, &errorCode, &lineageID); err != nil {
+		t.Fatal(err)
+	}
+	if state != string(project.DelegateAttemptFailed) || provider != lease.Provider || model != lease.Model ||
+		resultCode != "provider_unavailable" || errorCode != "provider_unavailable" || lineageID != "lineage-failed" {
+		t.Fatalf("stored failed attempt = state=%q provider/model=%q/%q result/error=%q/%q lineage=%q",
+			state, provider, model, resultCode, errorCode, lineageID)
+	}
+	columns := columnNamesForTable(t, first.DB, "delegation_attempts")
+	for _, column := range columns {
+		if column == "error" || column == "error_message" {
+			t.Fatalf("attempt schema stores raw error field %q", column)
+		}
+	}
+}
+
 // TestTwoWorkersClaimTheSameJobOnce is S7.1: concurrent claims over independent
 // connections must produce exactly one winner.
 func TestTwoWorkersClaimTheSameJobOnce(t *testing.T) {
@@ -145,6 +234,7 @@ func TestClaimAttemptsPersistAcrossReclaimAndResume(t *testing.T) {
 	defer rows.Close()
 	wantIDs := []string{initial.AttemptID, reclaimed.AttemptID, resumed.AttemptID}
 	wantOwners := []string{"worker-A", "worker-B", "worker-C"}
+	wantStates := []string{string(project.DelegateAttemptLeaseLost), string(project.DelegateAttemptPaused), string(project.DelegateAttemptClaimed)}
 	for i := range wantIDs {
 		var id, owner, state string
 		var provider, model sql.NullString
@@ -158,7 +248,7 @@ func TestClaimAttemptsPersistAcrossReclaimAndResume(t *testing.T) {
 			t.Fatalf("scan attempt %d: %v", i, err)
 		}
 		if id != wantIDs[i] || number != int64(i+1) || generation != int64(i+1) || owner != wantOwners[i] ||
-			claimedAt.IsZero() || provider.Valid || model.Valid || state != string(project.DelegateAttemptClaimed) || startedAt.Valid || finishedAt.Valid {
+			claimedAt.IsZero() || provider.Valid || model.Valid || state != wantStates[i] || startedAt.Valid || (i < 2 && !finishedAt.Valid) || (i == 2 && finishedAt.Valid) {
 			t.Fatalf("attempt %d = id %q number %d generation %d owner %q claimed_at %v provider/model=%q/%q state=%q started/finished=%v/%v",
 				i, id, number, generation, owner, claimedAt, provider.String, model.String, state, startedAt, finishedAt)
 		}

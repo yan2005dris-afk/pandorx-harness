@@ -45,6 +45,8 @@ Job y APIs existentes conservan identidad y snapshot actual compatibles. Cada cl
 - `internal/project/domain/delegate_job.go`
 - `internal/project/app/delegate_jobs/job_repository.go`
 - `internal/project/app/delegate_jobs/service.go`
+- `internal/project/adapters/sqlite/delegate_job_events_sqlite.go`
+- `internal/project/adapters/sqlite/delegate_job_events_test.go`
 - `internal/project/adapters/sqlite/delegate_job_repository_sqlite.go`
 - `internal/project/adapters/sqlite/delegate_job_lease_test.go`
 - `internal/project/adapters/sqlite/delegate_job_repository_sqlite_test.go`
@@ -58,10 +60,13 @@ Job y APIs existentes conservan identidad y snapshot actual compatibles. Cada cl
 - `internal/shared/platform/sqlite/project_memory_ranking_migration_test.go`
 - `internal/shared/platform/sqlite/workspace_memory_readonly_test.go`
 - `cmd/pandorx/worker_cmd.go` (solo si se necesita capturar proveedor/modelo efectivos; confirmar en WU1 y detenerse si requiere ampliar alcance)
+- `cmd/pandorx/worker_cmd_test.go` (adaptador de repositorio usado por pruebas de concurrencia del worker)
+- `cmd/pandorx/worker_worktree_test.go` (adaptador que inyecta fallo de persistencia en pruebas de checkpoint)
+- `cmd/pandorx/worker_lease_integration_test.go` (adaptador que inyecta fallo de heartbeat para probar cancelación del proveedor)
 - `pdd/progress/separate-job-attempt-a08.md`
 - Este PDD padre y `pdd/tasks/separate-job-attempt-a08.md`
 
-Las rutas se ampliaron tras detectar cinco pruebas compartidas que fijaban el número de schema v7; se actualizarán a v8 dentro de WU1. Si aparece cualquier ruta adicional, detenerse antes de editarla y ajustar Section 7.
+Las rutas se ampliaron tras detectar cinco pruebas compartidas que fijaban el número de schema v7, y ahora tres adapters de pruebas del worker deben reenviar la nueva capacidad opcional `AttemptLifecycleRepository`. Si aparece cualquier ruta adicional, detenerse antes de editarla y ajustar Section 7.
 
 ## 8. Verificación y evidencia
 - WU1: confirmar writers/callers y registrar contrato efectivo, revisar esquema v7, opciones y límites; sin producción hasta aprobación del PDD.
@@ -86,7 +91,15 @@ Las rutas se ampliaron tras detectar cinco pruebas compartidas que fijaban el n�
 | S1-S5 | `gofmt -w` sobre los 11 archivos Go del corte | Exit 0; sin error. | passed |
 | S1-S5 | `git diff --cached --check` | Exit 0; sin diagnósticos. | passed |
 | S1-S5 | Tamaño WU1 contra `develop`, snapshot stageado (`git diff --cached --numstat develop`) | 13 archivos, 341 adiciones + 21 eliminaciones = 362/600 líneas. | passed |
-| S1-S6 | WU2 lifecycle writers y fencing | no iniciada. | not_run |
+| S1-S5 | `pandorx pdd pr-size --base develop --head HEAD` tras commit local `2f7e70a` | merge-base `62b1791a`; 341 adiciones + 21 eliminaciones = 362/600 líneas. | passed |
+| S1-S6 | `go test ./internal/project/adapters/sqlite ./internal/project/app/delegate_jobs -count=1` | Exit 0; ambos paquetes `ok`. | passed |
+| S2-S4 | Pruebas dirigidas de lifecycle, persistencia de metadatos efectivos, sanitización, rollback y pausa/reclaim | Exit 0; assertions verifican que Attempt no almacena task/prompt/output/error bruto. | passed |
+| S3-S6 | `go test -race ./internal/project/adapters/sqlite -run '^(TestTwoWorkersClaimTheSameJobOnce|TestClaimAttemptsPersistAcrossReclaimAndResume|TestAttemptLifecycleStoresEffectiveMetadataWithoutExecutionContent|TestAttemptFailureStoresSanitizedCodeOnly)$' -count=1` | Exit 0; paquete `ok` (1.757s), con conexiones SQLite independientes. | passed |
+| S3-S6 | `go test -race ./cmd/pandorx -run '^TestExecuteJobHeartbeatFailureCancelsProvider$' -count=1` | Exit 0; paquete `ok` (2.377s). | passed |
+| S2-S6 | `go test ./cmd/pandorx -count=1` | Exit 0; paquete `ok` (119.438s). | passed |
+| S1-S6 | `git diff --check HEAD` | Exit 0; sin diagnósticos. | passed |
+| S1-S6 | Tamaño WU2 contra commit inmediato `2f7e70a` (numstat del cambio actual) | 11 archivos, 277 adiciones + 22 eliminaciones = 299/600 líneas antes de registrar evidencia adicional. | passed |
+| S1-S6 | WU2 lifecycle writers y fencing | Implementado; el worker inicia Attempt y los cambios finales/pausas cierran su ciclo en la misma transacción que Job/evento. Los campos provider/model solo se guardan cuando `Execute` devuelve esos valores efectivos; crashes previos no los infieren. | passed |
 | S1-S6 | WU3 compatibilidad y revisión integrada | no iniciada. | not_run |
 
 ## 9. Revisión y autorización

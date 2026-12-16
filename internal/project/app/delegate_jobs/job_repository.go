@@ -40,6 +40,14 @@ type Lease struct {
 	WorkerID   string
 	Generation int64
 	AttemptID  string
+	Provider   string
+	Model      string
+}
+
+// AttemptLifecycleRepository records the start of an accepted claim without
+// changing the public Job transition feed.
+type AttemptLifecycleRepository interface {
+	StartAttempt(ctx context.Context, lease Lease, startedAt time.Time) error
 }
 
 // Cancellation describes the durable state after a cancellation request.
