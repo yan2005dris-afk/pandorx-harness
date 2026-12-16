@@ -114,6 +114,23 @@ func TestMCodeProvider_CountChangedLines(t *testing.T) {
 	}
 }
 
+// The CLI sees the workspace it was given, not the directory Pandorx happens
+// to run in.
+func TestMCodeProviderRunsInTheWorkspace(t *testing.T) {
+	workspace := t.TempDir()
+	bin := testfake.Install(t, t.TempDir(), "mcode", testfake.Spec{StdoutWorkingDir: true})
+
+	resp, err := mcode.NewWithBinary(bin).Complete(context.Background(), run_flow.ProviderRequest{
+		Model: "MiniMax-M3", Prompt: "hola", WorkspaceDir: workspace,
+	})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if got := strings.TrimSpace(resp.Output); got != workspace {
+		t.Fatalf("the CLI ran in %q, want the workspace %q", got, workspace)
+	}
+}
+
 func TestMCodeProvider_StreamsPromptViaStdinWithoutArgvOverflow(t *testing.T) {
 	tmpDir := t.TempDir()
 	largePrompt := strings.Repeat("diff --git a/file.go b/file.go\n+line\n", 4000)

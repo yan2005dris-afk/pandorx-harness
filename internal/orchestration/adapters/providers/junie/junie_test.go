@@ -109,8 +109,6 @@ func TestCompleteParsesBannerAndJSONEnvelope(t *testing.T) {
 		"json",
 		"--model",
 		"gemini-3.7-flash",
-		"--auth",
-		"junie-secret-token",
 		"--project",
 		workspace,
 		"--skill-location",
@@ -121,6 +119,11 @@ func TestCompleteParsesBannerAndJSONEnvelope(t *testing.T) {
 		if !strings.Contains(recordedArgs, expected) {
 			t.Errorf("CLI args missing %q:\n%s", expected, recordedArgs)
 		}
+	}
+	// The token reaches the child through the environment only; this avoids
+	// exposing it in argv, without promising same-user process isolation.
+	if strings.Contains(recordedArgs, "junie-secret-token") {
+		t.Errorf("the token reached argv:\n%s", recordedArgs)
 	}
 
 	recordedEnvRaw, err := os.ReadFile(envFile)
@@ -258,5 +261,25 @@ func TestCompleteClassifiesStartupRejections(t *testing.T) {
 				t.Fatal("startup diagnostic leaked into the result or live stream")
 			}
 		})
+	}
+}
+
+func TestBuildEnvExplicitAPIKeyOverridesExtraEnv(t *testing.T) {
+	provider := &Provider{
+		APIKey:   "explicit-token",
+		ExtraEnv: []string{"OTHER=value", "JUNIE_API_KEY=stale-token"},
+	}
+	env := provider.buildEnv()
+	var junieKeys []string
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "JUNIE_API_KEY=") {
+			junieKeys = append(junieKeys, entry)
+		}
+	}
+	if len(junieKeys) != 1 || junieKeys[0] != "JUNIE_API_KEY=explicit-token" {
+		t.Fatalf("Junie API key environment entries = %v, want only the explicit key", junieKeys)
+	}
+	if !strings.Contains(strings.Join(env, "\n"), "OTHER=value") {
+		t.Fatalf("unrelated environment entry was dropped: %v", env)
 	}
 }

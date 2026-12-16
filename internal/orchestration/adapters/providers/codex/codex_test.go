@@ -3,6 +3,7 @@ package codex_test
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -111,12 +112,14 @@ func TestCodexProviderParsesLensFindingsFromCompletedMessage(t *testing.T) {
 
 func TestCodexProvider_CompleteWithSessionResume(t *testing.T) {
 	tmpDir := t.TempDir()
-	// The arguments of the resume are now: exec --json --model <model> resume <session> <prompt>
-	// With --json added, positions shift: 1:exec, 2:--json, 3:--model, 4:<model>, 5:resume, 6:<session>
+	stdinFile := filepath.Join(tmpDir, "stdin.txt")
+	// The arguments of the resume are: exec --json --config <policy> --model <model> resume <session>
+	// Positions: 1:exec, 2:--json, 3:--config, 4:<policy>, 5:--model, 6:<model>, 7:resume, 8:<session>
 	mockBin := testfake.Install(t, tmpDir, "codex-resume", testfake.Spec{
-		Stdout:   "Resumed session successfully\n",
-		Expect:   map[int]string{1: "exec", 2: "--json", 3: "--config", 4: `approval_policy="never"`, 5: "--model", 6: "gpt-6.1-sol", 7: "resume", 8: "sess-12345"},
-		Mismatch: "Expected resume args",
+		Stdout:        "Resumed session successfully\n",
+		RecordStdinTo: stdinFile,
+		Expect:        map[int]string{1: "exec", 2: "--json", 3: "--config", 4: `approval_policy="never"`, 5: "--model", 6: "gpt-6.1-sol", 7: "resume", 8: "sess-12345"},
+		Mismatch:      "Expected resume args",
 	})
 
 	p := codex.NewWithBinary(mockBin)
@@ -134,6 +137,13 @@ func TestCodexProvider_CompleteWithSessionResume(t *testing.T) {
 	}
 	if resp.SessionID != "sess-12345" {
 		t.Errorf("expected SessionID sess-12345, got %q", resp.SessionID)
+	}
+	stdin, err := os.ReadFile(stdinFile)
+	if err != nil {
+		t.Fatalf("read recorded stdin: %v", err)
+	}
+	if string(stdin) != "continue" {
+		t.Errorf("stdin = %q, want the prompt", stdin)
 	}
 }
 

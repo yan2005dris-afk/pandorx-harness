@@ -4,10 +4,12 @@
 //
 // Invocation shape:
 //
-//	claude --print --output-format json --model <model> [--session-id <uuid> | --resume <uuid>] <prompt>
+//	claude --print --output-format json --model <model> [--session-id <uuid> | --resume <uuid>] < prompt
 //
-// The session flags keep the conversation in one place: the first turn opens
-// a session with a known id and every later turn resumes it.
+// The prompt travels on stdin: print mode reads it from there, and the
+// argument list stays clear of the limits of argv and of a prompt that starts
+// with "-". The session flags keep the conversation in one place: the first
+// turn opens a session with a known id and every later turn resumes it.
 //
 // The adapter unwraps the JSON result envelope to extract the assistant's
 // response text, token usage, and provider-reported total cost. The response
@@ -123,12 +125,13 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 	} else {
 		args = append(args, "--session-id", sessionID)
 	}
-	args = append(args, prompt) // prompt is a positional argument, not a flag
 
 	res, err := cliexec.Run(ctx, cliexec.Spec{
 		Bin:        bin,
 		Args:       args,
+		Stdin:      prompt,
 		Env:        p.ExtraEnv,
+		Dir:        req.WorkspaceDir,
 		Timeout:    p.Timeout,
 		LiveWriter: req.LiveWriter,
 	})
