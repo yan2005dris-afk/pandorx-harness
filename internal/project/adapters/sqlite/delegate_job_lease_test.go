@@ -130,6 +130,47 @@ func TestAttemptFailureStoresSanitizedCodeOnly(t *testing.T) {
 	}
 }
 
+func TestListAttemptsReturnsOrderedHistoryAndRejectsUnknownJob(t *testing.T) {
+	first, _ := openTwoConnections(t)
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	ctx := context.Background()
+	enqueueJob(t, repo, "job-attempt-history-read")
+	legacyAttempts, err := repo.ListAttempts(ctx, "job-attempt-history-read")
+	if err != nil || len(legacyAttempts) != 0 {
+		t.Fatalf("history before first claim = %v, %v; want empty history", legacyAttempts, err)
+	}
+	initial, err := repo.Claim(ctx, "worker-history-a", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.StartAttempt(ctx, leaseOf(initial), time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.PauseNeedsInput(ctx, leaseOf(initial), "private question", "lineage-history", "step-history"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ResumeWithAnswer(ctx, initial.ID, "private answer"); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := repo.Claim(ctx, "worker-history-b", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts, err := repo.ListAttempts(ctx, initial.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attempts) != 2 || attempts[0].ID != initial.AttemptID || attempts[0].Number != 1 ||
+		attempts[0].State != project.DelegateAttemptPaused || attempts[0].LineageID != "lineage-history" ||
+		attempts[0].StepID != "step-history" || attempts[0].StartedAt == nil || attempts[0].FinishedAt == nil ||
+		attempts[1].ID != resumed.AttemptID || attempts[1].Number != 2 || attempts[1].State != project.DelegateAttemptClaimed {
+		t.Fatalf("attempt history = %+v", attempts)
+	}
+	if _, err := repo.ListAttempts(ctx, "missing-attempt-history-job"); !errors.Is(err, delegate_jobs.ErrNotFound) {
+		t.Fatalf("ListAttempts unknown job = %v, want ErrNotFound", err)
+	}
+}
+
 // TestTwoWorkersClaimTheSameJobOnce is S7.1: concurrent claims over independent
 // connections must produce exactly one winner.
 func TestTwoWorkersClaimTheSameJobOnce(t *testing.T) {

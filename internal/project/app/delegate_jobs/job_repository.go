@@ -50,6 +50,11 @@ type AttemptLifecycleRepository interface {
 	StartAttempt(ctx context.Context, lease Lease, startedAt time.Time) error
 }
 
+// AttemptQueryRepository reads the durable execution history for a Job.
+type AttemptQueryRepository interface {
+	ListAttempts(ctx context.Context, jobID string) ([]project.DelegateAttempt, error)
+}
+
 // Cancellation describes the durable state after a cancellation request.
 type Cancellation struct {
 	State           project.DelegateJobState

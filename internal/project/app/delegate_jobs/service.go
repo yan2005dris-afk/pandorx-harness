@@ -17,6 +17,9 @@ var ErrLeaseVerificationUnavailable = errors.New("delegate_jobs: lease verificat
 // ErrAttemptLifecycleUnavailable means the repository cannot record an attempt start.
 var ErrAttemptLifecycleUnavailable = errors.New("delegate_jobs: attempt lifecycle unavailable")
 
+// ErrAttemptQueryUnavailable means the repository cannot read attempt history.
+var ErrAttemptQueryUnavailable = errors.New("delegate_jobs: attempt query unavailable")
+
 // LeaseVerifier checks that a caller still owns an unexpired lease without renewing it.
 type LeaseVerifier interface {
 	VerifyLease(ctx context.Context, lease Lease) error
@@ -103,6 +106,15 @@ func (s *Service) StartAttempt(ctx context.Context, lease Lease, startedAt time.
 		return ErrAttemptLifecycleUnavailable
 	}
 	return repository.StartAttempt(ctx, lease, startedAt)
+}
+
+// ListAttempts returns a Job's execution history in accepted-claim order.
+func (s *Service) ListAttempts(ctx context.Context, jobID string) ([]project.DelegateAttempt, error) {
+	repository, ok := s.repository.(AttemptQueryRepository)
+	if !ok {
+		return nil, ErrAttemptQueryUnavailable
+	}
+	return repository.ListAttempts(ctx, jobID)
 }
 
 // Complete marks a job as done and records its lineage_id, step_id, output and
