@@ -57,7 +57,7 @@ No exponer secretos en argv ni ampliar datos persistidos. El entorno de proceso 
 | Junie sin `--auth` | Según ejecución manual registrada: respondió `PONG` usando la sesión guardada del host; `JUNIE_API_KEY` inválida fue rechazada por autenticación. La prueba nueva verifica precedencia local, no una API key válida. | passed_with_limit |
 | Claude CLI con prompt por stdin | El CLI aceptó la entrada y devolvió su sobre JSON, pero no completó respuesta porque no había sesión de login. | blocked_auth |
 | mcode CLI | No instalado en el host; verificación runtime no disponible. Tests y suite completa sí pasaron. | not_run |
-| `pandorx pdd pr-size --base origin/develop --head HEAD` | merge-base `c2cadfa1664a89a399a291385326d5399d08289d`; +232 -38 = 270/600 líneas. | passed |
+| `pandorx pdd pr-size --base origin/develop --head HEAD` | merge-base `c2cadfa1664a89a399a291385326d5399d08289d`; +235 -38 = 273/600 líneas. | passed |
 
 Las pruebas unitarias con fakes cubren argumentos, stdin, cwd y entorno. La ausencia de login de Claude y de binario mcode se conserva como limitación; no se afirma una respuesta real de esos dos proveedores.
 
