@@ -498,6 +498,14 @@ func (r *claimPausingRepository) Claim(ctx context.Context, claimedBy string, le
 	return r.JobRepository.Claim(ctx, claimedBy, leaseTTL)
 }
 
+func (r *claimPausingRepository) StartAttempt(ctx context.Context, lease delegate_jobs.Lease, startedAt time.Time) error {
+	lifecycle, ok := r.JobRepository.(delegate_jobs.AttemptLifecycleRepository)
+	if !ok {
+		return delegate_jobs.ErrAttemptLifecycleUnavailable
+	}
+	return lifecycle.StartAttempt(ctx, lease, startedAt)
+}
+
 func TestWorkerRunOnceAdmissionConcurrency(t *testing.T) {
 	for _, capacity := range []int{1, 3} {
 		t.Run(fmt.Sprintf("capacity_%d", capacity), func(t *testing.T) {

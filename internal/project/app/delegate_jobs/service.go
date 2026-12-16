@@ -14,6 +14,9 @@ const DefaultQueuedTTL = 30 * time.Minute
 // ErrLeaseVerificationUnavailable means the repository cannot check lease ownership.
 var ErrLeaseVerificationUnavailable = errors.New("delegate_jobs: lease verification unavailable")
 
+// ErrAttemptLifecycleUnavailable means the repository cannot record an attempt start.
+var ErrAttemptLifecycleUnavailable = errors.New("delegate_jobs: attempt lifecycle unavailable")
+
 // LeaseVerifier checks that a caller still owns an unexpired lease without renewing it.
 type LeaseVerifier interface {
 	VerifyLease(ctx context.Context, lease Lease) error
@@ -91,6 +94,15 @@ func (s *Service) Claim(ctx context.Context, claimedBy string, leaseTTL time.Dur
 		}
 		return job, nil
 	}
+}
+
+// StartAttempt records that the worker entered execution for this accepted claim.
+func (s *Service) StartAttempt(ctx context.Context, lease Lease, startedAt time.Time) error {
+	repository, ok := s.repository.(AttemptLifecycleRepository)
+	if !ok {
+		return ErrAttemptLifecycleUnavailable
+	}
+	return repository.StartAttempt(ctx, lease, startedAt)
 }
 
 // Complete marks a job as done and records its lineage_id, step_id, output and

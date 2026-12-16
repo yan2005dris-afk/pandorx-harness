@@ -655,6 +655,14 @@ type workerLeaseHeartbeatFailureRepository struct {
 	err     error
 }
 
+func (r *workerLeaseHeartbeatFailureRepository) StartAttempt(ctx context.Context, lease delegate_jobs.Lease, startedAt time.Time) error {
+	lifecycle, ok := r.JobRepository.(delegate_jobs.AttemptLifecycleRepository)
+	if !ok {
+		return delegate_jobs.ErrAttemptLifecycleUnavailable
+	}
+	return lifecycle.StartAttempt(ctx, lease, startedAt)
+}
+
 func (r *workerLeaseHeartbeatFailureRepository) Heartbeat(context.Context, delegate_jobs.Lease, time.Time) error {
 	<-r.release
 	return r.err
