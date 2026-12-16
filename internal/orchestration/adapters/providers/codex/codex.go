@@ -85,11 +85,13 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 		args = append(args, "resume", req.SessionID)
 	}
 
-	args = append(args, prompt)
-
+	// Codex reads the prompt from stdin when it is omitted from the
+	// argument list: the prompt does not hit the limits of argv, and one
+	// that starts with "-" is not read as a flag.
 	res, err := cliexec.Run(ctx, cliexec.Spec{
 		Bin:        bin,
 		Args:       args,
+		Stdin:      prompt,
 		Env:        p.ExtraEnv,
 		Dir:        req.WorkspaceDir,
 		Timeout:    p.Timeout,

@@ -33,7 +33,9 @@ type Provider struct {
 	// BinaryPath pins a specific executable path instead of resolving via PATH.
 	BinaryPath string
 
-	// APIKey holds an optional Junie token passed via --auth and JUNIE_API_KEY.
+	// APIKey holds an optional Junie token. It reaches the child as
+	// JUNIE_API_KEY, never as an argument. Process inspection can expose argv;
+	// the environment is not a secrecy boundary against the same user.
 	APIKey string
 
 	// ExtraEnv appends additional KEY=VALUE environment entries for the child process.
@@ -124,9 +126,6 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 		"--skip-update-check",
 		"--output-format", "json-stream",
 		"--model", model,
-	}
-	if key := strings.TrimSpace(p.APIKey); key != "" {
-		args = append(args, "--auth", key)
 	}
 	if ws := strings.TrimSpace(req.WorkspaceDir); ws != "" {
 		args = append(args, "--project", ws)
@@ -233,17 +232,18 @@ func (p *Provider) CountChangedLines(prev, curr string) int {
 }
 
 func (p *Provider) buildEnv() []string {
-	env := append([]string(nil), p.ExtraEnv...)
 	key := strings.TrimSpace(p.APIKey)
-	if key == "" {
-		return env
-	}
-	for _, entry := range env {
-		if strings.HasPrefix(entry, "JUNIE_API_KEY=") {
-			return env
+	env := make([]string, 0, len(p.ExtraEnv)+1)
+	for _, entry := range p.ExtraEnv {
+		if key != "" && strings.HasPrefix(entry, "JUNIE_API_KEY=") {
+			continue
 		}
+		env = append(env, entry)
 	}
-	return append(env, "JUNIE_API_KEY="+key)
+	if key != "" {
+		env = append(env, "JUNIE_API_KEY="+key)
+	}
+	return env
 }
 
 func normalizeModel(model string) string {

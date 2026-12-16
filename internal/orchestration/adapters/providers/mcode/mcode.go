@@ -106,6 +106,7 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 		Args:       args,
 		Stdin:      prompt,
 		Env:        p.ExtraEnv,
+		Dir:        req.WorkspaceDir,
 		Timeout:    p.Timeout,
 		LiveWriter: req.LiveWriter,
 	})

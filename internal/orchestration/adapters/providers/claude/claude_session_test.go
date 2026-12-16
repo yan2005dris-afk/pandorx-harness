@@ -16,15 +16,18 @@ import (
 var uuidV4Pattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 // recordingClaudeScript writes a fake `claude` that records its argv, one
-// argument per line, so the test can assert on the flags the adapter built.
-func recordingClaudeScript(t *testing.T, response string) (binary string, argsLog string) {
+// argument per line, and its stdin, so the test can assert on the flags the
+// adapter built and on the prompt it sent.
+func recordingClaudeScript(t *testing.T, response string) (binary string, argsLog, stdinLog string) {
 	t.Helper()
 	dir := t.TempDir()
 	argsLog = filepath.Join(dir, "args")
+	stdinLog = filepath.Join(dir, "stdin")
 	path := filepath.Join(dir, "claude")
 	script := `#!/usr/bin/env bash
 set -e
 if [ -n "$FAKE_CLAUDE_ARGS_LOG" ]; then printf '%s\n' "$@" > "$FAKE_CLAUDE_ARGS_LOG"; fi
+if [ -n "$FAKE_CLAUDE_STDIN_LOG" ]; then cat > "$FAKE_CLAUDE_STDIN_LOG"; fi
 cat <<'EOF'
 ` + response + `
 EOF
@@ -32,7 +35,17 @@ EOF
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatalf("write mock script: %v", err)
 	}
-	return path, argsLog
+	return path, argsLog, stdinLog
+}
+
+// recordedStdin reads back the stdin the fake `claude` received.
+func recordedStdin(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read stdin log: %v", err)
+	}
+	return string(data)
 }
 
 // recordedArgs reads back the argv the fake `claude` received.
@@ -63,9 +76,9 @@ func argIndex(args []string, flag string) int {
 // with no session id in the request the adapter opens one and answers with
 // the id it opened.
 func TestCompleteFirstTurnOpensSession(t *testing.T) {
-	bin, argsLog := recordingClaudeScript(t, "hello world")
+	bin, argsLog, stdinLog := recordingClaudeScript(t, "hello world")
 	p := NewWithBinary(bin)
-	p.ExtraEnv = []string{"FAKE_CLAUDE_ARGS_LOG=" + argsLog}
+	p.ExtraEnv = []string{"FAKE_CLAUDE_ARGS_LOG=" + argsLog, "FAKE_CLAUDE_STDIN_LOG=" + stdinLog}
 
 	resp, err := p.Complete(context.Background(), run_flow.ProviderRequest{
 		Provider: "claude", Model: "opus-4", Prompt: "say hi",
@@ -91,17 +104,20 @@ func TestCompleteFirstTurnOpensSession(t *testing.T) {
 	if argIndex(args, "--resume") >= 0 {
 		t.Fatalf("args = %#v, want no --resume on the first turn", args)
 	}
-	if args[len(args)-1] != "say hi" {
-		t.Fatalf("last arg = %q, want the prompt", args[len(args)-1])
+	if containsArg(args, "say hi") {
+		t.Fatalf("args = %#v, want the prompt on stdin, not in argv", args)
+	}
+	if got := recordedStdin(t, stdinLog); got != "say hi" {
+		t.Fatalf("stdin = %q, want the prompt", got)
 	}
 }
 
 // TestCompleteLaterTurnResumesSession covers the continuation: the adapter
 // resumes the session it was given and does not open a second one.
 func TestCompleteLaterTurnResumesSession(t *testing.T) {
-	bin, argsLog := recordingClaudeScript(t, "hello again")
+	bin, argsLog, stdinLog := recordingClaudeScript(t, "hello again")
 	p := NewWithBinary(bin)
-	p.ExtraEnv = []string{"FAKE_CLAUDE_ARGS_LOG=" + argsLog}
+	p.ExtraEnv = []string{"FAKE_CLAUDE_ARGS_LOG=" + argsLog, "FAKE_CLAUDE_STDIN_LOG=" + stdinLog}
 
 	const sessionID = "11111111-2222-4333-8444-555555555555"
 	resp, err := p.Complete(context.Background(), run_flow.ProviderRequest{
@@ -129,8 +145,36 @@ func TestCompleteLaterTurnResumesSession(t *testing.T) {
 	if argIndex(args, "--session-id") >= 0 {
 		t.Fatalf("args = %#v, want no --session-id on a resumed turn", args)
 	}
-	if args[len(args)-1] != "say hi again" {
-		t.Fatalf("last arg = %q, want the prompt", args[len(args)-1])
+	if containsArg(args, "say hi again") {
+		t.Fatalf("args = %#v, want the prompt on stdin, not in argv", args)
+	}
+	if got := recordedStdin(t, stdinLog); got != "say hi again" {
+		t.Fatalf("stdin = %q, want the prompt", got)
+	}
+}
+
+// TestCompleteRunsInTheWorkspace covers the working directory: the CLI must
+// see the workspace it was given, not the directory Pandorx happens to run in.
+func TestCompleteRunsInTheWorkspace(t *testing.T) {
+	workspace := t.TempDir()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	script := `#!/usr/bin/env bash
+set -e
+pwd
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatalf("write mock script: %v", err)
+	}
+
+	resp, err := NewWithBinary(bin).Complete(context.Background(), run_flow.ProviderRequest{
+		Provider: "claude", Model: "opus-4", Prompt: "x", WorkspaceDir: workspace,
+	})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if got := strings.TrimSpace(resp.Output); got != workspace {
+		t.Fatalf("the CLI ran in %q, want the workspace %q", got, workspace)
 	}
 }
 
@@ -181,7 +225,7 @@ exit 1
 // the adapter level: two consecutive turns of the same conversation travel
 // with the same session id, and the first one opens it.
 func TestCompleteKeepsOneSessionPerConversation(t *testing.T) {
-	bin, argsLog := recordingClaudeScript(t, "hello world")
+	bin, argsLog, _ := recordingClaudeScript(t, "hello world")
 	p := NewWithBinary(bin)
 	p.ExtraEnv = []string{"FAKE_CLAUDE_ARGS_LOG=" + argsLog}
 
@@ -217,7 +261,7 @@ func TestCompleteKeepsOneSessionPerConversation(t *testing.T) {
 // so the orchestrator can read the workspace it was given.
 func TestCompleteMaterializesCapabilitiesInSessionMode(t *testing.T) {
 	workspace := t.TempDir()
-	bin, argsLog := recordingClaudeScript(t, "hello world")
+	bin, argsLog, _ := recordingClaudeScript(t, "hello world")
 	p := NewWithBinary(bin)
 	p.ExtraEnv = []string{"FAKE_CLAUDE_ARGS_LOG=" + argsLog}
 
