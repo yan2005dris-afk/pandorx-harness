@@ -1,6 +1,6 @@
 # Plan: [#8] Separar identidad persistente de Job y Attempt
 
-Status: progress
+Status: review
 
 ## 1. Descripción y alcance
 Completar el issue #8 (JOB-07) más allá de la identidad mínima incorporada por A13/PR #106. A13 ya crea un Attempt durable por cada claim aceptado y mantiene `lease_generation` como fencing token independiente. El trabajo pendiente es que Attempt conserve los metadatos estructurados de cada ciclo de ejecución, mientras Job mantiene la solicitud estable y su snapshot/resultado terminal actual.
@@ -98,9 +98,18 @@ Las rutas se ampliaron tras detectar cinco pruebas compartidas que fijaban el n�
 | S3-S6 | `go test -race ./cmd/pandorx -run '^TestExecuteJobHeartbeatFailureCancelsProvider$' -count=1` | Exit 0; paquete `ok` (2.377s). | passed |
 | S2-S6 | `go test ./cmd/pandorx -count=1` | Exit 0; paquete `ok` (119.438s). | passed |
 | S1-S6 | `git diff --check HEAD` | Exit 0; sin diagnósticos. | passed |
-| S1-S6 | Tamaño WU2 contra commit inmediato `2f7e70a` (numstat del cambio actual) | 11 archivos, 277 adiciones + 22 eliminaciones = 299/600 líneas antes de registrar evidencia adicional. | passed |
+| S1-S6 | Tamaño WU2 contra commit inmediato `2f7e70a` (`pandorx pdd pr-size --base 2f7e70a --head HEAD`) | merge-base `2f7e70a`; +285 -23 = 308/600 líneas. Commit local `cb85252`. | passed |
 | S1-S6 | WU2 lifecycle writers y fencing | Implementado; el worker inicia Attempt y los cambios finales/pausas cierran su ciclo en la misma transacción que Job/evento. Los campos provider/model solo se guardan cuando `Execute` devuelve esos valores efectivos; crashes previos no los infieren. | passed |
-| S1-S6 | WU3 compatibilidad y revisión integrada | no iniciada. | not_run |
+| S1-S5 | `go test ./internal/project/adapters/sqlite ./internal/project/app/delegate_jobs -count=1` | Exit 0; ambos paquetes `ok`. | passed |
+| S2-S5 | `go test -race ./internal/project/adapters/sqlite -run '^(TestClaimAttemptsPersistAcrossReclaimAndResume|TestAttemptLifecycleStoresEffectiveMetadataWithoutExecutionContent|TestAttemptFailureStoresSanitizedCodeOnly|TestListAttemptsReturnsOrderedHistoryAndRejectsUnknownJob)$' -count=1` | Exit 0; paquete `ok` (2.170s). | passed |
+| S1-S6 | `go vet ./internal/project/... ./cmd/pandorx` | Exit 0; sin diagnósticos. | passed |
+| S1-S6 | `go test ./internal/project/... ./cmd/pandorx -count=1` con permisos de red local | Exit 0; todos los paquetes `internal/project` y `cmd/pandorx` `ok`; CLI 120.042s. | passed |
+| S1-S5 | `go test ./internal/project/adapters/sqlite -run '^TestListAttemptsReturnsOrderedHistoryAndRejectsUnknownJob$' -count=1` | Exit 0; `ok` (0.015s). Comprueba historia vacía antes del primer claim, orden de reanudación y ErrNotFound para Job inexistente. | passed |
+| S1-S6 | `gofmt` y `git diff --check HEAD` | Exit 0; sin diferencias de formato ni whitespace. | passed |
+| S1-S6 | Tamaño WU3 contra commit inmediato `cb85252` (numstat del corte completo) | 5 archivos, +107 -2 = 109/600 líneas. | passed |
+| S1-S6 | Lectura de compatibilidad | Añadido `ListAttempts` opcional al puerto de aplicación y adapter SQLite. Jobs existentes sin Attempts devuelven historial vacío; Jobs inexistentes mantienen ErrNotFound. Las lecturas actuales de Job no cambian. | passed |
+
+WU3 no altera la superficie externa de JSON-RPC/STDIO/IPC ni copia contenido de ejecución al historial. La suite amplia pasó fuera del sandbox porque dos paquetes usan listeners HTTP locales.
 
 ## 9. Revisión y autorización
 Este plan está propuesto y requiere aprobación humana antes de código de producción. Tras aprobar PDD, acordar uno de los modos de ejecución requeridos por AGENTS.md. No abrir/publicar PR, no cerrar #8 ni ejecutar reviewer automático sin autorización posterior.

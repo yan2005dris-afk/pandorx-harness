@@ -651,6 +651,44 @@ func (r *DelegateJobRepositorySQLite) Get(ctx context.Context, id string) (*proj
 	return job, nil
 }
 
+// ListAttempts returns the durable attempts for a Job in claim order.
+func (r *DelegateJobRepositorySQLite) ListAttempts(ctx context.Context, jobID string) ([]project.DelegateAttempt, error) {
+	if _, err := r.Get(ctx, jobID); err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT id, job_id, attempt_number, lease_generation, claimed_by,
+		claimed_at, provider, model, state, started_at, finished_at, result_code, error_code, lineage_id, step_id
+		FROM delegation_attempts WHERE job_id = ? ORDER BY attempt_number ASC`, jobID)
+	if err != nil {
+		return nil, fmt.Errorf("delegate_jobs: list attempts: %w", err)
+	}
+	defer rows.Close()
+	var attempts []project.DelegateAttempt
+	for rows.Next() {
+		var attempt project.DelegateAttempt
+		var provider, model, resultCode, errorCode, lineageID, stepID sql.NullString
+		var startedAt, finishedAt sql.NullTime
+		if err := rows.Scan(&attempt.ID, &attempt.JobID, &attempt.Number, &attempt.LeaseGeneration, &attempt.ClaimedBy,
+			&attempt.ClaimedAt, &provider, &model, &attempt.State, &startedAt, &finishedAt, &resultCode, &errorCode, &lineageID, &stepID); err != nil {
+			return nil, fmt.Errorf("delegate_jobs: list attempts scan: %w", err)
+		}
+		attempt.Provider, attempt.Model = provider.String, model.String
+		attempt.ResultCode, attempt.ErrorCode = resultCode.String, errorCode.String
+		attempt.LineageID, attempt.StepID = lineageID.String, stepID.String
+		if startedAt.Valid {
+			attempt.StartedAt = &startedAt.Time
+		}
+		if finishedAt.Valid {
+			attempt.FinishedAt = &finishedAt.Time
+		}
+		attempts = append(attempts, attempt)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("delegate_jobs: list attempts rows: %w", err)
+	}
+	return attempts, nil
+}
+
 // List returns all jobs matching an optional state filter, ordered by seq.
 func (r *DelegateJobRepositorySQLite) List(ctx context.Context, kind ...string) ([]project.DelegateJob, error) {
 	query := `SELECT ` + delegateJobColumns + ` FROM delegation_jobs`
