@@ -1,6 +1,6 @@
 # Plan: [#8] Separar identidad persistente de Job y Attempt
 
-Status: progress
+Status: review
 
 ## 1. Descripción y alcance
 Completar el issue #8 (JOB-07) más allá de la identidad mínima incorporada por A13/PR #106. A13 ya crea un Attempt durable por cada claim aceptado y mantiene `lease_generation` como fencing token independiente. El trabajo pendiente es que Attempt conserve los metadatos estructurados de cada ciclo de ejecución, mientras Job mantiene la solicitud estable y su snapshot/resultado terminal actual.
