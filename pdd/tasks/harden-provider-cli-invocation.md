@@ -20,8 +20,11 @@ S5. Límites de verificación reportados con precisión: Correr suites afectadas
 
 - [x] T1: Revalidar base y comportamientos CLI documentados: Confirmar origin/develop actual y preservar las diferencias entre proveedores.
 - [x] T2: Completar implementación y pruebas del hardening aprobado: Aplicar únicamente S1-S4, incluyendo precedencia explícita para APIKey.
-- [ ] T3: Ejecutar gates y registrar evidencia: Anotar resultados reales, restricciones de autenticación y tamaño del PR en el PDD.
+- [x] T3: Ejecutar gates y registrar evidencia: Anotar resultados reales, restricciones de autenticación y tamaño del PR en el PDD.
 
 ## Log
 
 - L1: Task scaffolded for slug "harden-provider-cli-invocation": Endurecer invocaciones CLI de proveedores.
+
+
+- L2: Implementación y verificación completadas en `cadb050`; el PDD queda en review a la espera de revisión del PR.
