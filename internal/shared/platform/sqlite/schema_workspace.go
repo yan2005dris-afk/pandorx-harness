@@ -180,9 +180,19 @@ CREATE INDEX IF NOT EXISTS idx_delegation_jobs_group_seq ON delegation_jobs(grou
 CREATE TABLE IF NOT EXISTS delegation_attempts (
     id TEXT PRIMARY KEY,
     job_id TEXT NOT NULL,
+    attempt_number INTEGER NOT NULL CHECK (attempt_number >= 0),
     lease_generation INTEGER NOT NULL,
     claimed_by TEXT NOT NULL,
     claimed_at TIMESTAMP NOT NULL,
+    provider TEXT,
+    model TEXT,
+    state TEXT NOT NULL CHECK (state IN ('legacy_unknown', 'claimed', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'expired', 'skipped', 'lease_lost')),
+    started_at TIMESTAMP,
+    finished_at TIMESTAMP,
+    result_code TEXT,
+    error_code TEXT,
+    lineage_id TEXT,
+    step_id TEXT,
     UNIQUE (job_id, lease_generation),
     FOREIGN KEY (job_id) REFERENCES delegation_jobs(id) ON DELETE CASCADE
 );

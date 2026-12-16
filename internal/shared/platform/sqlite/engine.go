@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1 // knowledge schema
-	workspaceSchemaVersion = 7 // durable job claim attempts
+	workspaceSchemaVersion = 8 // attempt lifecycle metadata
 )
 
 // DatabaseScope identifies which SQLite schema should be initialized.
@@ -328,6 +328,9 @@ WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersi
 			}
 		}
 		if scope == ScopeWorkspace && currentVersion < workspaceSchemaVersion {
+			if err := migrateDelegationAttemptsTx(ctx, tx); err != nil {
+				return err
+			}
 			if err := migrateProjectMemoryRankingTx(ctx, tx); err != nil {
 				return err
 			}
@@ -360,6 +363,84 @@ WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersi
 			}
 		} else if err := db.ensureMemoryMigrationSnapshot(ctx, memoryLifecycleMigrationVersion); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// migrateDelegationAttemptsTx extends A13's claim identity rows with the
+// per-attempt lifecycle snapshot. Existing rows retain their identity and
+// generation; fields that cannot be recovered safely remain unknown/null.
+func migrateDelegationAttemptsTx(ctx context.Context, tx *sql.Tx) error {
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'delegation_attempts'`).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `PRAGMA table_info(delegation_attempts)`)
+	if err != nil {
+		return err
+	}
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var defaultValue *string
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &defaultValue, &pk); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		columns[name] = true
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	additions := []struct {
+		name string
+		ddl  string
+	}{
+		{"attempt_number", `ALTER TABLE delegation_attempts ADD COLUMN attempt_number INTEGER NOT NULL DEFAULT 0 CHECK (attempt_number >= 0)`},
+		{"provider", `ALTER TABLE delegation_attempts ADD COLUMN provider TEXT`},
+		{"model", `ALTER TABLE delegation_attempts ADD COLUMN model TEXT`},
+		{"state", `ALTER TABLE delegation_attempts ADD COLUMN state TEXT NOT NULL DEFAULT 'legacy_unknown' CHECK (state IN ('legacy_unknown', 'claimed', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'expired', 'skipped', 'lease_lost'))`},
+		{"started_at", `ALTER TABLE delegation_attempts ADD COLUMN started_at TIMESTAMP`},
+		{"finished_at", `ALTER TABLE delegation_attempts ADD COLUMN finished_at TIMESTAMP`},
+		{"result_code", `ALTER TABLE delegation_attempts ADD COLUMN result_code TEXT`},
+		{"error_code", `ALTER TABLE delegation_attempts ADD COLUMN error_code TEXT`},
+		{"lineage_id", `ALTER TABLE delegation_attempts ADD COLUMN lineage_id TEXT`},
+		{"step_id", `ALTER TABLE delegation_attempts ADD COLUMN step_id TEXT`},
+	}
+	for _, addition := range additions {
+		if columns[addition.name] {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, addition.ddl); err != nil {
+			return fmt.Errorf("sqlite: add delegation_attempts.%s: %w", addition.name, err)
+		}
+	}
+	if !columns["attempt_number"] {
+		if _, err := tx.ExecContext(ctx, `UPDATE delegation_attempts SET attempt_number = lease_generation WHERE attempt_number = 0`); err != nil {
+			return fmt.Errorf("sqlite: backfill delegation attempt numbers: %w", err)
+		}
+	}
+	var invalidNumbers int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM delegation_attempts WHERE attempt_number <= 0`).Scan(&invalidNumbers); err != nil {
+		return err
+	}
+	if invalidNumbers > 0 {
+		return fmt.Errorf("sqlite: delegation_attempts has %d rows without a positive attempt number", invalidNumbers)
+	}
+	for _, stmt := range []string{
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_delegation_attempts_job_number ON delegation_attempts(job_id, attempt_number)`,
+		`CREATE INDEX IF NOT EXISTS idx_delegation_attempts_job ON delegation_attempts(job_id, attempt_number DESC)`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("sqlite: index delegation attempts: %w", err)
 		}
 	}
 	return nil

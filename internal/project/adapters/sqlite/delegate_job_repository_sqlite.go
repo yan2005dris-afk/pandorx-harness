@@ -406,13 +406,17 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 	attempt := project.DelegateAttempt{
 		ID:              attemptID,
 		JobID:           claimed.ID,
+		Number:          claimed.LeaseGeneration,
 		LeaseGeneration: claimed.LeaseGeneration,
 		ClaimedBy:       claimedBy,
 		ClaimedAt:       now,
+		State:           project.DelegateAttemptClaimed,
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO delegation_attempts
-		(id, job_id, lease_generation, claimed_by, claimed_at) VALUES (?, ?, ?, ?, ?)`,
-		attempt.ID, attempt.JobID, attempt.LeaseGeneration, attempt.ClaimedBy, attempt.ClaimedAt); err != nil {
+		(id, job_id, attempt_number, lease_generation, claimed_by, claimed_at, provider, model, state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		attempt.ID, attempt.JobID, attempt.Number, attempt.LeaseGeneration, attempt.ClaimedBy, attempt.ClaimedAt,
+		nullString(attempt.Provider), nullString(attempt.Model), attempt.State); err != nil {
 		return nil, "", fmt.Errorf("delegate_jobs: insert claim attempt: %w", err)
 	}
 	claimed.AttemptID = attempt.ID

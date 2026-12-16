@@ -38,7 +38,7 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 
 	migrated, err := sqlite.Open(dbPath)
 	if err != nil {
-		t.Fatalf("migrate workspace v6 to v7: %v", err)
+		t.Fatalf("migrate workspace v6 to v8: %v", err)
 	}
 	defer migrated.Close()
 
@@ -46,8 +46,8 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 7 {
-		t.Fatalf("workspace schema version = %d, want 7", version)
+	if version != 8 {
+		t.Fatalf("workspace schema version = %d, want 8", version)
 	}
 	var tableCount int
 	if err := migrated.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'delegation_attempts'`).Scan(&tableCount); err != nil {
@@ -66,6 +66,77 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 	}
 	if attemptCount != 0 {
 		t.Fatalf("legacy attempts = %d, want none without claim evidence", attemptCount)
+	}
+}
+
+func TestWorkspaceV7MigratesAttemptMetadataWithoutInferringHistory(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "workspace-v7.sqlite")
+	db, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open fresh workspace: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO delegation_jobs (id, seq, role, provider, model, task, created_at)
+		VALUES ('legacy-job', 1, 'implementer', 'mock', 'm', 'task', CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatalf("seed v7 job: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE delegation_attempts`); err != nil {
+		t.Fatalf("replace v8 attempts table with v7 shape: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE delegation_attempts (
+		id TEXT PRIMARY KEY, job_id TEXT NOT NULL, lease_generation INTEGER NOT NULL,
+		claimed_by TEXT NOT NULL, claimed_at TIMESTAMP NOT NULL,
+		UNIQUE (job_id, lease_generation), FOREIGN KEY (job_id) REFERENCES delegation_jobs(id) ON DELETE CASCADE
+	)`); err != nil {
+		t.Fatalf("create v7 attempts table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO delegation_attempts (id, job_id, lease_generation, claimed_by, claimed_at)
+		VALUES ('attempt-v7', 'legacy-job', 3, 'worker-v7', '2026-12-15T12:00:00Z')`); err != nil {
+		t.Fatalf("seed v7 attempt: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE schema_migrations SET version = 7 WHERE scope = 'workspace'`); err != nil {
+		t.Fatalf("mark workspace v7: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v7 workspace: %v", err)
+	}
+
+	migrated, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("migrate workspace v7 to v8: %v", err)
+	}
+	defer migrated.Close()
+	var version int
+	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
+		t.Fatalf("read workspace schema version: %v", err)
+	}
+	if version != 8 {
+		t.Fatalf("workspace schema version = %d, want 8", version)
+	}
+	var id, jobID, claimedBy, state string
+	var number, generation int64
+	var provider, model, resultCode, errorCode, lineageID, stepID sql.NullString
+	var startedAt, finishedAt sql.NullTime
+	if err := migrated.QueryRow(`SELECT id, job_id, attempt_number, lease_generation, claimed_by, state,
+		provider, model, started_at, finished_at, result_code, error_code, lineage_id, step_id
+		FROM delegation_attempts WHERE id = 'attempt-v7'`).Scan(
+		&id, &jobID, &number, &generation, &claimedBy, &state, &provider, &model, &startedAt, &finishedAt,
+		&resultCode, &errorCode, &lineageID, &stepID); err != nil {
+		t.Fatalf("read migrated attempt: %v", err)
+	}
+	if id != "attempt-v7" || jobID != "legacy-job" || claimedBy != "worker-v7" || generation != 3 || number != 3 {
+		t.Fatalf("migrated attempt identity = %q/%q/%d/%d/%q", id, jobID, number, generation, claimedBy)
+	}
+	if state != "legacy_unknown" || provider.Valid || model.Valid || startedAt.Valid || finishedAt.Valid ||
+		resultCode.Valid || errorCode.Valid || lineageID.Valid || stepID.Valid {
+		t.Fatalf("migration inferred unknown attempt metadata: state=%q provider=%v model=%v started=%v finished=%v result=%v error=%v lineage=%v step=%v",
+			state, provider, model, startedAt, finishedAt, resultCode, errorCode, lineageID, stepID)
+	}
+	var indexCount int
+	if err := migrated.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_delegation_attempts_job_number'`).Scan(&indexCount); err != nil {
+		t.Fatalf("read attempt-number index: %v", err)
+	}
+	if indexCount != 1 {
+		t.Fatalf("attempt-number index count = %d, want 1", indexCount)
 	}
 }
 

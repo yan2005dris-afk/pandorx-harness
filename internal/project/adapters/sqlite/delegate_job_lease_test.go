@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sync"
 	"testing"
@@ -135,8 +136,9 @@ func TestClaimAttemptsPersistAcrossReclaimAndResume(t *testing.T) {
 		t.Fatalf("resume claim did not create a distinct attempt: resumed=%+v", resumed)
 	}
 
-	rows, err := first.QueryContext(ctx, `SELECT id, lease_generation, claimed_by, claimed_at
-		FROM delegation_attempts WHERE job_id = ? ORDER BY lease_generation`, "job-attempt-history")
+	rows, err := first.QueryContext(ctx, `SELECT id, attempt_number, lease_generation, claimed_by, claimed_at,
+		provider, model, state, started_at, finished_at
+		FROM delegation_attempts WHERE job_id = ? ORDER BY attempt_number`, "job-attempt-history")
 	if err != nil {
 		t.Fatalf("query attempt history: %v", err)
 	}
@@ -144,17 +146,21 @@ func TestClaimAttemptsPersistAcrossReclaimAndResume(t *testing.T) {
 	wantIDs := []string{initial.AttemptID, reclaimed.AttemptID, resumed.AttemptID}
 	wantOwners := []string{"worker-A", "worker-B", "worker-C"}
 	for i := range wantIDs {
-		var id, owner string
-		var generation int64
+		var id, owner, state string
+		var provider, model sql.NullString
+		var number, generation int64
 		var claimedAt time.Time
+		var startedAt, finishedAt sql.NullTime
 		if !rows.Next() {
 			t.Fatalf("attempt history ended at %d: %v", i, rows.Err())
 		}
-		if err := rows.Scan(&id, &generation, &owner, &claimedAt); err != nil {
+		if err := rows.Scan(&id, &number, &generation, &owner, &claimedAt, &provider, &model, &state, &startedAt, &finishedAt); err != nil {
 			t.Fatalf("scan attempt %d: %v", i, err)
 		}
-		if id != wantIDs[i] || generation != int64(i+1) || owner != wantOwners[i] || claimedAt.IsZero() {
-			t.Fatalf("attempt %d = id %q generation %d owner %q claimed_at %v", i, id, generation, owner, claimedAt)
+		if id != wantIDs[i] || number != int64(i+1) || generation != int64(i+1) || owner != wantOwners[i] ||
+			claimedAt.IsZero() || provider.Valid || model.Valid || state != string(project.DelegateAttemptClaimed) || startedAt.Valid || finishedAt.Valid {
+			t.Fatalf("attempt %d = id %q number %d generation %d owner %q claimed_at %v provider/model=%q/%q state=%q started/finished=%v/%v",
+				i, id, number, generation, owner, claimedAt, provider.String, model.String, state, startedAt, finishedAt)
 		}
 	}
 	if rows.Next() {
