@@ -56,7 +56,11 @@ type Task struct {
 	ReviewVerdict string     `json:"review_verdict,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at"`
-	Subtasks      []Subtask  `json:"subtasks,omitempty"`
+	// Revision is the mirror's CAS counter (ADR 0033 D3).
+	Revision int64 `json:"revision"`
+	// ExpectedRevision is the CAS precondition of a write; it is never persisted.
+	ExpectedRevision *int64    `json:"-"`
+	Subtasks         []Subtask `json:"subtasks,omitempty"`
 }
 
 // Subtask represents one bounded execution unit under a parent Task.
@@ -73,6 +77,8 @@ type Subtask struct {
 	Evidence    string        `json:"evidence,omitempty"`
 	CreatedAt   time.Time     `json:"created_at"`
 	UpdatedAt   time.Time     `json:"updated_at"`
+	// ExpectedRevision is the parent task revision guarding this write.
+	ExpectedRevision *int64 `json:"-"`
 }
 
 // Repository persists and queries SQLite PDD tasks and subtasks.
