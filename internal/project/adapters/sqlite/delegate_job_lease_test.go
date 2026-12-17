@@ -226,7 +226,7 @@ func TestTwoWorkersClaimTheSameJobOnce(t *testing.T) {
 	}
 }
 
-func TestClaimAttemptsPersistAcrossReclaimAndResume(t *testing.T) {
+func TestExpiredLeaseIsTerminalAndAttemptIsNotReclaimed(t *testing.T) {
 	first, second := openTwoConnections(t)
 	repoA := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
 	repoB := projectsqlite.NewDelegateJobRepositorySQLite(second.DB)
@@ -243,62 +243,24 @@ func TestClaimAttemptsPersistAcrossReclaimAndResume(t *testing.T) {
 	if err := repoA.Heartbeat(ctx, leaseOf(initial), time.Now().UTC().Add(-time.Hour)); err != nil {
 		t.Fatalf("expire initial lease: %v", err)
 	}
-
-	reclaimed, err := repoB.Claim(ctx, "worker-B", time.Minute)
+	if _, err := repoB.Claim(ctx, "worker-B", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+		t.Fatalf("claim after expired lease = %v, want ErrNoQueuedJob", err)
+	}
+	failed, err := repoA.Get(ctx, initial.ID)
 	if err != nil {
-		t.Fatalf("reclaim: %v", err)
+		t.Fatalf("get expired job: %v", err)
 	}
-	if !reclaimed.Recovered || reclaimed.LeaseGeneration != 2 || reclaimed.AttemptID == "" || reclaimed.AttemptID == initial.AttemptID {
-		t.Fatalf("reclaim did not create a new attempt: initial=%+v reclaimed=%+v", initial, reclaimed)
+	if failed.State != string(project.DelegateJobFailed) || failed.ResultCode != "lease_expired_indeterminate" || failed.LeaseGeneration != initial.LeaseGeneration {
+		t.Fatalf("expired job = %+v, want terminal indeterminate failure without another generation", failed)
 	}
-	if err := repoB.PauseNeedsInput(ctx, leaseOf(reclaimed), "continue?", "lineage", "step"); err != nil {
-		t.Fatalf("pause for human input: %v", err)
-	}
-	if err := repoA.ResumeWithAnswer(ctx, reclaimed.ID, "continue"); err != nil {
-		t.Fatalf("resume with answer: %v", err)
-	}
-
-	resumed, err := repoA.Claim(ctx, "worker-C", time.Minute)
+	attempts, err := repoA.ListAttempts(ctx, initial.ID)
 	if err != nil {
-		t.Fatalf("claim after resume: %v", err)
+		t.Fatalf("list attempts: %v", err)
 	}
-	if resumed.Recovered || resumed.LeaseGeneration != 3 || resumed.AttemptID == "" || resumed.AttemptID == reclaimed.AttemptID || resumed.AttemptID == initial.AttemptID {
-		t.Fatalf("resume claim did not create a distinct attempt: resumed=%+v", resumed)
-	}
-
-	rows, err := first.QueryContext(ctx, `SELECT id, attempt_number, lease_generation, claimed_by, claimed_at,
-		provider, model, state, started_at, finished_at
-		FROM delegation_attempts WHERE job_id = ? ORDER BY attempt_number`, "job-attempt-history")
-	if err != nil {
-		t.Fatalf("query attempt history: %v", err)
-	}
-	defer rows.Close()
-	wantIDs := []string{initial.AttemptID, reclaimed.AttemptID, resumed.AttemptID}
-	wantOwners := []string{"worker-A", "worker-B", "worker-C"}
-	wantStates := []string{string(project.DelegateAttemptLeaseLost), string(project.DelegateAttemptPaused), string(project.DelegateAttemptClaimed)}
-	for i := range wantIDs {
-		var id, owner, state string
-		var provider, model sql.NullString
-		var number, generation int64
-		var claimedAt time.Time
-		var startedAt, finishedAt sql.NullTime
-		if !rows.Next() {
-			t.Fatalf("attempt history ended at %d: %v", i, rows.Err())
-		}
-		if err := rows.Scan(&id, &number, &generation, &owner, &claimedAt, &provider, &model, &state, &startedAt, &finishedAt); err != nil {
-			t.Fatalf("scan attempt %d: %v", i, err)
-		}
-		if id != wantIDs[i] || number != int64(i+1) || generation != int64(i+1) || owner != wantOwners[i] ||
-			claimedAt.IsZero() || provider.Valid || model.Valid || state != wantStates[i] || startedAt.Valid || (i < 2 && !finishedAt.Valid) || (i == 2 && finishedAt.Valid) {
-			t.Fatalf("attempt %d = id %q number %d generation %d owner %q claimed_at %v provider/model=%q/%q state=%q started/finished=%v/%v",
-				i, id, number, generation, owner, claimedAt, provider.String, model.String, state, startedAt, finishedAt)
-		}
-	}
-	if rows.Next() {
-		t.Fatal("unexpected extra attempt row")
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate attempt history: %v", err)
+	if len(attempts) != 1 || attempts[0].ID != initial.AttemptID || attempts[0].Number != 1 ||
+		attempts[0].LeaseGeneration != initial.LeaseGeneration || attempts[0].State != project.DelegateAttemptLeaseLost ||
+		attempts[0].ResultCode != "lease_expired_indeterminate" {
+		t.Fatalf("expired attempt history = %+v, want the original single indeterminate attempt", attempts)
 	}
 }
 
@@ -375,8 +337,8 @@ func TestClaimEventInsertFailureRollsBackAttemptAndJob(t *testing.T) {
 	}
 }
 
-// TestLostLeaseCannotWrite is S1.5: after another worker reclaims an expired
-// lease, the old worker cannot complete, fail or renew the job.
+// TestLostLeaseCannotWrite pins fencing after a supported human resume creates
+// a fresh lease generation; an old execution cannot write to the new attempt.
 func TestLostLeaseCannotWrite(t *testing.T) {
 	first, second := openTwoConnections(t)
 	repoA := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
@@ -388,13 +350,15 @@ func TestLostLeaseCannotWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Put A's lease in the past (the heartbeat predicate checks the old value).
-	if err := repoA.Heartbeat(ctx, leaseOf(claimedA), time.Now().UTC().Add(-time.Hour)); err != nil {
-		t.Fatalf("expire lease: %v", err)
+	if err := repoA.PauseNeedsInput(ctx, leaseOf(claimedA), "continue?", "lineage", "step"); err != nil {
+		t.Fatalf("pause first attempt: %v", err)
+	}
+	if err := repoA.ResumeWithAnswer(ctx, claimedA.ID, "continue"); err != nil {
+		t.Fatalf("resume after human answer: %v", err)
 	}
 	claimedB, err := repoB.Claim(ctx, "worker-B", time.Minute)
 	if err != nil {
-		t.Fatalf("reclaim: %v", err)
+		t.Fatalf("claim resumed job: %v", err)
 	}
 	if claimedB.LeaseGeneration <= claimedA.LeaseGeneration {
 		t.Fatalf("generation did not grow: A=%d B=%d", claimedA.LeaseGeneration, claimedB.LeaseGeneration)
@@ -465,15 +429,15 @@ func TestVerifyLeaseChecksOwnershipWithoutRenewing(t *testing.T) {
 	if err := service.VerifyLease(ctx, wrongGeneration); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
 		t.Fatalf("verify wrong generation = %v, want ErrLeaseLost", err)
 	}
-	if err := repoA.Heartbeat(ctx, leaseA, time.Now().UTC().Add(-time.Hour)); err != nil {
-		t.Fatalf("expire lease: %v", err)
+	if err := repoA.PauseNeedsInput(ctx, leaseA, "continue?", "lineage", "step"); err != nil {
+		t.Fatalf("pause first attempt: %v", err)
 	}
-	if err := service.VerifyLease(ctx, leaseA); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
-		t.Fatalf("verify expired lease = %v, want ErrLeaseLost", err)
+	if err := repoA.ResumeWithAnswer(ctx, claimedA.ID, "continue"); err != nil {
+		t.Fatalf("resume after human answer: %v", err)
 	}
 	claimedB, err := repoB.Claim(ctx, "worker-B", time.Minute)
 	if err != nil {
-		t.Fatalf("reclaim: %v", err)
+		t.Fatalf("claim resumed job: %v", err)
 	}
 	if claimedB.LeaseGeneration <= leaseA.Generation {
 		t.Fatalf("generation did not advance: old=%d new=%d", leaseA.Generation, claimedB.LeaseGeneration)

@@ -16,6 +16,7 @@ const (
 	JobEventCauseCreated                   = "created"
 	JobEventCauseClaimed                   = "claimed"
 	JobEventCauseLeaseRecovered            = "lease_recovered"
+	JobEventCauseLeaseExpiredIndeterminate = "lease_expired_indeterminate"
 	JobEventCauseCompleted                 = "completed"
 	JobEventCauseWorkerFailed              = "worker_failed"
 	JobEventCauseProviderFailed            = "provider_failed"

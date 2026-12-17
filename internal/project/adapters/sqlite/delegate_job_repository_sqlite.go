@@ -360,14 +360,16 @@ func (r *DelegateJobRepositorySQLite) Claim(ctx context.Context, claimedBy strin
 func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy string, leaseTTL time.Duration, excludeID string) (*project.DelegateJob, string, error) {
 	now := time.Now().UTC()
 	leaseExpiresAt := now.Add(leaseTTL)
+	if err := r.finalizeExpiredLeases(ctx, now); err != nil {
+		return nil, "", fmt.Errorf("delegate_jobs: finalize expired leases: %w", err)
+	}
 
 	query := `
 		SELECT ` + delegateJobColumns + `
 		FROM delegation_jobs
-		WHERE ((state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
-		        AND (lease_expires_at IS NULL OR lease_expires_at < ?))
-		       OR (state = 'running' AND lease_expires_at < ?))`
-	args := []any{now, now, now}
+		WHERE state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+		  AND (lease_expires_at IS NULL OR lease_expires_at < ?)`
+	args := []any{now, now}
 	if excludeID != "" {
 		query += ` AND id != ?`
 		args = append(args, excludeID)
@@ -401,25 +403,16 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 		    lease_generation = lease_generation + 1,
 		    started_at = ?, heartbeat_at = ?
 		WHERE id = ? AND state = ? AND lease_generation = ?
-		  AND ((state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
-		        AND (lease_expires_at IS NULL OR lease_expires_at < ?))
-		       OR (state = 'running' AND lease_expires_at < ?))
-		RETURNING `+delegateJobColumns, claimedBy, leaseExpiresAt, now, now, selected.ID, selected.State, selected.LeaseGeneration, now, now, now))
+		  AND state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+		  AND (lease_expires_at IS NULL OR lease_expires_at < ?)
+		RETURNING `+delegateJobColumns, claimedBy, leaseExpiresAt, now, now, selected.ID, selected.State, selected.LeaseGeneration, now, now))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, selected.ID, nil
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("delegate_jobs: claim update: %w", err)
 	}
-	claimed.Recovered = selected.State == string(project.DelegateJobRunning)
-	if claimed.Recovered {
-		if _, err := tx.ExecContext(ctx, `UPDATE delegation_attempts
-			SET state = ?, result_code = ?, error_code = ?, finished_at = ?
-			WHERE job_id = ? AND lease_generation = ? AND state IN ('claimed', 'running')`,
-			string(project.DelegateAttemptLeaseLost), "lease_lost", "lease_lost", now, selected.ID, selected.LeaseGeneration); err != nil {
-			return nil, "", fmt.Errorf("delegate_jobs: mark recovered attempt: %w", err)
-		}
-	}
+	claimed.Recovered = false
 	attemptID, err := project.NewDelegateAttemptID()
 	if err != nil {
 		return nil, "", fmt.Errorf("delegate_jobs: generate claim attempt id: %w", err)
@@ -441,11 +434,7 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 		return nil, "", fmt.Errorf("delegate_jobs: insert claim attempt: %w", err)
 	}
 	claimed.AttemptID = attempt.ID
-	cause := project.JobEventCauseClaimed
-	if claimed.Recovered {
-		cause = project.JobEventCauseLeaseRecovered
-	}
-	if err := appendJobEventTx(ctx, tx, claimed.ID, selected.State, project.JobEventActorWorker, cause); err != nil {
+	if err := appendJobEventTx(ctx, tx, claimed.ID, selected.State, project.JobEventActorWorker, project.JobEventCauseClaimed); err != nil {
 		return nil, "", fmt.Errorf("delegate_jobs: append claim event: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -582,6 +571,65 @@ func (r *DelegateJobRepositorySQLite) ScheduleRetry(ctx context.Context, lease d
 		return fmt.Errorf("delegate_jobs: schedule retry: %w", err)
 	}
 	return nil
+}
+
+func (r *DelegateJobRepositorySQLite) finalizeExpiredLeases(ctx context.Context, now time.Time) error {
+	for {
+		finalized, err := r.finalizeExpiredLease(ctx, now)
+		if err != nil {
+			return err
+		}
+		if !finalized {
+			return nil
+		}
+	}
+}
+
+func (r *DelegateJobRepositorySQLite) finalizeExpiredLease(ctx context.Context, now time.Time) (bool, error) {
+	var jobID string
+	var generation int64
+	err := r.db.QueryRowContext(ctx, `SELECT id, lease_generation FROM delegation_jobs
+		WHERE state = 'running' AND lease_expires_at <= ? ORDER BY seq ASC LIMIT 1`, now).Scan(&jobID, &generation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("select expired lease: %w", err)
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin expired lease transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	const resultCode = "lease_expired_indeterminate"
+	const message = "lease expired; provider outcome may be indeterminate"
+	res, err := tx.ExecContext(ctx, `UPDATE delegation_jobs
+		SET state = 'failed', result_code = ?, error = ?, finished_at = ?, claimed_by = NULL, lease_expires_at = NULL
+		WHERE id = ? AND state = 'running' AND lease_generation = ? AND lease_expires_at <= ?`,
+		resultCode, message, now, jobID, generation, now)
+	if err != nil {
+		return false, fmt.Errorf("fail expired job: %w", err)
+	}
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("count expired job update: %w", err)
+	}
+	if changed == 0 {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE delegation_attempts
+		SET state = ?, result_code = ?, error_code = ?, finished_at = ?
+		WHERE job_id = ? AND lease_generation = ? AND state IN ('claimed', 'running')`,
+		string(project.DelegateAttemptLeaseLost), resultCode, resultCode, now, jobID, generation); err != nil {
+		return false, fmt.Errorf("mark expired attempt indeterminate: %w", err)
+	}
+	if err := appendJobEventTx(ctx, tx, jobID, string(project.DelegateJobRunning), project.JobEventActorWorker, project.JobEventCauseLeaseExpiredIndeterminate); err != nil {
+		return false, fmt.Errorf("append expired lease event: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit expired lease transaction: %w", err)
+	}
+	return true, nil
 }
 
 // ExpireClaimed expires a claimed stale job only while the caller owns its lease.

@@ -19,6 +19,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
@@ -29,7 +30,7 @@ import (
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
-func TestExecuteJobLeaseLossCancelsProviderAndPreservesNewOwner(t *testing.T) {
+func TestExecuteJobLeaseExpiryCancelsProviderAndFailsIndeterminate(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	provider := newLeaseCancellationProvider()
@@ -43,18 +44,14 @@ func TestExecuteJobLeaseLossCancelsProviderAndPreservesNewOwner(t *testing.T) {
 	}()
 	waitWorkerLeaseSignal(t, provider.started, "provider start")
 
-	// Expire A's fenced lease, then let an independent SQLite connection reclaim
-	// it before A's provider is allowed to return.
+	// Expire A's fenced lease, then let an independent SQLite connection
+	// terminalize it before A's provider is allowed to return.
 	if err := repoB.Heartbeat(ctx, leaseOf(jobA), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, delegate_jobs.ErrLeaseLost) {
 		t.Fatalf("expire A lease: %v", err)
 	}
 	jobSvcB := delegate_jobs.NewService(repoB)
-	jobB, err := jobSvcB.Claim(ctx, "worker-b", time.Minute)
-	if err != nil {
-		t.Fatalf("worker B claim: %v", err)
-	}
-	if jobB.ID != jobA.ID || jobB.LeaseGeneration <= jobA.LeaseGeneration {
-		t.Fatalf("B did not reclaim A's job with a new generation: A=%+v B=%+v", jobA, jobB)
+	if _, err := jobSvcB.Claim(ctx, "worker-b", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+		t.Fatalf("worker B claim after expired lease = %v, want ErrNoQueuedJob", err)
 	}
 
 	cause := waitWorkerLeaseCause(t, provider.canceled)
@@ -66,18 +63,80 @@ func TestExecuteJobLeaseLossCancelsProviderAndPreservesNewOwner(t *testing.T) {
 		t.Fatalf("executeJob error = %v, want ErrLeaseLost", err)
 	}
 
-	got, err := jobSvcB.Get(ctx, jobB.ID)
+	got, err := jobSvcB.Get(ctx, jobA.ID)
 	if err != nil {
-		t.Fatalf("get B's job: %v", err)
+		t.Fatalf("get expired job: %v", err)
 	}
-	if got.State != string(project.DelegateJobRunning) || got.ClaimedBy != "worker-b" || got.LeaseGeneration != jobB.LeaseGeneration {
-		t.Fatalf("A changed B's ownership: got %+v, B had %+v", got, jobB)
-	}
-	if got.Output != jobB.Output || got.LineageID != jobB.LineageID || got.Error != jobB.Error || !got.FinishedAt.Equal(jobB.FinishedAt) {
-		t.Fatalf("A published a result over B's job: got %+v, B had %+v", got, jobB)
+	if got.State != string(project.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != jobA.LeaseGeneration {
+		t.Fatalf("expired job = %+v, want terminal indeterminate failure without another generation", got)
 	}
 	if event := workerLeaseCompletion(events.snapshot(), jobA.ID); event != nil {
 		t.Fatalf("A published a terminal job event: %+v", *event)
+	}
+}
+
+func TestExecuteJobSchedulesPreEffectRetryWithInjectedJitter(t *testing.T) {
+	ctx := context.Background()
+	provider := &workerRetryStartFailureProvider{Provider: mock.New()}
+	cfg, cmd, jobSvc, repo, _ := newWorkerLeaseFixture(t, provider)
+	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{
+		ID: "job-retry-jitter", Role: "implementer", Provider: "mock", Model: "a-model",
+		Task: "retry before provider effect", MaxAttempts: 4, RequireReviewApproval: new(bool),
+	}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	job, err := jobSvc.Claim(ctx, "worker-a", time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+
+	var jitterMax time.Duration
+	var jitterCalledAt time.Time
+	before := time.Now()
+	err = executeJobWithRetryJitter(ctx, cmd, cfg, jobSvc, job, time.Minute, func(max time.Duration) time.Duration {
+		jitterMax = max
+		jitterCalledAt = time.Now()
+		return max / 2
+	})
+	if err != nil {
+		t.Fatalf("executeJobWithRetryJitter: %v", err)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("provider calls = %d, want one pre-effect failure", provider.calls)
+	}
+	if jitterMax != time.Second {
+		t.Fatalf("jitter input = %s, want 1s initial backoff", jitterMax)
+	}
+
+	got, err := jobSvc.Get(ctx, job.ID)
+	if err != nil {
+		t.Fatalf("get scheduled retry: %v", err)
+	}
+	if got.State != string(project.DelegateJobQueued) || got.RetryCount != 1 || got.MaxAttempts != 4 || got.LastErrorCode != "provider_start_transient" {
+		t.Fatalf("scheduled retry = %+v", got)
+	}
+	remaining := got.NextAttemptAt.Sub(jitterCalledAt)
+	if remaining < 400*time.Millisecond || remaining > 500*time.Millisecond || !got.NextAttemptAt.After(before) {
+		t.Fatalf("next_attempt_at remaining delay = %s, want the injected 500ms jitter", remaining)
+	}
+	attempts, err := repo.ListAttempts(ctx, job.ID)
+	if err != nil {
+		t.Fatalf("list attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].Number != 1 || attempts[0].State != project.DelegateAttemptFailed || attempts[0].ResultCode != "provider_start_transient" {
+		t.Fatalf("pre-effect attempt history = %+v, want one failed attempt", attempts)
+	}
+}
+
+type workerRetryStartFailureProvider struct {
+	run_flow.Provider
+	calls int
+}
+
+func (p *workerRetryStartFailureProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+	p.calls++
+	return run_flow.ProviderResponse{}, &cliexec.RunError{
+		Kind: cliexec.KindFailed, Err: errors.New("temporary process start failure"), RetryableBeforeEffect: true,
 	}
 }
 
@@ -302,7 +361,7 @@ func TestExecuteJobSuccessfulFlowPublishesCompletion(t *testing.T) {
 	}
 }
 
-func TestExecuteJobDoesNotCheckpointAfterLeaseIsReclaimed(t *testing.T) {
+func TestExecuteJobDoesNotCheckpointAfterLeaseExpires(t *testing.T) {
 	ctx := context.Background()
 	provider := &leaseCheckpointProvider{Provider: mock.New()}
 	cfg, cmd, jobSvc, repoB, events := newWorkerLeaseFixture(t, provider)
@@ -310,34 +369,29 @@ func TestExecuteJobDoesNotCheckpointAfterLeaseIsReclaimed(t *testing.T) {
 	worktreeBase := t.TempDir()
 	t.Setenv("PANDORX_WORKTREE_DIR", worktreeBase)
 	job := enqueueAndClaimWorkerLeaseJob(t, ctx, jobSvc, "job-checkpoint-before", "worker-a", time.Hour)
-	claimed := make(chan *project.DelegateJob, 1)
+	claimed := make(chan error, 1)
 	provider.afterWrite = func(_ context.Context, _ string) {
-		if err := repoB.Heartbeat(ctx, leaseOf(job), time.Now().UTC().Add(-time.Hour)); err != nil {
+		if err := repoB.Heartbeat(ctx, leaseOf(job), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, delegate_jobs.ErrLeaseLost) {
 			t.Errorf("expire A lease: %v", err)
-			claimed <- nil
+			claimed <- err
 			return
 		}
-		jobB, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute)
-		if err != nil {
-			t.Errorf("worker B claim: %v", err)
-			claimed <- nil
-			return
-		}
-		claimed <- jobB
+		_, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute)
+		claimed <- err
 	}
 
 	err := executeJob(ctx, cmd, cfg, jobSvc, job, time.Hour)
 	if writeErr := provider.writeError(); writeErr != nil {
 		t.Fatalf("provider could not create partial work: %v", writeErr)
 	}
-	var jobB *project.DelegateJob
+	var claimErr error
 	select {
-	case jobB = <-claimed:
+	case claimErr = <-claimed:
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for worker B to reclaim the job")
+		t.Fatal("timed out waiting for worker B to inspect the expired lease")
 	}
-	if jobB == nil {
-		t.Fatal("worker B did not reclaim the job")
+	if !errors.Is(claimErr, delegate_jobs.ErrNoQueuedJob) {
+		t.Fatalf("worker B claim after expired lease = %v, want ErrNoQueuedJob", claimErr)
 	}
 	if !errors.Is(err, delegate_jobs.ErrLeaseLost) {
 		t.Fatalf("executeJob error = %v, want ErrLeaseLost", err)
@@ -352,8 +406,8 @@ func TestExecuteJobDoesNotCheckpointAfterLeaseIsReclaimed(t *testing.T) {
 	if got := strings.TrimSpace(runWorkerGit(t, worktree, "status", "--porcelain")); got == "" {
 		t.Fatal("worktree changes were checkpointed or removed after lease loss")
 	}
-	if got, err := jobSvc.Get(ctx, jobB.ID); err != nil || got.State != string(project.DelegateJobRunning) || got.ClaimedBy != "worker-b" {
-		t.Fatalf("new owner state = %+v, %v; want worker-b running", got, err)
+	if got, err := jobSvc.Get(ctx, job.ID); err != nil || got.State != string(project.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != job.LeaseGeneration {
+		t.Fatalf("expired job state = %+v, %v; want terminal indeterminate failure without a new generation", got, err)
 	}
 	if event := workerLeaseCompletion(events.snapshot(), job.ID); event != nil {
 		t.Fatalf("old worker emitted a terminal event: %+v", *event)
@@ -380,12 +434,8 @@ func TestExecuteJobCancelsGitCheckpointWhenLeaseIsLost(t *testing.T) {
 	if err := repoB.Heartbeat(ctx, leaseOf(job), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, delegate_jobs.ErrLeaseLost) {
 		t.Fatalf("expire A lease: %v", err)
 	}
-	jobB, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute)
-	if err != nil {
-		t.Fatalf("worker B claim: %v", err)
-	}
-	if jobB.LeaseGeneration <= job.LeaseGeneration {
-		t.Fatalf("lease generation did not advance: A=%d B=%d", job.LeaseGeneration, jobB.LeaseGeneration)
+	if _, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+		t.Fatalf("worker B claim after expired lease = %v, want ErrNoQueuedJob", err)
 	}
 	if err := waitWorkerLeaseResult(t, finished); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
 		t.Fatalf("executeJob error = %v, want ErrLeaseLost", err)
@@ -397,8 +447,8 @@ func TestExecuteJobCancelsGitCheckpointWhenLeaseIsLost(t *testing.T) {
 	if got := strings.TrimSpace(runWorkerGit(t, worktree, "status", "--porcelain")); got == "" {
 		t.Fatal("worktree changes were removed after checkpoint cancellation")
 	}
-	if got, err := jobSvc.Get(ctx, jobB.ID); err != nil || got.State != string(project.DelegateJobRunning) || got.ClaimedBy != "worker-b" {
-		t.Fatalf("new owner state = %+v, %v; want worker-b running", got, err)
+	if got, err := jobSvc.Get(ctx, job.ID); err != nil || got.State != string(project.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != job.LeaseGeneration {
+		t.Fatalf("expired job state = %+v, %v; want terminal indeterminate failure without a new generation", got, err)
 	}
 	if event := workerLeaseCompletion(events.snapshot(), job.ID); event != nil {
 		t.Fatalf("old worker emitted a terminal event: %+v", *event)

@@ -79,6 +79,33 @@ func TestWorkerEnqueueClaimCycle(t *testing.T) {
 	}
 }
 
+func TestWorkerRetryDecisionUsesInjectedJitter(t *testing.T) {
+	job := &project.DelegateJob{MaxAttempts: 4, RetryCount: 1}
+	called := false
+	decision := workerRetryDecision(job, func(delay time.Duration) time.Duration {
+		called = true
+		return delay / 2
+	})
+	if !called {
+		t.Fatal("retry decision did not use the injected jitter")
+	}
+	if !decision.Retry || decision.NextRetryOrdinal != 2 || decision.Delay != time.Second {
+		t.Fatalf("retry decision = %+v, want second retry with 1s jittered delay", decision)
+	}
+}
+
+func TestWorkerRetryJitterIsBounded(t *testing.T) {
+	if got := workerRetryJitter(0); got != 0 {
+		t.Fatalf("zero-delay jitter = %s, want 0", got)
+	}
+	const maxDelay = time.Second
+	for i := 0; i < 100; i++ {
+		if got := workerRetryJitter(maxDelay); got < 0 || got > maxDelay {
+			t.Fatalf("jitter delay = %s, want within [0, %s]", got, maxDelay)
+		}
+	}
+}
+
 func TestWorkerExecuteJobUnauthorizedFails(t *testing.T) {
 	ctx := context.Background()
 	work := t.TempDir()

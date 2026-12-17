@@ -1,6 +1,6 @@
 # Plan: Políticas durables de reintento y recuperación de Jobs
 
-Status: progress
+Status: review
 
 ## 1. Descripción y alcance
 
@@ -73,16 +73,25 @@ Se registrará una fila por check con specs, carácter requerido, comando/job ex
 |---|---|---|---|---|---|---|
 | S2-S4 (scheduling durable, reinicio, due filter y contadores) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./internal/project/adapters/sqlite -run '^TestDelegateJobRetry' -count=1` | exit 0 | `ok .../internal/project/adapters/sqlite 0.039s` | passed | Sin enlace; stdout local |
 | S2 (default max_attempts e idempotencia) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./internal/orchestration/app/delegate -count=1` | exit 0 | `ok .../internal/orchestration/app/delegate 0.010s` | passed | Sin enlace; stdout local |
-| S1-S2, S4 (policy, request hash, migración SQLite) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./internal/project/domain ./internal/project/app/delegate_jobs ./internal/shared/platform/sqlite -count=1` | exit 0 | Los tres paquetes `ok`; sqlite `0.457s` | passed | Sin enlace; stdout local |
-| S1-S4 (gofmt de Go modificados) | Sí | `git diff --name-only -- '*.go' \| xargs -r gofmt -w` | exit 0 | Sin salida; formato aplicado | passed | Sin enlace; stdout local |
-| S1-S4 (diff whitespace) | Sí | `git diff --check` | exit 0 | Sin salida | passed | Sin enlace; stdout local |
-| S1-S4 (suite completa y lease indeterminado final) | Sí | Pendiente de ejecutar tras completar PR2 | Sin resultado todavía | PR2 no finalizado en esta etapa | not_run | No disponible |
-| Issue #9 fuera del alcance S1-S4 (execution_timeout, Retry-After/fallback y accounting de recursos por intento/global) | Sí, reportar gap | Revisión de issue #9 y búsqueda de modelo Go/SQL | No implementado: el issue menciona estos campos/capacidades, pero el PDD no los aprueba; `DelegateAttempt` no contiene tokens/costo y el gate existente suma por ejecución/lineage | No ampliar alcance sin actualizar el PDD | not_run | [Issue #9](https://github.com/yan2005dris-afk/pandorx-harness/issues/9) |
+| S1-S2, S4 (policy, request hash, migración SQLite) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./internal/project/domain ./internal/project/app/delegate_jobs ./internal/shared/platform/sqlite -count=1` | exit 0 | domain `0.007s`; delegate_jobs `0.161s`; shared/sqlite `0.457s`; todos `ok` | passed | Sin enlace; stdout local |
+| S1, S4 (clasificación tipada del proceso) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./internal/orchestration/adapters/providers/cliexec -count=1` | exit 0 | `ok .../cliexec 1.736s` | passed | Sin enlace; stdout local |
+| S3 (regresión roja al simular el wiring original `nil`) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -run '^TestExecuteJobSchedulesPreEffectRetryWithInjectedJitter$' -count=1` | exit 1 | Falló como se esperaba antes de restaurar jitter: `jitter input = 0s, want 1s initial backoff` | failed | Sin enlace; stdout local |
+| S3 (misma regresión con callback inyectado) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -run '^TestExecuteJobSchedulesPreEffectRetryWithInjectedJitter$' -count=1` | exit 0 | `ok .../cmd/pandorx 0.042s` tras restaurar callback | passed | Sin enlace; stdout local |
+| S1-S4 (fencing, lease indeterminado, jitter worker) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./cmd/pandorx -run '^Test(HeartbeatReportsLostLease|ExecuteJobLeaseExpiryCancelsProviderAndFailsIndeterminate|ExecuteJobDoesNotCheckpointAfterLeaseExpires|ExecuteJobSchedulesPreEffectRetryWithInjectedJitter|WorkerRetry)' -count=1` | exit 0 | `ok .../cmd/pandorx 0.282s` | passed | Sin enlace; stdout local |
+| S1-S4 (persistencia, attempts y scheduling SQLite) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./internal/project/adapters/sqlite -count=1` | exit 0 | `ok .../internal/project/adapters/sqlite 2.104s` | passed | Sin enlace; stdout local |
+| S1-S4 (formato de Go modificados) | Sí | `git diff --name-only -- '*.go' \| xargs -r gofmt -w` | exit 0 | Sin salida; formato aplicado | passed | Sin enlace; stdout local |
+| S1-S4 (whitespace del diff) | Sí | `git diff --check` | exit 0 | Sin salida | passed | Sin enlace; stdout local |
+| S1-S4 (suite completa) | Sí | `env -u PANDORX_DELEGATED_ROLE go test ./... -count=1` | exit 0 | `cmd/pandorx 123.017s`; todos los paquetes con tests reportaron `ok`; paquetes sin tests reportaron `[no test files]` | passed | Sin enlace; stdout local |
+| PR1 (diff bajo 600; `develop` local resultó obsoleto) | Sí | `pandorx pdd pr-size --base develop --head HEAD` | exit 1 | Base local con merge-base `62b1791`: `+1414 -114`, `1528/600`; base incorrecta para el worktree | failed | Sin enlace; stdout local |
+| PR1 (diff contra base real `origin/develop`) | Sí | `pandorx pdd pr-size --base origin/develop --head HEAD` | exit 0 | merge-base `6454698`: `+466 -50`, `516/600` | passed | Sin enlace; stdout local |
+| PR2 (diff apilado bajo 600) | Sí | Pendiente tras commit de PR2: `pandorx pdd pr-size --base job-retry-recovery-a09-pr1 --head HEAD` | Aún no ejecutado | Requiere el HEAD final de PR2 | not_run | No disponible |
+| Causa del paso invalidado previo | Sí | `pandorx status 'd4b1c0ce2bac1ce0' --json --workspace '/tmp/pandorx-job-retry-a09'` | exit 0 | Solo `status=failed`, `summary=invalidated`; el payload no contiene causa, `steps=null`, `findings_total=0`, `correction_attempts=0` | inconclusive | Sin enlace; stdout local |
+| Issue #9: capacidades adicionales no cubiertas por el contrato actual | Sí, reportar gap | Comparar [issue #9](https://github.com/yan2005dris-afk/pandorx-harness/issues/9) con el plan y modelo Go/SQL | `execution_timeout` job-level y accounting de recursos de todos los intentos no se agregaron; se conserva el gate global existente por ejecución. `retry_count` y `DelegateAttempt.Number` quedan separados | No ampliar alcance sin actualizar el PDD | not_run | [Issue #9](https://github.com/yan2005dris-afk/pandorx-harness/issues/9) |
 
 ### Gaps de alcance del issue #9
 
-- El issue propone `execution_timeout`, `Retry-After`, fallback de provider y consumo de recursos por intento con presupuesto global. No hay `execution_timeout`/`attempt_count` en el esquema Go/SQL; `DelegateAttempt` solo conserva referencias a lineage/step y estado/códigos, mientras `EvaluateTokenBudget` agrega métricas dentro de una ejecución. Se dejan fuera del cambio aprobado y requieren decisión/PDD separado.
-- Los errores post-start (incluidos timeout, rate limit o network errors ambiguos) siguen fallando cerrados según A14; el único retry autorizado es una clasificación tipada confirmada pre-efecto.
+- El issue propone `execution_timeout`, `Retry-After`, fallback de provider y registrar recursos de todos los intentos. El PDD exige preservar el presupuesto global existente, que sigue aplicado por `EvaluateTokenBudget` sobre los steps de una ejecución; no se añadió contabilidad de tokens/costo por `DelegateAttempt` ni agregación cross-attempt. Los Attempts enlazan lineage/step; `retry_count` y `DelegateAttempt.Number` siguen siendo contadores distintos. Si se requiere contabilizar todos los intentos o persistir un timeout por Job, hace falta alcance aprobado adicional.
+- Los errores post-start (incluidos timeout, rate limit o network errors ambiguos) siguen fallando cerrados según A14; solo se autoriza retry para una clasificación tipada confirmada pre-efecto. No se implementó Retry-After ni fallback de provider, coherente con el contrato conservador/no cambiar proveedor.
 
 ## 9. Memoria del proyecto
 
