@@ -1,0 +1,35 @@
+# Task: Cancelación controlada de trabajos (JOB-09)
+
+Slug: controlled-job-cancellation-j09
+Status: active
+Date: 2026-12-16
+
+## Context
+
+Cancelación controlada de trabajos (JOB-09, #10). Plan aprobado en `pdd/progress/controlled-job-cancellation-j09.md`. No rehacer lo ya integrado por A15/A16 (#108-#110): recuperar y completar las brechas verificadas (G1-G10).
+
+## Specs
+
+S1. Recuperación idempotente: un Job en `cancelling` se reconcilia sin reejecutarlo ni fabricar evidencia; repetir no duplica eventos ni efectos.
+S2. Consistencia terminal: todos los consumidores tratan `cancelled` como terminal y `cancelling` como no terminal.
+S3. Motivo: el motivo sanitizado (código + texto) se conserva en el Job y sobrevive confirmación, reinicio y cascada; la CLI lo acepta y lo muestra.
+S4. Grupo: cancelar los miembros cancelables con resultado por miembro, sin sobrescribir terminales y de forma idempotente.
+S5. Cascada: reconstruir el árbol con datos existentes, cancelar el objetivo antes que sus descendientes, no lanzar trabajo nuevo y dejar resultado parcial recuperable.
+S6. Pausados: cancelar `needs_input`/`awaiting_review_approval` de forma explícita y auditada dentro de una cascada.
+S7. Reintentos: una cancelación nunca reencola; la carrera con `ScheduleRetry` tiene un solo ganador y estado final inequívoco.
+S8. Procesos y recursos: reutilizar `cliexec`; Windows con Job Object (WU5); slot liberado al retornar el runner; temporales limpiados; worktrees preservados por defecto.
+S9. Compatibilidad y verificación: migración aditiva, bases SQLite temporales, dos conexiones para carreras, `-race` en paquetes afectados y sin pruebas destructivas contra datos reales.
+
+## Tasks
+
+- [ ] T1: WU1 - recuperación de `cancelling` (conservador + `--force-indeterminate`), consistencia terminal y carrera con `ScheduleRetry`.
+- [ ] T2: WU2 - motivo persistido (`cancel_reason`) con `--reason` sanitizado.
+- [ ] T3: WU3 - cancelación de grupo con resultado por miembro.
+- [ ] T4: WU4 - cascada recursiva padre→hijos y estados pausados.
+- [ ] T5: WU5 - Windows Job Object para descendientes (paralelo).
+- [ ] T6: WU6 (opcional) - retención/limpieza explícita de worktrees.
+- [ ] T7: Verificar con `-race`, bases temporales y carreras; medir el diff por PR.
+
+## Log
+
+- L1: Task creado desde el plan aprobado el 2026-12-16.
