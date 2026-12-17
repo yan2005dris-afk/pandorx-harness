@@ -38,6 +38,7 @@ func newWorkerCmd() *cobra.Command {
 	var leaseDuration time.Duration
 	var queueTTL time.Duration
 	var shutdownGrace time.Duration
+	var worktreeRetention string
 	c := &cobra.Command{
 		Use:   "worker",
 		Short: "Run the delegation job worker",
@@ -45,10 +46,16 @@ func newWorkerCmd() *cobra.Command {
 			"job store, runs the delegated flow for each, and updates the " +
 			"job state. Use --once to drain the queue and exit, or run without " +
 			"it for continuous operation. Continuous mode stops claiming on " +
-			"a shutdown signal and gives active jobs --shutdown-grace to finish.",
+			"a shutdown signal and gives active jobs --shutdown-grace to finish. " +
+			"A cancelled job keeps its worktree for diagnosis by default; " +
+			"--worktree-retention cleanup removes it as maintenance.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requireParentOrchestrator("worker"); err != nil {
+				return err
+			}
+			retention, err := run_flow.ParseWorktreeRetention(worktreeRetention)
+			if err != nil {
 				return err
 			}
 			ctx := cmd.Context()
@@ -94,6 +101,8 @@ func newWorkerCmd() *cobra.Command {
 				return err
 			}
 			defer closeSink()
+
+			cfg.WorktreeRetention = retention
 
 			// Wire progress events to stderr (S8).
 			if cfg.Events == nil {
@@ -167,6 +176,7 @@ func newWorkerCmd() *cobra.Command {
 	c.Flags().DurationVar(&leaseDuration, "lease", 30*time.Minute, "lease TTL for claimed jobs")
 	c.Flags().DurationVar(&queueTTL, "queue-ttl", delegate_jobs.DefaultQueuedTTL, "expiration TTL for stale queued jobs (0 = unlimited)")
 	c.Flags().DurationVar(&shutdownGrace, "shutdown-grace", 30*time.Second, "time for active jobs to finish after continuous worker shutdown is requested")
+	c.Flags().StringVar(&worktreeRetention, "worktree-retention", string(run_flow.WorktreeRetentionPreserve), "what a cancelled job does with its worktree: \"preserve\" keeps it for diagnosis, \"cleanup\" removes it as maintenance")
 	return c
 }
 
@@ -360,6 +370,11 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 	var lineageID string
 	var resultCode string
 	var stepID, partialOutput string
+	// cleanupCancelledWorktree is set by the worktree defer when a cancelled
+	// job must be cleaned. The outer defer owns the confirmation of the
+	// cancellation, so it also owns the cleanup: a worktree is removed only
+	// after the job is durably cancelled.
+	var cleanupCancelledWorktree func()
 	providerEffects := &providerEffectTracker{}
 	defer func() {
 		if err == nil {
@@ -390,11 +405,21 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		}
 		if cancellationRequested {
 			if confirmErr := jobSvc.ConfirmCancellation(persistCtx, lease, lineageID, stepID, partialOutput, finishedAt); confirmErr != nil {
+				if cleanupCancelledWorktree != nil {
+					line := fmt.Sprintf("job=%s worktree_state=preserved reason=%q", job.ID, "cancellation not confirmed")
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), line)
+					logJob(job.ID, line)
+				}
 				err = errors.Join(err, fmt.Errorf("confirm job cancellation: %w", confirmErr))
 				return
 			}
 			logJob(job.ID, fmt.Sprintf("job=%s state=cancelled managed_process=stopped artifacts=partial external_rollback=not_performed", job.ID))
 			emitJobCompletion(jobEvents, job, string(project.DelegateJobCancelled), lineageID, "managed process stopped; artifacts may be partial; external effects were not rolled back")
+			if cleanupCancelledWorktree != nil {
+				// The cancellation is durable: only now is the worktree of
+				// the job removed when the retention policy asks for it.
+				cleanupCancelledWorktree()
+			}
 			err = nil
 			return
 		}
@@ -505,6 +530,20 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 				return
 			}
 			if cause := context.Cause(ctx); cause != nil || errors.Is(err, delegate_jobs.ErrLeaseLost) {
+				if errors.Is(cause, delegate_jobs.ErrCancellationRequested) && cfg.WorktreeRetention == run_flow.WorktreeRetentionCleanup {
+					// The policy asks for maintenance, but the job is not
+					// cancelled durably yet: the outer defer confirms the
+					// cancellation and then removes the worktree.
+					cleanupCancelledWorktree = func() {
+						cleanupCtx, cancel := cleanupContext()
+						defer cancel()
+						state, cleanupErr := cancelledWorktreeState(cleanupCtx, wt, cfg.WorktreeRetention, keepForReview, isTicketWorktreeJob(job))
+						line := worktreeRetentionLine(job.ID, state, wt, cleanupErr)
+						_, _ = fmt.Fprintln(cmd.ErrOrStderr(), line)
+						logJob(job.ID, line)
+					}
+					return
+				}
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree_state=preserved branch=%s worktree=%s reason=%q\n", job.ID, wt.Branch, wt.Dir, "lease lost or execution cancelled")
 				logJob(job.ID, fmt.Sprintf("job=%s worktree_state=preserved branch=%s worktree=%s reason=%q", job.ID, wt.Branch, wt.Dir, "lease lost or execution cancelled"))
 				return

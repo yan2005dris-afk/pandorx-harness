@@ -127,6 +127,12 @@ type Config struct {
 	// It belongs to worker execution and is not consumed by the delegation use case.
 	WorktreeStrategy run_flow.WorktreeStrategy
 
+	// WorktreeRetention decides what a worker does with the worktree of a
+	// cancelled job: preserve it for diagnosis (the default) or remove it as
+	// maintenance. It belongs to worker execution and is not consumed by the
+	// delegation use case.
+	WorktreeRetention run_flow.WorktreeRetention
+
 	// ToolAllowlist restricts the tools this server exposes to one role.
 	// Empty means unrestricted: every tool is announced and callable.
 	// A non-empty list is the role allowlist from the profile: tools not
