@@ -55,7 +55,7 @@ lotes y la carrera de sellado.
 
 - [x] T1: WU1 - sección `delegation` de límites y validación pura.
 - [x] T2: WU2 - ledger del lote (`mode`, `results_json`) y `budget_lines` del Job (esquema v16).
-- [ ] T3: WU3 - consulta del árbol y comando `job tree`; inspección por unidad.
+- [x] T3: WU3 - consulta del árbol y comando `job tree`; inspección por unidad.
 - [ ] T4: WU4 - aplicación de límites en el despacho y preflight de admisión.
 - [ ] T5: WU5 - herencia restrictiva de permisos y presupuesto.
 - [ ] T6: WU6 - reparación, abandono y reconciliación de reservas nativas.
@@ -74,3 +74,4 @@ lotes y la carrera de sellado.
   añadidas (376 con eliminaciones); `go build ./...`, `go vet` y `go test -race` de los paquetes
   tocados en verde.
 - L3 (2026-12-17): T2 completado. Ledger del lote (`mode`, `results_json` v1, CAS idempotente), `budget_lines` durable en el fingerprint v5 y migración v15→v16. Pruebas en verde.
+- L4 (2026-12-17): T3 completado. `DelegationTreeRepository` (Ancestors/Descendants/Depth) sobre la CTE recursiva de decisiones + grupo con cota y corte de ciclos; `job tree <id> [--json]` con lote, modo, sello y estado por unidad; inspección de `job children` con `dispatched|missing`. Sin DDL (v16 ya existe). Pruebas SQLite temporales de profundidad 3, lote mixto, ciclo y decisión legada.
