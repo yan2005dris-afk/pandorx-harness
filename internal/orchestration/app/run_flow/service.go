@@ -18,6 +18,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/distill"
 	"os"
@@ -287,9 +288,11 @@ func (s *Service) WithDecisionRecorder(recorder DecisionRecorder) *Service {
 
 // recordWork leaves a record of the run in the work log of the project.
 //
-// A recorder that fails does not fail the run: the work was done, and
-// refusing to report it because a log could not be written would be worse
-// than losing the record.
+// Every entry uses the vocabulary of the pandorx.work_log_entry/v1 contract:
+// the lineage state is mapped onto a work status instead of being copied
+// verbatim, and the cost summary is a note. A recorder that fails does not
+// fail the run -the work was done- but the rejection is never silent: it is
+// reported as a warning.
 func (s *Service) recordWork(ctx context.Context, req RunFlowRequest, state sdomain.State, counters orchestration.Counters) {
 	if s.workLog == nil {
 		return
@@ -298,16 +301,49 @@ func (s *Service) recordWork(ctx context.Context, req RunFlowRequest, state sdom
 	if last := req.Task; last != "" {
 		body = last
 	}
-	_ = s.workLog.RecordWork(ctx, "task", req.Task, body, string(state), nil)
+	if err := s.workLog.RecordWork(ctx, string(project.WorkKindTask), req.Task, body, string(workLogStatus(state)), nil); err != nil {
+		warnWorkLogEntry("task", err)
+	}
 
-	// Record orchestrator cost summary when there is data.
+	// Record orchestrator cost summary when there is data. It is a note:
+	// it keeps the numbers for a later session, without an action attached.
 	if counters.OrchestratorTokensIn > 0 || counters.OrchestratorTokensOut > 0 || counters.OrchestratorCostUSD > 0 {
 		costBody := fmt.Sprintf(
 			"orchestrator_tokens_in=%d orchestrator_tokens_out=%d orchestrator_cost_usd=%.6f",
 			counters.OrchestratorTokensIn, counters.OrchestratorTokensOut, counters.OrchestratorCostUSD,
 		)
-		_ = s.workLog.RecordWork(ctx, "orchestrator_cost", "Orchestrator cost summary", costBody, "completed", nil)
+		if err := s.workLog.RecordWork(ctx, string(project.WorkKindNote), "Orchestrator cost summary", costBody, string(project.WorkStatusDone), nil); err != nil {
+			warnWorkLogEntry("orchestrator cost", err)
+		}
 	}
+}
+
+// workLogStatus maps the state a run finished in onto the status vocabulary
+// of the work-log contract. The lineage state says where the run stopped;
+// the work status says whether the work is still open, so one is not copied
+// into the other.
+//
+// The terminal states stay visible: approved is done, and escalated or
+// invalidated are blocked because the v1 vocabulary has no failed status and
+// claiming success would be worse. A checkpoint waiting for a human is
+// blocked too; only a run that has not started is open.
+func workLogStatus(state sdomain.State) project.WorkStatus {
+	switch state {
+	case sdomain.StateApproved:
+		return project.WorkStatusDone
+	case sdomain.StatePlanning:
+		return project.WorkStatusOpen
+	case sdomain.StateAwaitingPlanApproval, sdomain.StateAwaitingReviewApproval,
+		sdomain.StateNeedsInput, sdomain.StateEscalated, sdomain.StateInvalidated:
+		return project.WorkStatusBlocked
+	default:
+		return project.WorkStatusInProgress
+	}
+}
+
+// warnWorkLogEntry reports a rejected work-log entry without failing the run.
+func warnWorkLogEntry(entry string, err error) {
+	fmt.Fprintf(os.Stderr, "warning: work log: the %s entry was rejected: %v\n", entry, err)
 }
 
 // projectContextText returns the context of the project, or an empty string
@@ -631,7 +667,9 @@ func (s *Service) captureDecisionBestEffort(ctx context.Context, req RunFlowRequ
 		return
 	}
 	if s.workLog != nil {
-		_ = s.workLog.RecordWork(ctx, "decision", title, body, "completed", nil)
+		if err := s.workLog.RecordWork(ctx, string(project.WorkKindDecision), title, body, string(project.WorkStatusDone), nil); err != nil {
+			warnWorkLogEntry("decision", err)
+		}
 	}
 }
 

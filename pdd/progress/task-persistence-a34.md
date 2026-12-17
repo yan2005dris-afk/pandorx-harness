@@ -130,4 +130,12 @@ y `README.md` con la matriz de escenarios (S1-S8, V1-V3).
 - Esquema workspace v13 aditivo: `tasks.revision INTEGER NOT NULL DEFAULT 0` (filas existentes en 0, sin backfill) e índice único `idx_subtasks_task_seq` sobre `(task_id, seq)`; los duplicados abortan la migración sin borrar datos y se conserva el backup previo (`VACUUM INTO`).
 - `task show --db` abre el fichero ajeno en solo lectura y rechaza una versión distinta de la esperada sin migrarlo; el store valida el vocabulario de estado y `GetTaskBySlug` lee tarea y subtareas en una transacción.
 - `pdd doctor` gana R5 para `Revision:` duplicada, no numérica o fuera de int64 (máximo documentado en `domain.MaxRevision`). El fixture v12 migra a v13 conservando datos y la forma fresh/migrado es equivalente (lectores antiguos con columnas explícitas siguen funcionando; rollback sin eliminar la columna).
-- Pendientes: A34.3 (CAS, `RevisionConflictError`, CLI, import/export atómico, `resolveTicket` markdown-first y decisión de borrado) y A34.4 (D8, entradas descartadas del work log).
+- Pendientes: A34.3 (CAS, `RevisionConflictError`, CLI, import/export atómico, `resolveTicket` markdown-first y decisión de borrado).
+
+## 11. A34.4 implementada
+
+- **Emisor del work log (D8, G12):** `run_flow` ya no copia el estado de lineage al campo `status` del work log: lo mapea al vocabulario del contrato (`approved`→`done`; `escalated`, `invalidated`, checkpoints de aprobación y `needs_input`→`blocked`; `planning`→`open`; implementación, revisión y corrección→`in_progress`). El resumen de costo se registra como `note` en `done` en vez del kind inválido `orchestrator_cost` con estado `completed`, y la decisión del post-hook usa `done` en vez de `completed`.
+- **Rechazo no silencioso:** `recordWork` y el respaldo de decisión reportan en stderr la entrada rechazada y el error del recorder. No se hace fallar la ejecución: el trabajo ya se hizo y el contrato existente documenta que un recorder que falla no invalida el run.
+- **Pruebas con SQLite temporal y `-race`:** una entrada v1 escrita antes del run queda byte-idéntica (payload crudo comparado); las entradas de tarea y costo se persisten y validan contra `pandorx.work_log_entry/v1`. Cobertura unitaria del mapeo de los diez estados, del costo y del aviso de rechazo.
+- **Sin DDL:** `workspaceSchemaVersion` no cambia; el rango 14-15 de origin/develop no aplica porque A34.4 no añade migración.
+- Límites: el aviso va a stderr porque el `Run` síncrono no tiene event sink; no se reinterpretan payloads v1 ya escritos ni se extiende el vocabulario del contrato.
