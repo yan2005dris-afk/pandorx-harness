@@ -35,3 +35,4 @@ S5. Entregar fixture y confirmar unidades: fixture de compatibilidad, confirmaci
 - L2: Auditoría documental read-only sobre feat/task-persistence-a34 (base A33 b15329b): esquema v12, CRUD sin borrado ni CAS, CLI task/pdd, import/export sin autoridad y límites.
 - L3: Fixture de compatibilidad en docs/architecture/fixtures/task-persistence/v1/ (workspace válido, workspace inválido, seeds v12/v13).
 - L4: A34.2/A34.3 confirmadas con ajustes: transacción de import, export sin duplicar documento, `task show --db` migra bases ajenas, colisión de nombre con `PlanRevision` y D8 como unidad aparte. Sin cambios de producción.
+- L5: A34.2 implementada: esquema v13 aditivo (`tasks.revision`, único `(task_id, seq)`), `task show --db` sin migrar bases ajenas, R5 de doctor y fixture v12 migrado en bases temporales.

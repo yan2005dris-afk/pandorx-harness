@@ -124,3 +124,10 @@ y `README.md` con la matriz de escenarios (S1-S8, V1-V3).
 - Auditoría de código y documentos; no se ejecutaron tests de Go, no se abrieron bases reales y no se lanzaron procesos.
 - Evidencia del worktree en `b15329b`; el fixture es texto plano (sin bases binarias ni código de producción).
 - No se reabren las decisiones de A33; A34.2/A34.3 se confirman o ajustan según ADR 0033.
+
+## 10. A34.2 implementada
+
+- Esquema workspace v13 aditivo: `tasks.revision INTEGER NOT NULL DEFAULT 0` (filas existentes en 0, sin backfill) e índice único `idx_subtasks_task_seq` sobre `(task_id, seq)`; los duplicados abortan la migración sin borrar datos y se conserva el backup previo (`VACUUM INTO`).
+- `task show --db` abre el fichero ajeno en solo lectura y rechaza una versión distinta de la esperada sin migrarlo; el store valida el vocabulario de estado y `GetTaskBySlug` lee tarea y subtareas en una transacción.
+- `pdd doctor` gana R5 para `Revision:` duplicada, no numérica o fuera de int64 (máximo documentado en `domain.MaxRevision`). El fixture v12 migra a v13 conservando datos y la forma fresh/migrado es equivalente (lectores antiguos con columnas explícitas siguen funcionando; rollback sin eliminar la columna).
+- Pendientes: A34.3 (CAS, `RevisionConflictError`, CLI, import/export atómico, `resolveTicket` markdown-first y decisión de borrado) y A34.4 (D8, entradas descartadas del work log).

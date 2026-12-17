@@ -23,6 +23,16 @@ const (
 	TaskStatusDone     TaskStatus = "done"
 )
 
+// Valid reports whether the status is one of the canonical parent-task states.
+func (s TaskStatus) Valid() bool {
+	switch s {
+	case TaskStatusPlan, TaskStatusProgress, TaskStatusReview, TaskStatusDone:
+		return true
+	default:
+		return false
+	}
+}
+
 // SubtaskStatus is the execution state of a subtask (intentionally no review state).
 type SubtaskStatus string
 
