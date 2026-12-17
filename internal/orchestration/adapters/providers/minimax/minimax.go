@@ -138,10 +138,14 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return run_flow.ProviderResponse{
-			DurationMs: duration.Milliseconds(),
-			StopReason: fmt.Sprintf("api_error_%d", resp.StatusCode),
-		}, fmt.Errorf("minimax API HTTP %d: %s", resp.StatusCode, string(respBytes))
+		cause := fmt.Errorf("minimax API HTTP %d: %s", resp.StatusCode, string(respBytes))
+		response := run_flow.ProviderResponse{DurationMs: duration.Milliseconds(), StopReason: fmt.Sprintf("api_error_%d", resp.StatusCode)}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			limit := &run_flow.ProviderRateLimit{Provider: "minimax", Model: targetModel, BeforeEffect: true, Err: cause}
+			limit.RetryAfter, limit.RetryAfterKnown = run_flow.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now().UTC())
+			return response, limit
+		}
+		return response, cause
 	}
 
 	var mmResp miniMaxResponse

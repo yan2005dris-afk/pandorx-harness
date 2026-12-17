@@ -38,6 +38,9 @@ var ErrRetryNotAllowed = errors.New("delegation job retry is not allowed")
 // ErrRetryUnavailable is returned when the configured repository cannot durably schedule retries.
 var ErrRetryUnavailable = errors.New("delegation job retry scheduling unavailable")
 
+// ErrCooldownUnavailable is returned when the repository cannot record a provider cooldown.
+var ErrCooldownUnavailable = errors.New("delegation job provider cooldown unavailable")
+
 // ErrCapacitySaturated is returned by a scheduled claim when claimable work
 // exists but every scope it belongs to is at its shared capacity limit. It is
 // backpressure, not a failure: the caller waits and retries instead of
@@ -72,6 +75,28 @@ type AttemptQueryRepository interface {
 // classified pre-effect retries.
 type RetrySchedulerRepository interface {
 	ScheduleRetry(ctx context.Context, lease Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time) error
+}
+
+// DetailedRetrySchedulerRepository also records the sanitized decision detail.
+type DetailedRetrySchedulerRepository interface {
+	ScheduleRetryWithDetail(ctx context.Context, lease Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time, detail string) error
+}
+
+// ProviderCooldown is the durable shared wait of one provider scope (its name),
+// so a cooldown never blocks another provider. Capped records that the
+// announced wait was shortened to the shared cap.
+type ProviderCooldown struct {
+	Scope      string
+	Until      time.Time
+	ReasonCode string
+	Source     string
+	JobID      string
+	Capped     bool
+}
+
+// ProviderCooldownRepository records a cooldown every worker of the database observes.
+type ProviderCooldownRepository interface {
+	SetProviderCooldown(ctx context.Context, cooldown ProviderCooldown) error
 }
 
 // ScheduledClaimRepository is an optional repository capability: a claim that

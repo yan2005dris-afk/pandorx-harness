@@ -118,13 +118,12 @@ func (s *Service) Claim(ctx context.Context, claimedBy string, leaseTTL time.Dur
 }
 
 // claim selects the claim path for the configured scheduling policy. A
-// repository without the optional capability keeps its historical claim, so
-// fakes and other adapters do not break.
+// repository with the optional scheduled capability applies the shared rules
+// (capacity, anti-starvation and provider cooldowns) over every worker;
+// fakes and other adapters keep the historical claim.
 func (s *Service) claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error) {
-	if s.scheduling.HasSchedulingRules() {
-		if scheduled, ok := s.repository.(ScheduledClaimRepository); ok {
-			return scheduled.ClaimScheduled(ctx, claimedBy, leaseTTL, s.scheduling)
-		}
+	if scheduled, ok := s.repository.(ScheduledClaimRepository); ok {
+		return scheduled.ClaimScheduled(ctx, claimedBy, leaseTTL, s.scheduling)
 	}
 	return s.repository.Claim(ctx, claimedBy, leaseTTL)
 }
@@ -195,6 +194,23 @@ func (s *Service) ScheduleRetry(ctx context.Context, lease Lease, decision proje
 		return ErrRetryUnavailable
 	}
 	return repository.ScheduleRetry(ctx, lease, decision, errorCode, failedAt, nextAttemptAt)
+}
+
+// ScheduleRetryWithDetail records the sanitized decision detail on the event.
+func (s *Service) ScheduleRetryWithDetail(ctx context.Context, lease Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time, detail string) error {
+	if detailed, ok := s.repository.(DetailedRetrySchedulerRepository); ok {
+		return detailed.ScheduleRetryWithDetail(ctx, lease, decision, errorCode, failedAt, nextAttemptAt, detail)
+	}
+	return s.ScheduleRetry(ctx, lease, decision, errorCode, failedAt, nextAttemptAt)
+}
+
+// SetProviderCooldown records a durable cooldown shared by every worker.
+func (s *Service) SetProviderCooldown(ctx context.Context, cooldown ProviderCooldown) error {
+	repository, ok := s.repository.(ProviderCooldownRepository)
+	if !ok {
+		return ErrCooldownUnavailable
+	}
+	return repository.SetProviderCooldown(ctx, cooldown)
 }
 
 // Expire marks a stale queued job as expired and records the reason and finished_at.

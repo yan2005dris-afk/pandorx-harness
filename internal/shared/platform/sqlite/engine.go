@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 13 // task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
+	workspaceSchemaVersion = 14 // provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
 )
 
 // WorkspaceSchemaVersion is the workspace schema version this binary expects.
@@ -588,6 +588,11 @@ func migrateDelegationGroupEventsTx(ctx context.Context, tx *sql.Tx) error {
 		return nil
 	}
 	if columns["from_state"] && columns["actor"] && columns["cause_code"] && columns["lease_generation"] {
+		if !columns["detail"] {
+			if _, err := tx.ExecContext(ctx, `ALTER TABLE delegation_group_events ADD COLUMN detail TEXT`); err != nil {
+				return fmt.Errorf("sqlite: add delegation_group_events.detail: %w", err)
+			}
+		}
 		return nil
 	}
 	for _, trigger := range []string{"trg_delegation_group_job_insert", "trg_delegation_group_job_state"} {
@@ -607,7 +612,7 @@ func migrateDelegationGroupEventsTx(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE delegation_group_events (
 		cursor INTEGER PRIMARY KEY AUTOINCREMENT, group_id TEXT, kind TEXT NOT NULL, job_id TEXT, ticket_id TEXT,
 		from_state TEXT, state TEXT, lineage_id TEXT, actor TEXT, cause_code TEXT, lease_generation INTEGER,
-		repository TEXT, pr_number INTEGER, pr_sha TEXT, pr_url TEXT, created_at TIMESTAMP NOT NULL)`); err != nil {
+		repository TEXT, pr_number INTEGER, pr_sha TEXT, pr_url TEXT, detail TEXT, created_at TIMESTAMP NOT NULL)`); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO delegation_group_events

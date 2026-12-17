@@ -236,10 +236,21 @@ CREATE TABLE IF NOT EXISTS delegation_group_events (
     pr_number INTEGER,
     pr_sha TEXT,
     pr_url TEXT,
+    detail TEXT,
     created_at TIMESTAMP NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_delegation_group_events_group_cursor ON delegation_group_events(group_id, cursor);
 CREATE INDEX IF NOT EXISTS idx_delegation_group_events_job_cursor ON delegation_group_events(job_id, cursor);
+
+CREATE TABLE IF NOT EXISTS delegation_provider_cooldowns (
+    scope TEXT PRIMARY KEY,
+    until TIMESTAMP NOT NULL,
+    reason_code TEXT,
+    source TEXT,
+    job_id TEXT,
+    updated_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_delegation_provider_cooldowns_until ON delegation_provider_cooldowns(until);
 
 CREATE TABLE IF NOT EXISTS delegation_group_pr_events (
     repository TEXT NOT NULL,

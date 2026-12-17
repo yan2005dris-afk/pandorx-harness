@@ -20,6 +20,7 @@ const (
 	JobEventCauseCompleted                 = "completed"
 	JobEventCauseWorkerFailed              = "worker_failed"
 	JobEventCauseProviderFailed            = "provider_failed"
+	JobEventCauseProviderCooldownSet       = "provider_cooldown_set"
 	JobEventCauseRetryScheduled            = "retry_scheduled"
 	JobEventCauseQueueExpired              = "queue_expired"
 	JobEventCauseClaimedExpired            = "claimed_expired"
@@ -68,6 +69,9 @@ type DelegateJobEvent struct {
 	PRSHA           string    `json:"pr_sha,omitempty"`
 	PRURL           string    `json:"pr_url,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
+	// Detail is the bounded, sanitized JSON audit payload of a scheduling
+	// decision (Retry-After, delay, cap, jitter); it never carries provider text.
+	Detail string `json:"detail,omitempty"`
 }
 
 // DelegateJobGroupEvent is kept as an alias for existing group event callers.

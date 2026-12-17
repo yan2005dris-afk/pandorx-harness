@@ -366,16 +366,14 @@ func (r *DelegateJobRepositorySQLite) Claim(ctx context.Context, claimedBy strin
 }
 
 // ClaimScheduled claims the best eligible job under the shared scheduling
-// policy of the workspace database: capacity limits and anti-starvation
-// promotion. The leased-job count and the claim CAS run in one transaction
-// holding SQLite's write lock from its first statement, so two workers can
-// never both take the last slot. A saturated scope only excludes itself:
-// another scope with capacity is claimed in the same pass.
+// policy of the workspace database: capacity limits, anti-starvation
+// promotion and provider cooldowns. The leased-job count and the claim CAS run
+// in one transaction holding SQLite's write lock from its first statement, so
+// two workers can never both take the last slot. A saturated or cooled scope
+// only excludes itself: another scope with capacity is claimed in the same
+// pass. The zero policy reproduces the historical priority/FIFO claim.
 func (r *DelegateJobRepositorySQLite) ClaimScheduled(ctx context.Context, claimedBy string, leaseTTL time.Duration, policy project.SchedulingPolicy) (*project.DelegateJob, error) {
 	claimedBy, leaseTTL = normalizeClaim(claimedBy, leaseTTL)
-	if !policy.HasSchedulingRules() {
-		return r.Claim(ctx, claimedBy, leaseTTL)
-	}
 	for {
 		now := time.Now().UTC()
 		if err := r.reconcileCancellingJobs(ctx); err != nil {
@@ -530,14 +528,15 @@ func saturatedScopes(ctx context.Context, q claimStatement, now time.Time, polic
 }
 
 // selectClaimCandidate reads the best claimable job under the policy at now,
-// skipping the saturated scopes.
+// skipping the saturated scopes and providers under a durable cooldown.
 func selectClaimCandidate(ctx context.Context, q claimStatement, now time.Time, excludeID string, excluded []claimScopeExclusion, policy project.SchedulingPolicy) (*project.DelegateJob, error) {
 	query := `
 		SELECT ` + delegateJobColumns + `
 		FROM delegation_jobs
 		WHERE state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
-		  AND (lease_expires_at IS NULL OR lease_expires_at < ?)`
-	args := []any{now, now}
+		  AND (lease_expires_at IS NULL OR lease_expires_at < ?)
+		  AND provider NOT IN (SELECT scope FROM delegation_provider_cooldowns WHERE until > ?)`
+	args := []any{now, now, now}
 	if excludeID != "" {
 		query += ` AND id != ?`
 		args = append(args, excludeID)
@@ -793,6 +792,12 @@ func (r *DelegateJobRepositorySQLite) FailProvider(ctx context.Context, lease de
 }
 
 func (r *DelegateJobRepositorySQLite) ScheduleRetry(ctx context.Context, lease delegate_jobs.Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time) error {
+	return r.ScheduleRetryWithDetail(ctx, lease, decision, errorCode, failedAt, nextAttemptAt, "")
+}
+
+// ScheduleRetryWithDetail schedules a pre-effect retry and records the
+// sanitized scheduling detail on the retry event.
+func (r *DelegateJobRepositorySQLite) ScheduleRetryWithDetail(ctx context.Context, lease delegate_jobs.Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time, detail string) error {
 	if !decision.Retry || decision.Class != project.DelegateRecoveryClassRetryableBeforeEffect || decision.BudgetExhausted || decision.NextRetryOrdinal == 0 {
 		return delegate_jobs.ErrRetryNotAllowed
 	}
@@ -809,8 +814,8 @@ func (r *DelegateJobRepositorySQLite) ScheduleRetry(ctx context.Context, lease d
 	if errorCode == "" {
 		return delegate_jobs.ErrRetryNotAllowed
 	}
-	err := r.mutateWithEventAndAttempt(ctx, lease.JobID, string(project.DelegateJobRunning), project.JobEventActorWorker, project.JobEventCauseRetryScheduled, delegate_jobs.ErrLeaseLost,
-		&delegateAttemptUpdate{lease: lease, state: project.DelegateAttemptFailed, provider: lease.Provider, model: lease.Model, resultCode: errorCode, errorCode: errorCode, finishedAt: failedAt}, `
+	err := r.mutateWithEventDetailAndAttempt(ctx, lease.JobID, string(project.DelegateJobRunning), project.JobEventActorWorker, project.JobEventCauseRetryScheduled, delegate_jobs.ErrLeaseLost,
+		&delegateAttemptUpdate{lease: lease, state: project.DelegateAttemptFailed, provider: lease.Provider, model: lease.Model, resultCode: errorCode, errorCode: errorCode, finishedAt: failedAt}, detail, `
 		UPDATE delegation_jobs
 		SET state = 'queued', retry_count = retry_count + 1, next_attempt_at = ?, last_error_code = ?,
 		    queued_at = ?, error = NULL, result_code = NULL, finished_at = NULL,
@@ -821,6 +826,47 @@ func (r *DelegateJobRepositorySQLite) ScheduleRetry(ctx context.Context, lease d
 		time.Now().UTC(), decision.NextRetryOrdinal-1)
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: schedule retry: %w", err)
+	}
+	return nil
+}
+
+// SetProviderCooldown records a durable cooldown for one provider scope. It
+// never shortens an existing cooldown and audits the decision on the Job feed.
+func (r *DelegateJobRepositorySQLite) SetProviderCooldown(ctx context.Context, cooldown delegate_jobs.ProviderCooldown) error {
+	scope := strings.TrimSpace(cooldown.Scope)
+	if scope == "" {
+		return fmt.Errorf("delegate_jobs: cooldown scope is required")
+	}
+	if cooldown.Until.IsZero() {
+		return fmt.Errorf("delegate_jobs: cooldown until is required")
+	}
+	now := time.Now().UTC()
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: begin cooldown: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO delegation_provider_cooldowns (scope, until, reason_code, source, job_id, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(scope) DO UPDATE SET
+		  until = excluded.until, reason_code = excluded.reason_code, source = excluded.source,
+		  job_id = excluded.job_id, updated_at = excluded.updated_at
+		WHERE excluded.until > delegation_provider_cooldowns.until`,
+		scope, cooldown.Until.UTC(), nullString(cooldown.ReasonCode), nullString(cooldown.Source), nullString(cooldown.JobID), now); err != nil {
+		return fmt.Errorf("delegate_jobs: set provider cooldown: %w", err)
+	}
+	if cooldown.JobID != "" {
+		wait := cooldown.Until.Sub(now)
+		if wait < 0 {
+			wait = 0
+		}
+		detail := fmt.Sprintf(`{"scope":%q,"until_ms":%d,"reason_code":%q,"source":%q,"capped":%t}`, scope, wait.Milliseconds(), cooldown.ReasonCode, cooldown.Source, cooldown.Capped)
+		if err := appendJobEventDetailTx(ctx, tx, cooldown.JobID, string(project.DelegateJobRunning), project.JobEventActorWorker, project.JobEventCauseProviderCooldownSet, detail); err != nil {
+			return fmt.Errorf("delegate_jobs: append cooldown event: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("delegate_jobs: commit cooldown: %w", err)
 	}
 	return nil
 }
