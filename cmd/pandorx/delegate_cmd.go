@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
@@ -247,4 +249,15 @@ func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (orch
 		WarnPrefix:   prefix,
 	})
 	return cfg, closeSink, err
+}
+
+// delegationLimits resolves the shared delegation limits of a workspace (workspace over machine over defaults),
+// the same caps every worker of the workspace applies.
+func delegationLimits(ctx context.Context, workspace string) (governance.DelegationLimitsConfig, string, error) {
+	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+	if err != nil {
+		return governance.DelegationLimitsConfig{}, "", fmt.Errorf("the configuration of the machine: %w", err)
+	}
+	service := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS(workspace))
+	return service.GetDelegationLimitsConfig(ctx)
 }

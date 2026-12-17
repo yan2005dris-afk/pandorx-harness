@@ -1,0 +1,142 @@
+package delegate
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+)
+
+func childBatchProposal(units int, mode string) project.ChildDelegationProposal {
+	proposal := project.ChildDelegationProposal{Mode: mode}
+	for index := 0; index < units; index++ {
+		proposal.Units = append(proposal.Units, project.ChildDelegationUnit{Role: "implementer", Ticket: string(rune('a' + index))})
+	}
+	return proposal
+}
+
+func rejectLimit(t *testing.T, err error) ChildBatchLimit {
+	t.Helper()
+	var rejected *ChildBatchRejectedError
+	if !errors.As(err, &rejected) {
+		t.Fatalf("error = %v, want a ChildBatchRejectedError", err)
+	}
+	if !strings.Contains(rejected.Error(), "--reject") {
+		t.Fatalf("rejection %q does not tell the operator how to resume the parent", rejected.Error())
+	}
+	return rejected.Limit
+}
+
+func TestValidateChildBatchZeroLimitsAreTheDefaults(t *testing.T) {
+	parent := &project.DelegateJob{ID: "parent"}
+	var zero governance.DelegationLimitsConfig
+	if err := ValidateChildBatch(parent, childBatchProposal(8, "pandorx"), zero, ChildBatchAdmission{Pending: 8}); err != nil {
+		t.Fatalf("eight units under defaults: %v", err)
+	}
+	if got := rejectLimit(t, ValidateChildBatch(parent, childBatchProposal(9, "pandorx"), zero, ChildBatchAdmission{Pending: 9})); got != ChildBatchLimitChildren {
+		t.Fatalf("nine units rejected by %s, want max_children_per_job", got)
+	}
+	if got := rejectLimit(t, ValidateChildBatch(parent, childBatchProposal(1, "pandorx"), zero, ChildBatchAdmission{ParentDepth: 1, Pending: 1})); got != ChildBatchLimitDepth {
+		t.Fatalf("depth 2 rejected by %s, want max_depth", got)
+	}
+	if got := rejectLimit(t, ValidateChildBatch(parent, childBatchProposal(1, "pandorx"), zero, ChildBatchAdmission{Descendants: 16, Pending: 1})); got != ChildBatchLimitDescendants {
+		t.Fatalf("seventeenth descendant rejected by %s, want max_descendants_total", got)
+	}
+}
+
+func TestValidateChildBatchAppliesEveryConfiguredLimit(t *testing.T) {
+	parent := &project.DelegateJob{ID: "parent"}
+	limits := governance.DelegationLimitsConfig{MaxDepth: 2, MaxChildrenPerJob: 3, MaxDescendantsTotal: 5}
+	tests := []struct {
+		name      string
+		units     int
+		admission ChildBatchAdmission
+		want      ChildBatchLimit
+	}{
+		{name: "depth fits edge", units: 1, admission: ChildBatchAdmission{ParentDepth: 1, Pending: 1}},
+		{name: "depth exceeded", units: 1, admission: ChildBatchAdmission{ParentDepth: 2, Pending: 1}, want: ChildBatchLimitDepth},
+		{name: "children fit", units: 3, admission: ChildBatchAdmission{Pending: 3}},
+		{name: "children exceeded", units: 4, admission: ChildBatchAdmission{Pending: 4}, want: ChildBatchLimitChildren},
+		{name: "descendants fit", units: 2, admission: ChildBatchAdmission{Descendants: 3, Pending: 2}},
+		{name: "descendants exceeded", units: 2, admission: ChildBatchAdmission{Descendants: 4, Pending: 2}, want: ChildBatchLimitDescendants},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := ValidateChildBatch(parent, childBatchProposal(test.units, "pandorx"), limits, test.admission)
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("ValidateChildBatch() = %v", err)
+				}
+				return
+			}
+			if got := rejectLimit(t, err); got != test.want {
+				t.Fatalf("rejected by %s, want %s", got, test.want)
+			}
+		})
+	}
+}
+
+func TestValidateChildBatchRejectsCyclesBeforeTrustingDepth(t *testing.T) {
+	parent := &project.DelegateJob{ID: "parent"}
+	for name, admission := range map[string]ChildBatchAdmission{
+		"truncated subtree": {ParentDepth: 1, Pending: 1, Truncated: true},
+		"cyclic ancestors":  {ParentDepth: 1, Pending: 1, CyclicParent: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := rejectLimit(t, ValidateChildBatch(parent, childBatchProposal(1, "pandorx"), governance.DefaultDelegationLimitsConfig(), admission)); got != ChildBatchLimitCycle {
+				t.Fatalf("rejected by %s, want acyclicity", got)
+			}
+		})
+	}
+}
+
+func TestValidateChildBatchQueuePreflight(t *testing.T) {
+	parent := &project.DelegateJob{ID: "parent"}
+	limits := governance.DefaultDelegationLimitsConfig()
+	if err := ValidateChildBatch(parent, childBatchProposal(2, "pandorx"), limits, ChildBatchAdmission{Pending: 2, Queued: 1, MaxQueued: 3}); err != nil {
+		t.Fatalf("two units in two free slots: %v", err)
+	}
+	err := ValidateChildBatch(parent, childBatchProposal(2, "pandorx"), limits, ChildBatchAdmission{Pending: 2, Queued: 2, MaxQueued: 3})
+	var rejected *ChildBatchRejectedError
+	if !errors.As(err, &rejected) || rejected.Limit != ChildBatchLimitQueue || rejected.Missing != 1 {
+		t.Fatalf("queue rejection = %v, want one missing slot", err)
+	}
+	if err := ValidateChildBatch(parent, childBatchProposal(2, "pandorx"), limits, ChildBatchAdmission{Pending: 0, Queued: 9, MaxQueued: 3}); err != nil {
+		t.Fatalf("a fully dispatched retry must not be blocked by the queue: %v", err)
+	}
+	if err := ValidateChildBatch(parent, childBatchProposal(9, "native"), limits, ChildBatchAdmission{Pending: 9, Queued: 9, MaxQueued: 1}); err == nil {
+		t.Fatal("native batch bypassed the children limit")
+	}
+	if err := ValidateChildBatch(parent, childBatchProposal(2, "native"), limits, ChildBatchAdmission{Pending: 2, Queued: 9, MaxQueued: 1}); err != nil {
+		t.Fatalf("native batch must not be charged to the Pandorx queue: %v", err)
+	}
+}
+
+func TestValidateChildBatchDecidedBatchIsNotReauthorized(t *testing.T) {
+	parent := &project.DelegateJob{ID: "parent"}
+	limits := governance.DelegationLimitsConfig{MaxDepth: 1, MaxChildrenPerJob: 1, MaxDescendantsTotal: 1}
+	admission := ChildBatchAdmission{Decided: true, ParentDepth: 5, Descendants: 9, Pending: 1, Truncated: true}
+	if err := ValidateChildBatch(parent, childBatchProposal(3, "pandorx"), limits, admission); err != nil {
+		t.Fatalf("decided batch blocked by a later limit: %v", err)
+	}
+}
+
+func TestDescendantUnitsCountsJobsAndNativeUnitsOnce(t *testing.T) {
+	tree := delegate_jobs.DelegationTree{
+		Nodes: []delegate_jobs.DelegationTreeNode{{JobID: "parent"}, {JobID: "child"}, {JobID: "grandchild"}},
+		Batches: []delegate_jobs.DelegationTreeBatch{
+			{Units: []delegate_jobs.DelegationTreeUnit{{JobID: "child"}, {JobID: "grandchild"}}},
+			{Units: []delegate_jobs.DelegationTreeUnit{
+				{Mode: project.ChildBatchModeNative, AgentID: "agent-1"},
+				{Mode: project.ChildBatchModeNative, AgentID: "agent-1"},
+				{JobID: "orphan"},
+			}},
+		},
+	}
+	if got := DescendantUnits(tree); got != 5 {
+		t.Fatalf("DescendantUnits() = %d, want 2 jobs + 2 native + 1 orphan", got)
+	}
+}

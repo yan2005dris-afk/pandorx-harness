@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
@@ -19,6 +20,7 @@ import (
 
 func newJobChildrenCmd() *cobra.Command {
 	var workspaceFlag, approval, rejection, resume, nativeResults string
+	var maxQueued int
 	cmd := &cobra.Command{
 		Use:   "children <parent-job-id>",
 		Short: "Inspect, authorize, or return the results of a proposed child batch",
@@ -92,6 +94,18 @@ func newJobChildrenCmd() *cobra.Command {
 				_, err = runner.EnsureRunner(ctx, 1)
 				return err
 			case approval != "":
+				// Admission is decided before any mutation: a batch over a limit leaves no row behind and the parent stays needs_input for --reject.
+				limits, _, err := delegationLimits(ctx, workspace)
+				if err != nil {
+					return err
+				}
+				admission, err := measureChildBatchAdmission(ctx, repo, parent, proposal, batch, maxQueued)
+				if err != nil {
+					return err
+				}
+				if err := delegate.ValidateChildBatch(parent, proposal, limits, admission); err != nil {
+					return err
+				}
 				if err := repo.DecideChildBatch(ctx, parent, batch, "approve"); err != nil {
 					return err
 				}
@@ -103,6 +117,7 @@ func newJobChildrenCmd() *cobra.Command {
 					return err
 				}
 				defer closeConfig()
+				cfg.MaxQueued = maxQueued
 				cfg.Runner = runner
 				service := orchdelegation.DelegationService(cfg)
 				results := make([]delegate.Result, 0, len(proposal.Units))
@@ -131,6 +146,20 @@ func newJobChildrenCmd() *cobra.Command {
 				inspection["parent_lineage_id"] = parent.LineageID
 				inspection["max_concurrency"] = len(proposal.Units)
 				inspection["proposal"] = proposal
+				limits, source, err := delegationLimits(ctx, workspace)
+				if err != nil {
+					return err
+				}
+				admission, err := measureChildBatchAdmission(ctx, repo, parent, proposal, batch, maxQueued)
+				if err != nil {
+					return err
+				}
+				verdict := map[string]any{"allowed": true, "limits": limits, "limits_source": source}
+				if err := delegate.ValidateChildBatch(parent, proposal, limits, admission); err != nil {
+					verdict["allowed"] = false
+					verdict["reason"] = err.Error()
+				}
+				inspection["admission"] = verdict
 				return writeJSON(cmd, inspection)
 			}
 		},
@@ -140,8 +169,66 @@ func newJobChildrenCmd() *cobra.Command {
 	cmd.Flags().StringVar(&rejection, "reject", "", "reject this exact batch ID")
 	cmd.Flags().StringVar(&resume, "resume", "", "return the completed batch results to the parent job")
 	cmd.Flags().StringVar(&nativeResults, "native-results", "", "JSON results from the authorized native host")
+	cmd.Flags().IntVar(&maxQueued, "max-queued", 0, "maximum queued jobs allowed (0 = unlimited); a batch that cannot fit is rejected whole")
 	cmd.MarkFlagsMutuallyExclusive("approve", "reject", "resume")
 	return cmd
+}
+
+// measureChildBatchAdmission gathers the tree, batch and queue facts the admission policy reads; it only queries.
+func measureChildBatchAdmission(ctx context.Context, repo *projectsqlite.DelegateJobRepositorySQLite, parent *project.DelegateJob, proposal project.ChildDelegationProposal, batch string, maxQueued int) (delegate.ChildBatchAdmission, error) {
+	depth, err := repo.Depth(ctx, parent.ID)
+	if err != nil {
+		return delegate.ChildBatchAdmission{}, err
+	}
+	tree, err := repo.Descendants(ctx, parent.ID)
+	if err != nil {
+		return delegate.ChildBatchAdmission{}, err
+	}
+	ancestors, err := repo.Ancestors(ctx, parent.ID)
+	if err != nil {
+		return delegate.ChildBatchAdmission{}, err
+	}
+	admission := delegate.ChildBatchAdmission{
+		ParentDepth: depth,
+		Descendants: delegate.DescendantUnits(tree),
+		Truncated:   tree.Truncated,
+		MaxQueued:   maxQueued,
+	}
+	for _, ancestor := range ancestors {
+		if ancestor.JobID == parent.ID {
+			admission.CyclicParent = true
+		}
+	}
+	if _, err := repo.GetChildBatch(ctx, batch); err == nil {
+		admission.Decided = true
+	} else if !errors.Is(err, delegate_jobs.ErrChildBatchNotFound) {
+		return delegate.ChildBatchAdmission{}, err
+	}
+	if admission.Queued, err = repo.CountQueued(ctx); err != nil {
+		return delegate.ChildBatchAdmission{}, err
+	}
+	admission.Pending = len(proposal.Units)
+	if proposal.Mode == "native" {
+		if admission.Decided {
+			admission.Pending = 0
+		}
+		return admission, nil
+	}
+	jobs, err := repo.ListGroup(ctx, batch)
+	if err != nil && !errors.Is(err, delegate_jobs.ErrGroupNotFound) {
+		return delegate.ChildBatchAdmission{}, err
+	}
+	dispatched := 0
+	for _, job := range jobs {
+		if strings.HasPrefix(job.IdempotencyKey, batch+"-") {
+			dispatched++
+		}
+	}
+	if dispatched > admission.Pending {
+		dispatched = admission.Pending
+	}
+	admission.Pending -= dispatched
+	return admission, nil
 }
 
 // inspectChildBatch reconciles the proposed units with the durable ledger and
