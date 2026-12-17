@@ -482,6 +482,38 @@ func TestDoctorService_CheckColumnStatusesUsesDocumentHeader(t *testing.T) {
 	}
 }
 
+func TestDoctorService_R5RevisionFieldsFromFixture(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "..", "docs", "architecture", "fixtures", "task-persistence", "v1", "workspace_invalid", "pdd", "review")
+	wants := []struct{ name, detail string }{
+		{"duplicate-revision-item.md", "2 Revision fields"},
+		{"non-numeric-revision-item.md", "not a non-negative decimal integer"},
+		{"overflow-revision-item.md", "overflows int64"},
+	}
+	reader := &fakeReader{files: map[string][]byte{}}
+	for _, want := range wants {
+		raw, err := os.ReadFile(filepath.Join(dir, want.name))
+		if err != nil {
+			t.Fatalf("read fixture %s: %v", want.name, err)
+		}
+		path := "pdd/review/" + want.name
+		reader.reviewItems = append(reader.reviewItems, path)
+		reader.files[path] = raw
+	}
+
+	findings, err := NewDoctorService(reader).Run()
+	if err != nil {
+		t.Fatalf("Run(): %v", err)
+	}
+	if len(findings) != len(wants) {
+		t.Fatalf("findings = %d, want %d: %+v", len(findings), len(wants), findings)
+	}
+	for i, f := range findings {
+		if f.Rule != R5 || f.AutoFixable() || !strings.Contains(f.Detail, wants[i].detail) {
+			t.Errorf("finding %s = rule %s fixable=%v detail %q, want R5 non-fixable containing %q", f.Path, f.Rule, f.AutoFixable(), f.Detail, wants[i].detail)
+		}
+	}
+}
+
 func TestDoctorService_IntegrationWithGit(t *testing.T) {
 	// Integration test using a real git repo in a temp directory.
 	tmpDir := t.TempDir()

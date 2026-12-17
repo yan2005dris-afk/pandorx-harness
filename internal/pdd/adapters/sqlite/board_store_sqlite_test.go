@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
@@ -65,5 +66,31 @@ func TestBoardStoreSQLiteAndImportPDD(t *testing.T) {
 	imported, err := repo.GetTaskBySlug(ctx, "imported-slug")
 	if err != nil || imported.Title != "Imported Title" || imported.Status != board.TaskStatusPlan {
 		t.Fatalf("unexpected imported task: %+v err=%v", imported, err)
+	}
+}
+
+func TestBoardStoreValidatesWrites(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "pandorx.db")
+	db, err := platformsqlite.Open(dbPath, platformsqlite.ScopeWorkspace)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+	repo := NewBoardStoreSQLite(db)
+	ctx := context.Background()
+
+	if _, err := repo.UpsertTask(ctx, board.Task{Slug: "invalid-status", Title: "Invalid", Status: board.TaskStatus("blocked")}); err == nil || !strings.Contains(err.Error(), "invalid task status") {
+		t.Fatalf("UpsertTask with an unknown status error = %v, want invalid task status", err)
+	}
+
+	task, err := repo.UpsertTask(ctx, board.Task{Slug: "valid-status", Title: "Valid", Status: board.TaskStatusReview})
+	if err != nil {
+		t.Fatalf("UpsertTask: %v", err)
+	}
+	if _, err := repo.UpsertSubtask(ctx, board.Subtask{ID: "custom-a", TaskID: task.ID, Seq: 1, Title: "A"}); err != nil {
+		t.Fatalf("UpsertSubtask first seq: %v", err)
+	}
+	if _, err := repo.UpsertSubtask(ctx, board.Subtask{ID: "custom-b", TaskID: task.ID, Seq: 1, Title: "B"}); err == nil {
+		t.Fatal("UpsertSubtask with a duplicate (task_id, seq) succeeded, want the unique key to reject it")
 	}
 }
