@@ -104,8 +104,12 @@ func (s *Service) ListMessages(ctx context.Context, sessionID string, limit int)
 
 // SendRequest bundles the inputs needed to dispatch a conversational turn through run_flow.
 type SendRequest struct {
-	SessionID       string
-	Content         string
+	SessionID string
+	Content   string
+	// TaskID is the optional board task this turn belongs to. It is
+	// persisted on the messages when the caller knows it, and stays empty
+	// otherwise: the chat never invents a task identity.
+	TaskID          string
 	FlowPath        string
 	RoleAssignments governance.RoleAssignments
 	WorkspaceDir    string
@@ -224,6 +228,7 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (*SendResult, error
 			ID:        userID,
 			Role:      chat.ChatRoleUser,
 			Content:   req.Content,
+			TaskID:    req.TaskID,
 			CreatedAt: time.Now().UTC(),
 			Schema:    chat.ChatSchema,
 		}
@@ -236,6 +241,7 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (*SendResult, error
 			ID:        assistantID,
 			Role:      chat.ChatRoleAssistant,
 			Content:   "Contexto compactado: " + compaction.Summary,
+			TaskID:    req.TaskID,
 			CreatedAt: time.Now().UTC(),
 			Schema:    chat.ChatSchema,
 		}
@@ -254,6 +260,7 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (*SendResult, error
 		ID:        userID,
 		Role:      chat.ChatRoleUser,
 		Content:   req.Content,
+		TaskID:    req.TaskID,
 		CreatedAt: time.Now().UTC(),
 		Schema:    chat.ChatSchema,
 	}
@@ -275,6 +282,7 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (*SendResult, error
 			ID:        assistantID,
 			Role:      chat.ChatRoleAssistant,
 			Content:   "Recibido. Configurá un flow path en Orquestación para habilitar la respuesta del agente.",
+			TaskID:    req.TaskID,
 			CreatedAt: time.Now().UTC(),
 			Schema:    chat.ChatSchema,
 		}
@@ -334,6 +342,7 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (*SendResult, error
 		SessionID: req.SessionID,
 		ID:        assistantID,
 		Role:      chat.ChatRoleAssistant,
+		TaskID:    req.TaskID,
 		CreatedAt: now,
 		Schema:    chat.ChatSchema,
 	}

@@ -81,3 +81,31 @@ Decisión: A37.2 se confirma como necesaria, acotada a identidad (tarea/run), or
 - Se contrastaron los ADR 0011, 0013 y 0016, `docs/pdd/roles/orchestrator.md` y `docs/app/surface.md`; este último describe bridges Wails históricos que no existen en el árbol.
 - No se consultó ni modificó la base de datos del usuario; no se reclamó entrada del tablero para este slug.
 - El Plan Maestro no está en el worktree: la relación con A38, A45 y A35 queda como pregunta abierta para el humano.
+
+### A37.2 (implementada)
+
+Decisiones aplicadas en la rama `feat/audit-chat-sessions-a37`:
+
+- **Identidad del mensaje**: `session_id` + `task_id` (nullable) + `lineage_id`
+  (nullable). `ChatMessage.TaskID` es nuevo; el payload solo guarda la identidad
+  que el llamador conoce y nunca la inventa. `send_message.SendRequest.TaskID` la
+  propaga al turno y el ack conserva `LineageID` cuando hay lineage.
+- **Orden estable**: `ListMessages` ordena en SQL por `(created_at, id)` y empuja
+  el `LIMIT` a la consulta; un límite devuelve los últimos N en orden ascendente.
+  No hizo falta columna de secuencia: el orden total ya es determinista.
+- **Payload versionado**: se escribe `pandorx.chat/v2`; se siguen leyendo v1 y
+  payloads sin schema, y un schema desconocido se rechaza. Es una versión de
+  JSON, tolerada por lectores viejos (ignoran campos desconocidos), así que el
+  esquema workspace sigue en 12 y no hay migración DDL.
+- **Store**: `MessageCount` incrementa solo al insertar un mensaje nuevo;
+  re-guardar el mismo id no cuenta. `SaveMessage` exige una sesión existente y
+  ya no puede crear una con `WorkspaceDir` vacío.
+- La sesión legacy derivada del workspace (`sha256(workspace)`) se conserva como
+  hilo histórico.
+
+### A37.3 (pendiente)
+
+Unificar el camino conversacional de la TUI con `send_message` y persistir los
+turnos del flujo formal con su lineage: hoy la TUI habla directo al repositorio y
+los mensajes del flujo `REQ` solo viven en memoria. Esa unidad dará un escritor de
+producción a la identidad `task_id`/`lineage_id` de la conversación.
