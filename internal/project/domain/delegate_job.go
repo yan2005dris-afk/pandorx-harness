@@ -33,6 +33,10 @@ type DelegateJob struct {
 	Recovered bool `db:"-" json:"-"`
 	// ResultCode identifies a classified provider failure.
 	ResultCode string `db:"result_code" json:"result_code,omitempty"`
+	// CancelReason is the sanitized motive recorded when a human cancels the
+	// job: a fixed code plus optional free text. It is never copied into the
+	// durable event feed.
+	CancelReason string `db:"cancel_reason" json:"cancel_reason,omitempty"`
 
 	// RetryCount is the number of retries durably scheduled, independent of
 	// attempt_number and lease_generation. MaxAttempts includes the initial run.

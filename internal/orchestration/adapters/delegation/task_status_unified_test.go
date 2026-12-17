@@ -25,6 +25,7 @@ func TestJobStatusReportsHeartbeatActivityAgeAndReview(t *testing.T) {
 			Provider: "junie", Model: "m", LeaseExpiresAt: time.Now().Add(10 * time.Minute)},
 		project.DelegateJob{ID: "job-2", State: string(project.DelegateJobRunning), LeaseExpiresAt: time.Now().Add(-time.Minute)},
 		project.DelegateJob{ID: "job-3", State: string(project.DelegateJobDone), LineageID: "lin_9"},
+		project.DelegateJob{ID: "job-4", State: string(project.DelegateJobCancelled), CancelReason: "human_requested: deploy freeze"},
 	)
 	cfg := Config{Jobs: jobs, Sink: sink, JobLogDir: logDir}
 
@@ -50,6 +51,10 @@ func TestJobStatusReportsHeartbeatActivityAgeAndReview(t *testing.T) {
 	}
 	if done.Review != string(orchdomain.StatusApproved) {
 		t.Fatalf("review = %q, want the lineage verdict", done.Review)
+	}
+	cancelled, _ := TaskStatus(context.Background(), cfg, "job", "job-4")
+	if cancelled.CancelReason != "human_requested: deploy freeze" {
+		t.Fatalf("cancel reason = %q, want the stored motive", cancelled.CancelReason)
 	}
 }
 

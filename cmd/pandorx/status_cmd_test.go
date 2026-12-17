@@ -33,6 +33,11 @@ func TestRenderUnifiedStatus(t *testing.T) {
 	if !strings.Contains(dead, "sin latido") {
 		t.Fatalf("an expired lease must say so:\n%s", dead)
 	}
+	cancelled := renderTaskStatus(orchdelegation.TaskStatusOutput{JobID: "job-3", Status: "cancelled",
+		CancelReason: "human_requested: deploy freeze"}, now)
+	if !strings.Contains(cancelled, "motivo de cancelación: human_requested: deploy freeze") {
+		t.Fatalf("a cancelled job must show its motive:\n%s", cancelled)
+	}
 }
 
 func TestRenderStatusCheckpointEventIncludesCursorStateCauseAndQuestion(t *testing.T) {

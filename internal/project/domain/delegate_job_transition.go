@@ -18,6 +18,7 @@ const (
 	DelegateJobActorHumanAnswer     DelegateJobTransitionActor = "human_answer"
 	DelegateJobActorChildCheckpoint DelegateJobTransitionActor = "child_checkpoint"
 	DelegateJobActorHumanCancel     DelegateJobTransitionActor = "human_cancel"
+	DelegateJobActorAdminReconcile  DelegateJobTransitionActor = "admin_reconcile"
 )
 
 // ErrInvalidDelegateJobTransition indicates a transition that the job lifecycle does not permit.
@@ -47,6 +48,11 @@ func ValidateDelegateJobTransition(from, to DelegateJobState, actor DelegateJobT
 	case DelegateJobActorAdminResolve:
 		valid = (from == DelegateJobNeedsInput || from == DelegateJobAwaitingReviewApproval) &&
 			(to == DelegateJobDone || to == DelegateJobAwaitingReviewApproval)
+	case DelegateJobActorAdminReconcile:
+		// A job stuck in cancelling is only closed by the reconciliation:
+		// cancelled when the attempt proves the stop, failed when a human
+		// explicitly accepts that it cannot be confirmed.
+		valid = from == DelegateJobCancelling && (to == DelegateJobCancelled || to == DelegateJobFailed)
 	case DelegateJobActorHumanAnswer, DelegateJobActorChildCheckpoint:
 		valid = from == DelegateJobNeedsInput && to == DelegateJobQueued
 	}
