@@ -120,10 +120,16 @@ func newWorkerCmd() *cobra.Command {
 			// and values is the durable record of what this worker applied.
 			policy := cfg.SchedulingPolicy
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "worker: scheduling source=%s hash=%s policy=%s\n", cfg.SchedulingSource, policy.Fingerprint(), policy.JSON())
-			// Shared capacity is applied at claim time over every worker of
-			// the database; slots and the memory gate stay process-local.
+			// Shared capacity and anti-starvation are applied at claim time
+			// over every worker of the database; slots and the memory gate
+			// stay process-local.
+			agingWait, _, _, err := policy.Durations()
+			if err != nil {
+				return err
+			}
 			jobSvc = jobSvc.WithSchedulingPolicy(project.SchedulingPolicy{
 				GlobalLimit: policy.GlobalLimit, ProviderLimits: policy.ProviderLimits, ModelLimits: policy.ModelLimits,
+				PriorityAgingWait: agingWait,
 			})
 			if capped := capWorkerConcurrency(concurrency, policy.GlobalLimit); capped != concurrency {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "worker: --concurrency %d capped to the shared global limit %d\n", concurrency, capped)
