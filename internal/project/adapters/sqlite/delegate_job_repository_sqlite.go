@@ -1270,19 +1270,25 @@ func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, i
 }
 
 // requestCancellationTx applies the per-Job cancellation compare-and-set inside
-// tx: queued becomes cancelled and a running Job with a live lease and matching
-// Attempt becomes cancelling. Terminal, paused, or unleased Jobs are reported
+// tx: queued becomes cancelled, a running Job with a live lease and matching
+// Attempt becomes cancelling, and a paused Job without a live lease becomes
+// cancelled with an audited event. Terminal or unleased Jobs are reported
 // unchanged as Cancellation or ErrNotCancelable; the caller owns the commit, so
-// a group can apply the same CAS to every member in one transaction.
+// a group or cascade can apply the same CAS to every member.
 func (r *DelegateJobRepositorySQLite) requestCancellationTx(ctx context.Context, tx *sql.Tx, id, reason string) (delegate_jobs.Cancellation, error) {
-	if err := project.ValidateDelegateJobTransition(project.DelegateJobQueued, project.DelegateJobCancelled, project.DelegateJobActorHumanCancel); err != nil {
-		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: queued cancellation transition: %w", err)
-	}
-	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobCancelling, project.DelegateJobActorHumanCancel); err != nil {
-		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: running cancellation transition: %w", err)
+	for _, transition := range []struct{ from, to project.DelegateJobState }{
+		{project.DelegateJobQueued, project.DelegateJobCancelled},
+		{project.DelegateJobRunning, project.DelegateJobCancelling},
+		{project.DelegateJobNeedsInput, project.DelegateJobCancelled},
+		{project.DelegateJobAwaitingReviewApproval, project.DelegateJobCancelled},
+	} {
+		if err := project.ValidateDelegateJobTransition(transition.from, transition.to, project.DelegateJobActorHumanCancel); err != nil {
+			return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: %s cancellation transition: %w", transition.from, err)
+		}
 	}
 	result := delegate_jobs.Cancellation{}
 	now := time.Now().UTC()
+	fromState := ""
 	changed, err := tx.ExecContext(ctx, `UPDATE delegation_jobs
 		SET state = 'cancelled', result_code = 'cancelled', finished_at = ?,
 		    cancel_reason = COALESCE(cancel_reason, ?),
@@ -1296,8 +1302,8 @@ func (r *DelegateJobRepositorySQLite) requestCancellationTx(ctx context.Context,
 	if err != nil {
 		return result, fmt.Errorf("delegate_jobs: cancel queued rows: %w", err)
 	}
-	fromState := string(project.DelegateJobQueued)
 	if n > 0 {
+		fromState = string(project.DelegateJobQueued)
 		result.State = project.DelegateJobCancelled
 		result.CancelReason = reason
 	} else {
@@ -1312,8 +1318,8 @@ func (r *DelegateJobRepositorySQLite) requestCancellationTx(ctx context.Context,
 		if err != nil {
 			return result, fmt.Errorf("delegate_jobs: request running cancellation rows: %w", err)
 		}
-		fromState = string(project.DelegateJobRunning)
 		if n > 0 {
+			fromState = string(project.DelegateJobRunning)
 			result.State = project.DelegateJobCancelling
 			result.CancelReason = reason
 			if err := tx.QueryRowContext(ctx, `SELECT a.id, j.lease_generation FROM delegation_jobs j
@@ -1323,21 +1329,46 @@ func (r *DelegateJobRepositorySQLite) requestCancellationTx(ctx context.Context,
 			}
 		} else {
 			var state string
-			if err := tx.QueryRowContext(ctx, `SELECT state, lease_generation, COALESCE(cancel_reason, '') FROM delegation_jobs WHERE id = ?`, id).Scan(&state, &result.LeaseGeneration, &result.CancelReason); err != nil {
+			var leaseExpires sql.NullTime
+			if err := tx.QueryRowContext(ctx, `SELECT state, lease_generation, lease_expires_at, COALESCE(cancel_reason, '') FROM delegation_jobs WHERE id = ?`, id).
+				Scan(&state, &result.LeaseGeneration, &leaseExpires, &result.CancelReason); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
 					return result, delegate_jobs.ErrNotFound
 				}
 				return result, fmt.Errorf("delegate_jobs: read cancellation state: %w", err)
 			}
 			result.State = project.DelegateJobState(state)
-			if result.State == project.DelegateJobCancelling {
+			switch {
+			case (result.State == project.DelegateJobNeedsInput || result.State == project.DelegateJobAwaitingReviewApproval) && !leaseExpires.Valid:
+				fromState = state
+				paused, err := tx.ExecContext(ctx, `UPDATE delegation_jobs
+					SET state = 'cancelled', result_code = 'cancelled', finished_at = ?,
+					    cancel_reason = COALESCE(cancel_reason, ?),
+					    next_attempt_at = NULL, last_error_code = NULL,
+					    claimed_by = NULL, lease_expires_at = NULL
+					WHERE id = ? AND state = ? AND lease_expires_at IS NULL`, now, nullString(reason), id, state)
+				if err != nil {
+					return result, fmt.Errorf("delegate_jobs: cancel paused job: %w", err)
+				}
+				n, err := paused.RowsAffected()
+				if err != nil {
+					return result, fmt.Errorf("delegate_jobs: cancel paused rows: %w", err)
+				}
+				if n == 0 {
+					return result, fmt.Errorf("%w: job is %s", delegate_jobs.ErrNotCancelable, state)
+				}
+				result.State = project.DelegateJobCancelled
+				result.CancelReason = reason
+			case result.State == project.DelegateJobCancelling:
 				if err := tx.QueryRowContext(ctx, `SELECT id FROM delegation_attempts WHERE job_id = ? AND lease_generation = ?`, id, result.LeaseGeneration).Scan(&result.AttemptID); err != nil {
 					return result, fmt.Errorf("delegate_jobs: read pending cancellation attempt: %w", err)
 				}
-			} else if result.State != project.DelegateJobCancelled {
+				return result, nil
+			case result.State == project.DelegateJobCancelled:
+				return result, nil
+			default:
 				return result, fmt.Errorf("%w: job is %s", delegate_jobs.ErrNotCancelable, state)
 			}
-			return result, nil
 		}
 	}
 	if err := appendJobEventTx(ctx, tx, id, fromState, project.JobEventActorHuman, project.JobEventCauseCancellationRequested); err != nil {

@@ -41,8 +41,12 @@ func ValidateDelegateJobTransition(from, to DelegateJobState, actor DelegateJobT
 	case DelegateJobActorRetry:
 		valid = from == DelegateJobRunning && to == DelegateJobQueued
 	case DelegateJobActorHumanCancel:
+		// Queued and paused Jobs have no live process to stop, so they close
+		// directly as cancelled; a running Job first moves to cancelling so its
+		// worker can confirm the managed process stopped.
 		valid = (from == DelegateJobQueued && to == DelegateJobCancelled) ||
-			(from == DelegateJobRunning && to == DelegateJobCancelling)
+			(from == DelegateJobRunning && to == DelegateJobCancelling) ||
+			((from == DelegateJobNeedsInput || from == DelegateJobAwaitingReviewApproval) && to == DelegateJobCancelled)
 	case DelegateJobActorAdminExpire:
 		valid = from == DelegateJobQueued && to == DelegateJobExpired
 	case DelegateJobActorAdminResolve:

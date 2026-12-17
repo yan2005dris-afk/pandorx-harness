@@ -41,16 +41,16 @@ func TestJobCancelCommandReportsIdempotentStates(t *testing.T) {
 		{"queued", "state=cancelled result=already_cancelled"},
 		{"running", "state=cancelling result=request_accepted process=termination_pending"},
 		{"running", "state=cancelling result=already_requested process=termination_pending"},
+		{"paused", "state=cancelled result=cancelled_before_execution"},
+		{"paused", "state=cancelled result=already_cancelled"},
 	} {
 		out, err := run(tc.id)
 		if err != nil || !strings.Contains(out, tc.want) {
 			t.Fatalf("cancel %s = %q, %v", tc.id, out, err)
 		}
 	}
-	for id, want := range map[string]string{"missing": "job not found", "paused": "not cancellable"} {
-		if _, err := run(id); err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%s job error = %v", id, err)
-		}
+	if _, err := run("missing"); err == nil || !strings.Contains(err.Error(), "job not found") {
+		t.Fatalf("missing job error = %v", err)
 	}
 }
 
@@ -58,6 +58,72 @@ func jobCancelTestNoError(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestJobCancelCascadeCommand(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("PANDORX_DB", workerDBPath(workspace))
+	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	// Pause one child first: Claim is FIFO and it must be the only queued Job.
+	jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "child-b", GroupID: "batch-cli", Role: "implementer", Task: "b"}))
+	paused, err := repo.Claim(ctx, "worker", time.Minute)
+	jobCancelTestNoError(t, err)
+	jobCancelTestNoError(t, repo.PauseNeedsInput(ctx, delegate_jobs.Lease{JobID: paused.ID, WorkerID: paused.ClaimedBy, Generation: paused.LeaseGeneration, AttemptID: paused.AttemptID}, "question", "lineage", "step"))
+	for _, id := range []string{"child-a", "root"} {
+		group := ""
+		if id == "child-a" {
+			group = "batch-cli"
+		}
+		jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: id, GroupID: group, Role: "implementer", Task: id}))
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO delegation_child_decisions(batch_id, parent_job_id, parent_step_id, decision, decided_at)
+		VALUES ('batch-cli', 'root', 'step', 'approve', ?)`, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(args ...string) (string, error) {
+		return executeCapability(t, append([]string{"job", "cancel"}, append(args, "--workspace", workspace)...)...)
+	}
+	out, err := run("root", "--cascade", "--reason", "ops window")
+	if err != nil {
+		t.Fatalf("cascade cancel: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"job=root cascade members=3 changed=3",
+		`job=root depth=0 state=cancelled result=cancelled reason="human_requested: ops window"`,
+		`job=child-a depth=1 state=cancelled result=cancelled reason="human_requested: ops window"`,
+		`job=child-b depth=1 state=cancelled result=cancelled reason="human_requested: ops window"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("cascade output = %q, want %q", out, want)
+		}
+	}
+	out, err = run("root", "--cascade")
+	if err != nil || !strings.Contains(out, "changed=0") || !strings.Contains(out, "result=already_cancelled") {
+		t.Fatalf("repeated cascade = %q, %v", out, err)
+	}
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--cascade", "--group", "batch-cli"}, "cannot be combined with --group"},
+		{[]string{"root", "--cascade", "--force-indeterminate"}, "cannot be combined with --force-indeterminate"},
+	} {
+		if _, err := executeCapability(t, append([]string{"job", "cancel"}, append(tc.args, "--workspace", workspace)...)...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%v = %v, want %q", tc.args, err, tc.want)
+		}
+	}
+	t.Setenv(run_flow.DelegatedRoleEnv, "implementer")
+	if _, err := run("root", "--cascade"); err == nil || !strings.Contains(err.Error(), "delegated role") {
+		t.Fatalf("delegated cascade cancel = %v, want the job children guard", err)
 	}
 }
 
@@ -154,8 +220,8 @@ func TestJobCancelGroupCommand(t *testing.T) {
 		t.Fatalf("group cancel: %v\n%s", err, out)
 	}
 	for _, want := range []string{
-		"group=group-cli members=2 changed=1",
-		"job=member-a state=needs_input result=skipped_paused",
+		"group=group-cli members=2 changed=2",
+		`job=member-a state=cancelled result=cancelled reason="human_requested: ops window"`,
 		`job=member-b state=cancelled result=cancelled reason="human_requested: ops window"`,
 	} {
 		if !strings.Contains(out, want) {

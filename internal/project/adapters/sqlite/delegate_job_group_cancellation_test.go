@@ -86,12 +86,12 @@ func TestGroupCancellationAppliesPerMemberAndIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("group cancellation: %v", err)
 	}
-	if result.GroupID != group || result.Changed != 2 {
-		t.Fatalf("group result = %+v, want 2 changed", result)
+	if result.GroupID != group || result.Changed != 3 {
+		t.Fatalf("group result = %+v, want 3 changed", result)
 	}
 	assertGroupOutcomes(t, result, map[string]delegate_jobs.GroupCancellationMemberOutcome{
 		"g-running":    delegate_jobs.GroupMemberCancelling,
-		"g-paused":     delegate_jobs.GroupMemberSkippedPaused,
+		"g-paused":     delegate_jobs.GroupMemberCancelled,
 		"g-done":       delegate_jobs.GroupMemberSkippedTerminal,
 		"g-cancelling": delegate_jobs.GroupMemberAlreadyCancelling,
 		"g-queued":     delegate_jobs.GroupMemberCancelled,
@@ -106,14 +106,13 @@ func TestGroupCancellationAppliesPerMemberAndIsIdempotent(t *testing.T) {
 	if err != nil || stored.State != string(project.DelegateJobCancelling) || stored.CancelReason != reason {
 		t.Fatalf("requested running member = %+v, %v", stored, err)
 	}
-	for id, want := range map[string]project.DelegateJobState{
-		"g-paused": project.DelegateJobNeedsInput,
-		"g-done":   project.DelegateJobDone,
-	} {
-		stored, err := repo.Get(ctx, id)
-		if err != nil || project.DelegateJobState(stored.State) != want || stored.CancelReason != "" {
-			t.Fatalf("untouched member %s = %+v, %v", id, stored, err)
-		}
+	stored, err = repo.Get(ctx, "g-paused")
+	if err != nil || stored.State != string(project.DelegateJobCancelled) || stored.ResultCode != "cancelled" ||
+		stored.CancelReason != reason || stored.ClaimedBy != "" || !stored.LeaseExpiresAt.IsZero() {
+		t.Fatalf("cancelled paused member = %+v, %v", stored, err)
+	}
+	if stored, err := repo.Get(ctx, "g-done"); err != nil || project.DelegateJobState(stored.State) != project.DelegateJobDone || stored.CancelReason != "" {
+		t.Fatalf("terminal member = %+v, %v", stored, err)
 	}
 	// The member already cancelling keeps the motive from its first request.
 	if stored, err := repo.Get(ctx, "g-cancelling"); err != nil || stored.CancelReason != "" {
@@ -129,19 +128,19 @@ func TestGroupCancellationAppliesPerMemberAndIsIdempotent(t *testing.T) {
 	}
 	assertGroupOutcomes(t, repeated, map[string]delegate_jobs.GroupCancellationMemberOutcome{
 		"g-running":    delegate_jobs.GroupMemberAlreadyCancelling,
-		"g-paused":     delegate_jobs.GroupMemberSkippedPaused,
+		"g-paused":     delegate_jobs.GroupMemberAlreadyCancelled,
 		"g-done":       delegate_jobs.GroupMemberSkippedTerminal,
 		"g-cancelling": delegate_jobs.GroupMemberAlreadyCancelling,
 		"g-queued":     delegate_jobs.GroupMemberAlreadyCancelled,
 	})
-	for id, want := range map[string]string{"g-queued": reason, "g-running": reason} {
+	for id, want := range map[string]string{"g-queued": reason, "g-running": reason, "g-paused": reason} {
 		stored, err := repo.Get(ctx, id)
 		if err != nil || stored.CancelReason != want {
 			t.Fatalf("repeated cancellation overwrote %s motive: %+v, %v", id, stored, err)
 		}
 	}
 	for id, want := range map[string]int{
-		"g-queued": 1, "g-running": 1, "g-cancelling": 1, "g-paused": 0, "g-done": 0,
+		"g-queued": 1, "g-running": 1, "g-cancelling": 1, "g-paused": 1, "g-done": 0,
 	} {
 		assertCancellationCause(t, repo, id, project.JobEventCauseCancellationRequested, want)
 	}

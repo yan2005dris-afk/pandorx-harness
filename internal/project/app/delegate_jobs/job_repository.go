@@ -179,9 +179,6 @@ const (
 	GroupMemberCancelling        GroupCancellationMemberOutcome = "cancelling"
 	GroupMemberAlreadyCancelling GroupCancellationMemberOutcome = "already_cancelling"
 	GroupMemberSkippedTerminal   GroupCancellationMemberOutcome = "skipped_terminal"
-	// GroupMemberSkippedPaused marks needs_input/awaiting_review_approval
-	// members: their human cancellation transition belongs to WU4.
-	GroupMemberSkippedPaused GroupCancellationMemberOutcome = "skipped_paused"
 	// GroupMemberNotCancelable marks a member the individual CAS refuses,
 	// such as a running Job without a live lease and matching Attempt.
 	GroupMemberNotCancelable GroupCancellationMemberOutcome = "not_cancelable"
@@ -214,6 +211,34 @@ type GroupCancellationRepository interface {
 	// member in one transaction. The reason must already be sanitized; the
 	// first stored motive per member is kept.
 	RequestGroupCancellation(ctx context.Context, groupID, reason string) (GroupCancellation, error)
+}
+
+// CascadeCancellationMember is the durable outcome for one Job visited by a
+// cascade. Depth is 0 for the target and grows with the distance in the
+// reconstructed parent-to-child tree. The per-Job outcome is shared with group
+// cancellation because both apply the same CAS.
+type CascadeCancellationMember struct {
+	GroupCancellationMember
+	Depth int
+}
+
+// CascadeCancellation is the aggregate outcome of one cascade cancellation.
+// Members are ordered target-first and then by depth. Repeating the call is
+// idempotent and recovers any member left pending by a partial run.
+type CascadeCancellation struct {
+	RootID  string
+	Members []CascadeCancellationMember
+	Changed int
+}
+
+// CascadeCancellationRepository is an optional job-store capability that
+// cancels a Job and every dispatched descendant, target first.
+type CascadeCancellationRepository interface {
+	// RequestCascadeCancellation cancels the target first, then every
+	// non-terminal descendant, re-enumerating until a fixed point so a
+	// concurrent child dispatch is covered. The reason must already be
+	// sanitized; the first stored motive per Job is kept.
+	RequestCascadeCancellation(ctx context.Context, rootID, reason string) (CascadeCancellation, error)
 }
 
 // CancellationReconciliation is the durable outcome of reconciling one job in

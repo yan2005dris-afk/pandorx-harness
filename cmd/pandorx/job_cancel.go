@@ -13,10 +13,10 @@ import (
 
 func newJobCancelCmd() *cobra.Command {
 	var workspaceFlag, reason, groupID string
-	var forceIndeterminate bool
+	var forceIndeterminate, cascade bool
 	cmd := &cobra.Command{
-		Use:   "cancel [job_id] [--group <group-id>]",
-		Short: "Cancel one delegation job or every cancelable member of a group",
+		Use:   "cancel [job_id] [--group <group-id>] [--cascade]",
+		Short: "Cancel one delegation job, its descendant tree, or every cancelable member of a group",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jobID := ""
@@ -27,6 +27,12 @@ func newJobCancelCmd() *cobra.Command {
 			if (jobID == "") == (groupID == "") {
 				return fmt.Errorf("job cancel: provide exactly one of a job id or --group")
 			}
+			if cascade && groupID != "" {
+				return fmt.Errorf("job cancel: --cascade cannot be combined with --group")
+			}
+			if cascade && forceIndeterminate {
+				return fmt.Errorf("job cancel: --cascade cannot be combined with --force-indeterminate")
+			}
 			if groupID != "" {
 				if forceIndeterminate {
 					return fmt.Errorf("job cancel: --force-indeterminate cannot be combined with --group")
@@ -34,6 +40,13 @@ func newJobCancelCmd() *cobra.Command {
 				// Cancelling a whole group has a wider blast radius than one
 				// Job: it keeps the same guard as `job children` (D9).
 				if err := requireParentOrchestrator("job cancel --group"); err != nil {
+					return err
+				}
+			}
+			if cascade {
+				// A cascade reaches every dispatched descendant, so it keeps
+				// the same authorization guard as group cancellation (D9).
+				if err := requireParentOrchestrator("job cancel --cascade"); err != nil {
 					return err
 				}
 			}
@@ -53,6 +66,13 @@ func newJobCancelCmd() *cobra.Command {
 					return fmt.Errorf("cancel group %s: %w", groupID, err)
 				}
 				return writeGroupCancellation(cmd, group)
+			}
+			if cascade {
+				result, err := service.RequestCascadeCancellation(cmd.Context(), jobID, reason)
+				if err != nil {
+					return fmt.Errorf("cancel job %s: %w", jobID, err)
+				}
+				return writeCascadeCancellation(cmd, result)
 			}
 			result, err := service.RequestCancellation(cmd.Context(), jobID, reason)
 			if err != nil {
@@ -104,6 +124,7 @@ func newJobCancelCmd() *cobra.Command {
 	cmd.Flags().StringVar(&workspaceFlag, "workspace", "", "project directory")
 	cmd.Flags().StringVar(&reason, "reason", "", "optional motive for the cancellation (sanitized and stored on the job)")
 	cmd.Flags().StringVar(&groupID, "group", "", "cancel every cancelable member of this group instead of one job")
+	cmd.Flags().BoolVar(&cascade, "cascade", false, "also cancel every dispatched descendant of the job, target first")
 	cmd.Flags().BoolVar(&forceIndeterminate, "force-indeterminate", false, "close a stuck cancelling job as failed/cancellation_indeterminate")
 	return cmd
 }
@@ -125,6 +146,29 @@ func writeGroupCancellation(cmd *cobra.Command, result delegate_jobs.GroupCancel
 	}
 	for _, member := range result.Members {
 		line := fmt.Sprintf("job=%s state=%s result=%s", member.JobID, member.State, member.Outcome)
+		if member.CancelReason != "" {
+			line += fmt.Sprintf(" reason=%q", member.CancelReason)
+		}
+		switch member.Outcome {
+		case delegate_jobs.GroupMemberCancelling, delegate_jobs.GroupMemberAlreadyCancelling:
+			line += " process=termination_pending artifacts=may_be_partial external_rollback=not_performed"
+		}
+		if _, err := fmt.Fprintln(out, line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeCascadeCancellation reports the aggregate and one line per visited Job,
+// target first. A member moved to cancelling only had its stop requested.
+func writeCascadeCancellation(cmd *cobra.Command, result delegate_jobs.CascadeCancellation) error {
+	out := cmd.OutOrStdout()
+	if _, err := fmt.Fprintf(out, "job=%s cascade members=%d changed=%d\n", result.RootID, len(result.Members), result.Changed); err != nil {
+		return err
+	}
+	for _, member := range result.Members {
+		line := fmt.Sprintf("job=%s depth=%d state=%s result=%s", member.JobID, member.Depth, member.State, member.Outcome)
 		if member.CancelReason != "" {
 			line += fmt.Sprintf(" reason=%q", member.CancelReason)
 		}
