@@ -30,7 +30,7 @@ func TestSealedChildResultsTreatsCancelledAsTerminal(t *testing.T) {
 	if err := repo.Enqueue(ctx, cancelled); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.RequestCancellation(ctx, cancelled.ID); err != nil {
+	if _, err := repo.RequestCancellation(ctx, cancelled.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	cmd := &cobra.Command{}

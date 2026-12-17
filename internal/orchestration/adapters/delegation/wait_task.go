@@ -28,20 +28,21 @@ type WaitTaskInput struct {
 
 // WaitTaskOutput is the structured answer of the wait_task tool.
 type WaitTaskOutput struct {
-	Question    string                   `json:"question,omitempty"`
-	Options     []sdomain.QuestionOption `json:"options,omitempty"`
-	MultiSelect bool                     `json:"multi_select,omitempty"`
-	ResultCode  string                   `json:"result_code,omitempty" jsonschema:"the provider failure code"`
-	JobID       string                   `json:"job_id" jsonschema:"the identifier of the delegation job"`
-	State       string                   `json:"state" jsonschema:"the final state of the job"`
-	Task        string                   `json:"task,omitempty" jsonschema:"the task description"`
-	Role        string                   `json:"role,omitempty" jsonschema:"the role that ran the job"`
-	Provider    string                   `json:"provider,omitempty" jsonschema:"the provider that ran the job"`
-	Model       string                   `json:"model,omitempty" jsonschema:"the model that ran the job"`
-	Output      string                   `json:"output,omitempty" jsonschema:"the worker output, when the job succeeded"`
-	Error       string                   `json:"error,omitempty" jsonschema:"the error message, when the job failed"`
-	LineageID   string                   `json:"lineage_id,omitempty" jsonschema:"the lineage identifier, when executed"`
-	StepID      string                   `json:"step_id,omitempty" jsonschema:"the step identifier, when executed"`
+	Question     string                   `json:"question,omitempty"`
+	Options      []sdomain.QuestionOption `json:"options,omitempty"`
+	MultiSelect  bool                     `json:"multi_select,omitempty"`
+	ResultCode   string                   `json:"result_code,omitempty" jsonschema:"the provider failure code"`
+	CancelReason string                   `json:"cancel_reason,omitempty" jsonschema:"the sanitized motive recorded when the job was cancelled"`
+	JobID        string                   `json:"job_id" jsonschema:"the identifier of the delegation job"`
+	State        string                   `json:"state" jsonschema:"the final state of the job"`
+	Task         string                   `json:"task,omitempty" jsonschema:"the task description"`
+	Role         string                   `json:"role,omitempty" jsonschema:"the role that ran the job"`
+	Provider     string                   `json:"provider,omitempty" jsonschema:"the provider that ran the job"`
+	Model        string                   `json:"model,omitempty" jsonschema:"the model that ran the job"`
+	Output       string                   `json:"output,omitempty" jsonschema:"the worker output, when the job succeeded"`
+	Error        string                   `json:"error,omitempty" jsonschema:"the error message, when the job failed"`
+	LineageID    string                   `json:"lineage_id,omitempty" jsonschema:"the lineage identifier, when executed"`
+	StepID       string                   `json:"step_id,omitempty" jsonschema:"the step identifier, when executed"`
 }
 
 // isTerminalJobState reports whether the job state is terminal.
@@ -111,15 +112,16 @@ func WaitTask(ctx context.Context, cfg Config, in WaitTaskInput) (WaitTaskOutput
 func JobWaitResult(job *project.DelegateJob) WaitTaskOutput {
 	return WaitTaskOutput{
 		JobID: job.ID, Question: job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
-		State:      job.State,
-		Task:       job.Task,
-		Role:       job.Role,
-		Provider:   job.Provider,
-		Model:      job.Model,
-		Output:     job.Output,
-		Error:      job.Error,
-		LineageID:  job.LineageID,
-		ResultCode: job.ResultCode,
-		StepID:     job.StepID,
+		State:        job.State,
+		Task:         job.Task,
+		Role:         job.Role,
+		Provider:     job.Provider,
+		Model:        job.Model,
+		Output:       job.Output,
+		Error:        job.Error,
+		LineageID:    job.LineageID,
+		ResultCode:   job.ResultCode,
+		CancelReason: job.CancelReason,
+		StepID:       job.StepID,
 	}
 }

@@ -195,7 +195,7 @@ func newJobWatchCmd() *cobra.Command {
 			}
 
 			if jsonOutput {
-				if err := json.NewEncoder(out).Encode(map[string]any{"job_id": jobID, "state": state, "lineage_id": terminalJob.LineageID, "question": terminalJob.Question, "options": terminalJob.Options, "multi_select": terminalJob.MultiSelect, "result_code": terminalJob.ResultCode, "error": terminalJob.Error}); err != nil {
+				if err := json.NewEncoder(out).Encode(map[string]any{"job_id": jobID, "state": state, "lineage_id": terminalJob.LineageID, "question": terminalJob.Question, "options": terminalJob.Options, "multi_select": terminalJob.MultiSelect, "result_code": terminalJob.ResultCode, "cancel_reason": terminalJob.CancelReason, "error": terminalJob.Error}); err != nil {
 					return err
 				}
 				if state == "done" || state == "needs_input" || state == "awaiting_review_approval" {
@@ -230,6 +230,9 @@ func newJobWatchCmd() *cobra.Command {
 			summaryLine := fmt.Sprintf("job=%s state=%s lineage=%s", terminalJob.ID, state, terminalJob.LineageID)
 			if terminalJob.ResultCode != "" {
 				summaryLine += " result_code=" + terminalJob.ResultCode
+			}
+			if terminalJob.CancelReason != "" {
+				summaryLine += fmt.Sprintf(" cancel_reason=%q", terminalJob.CancelReason)
 			}
 			_, _ = fmt.Fprintln(out, summaryLine)
 
@@ -444,6 +447,9 @@ func newJobWaitCmd() *cobra.Command {
 				}
 			} else {
 				_, _ = fmt.Fprintf(out, "job=%s state=%s lineage=%s\n", job.ID, job.State, job.LineageID)
+				if job.CancelReason != "" {
+					_, _ = fmt.Fprintf(out, "cancel_reason: %s\n", job.CancelReason)
+				}
 				if job.Output != "" {
 					_, _ = fmt.Fprintf(out, "output:\n%s\n", job.Output)
 				}

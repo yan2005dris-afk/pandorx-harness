@@ -222,6 +222,23 @@ func TestWaitTask(t *testing.T) {
 			},
 		},
 		{
+			name: "cancelled job returns the stored motive",
+			input: WaitTaskInput{
+				JobID: "job-3",
+			},
+			setup: func(m *mutableJobStore) {
+				m.jobs["job-3"] = project.DelegateJob{
+					ID: "job-3", State: "cancelled", ResultCode: "cancelled",
+					CancelReason: "human_requested: deploy freeze",
+				}
+			},
+			want: func(t *testing.T, out WaitTaskOutput) {
+				if out.State != "cancelled" || out.CancelReason != "human_requested: deploy freeze" {
+					t.Errorf("unexpected cancellation result: %+v", out)
+				}
+			},
+		},
+		{
 			name: "job not found returns error",
 			input: WaitTaskInput{
 				JobID: "job-missing",

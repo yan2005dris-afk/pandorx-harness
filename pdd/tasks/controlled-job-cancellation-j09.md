@@ -23,7 +23,7 @@ S9. Compatibilidad y verificación: migración aditiva, bases SQLite temporales,
 ## Tasks
 
 - [x] T1: WU1 - recuperación de `cancelling` (conservador + `--force-indeterminate`), consistencia terminal y carrera con `ScheduleRetry`.
-- [ ] T2: WU2 - motivo persistido (`cancel_reason`) con `--reason` sanitizado.
+- [x] T2: WU2 - motivo persistido (`cancel_reason`) con `--reason` sanitizado.
 - [ ] T3: WU3 - cancelación de grupo con resultado por miembro.
 - [ ] T4: WU4 - cascada recursiva padre→hijos y estados pausados.
 - [ ] T5: WU5 - Windows Job Object para descendientes (paralelo).
@@ -34,3 +34,4 @@ S9. Compatibilidad y verificación: migración aditiva, bases SQLite temporales,
 
 - L1: Task creado desde el plan aprobado el 2026-12-16.
 - L2 (2026-12-16): T1 completado. Reconciliación de `cancelling` con evidencia (Attempt `cancelled`) y `--force-indeterminate` → `failed/cancellation_indeterminate`; `result_code=cancelled` y limpieza de lease/retry; `cancelled` terminal en esperas, grupo y lotes hijos; carrera cancelación/reintento probada con dos conexiones. Diff: 581 líneas añadidas (599 con eliminaciones); `go build ./...` y `go test -race` de los paquetes tocados en verde.
+- L3 (2026-12-17): T2 completado. `cancel_reason` aditivo (esquema fresco + migración, versión workspace 10); campo en dominio y `delegateJobColumns`; `reason` en `RequestCancellation` y `--reason` en la CLI. Motivo = código fijo `human_requested` + texto libre sanitizado (controles fuera, 280 runas, credenciales redactadas); repeticiones no sobrescriben; el evento durable conserva solo la causa categórica. Se muestra en status/wait/watch y se conserva al confirmar, reconciliar y leer desde otra conexión. Diff: 371 líneas añadidas (463 con eliminaciones); `go build ./...`, `go vet ./...` y `go test -race` de los paquetes tocados en verde.

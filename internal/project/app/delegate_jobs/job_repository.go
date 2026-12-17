@@ -73,6 +73,7 @@ type Cancellation struct {
 	State           project.DelegateJobState
 	AttemptID       string
 	LeaseGeneration int64
+	CancelReason    string
 	Changed         bool
 }
 
@@ -148,7 +149,9 @@ type JobRepository interface {
 
 // CancellationRepository is an optional job-store capability implemented by the SQLite adapter.
 type CancellationRepository interface {
-	RequestCancellation(ctx context.Context, id string) (Cancellation, error)
+	// RequestCancellation records the motive with the cancellation. The reason
+	// must already be sanitized; a repeated request keeps the first motive.
+	RequestCancellation(ctx context.Context, id, reason string) (Cancellation, error)
 	ConfirmCancellation(ctx context.Context, lease Lease, lineageID, stepID, output string, finishedAt time.Time) error
 }
 
@@ -159,6 +162,7 @@ type CancellationReconciliation struct {
 	State        project.DelegateJobState
 	AttemptState project.DelegateAttemptState
 	ResultCode   string
+	CancelReason string
 	Changed      bool
 	Forced       bool
 	Message      string

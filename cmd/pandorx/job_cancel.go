@@ -13,6 +13,7 @@ import (
 
 func newJobCancelCmd() *cobra.Command {
 	var workspaceFlag string
+	var reason string
 	var forceIndeterminate bool
 	cmd := &cobra.Command{
 		Use:   "cancel <job_id>",
@@ -33,7 +34,7 @@ func newJobCancelCmd() *cobra.Command {
 			}
 			defer db.Close()
 			service := delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB))
-			result, err := service.RequestCancellation(cmd.Context(), jobID)
+			result, err := service.RequestCancellation(cmd.Context(), jobID, reason)
 			if err != nil {
 				if !forceIndeterminate {
 					return fmt.Errorf("cancel job %s: %w", jobID, err)
@@ -52,7 +53,7 @@ func newJobCancelCmd() *cobra.Command {
 				if result.Changed {
 					message = "cancelled_before_execution"
 				}
-				return writeCancellation(cmd, jobID, result.State, message)
+				return writeCancellation(cmd, jobID, result.State, message, result.CancelReason)
 			case project.DelegateJobCancelling:
 				// Force only applies to a job that was already cancelling: a
 				// fresh request must first give the worker its chance to stop
@@ -74,18 +75,22 @@ func newJobCancelCmd() *cobra.Command {
 				} else if !forceIndeterminate {
 					message += " hint=--force-indeterminate_only_if_the_process_is_known_stopped"
 				}
-				return writeCancellation(cmd, jobID, result.State, message)
+				return writeCancellation(cmd, jobID, result.State, message, result.CancelReason)
 			default:
 				return fmt.Errorf("cancel job %s: unexpected state %s", jobID, result.State)
 			}
 		},
 	}
 	cmd.Flags().StringVar(&workspaceFlag, "workspace", "", "project directory")
+	cmd.Flags().StringVar(&reason, "reason", "", "optional motive for the cancellation (sanitized and stored on the job)")
 	cmd.Flags().BoolVar(&forceIndeterminate, "force-indeterminate", false, "close a stuck cancelling job as failed/cancellation_indeterminate")
 	return cmd
 }
 
-func writeCancellation(cmd *cobra.Command, jobID string, state project.DelegateJobState, message string) error {
+func writeCancellation(cmd *cobra.Command, jobID string, state project.DelegateJobState, message, reason string) error {
+	if reason != "" {
+		message += fmt.Sprintf(" reason=%q", reason)
+	}
 	_, err := fmt.Fprintf(cmd.OutOrStdout(), "job=%s state=%s result=%s\n", jobID, state, message)
 	return err
 }
@@ -110,5 +115,5 @@ func writeCancellationResult(cmd *cobra.Command, jobID string, result delegate_j
 	if result.AttemptState != "" {
 		message += " attempt=" + string(result.AttemptState)
 	}
-	return writeCancellation(cmd, jobID, result.State, message)
+	return writeCancellation(cmd, jobID, result.State, message, result.CancelReason)
 }

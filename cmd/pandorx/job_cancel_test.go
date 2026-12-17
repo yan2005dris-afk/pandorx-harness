@@ -77,7 +77,7 @@ func TestJobCancelForceIndeterminate(t *testing.T) {
 	jobCancelTestNoError(t, err)
 	_, err = repo.Claim(ctx, "worker", time.Minute)
 	jobCancelTestNoError(t, err)
-	_, err = repo.RequestCancellation(ctx, stuck.ID)
+	_, err = repo.RequestCancellation(ctx, stuck.ID, "")
 	jobCancelTestNoError(t, err)
 	run := func(args ...string) (string, error) {
 		return executeCapability(t, append([]string{"job", "cancel"}, append(args, "--workspace", workspace)...)...)
@@ -99,5 +99,30 @@ func TestJobCancelForceIndeterminate(t *testing.T) {
 		if err != nil || !strings.Contains(out, want) {
 			t.Fatalf("forced cancel = %q, want %q, %v", out, want, err)
 		}
+	}
+}
+
+func TestJobCancelReasonIsSanitizedAndStored(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("PANDORX_DB", workerDBPath(workspace))
+	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "reason", Role: "implementer", Task: "task"}))
+	out, err := executeCapability(t, "job", "cancel", "reason", "--reason", "  deploy\x00 freeze token=abc123  ", "--workspace", workspace)
+	if err != nil {
+		t.Fatalf("cancel with reason: %v (%s)", err, out)
+	}
+	stored, err := repo.Get(ctx, "reason")
+	want := "human_requested: deploy freeze token=[REDACTED]"
+	if err != nil || stored.CancelReason != want {
+		t.Fatalf("stored reason = %+v, %v; want %q", stored, err, want)
+	}
+	if !strings.Contains(out, `reason="`+want+`"`) {
+		t.Fatalf("cancel output does not report the reason: %s", out)
 	}
 }

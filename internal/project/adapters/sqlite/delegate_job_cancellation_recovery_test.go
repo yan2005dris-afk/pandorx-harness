@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func claimAndRequestCancellation(t *testing.T, repo *projectsqlite.DelegateJobRe
 	if err != nil {
 		t.Fatalf("claim %s: %v", id, err)
 	}
-	if _, err := repo.RequestCancellation(ctx, claimed.ID); err != nil {
+	if _, err := repo.RequestCancellation(ctx, claimed.ID, ""); err != nil {
 		t.Fatalf("request cancellation %s: %v", id, err)
 	}
 	return claimed
@@ -127,7 +128,7 @@ func TestCancellationRecordsResultAndClearsRetryAndLease(t *testing.T) {
 	if err := repo.ScheduleRetry(ctx, leaseOf(claimed), decision, "transient_before_effect", failedAt, failedAt.Add(decision.Delay)); err != nil {
 		t.Fatalf("schedule retry: %v", err)
 	}
-	if _, err := repo.RequestCancellation(ctx, claimed.ID); err != nil {
+	if _, err := repo.RequestCancellation(ctx, claimed.ID, ""); err != nil {
 		t.Fatalf("cancel retry: %v", err)
 	}
 	stored, err := repo.Get(ctx, claimed.ID)
@@ -141,7 +142,7 @@ func TestCancellationRecordsResultAndClearsRetryAndLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.RequestCancellation(ctx, confirmed.ID); err != nil {
+	if _, err := repo.RequestCancellation(ctx, confirmed.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.ConfirmCancellation(ctx, leaseOf(confirmed), "lineage", "step", "partial", time.Now().UTC()); err != nil {
@@ -174,7 +175,7 @@ func TestCancellationAndRetryRaceHasOneWinner(t *testing.T) {
 	}()
 	go func() {
 		<-start
-		_, err := repoB.RequestCancellation(ctx, claimed.ID)
+		_, err := repoB.RequestCancellation(ctx, claimed.ID, "")
 		cancelResults <- err
 	}()
 	close(start)
@@ -199,5 +200,60 @@ func TestCancellationAndRetryRaceHasOneWinner(t *testing.T) {
 		}
 	default:
 		t.Fatalf("job was left in %q after cancellation: %+v", stored.State, stored)
+	}
+}
+
+func TestCancellationReasonPersistsAcrossConfirmationAndConnections(t *testing.T) {
+	first, second := openTwoConnections(t)
+	repoA := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	repoB := projectsqlite.NewDelegateJobRepositorySQLite(second.DB)
+	ctx := context.Background()
+
+	enqueueJob(t, repoA, "cancel-reason-queued")
+	firstReason := "human_requested: deploy freeze"
+	if _, err := repoA.RequestCancellation(ctx, "cancel-reason-queued", firstReason); err != nil {
+		t.Fatalf("cancel queued: %v", err)
+	}
+	if _, err := repoA.RequestCancellation(ctx, "cancel-reason-queued", "human_requested: later"); err != nil {
+		t.Fatalf("repeat cancellation: %v", err)
+	}
+	stored, err := repoB.Get(ctx, "cancel-reason-queued")
+	if err != nil || stored.CancelReason != firstReason {
+		t.Fatalf("queued reason = %+v, %v; want %q", stored, err, firstReason)
+	}
+
+	enqueueJob(t, repoA, "cancel-reason-running")
+	claimed, err := repoA.Claim(ctx, "worker", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason := "human_requested: incident 42"
+	if _, err := repoA.RequestCancellation(ctx, claimed.ID, reason); err != nil {
+		t.Fatalf("cancel running: %v", err)
+	}
+	if stored, err := repoB.Get(ctx, claimed.ID); err != nil || stored.CancelReason != reason {
+		t.Fatalf("cancelling reason = %+v, %v", stored, err)
+	}
+	if err := repoA.ConfirmCancellation(ctx, leaseOf(claimed), "lineage", "step", "partial", time.Now().UTC()); err != nil {
+		t.Fatalf("confirm cancellation: %v", err)
+	}
+	stored, err = repoB.Get(ctx, claimed.ID)
+	if err != nil || stored.State != string(project.DelegateJobCancelled) || stored.CancelReason != reason {
+		t.Fatalf("confirmed reason = %+v, %v", stored, err)
+	}
+
+	events, err := repoB.ListJobEvents(ctx, claimed.ID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	causes := map[string]bool{}
+	for _, event := range events {
+		if strings.Contains(event.CauseCode, "incident") {
+			t.Fatalf("durable event leaked the motive: %+v", event)
+		}
+		causes[event.CauseCode] = true
+	}
+	if !causes[project.JobEventCauseCancellationRequested] || !causes[project.JobEventCauseCancellationConfirmed] {
+		t.Fatalf("cancellation causes missing: %+v", events)
 	}
 }

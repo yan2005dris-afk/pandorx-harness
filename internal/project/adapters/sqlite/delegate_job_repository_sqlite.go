@@ -29,7 +29,7 @@ var _ delegate_jobs.JobRepository = (*DelegateJobRepositorySQLite)(nil)
 var _ delegate_jobs.LeaseVerifier = (*DelegateJobRepositorySQLite)(nil)
 var _ delegate_jobs.CancellationReconciler = (*DelegateJobRepositorySQLite)(nil)
 
-const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code`
+const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, cancel_reason`
 
 const (
 	cancellationIndeterminateCode    = "cancellation_indeterminate"
@@ -41,7 +41,7 @@ func scanDelegateJob(row interface {
 }) (*project.DelegateJob, error) {
 	var job project.DelegateJob
 	var skillsRaw, details sql.NullString
-	var ticketID, groupID, baseBranch, idempotencyKey, requestHash, question, userAnswer, lineageID, stepID, output, errMsg, claimedBy, resultCode, lastErrorCode sql.NullString
+	var ticketID, groupID, baseBranch, idempotencyKey, requestHash, question, userAnswer, lineageID, stepID, output, errMsg, claimedBy, resultCode, lastErrorCode, cancelReason sql.NullString
 	var leaseExpiresAt, finishedAt, nextAttemptAt sql.NullTime
 	var queuedAt, startedAt, heartbeatAt sql.NullTime
 	var createdAt time.Time
@@ -49,7 +49,7 @@ func scanDelegateJob(row interface {
 		&job.ID, &job.Seq, &job.Role, &job.Provider, &job.Model, &job.Task, &job.Phase,
 		&ticketID, &groupID, &baseBranch, &job.Resume, &skillsRaw, &idempotencyKey, &job.State, &question, &userAnswer, &job.RequireReviewApproval,
 		&lineageID, &stepID, &output, &errMsg, &createdAt, &claimedBy, &leaseExpiresAt, &finishedAt, &resultCode, &details, &job.LeaseGeneration,
-		&queuedAt, &startedAt, &heartbeatAt, &requestHash, &job.MaxAttempts, &job.RetryCount, &nextAttemptAt, &lastErrorCode,
+		&queuedAt, &startedAt, &heartbeatAt, &requestHash, &job.MaxAttempts, &job.RetryCount, &nextAttemptAt, &lastErrorCode, &cancelReason,
 	)
 	if err != nil {
 		return nil, err
@@ -75,6 +75,7 @@ func scanDelegateJob(row interface {
 	job.Error = errMsg.String
 	job.ResultCode = resultCode.String
 	job.LastErrorCode = lastErrorCode.String
+	job.CancelReason = cancelReason.String
 	job.ClaimedBy = claimedBy.String
 	job.CreatedAt = createdAt
 	if leaseExpiresAt.Valid {
@@ -1002,7 +1003,8 @@ func (r *DelegateJobRepositorySQLite) Heartbeat(ctx context.Context, lease deleg
 }
 
 // RequestCancellation persists cancellation without starting or signaling a process from the CLI.
-func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, id string) (delegate_jobs.Cancellation, error) {
+// The reason is stored once: a repeated request never overwrites the first motive.
+func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, id, reason string) (delegate_jobs.Cancellation, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: job id is required")
@@ -1023,9 +1025,10 @@ func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, i
 	now := time.Now().UTC()
 	changed, err := tx.ExecContext(ctx, `UPDATE delegation_jobs
 		SET state = 'cancelled', result_code = 'cancelled', finished_at = ?,
+		    cancel_reason = COALESCE(cancel_reason, ?),
 		    next_attempt_at = NULL, last_error_code = NULL,
 		    claimed_by = NULL, lease_expires_at = NULL
-		WHERE id = ? AND state = 'queued'`, now, id)
+		WHERE id = ? AND state = 'queued'`, now, nullString(reason), id)
 	if err != nil {
 		return result, fmt.Errorf("delegate_jobs: cancel queued job: %w", err)
 	}
@@ -1036,10 +1039,12 @@ func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, i
 	fromState := string(project.DelegateJobQueued)
 	if n > 0 {
 		result.State = project.DelegateJobCancelled
+		result.CancelReason = reason
 	} else {
-		changed, err = tx.ExecContext(ctx, `UPDATE delegation_jobs SET state = 'cancelling'
+		changed, err = tx.ExecContext(ctx, `UPDATE delegation_jobs SET state = 'cancelling',
+			cancel_reason = COALESCE(cancel_reason, ?)
 			WHERE id = ? AND state = 'running' AND lease_expires_at > ?
-			  AND EXISTS (SELECT 1 FROM delegation_attempts a WHERE a.job_id = delegation_jobs.id AND a.lease_generation = delegation_jobs.lease_generation)`, id, now)
+			  AND EXISTS (SELECT 1 FROM delegation_attempts a WHERE a.job_id = delegation_jobs.id AND a.lease_generation = delegation_jobs.lease_generation)`, nullString(reason), id, now)
 		if err != nil {
 			return result, fmt.Errorf("delegate_jobs: request running cancellation: %w", err)
 		}
@@ -1050,6 +1055,7 @@ func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, i
 		fromState = string(project.DelegateJobRunning)
 		if n > 0 {
 			result.State = project.DelegateJobCancelling
+			result.CancelReason = reason
 			if err := tx.QueryRowContext(ctx, `SELECT a.id, j.lease_generation FROM delegation_jobs j
 				JOIN delegation_attempts a ON a.job_id = j.id AND a.lease_generation = j.lease_generation
 				WHERE j.id = ?`, id).Scan(&result.AttemptID, &result.LeaseGeneration); err != nil {
@@ -1057,7 +1063,7 @@ func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, i
 			}
 		} else {
 			var state string
-			if err := tx.QueryRowContext(ctx, `SELECT state, lease_generation FROM delegation_jobs WHERE id = ?`, id).Scan(&state, &result.LeaseGeneration); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT state, lease_generation, COALESCE(cancel_reason, '') FROM delegation_jobs WHERE id = ?`, id).Scan(&state, &result.LeaseGeneration, &result.CancelReason); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
 					return result, delegate_jobs.ErrNotFound
 				}
@@ -1150,7 +1156,7 @@ func (r *DelegateJobRepositorySQLite) ReconcileCancellation(ctx context.Context,
 	if err != nil {
 		return delegate_jobs.CancellationReconciliation{}, err
 	}
-	result := delegate_jobs.CancellationReconciliation{JobID: id, State: project.DelegateJobState(job.State), ResultCode: job.ResultCode}
+	result := delegate_jobs.CancellationReconciliation{JobID: id, State: project.DelegateJobState(job.State), ResultCode: job.ResultCode, CancelReason: job.CancelReason}
 	switch {
 	case result.State == project.DelegateJobCancelled:
 		result.Message = "cancellation already confirmed"
