@@ -129,6 +129,14 @@ func (p *Pool) Drain(ctx context.Context) error {
 					activeWorkers--
 					active := activeWorkers
 					mu.Unlock()
+					// Capacity saturation is backpressure, not an empty queue:
+					// the work is there and this worker waits for a slot.
+					if errors.Is(err, delegate_jobs.ErrCapacitySaturated) {
+						if !wait(ctx, p.config.OnceRetry) {
+							return
+						}
+						continue
+					}
 					if err != nil && !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
 						p.notifyClaimError(err)
 						return
@@ -236,6 +244,7 @@ func (p *Pool) startServe(claimCtx, runCtx context.Context) <-chan struct{} {
 				if err != nil || job == nil {
 					p.admission.Release()
 					if err != nil && !errors.Is(err, delegate_jobs.ErrNoQueuedJob) &&
+						!errors.Is(err, delegate_jobs.ErrCapacitySaturated) &&
 						!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 						p.notifyClaimError(err)
 					}

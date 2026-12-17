@@ -11,7 +11,7 @@ import (
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
-func appendJobEventTx(ctx context.Context, tx *sql.Tx, jobID, fromState, actor, cause string) error {
+func appendJobEventTx(ctx context.Context, tx claimStatement, jobID, fromState, actor, cause string) error {
 	var groupID, ticketID, state, lineageID sql.NullString
 	var generation int64
 	if err := tx.QueryRowContext(ctx, `SELECT group_id, ticket_id, state, lineage_id, lease_generation FROM delegation_jobs WHERE id = ?`, jobID).

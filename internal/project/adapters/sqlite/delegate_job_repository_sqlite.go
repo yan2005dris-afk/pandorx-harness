@@ -302,6 +302,14 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 // to be large enough to cover the jobs a worker can lose in a row.
 const claimAttempts = 64
 
+// claimStatement is the statement surface shared by *sql.DB, *sql.Tx and
+// *sql.Conn: the claim runs in both a plain and an immediate transaction.
+type claimStatement interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
 // Claim atomically claims a queued job (or running with expired lease), marks it
 // running with claimed_by and lease_expires_at, and returns it.
 //
@@ -311,12 +319,7 @@ const claimAttempts = 64
 // moves to another job instead of fighting over the same one until it gives
 // up and leaves the job queued for nobody.
 func (r *DelegateJobRepositorySQLite) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error) {
-	if strings.TrimSpace(claimedBy) == "" {
-		claimedBy = fmt.Sprintf("worker-%d", time.Now().Unix())
-	}
-	if leaseTTL <= 0 {
-		leaseTTL = 30 * time.Minute
-	}
+	claimedBy, leaseTTL = normalizeClaim(claimedBy, leaseTTL)
 	// lost is the row this worker lost the race for.
 	lost := ""
 	for {
@@ -334,7 +337,7 @@ func (r *DelegateJobRepositorySQLite) Claim(ctx context.Context, claimedBy strin
 				}
 				// Busy/locked under contention: retry briefly instead of
 				// failing the claim.
-				if strings.Contains(err.Error(), "locked") || strings.Contains(err.Error(), "busy") {
+				if isSQLiteContention(err) {
 					time.Sleep(20 * time.Millisecond)
 					continue
 				}
@@ -362,6 +365,277 @@ func (r *DelegateJobRepositorySQLite) Claim(ctx context.Context, claimedBy strin
 	}
 }
 
+// ClaimScheduled claims the best eligible job that fits the shared capacity
+// limits of the workspace database. The leased-job count and the claim CAS run
+// in one transaction holding SQLite's write lock from its first statement, so
+// two workers can never both take the last slot. A saturated scope only
+// excludes itself: another scope with capacity is claimed in the same pass.
+func (r *DelegateJobRepositorySQLite) ClaimScheduled(ctx context.Context, claimedBy string, leaseTTL time.Duration, policy project.SchedulingPolicy) (*project.DelegateJob, error) {
+	claimedBy, leaseTTL = normalizeClaim(claimedBy, leaseTTL)
+	if !policy.HasCapacityLimits() {
+		return r.Claim(ctx, claimedBy, leaseTTL)
+	}
+	for {
+		now := time.Now().UTC()
+		if err := r.reconcileCancellingJobs(ctx); err != nil {
+			return nil, fmt.Errorf("delegate_jobs: reconcile cancelling jobs: %w", err)
+		}
+		if err := r.finalizeExpiredLeases(ctx, now); err != nil {
+			return nil, fmt.Errorf("delegate_jobs: finalize expired leases: %w", err)
+		}
+		var claimed *project.DelegateJob
+		err := r.immediateTx(ctx, func(conn *sql.Conn) error {
+			excluded, globalSaturated, err := saturatedScopes(ctx, conn, now, policy)
+			if err != nil {
+				return err
+			}
+			var selected *project.DelegateJob
+			if !globalSaturated {
+				selected, err = selectClaimCandidate(ctx, conn, now, "", excluded)
+				if err != nil && !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+					return err
+				}
+			}
+			if selected == nil {
+				// Only a queue that still has work is backpressure.
+				queued, err := hasClaimableCandidate(ctx, conn, now)
+				if err != nil {
+					return err
+				}
+				if queued {
+					return delegate_jobs.ErrCapacitySaturated
+				}
+				return delegate_jobs.ErrNoQueuedJob
+			}
+			claimed, err = claimSelectedJob(ctx, conn, selected, claimedBy, now, now.Add(leaseTTL))
+			return err
+		})
+		if err != nil {
+			if isSQLiteContention(err) {
+				time.Sleep(20 * time.Millisecond)
+				continue
+			}
+			return nil, err
+		}
+		if claimed != nil {
+			return claimed, nil
+		}
+	}
+}
+
+func normalizeClaim(claimedBy string, leaseTTL time.Duration) (string, time.Duration) {
+	if strings.TrimSpace(claimedBy) == "" {
+		claimedBy = fmt.Sprintf("worker-%d", time.Now().Unix())
+	}
+	if leaseTTL <= 0 {
+		leaseTTL = 30 * time.Minute
+	}
+	return claimedBy, leaseTTL
+}
+
+func isSQLiteContention(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := err.Error()
+	return strings.Contains(message, "locked") || strings.Contains(message, "busy")
+}
+
+// immediateTx runs fn in a transaction holding SQLite's write lock from its
+// first statement, so the capacity count and the claim are atomic against
+// other processes. Only this dedicated connection is affected.
+func (r *DelegateJobRepositorySQLite) immediateTx(ctx context.Context, fn func(*sql.Conn) error) error {
+	conn, err := r.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: claim connection: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return fmt.Errorf("delegate_jobs: begin immediate claim: %w", err)
+	}
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, _ = conn.ExecContext(rollbackCtx, "ROLLBACK")
+	}()
+	if err := fn(conn); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return fmt.Errorf("delegate_jobs: commit immediate claim: %w", err)
+	}
+	committed = true
+	return nil
+}
+
+// claimScopeExclusion is one saturated scheduling scope: a whole provider
+// (model empty) or one provider/model pair.
+type claimScopeExclusion struct {
+	provider string
+	model    string
+}
+
+// saturatedScopes counts the jobs with a live lease in running or cancelling
+// state (paused, finished and lease-expired jobs consume no capacity) and
+// reports the provider and provider/model scopes without a free slot.
+func saturatedScopes(ctx context.Context, q claimStatement, now time.Time, policy project.SchedulingPolicy) ([]claimScopeExclusion, bool, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT provider, model, COUNT(*)
+		FROM delegation_jobs
+		WHERE state IN ('running', 'cancelling') AND lease_expires_at > ?
+		GROUP BY provider, model`, now)
+	if err != nil {
+		return nil, false, fmt.Errorf("delegate_jobs: count active jobs: %w", err)
+	}
+	defer rows.Close()
+	type scopeCount struct {
+		claimScopeExclusion
+		count int
+	}
+	var counts []scopeCount
+	total := 0
+	for rows.Next() {
+		var scope scopeCount
+		if err := rows.Scan(&scope.provider, &scope.model, &scope.count); err != nil {
+			return nil, false, fmt.Errorf("delegate_jobs: scan active job scope: %w", err)
+		}
+		total += scope.count
+		counts = append(counts, scope)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("delegate_jobs: iterate active job scopes: %w", err)
+	}
+	if policy.GlobalSaturated(total) {
+		return nil, true, nil
+	}
+	var excluded []claimScopeExclusion
+	saturatedProviders := map[string]bool{}
+	for _, scope := range counts {
+		if policy.ProviderSaturated(scope.provider, scope.count) {
+			saturatedProviders[scope.provider] = true
+			excluded = append(excluded, claimScopeExclusion{provider: scope.provider})
+		}
+	}
+	for _, scope := range counts {
+		if scope.model != "" && !saturatedProviders[scope.provider] && policy.ModelSaturated(scope.provider, scope.model, scope.count) {
+			excluded = append(excluded, claimScopeExclusion{provider: scope.provider, model: scope.model})
+		}
+	}
+	return excluded, false, nil
+}
+
+// selectClaimCandidate reads the best claimable job, skipping the saturated
+// scopes.
+func selectClaimCandidate(ctx context.Context, q claimStatement, now time.Time, excludeID string, excluded []claimScopeExclusion) (*project.DelegateJob, error) {
+	query := `
+		SELECT ` + delegateJobColumns + `
+		FROM delegation_jobs
+		WHERE state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+		  AND (lease_expires_at IS NULL OR lease_expires_at < ?)`
+	args := []any{now, now}
+	if excludeID != "" {
+		query += ` AND id != ?`
+		args = append(args, excludeID)
+	}
+	// Exclude saturated scopes without hiding the rest of the queue.
+	if len(excluded) > 0 {
+		parts := make([]string, 0, len(excluded))
+		for _, scope := range excluded {
+			if scope.model == "" {
+				parts = append(parts, "provider = ?")
+				args = append(args, scope.provider)
+				continue
+			}
+			parts = append(parts, "(provider = ? AND model = ?)")
+			args = append(args, scope.provider, scope.model)
+		}
+		query += " AND NOT (" + strings.Join(parts, " OR ") + ")"
+	}
+	query += ` ORDER BY priority DESC, seq ASC LIMIT 1`
+
+	selected, err := scanDelegateJob(q.QueryRowContext(ctx, query, args...))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, delegate_jobs.ErrNoQueuedJob
+		}
+		return nil, fmt.Errorf("delegate_jobs: claim select: %w", err)
+	}
+	return selected, nil
+}
+
+// hasClaimableCandidate reports whether any queued job could be claimed now,
+// regardless of capacity.
+func hasClaimableCandidate(ctx context.Context, q claimStatement, now time.Time) (bool, error) {
+	var one int
+	err := q.QueryRowContext(ctx, `
+		SELECT 1 FROM delegation_jobs
+		WHERE state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+		  AND (lease_expires_at IS NULL OR lease_expires_at < ?)
+		LIMIT 1`, now, now).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("delegate_jobs: check claimable jobs: %w", err)
+	}
+	return true, nil
+}
+
+// claimSelectedJob runs the CAS for an already selected job and records its
+// attempt and event on the same executor. A nil job means the CAS lost.
+func claimSelectedJob(ctx context.Context, q claimStatement, selected *project.DelegateJob, claimedBy string, now, leaseExpiresAt time.Time) (*project.DelegateJob, error) {
+	// Conditional UPDATE: only the worker whose UPDATE still finds the row
+	// in a claimable state wins. A concurrent winner moves the row to
+	// running with a fresh lease, so the loser's predicate fails. The
+	// generation is the fencing token: it increments on every claim and the
+	// winning worker reads it back below.
+	claimed, err := scanDelegateJob(q.QueryRowContext(ctx, `
+		UPDATE delegation_jobs
+		SET state = 'running', claimed_by = ?, lease_expires_at = ?, next_attempt_at = NULL,
+		    lease_generation = lease_generation + 1,
+		    started_at = ?, heartbeat_at = ?
+		WHERE id = ? AND state = ? AND lease_generation = ?
+		  AND state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+		  AND (lease_expires_at IS NULL OR lease_expires_at < ?)
+		RETURNING `+delegateJobColumns, claimedBy, leaseExpiresAt, now, now, selected.ID, selected.State, selected.LeaseGeneration, now, now))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("delegate_jobs: claim update: %w", err)
+	}
+	claimed.Recovered = false
+	attemptID, err := project.NewDelegateAttemptID()
+	if err != nil {
+		return nil, fmt.Errorf("delegate_jobs: generate claim attempt id: %w", err)
+	}
+	attempt := project.DelegateAttempt{
+		ID:              attemptID,
+		JobID:           claimed.ID,
+		Number:          claimed.LeaseGeneration,
+		LeaseGeneration: claimed.LeaseGeneration,
+		ClaimedBy:       claimedBy,
+		ClaimedAt:       now,
+		State:           project.DelegateAttemptClaimed,
+	}
+	if _, err := q.ExecContext(ctx, `INSERT INTO delegation_attempts
+		(id, job_id, attempt_number, lease_generation, claimed_by, claimed_at, provider, model, state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		attempt.ID, attempt.JobID, attempt.Number, attempt.LeaseGeneration, attempt.ClaimedBy, attempt.ClaimedAt,
+		nullString(attempt.Provider), nullString(attempt.Model), attempt.State); err != nil {
+		return nil, fmt.Errorf("delegate_jobs: insert claim attempt: %w", err)
+	}
+	claimed.AttemptID = attempt.ID
+	if err := appendJobEventTx(ctx, q, claimed.ID, selected.State, project.JobEventActorWorker, project.JobEventCauseClaimed); err != nil {
+		return nil, fmt.Errorf("delegate_jobs: append claim event: %w", err)
+	}
+	return claimed, nil
+}
+
 // claimOnce performs one compare-and-set claim. It returns the claimed job,
 // or the identifier of the row it lost the race for, so the caller can retry
 // with that row excluded.
@@ -378,78 +652,25 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 		return nil, "", fmt.Errorf("delegate_jobs: finalize expired leases: %w", err)
 	}
 
-	query := `
-		SELECT ` + delegateJobColumns + `
-		FROM delegation_jobs
-		WHERE state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
-		  AND (lease_expires_at IS NULL OR lease_expires_at < ?)`
-	args := []any{now, now}
-	if excludeID != "" {
-		query += ` AND id != ?`
-		args = append(args, excludeID)
-	}
-	query += ` ORDER BY priority DESC, seq ASC LIMIT 1`
-
-	selected, err := scanDelegateJob(r.db.QueryRowContext(ctx, query, args...))
+	selected, err := selectClaimCandidate(ctx, r.db, now, excludeID, nil)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, "", delegate_jobs.ErrNoQueuedJob
-		}
-		return nil, "", fmt.Errorf("delegate_jobs: claim select: %w", err)
+		return nil, "", err
 	}
 	if err := project.ValidateDelegateJobTransition(project.DelegateJobState(selected.State), project.DelegateJobRunning, project.DelegateJobActorClaim); err != nil {
 		return nil, "", fmt.Errorf("delegate_jobs: claim transition: %w", err)
 	}
 
-	// Conditional UPDATE: only the worker whose UPDATE still finds the row
-	// in a claimable state wins. A concurrent winner moves the row to
-	// running with a fresh lease, so the loser's predicate fails. The
-	// generation is the fencing token: it increments on every claim and the
-	// winning worker reads it back below.
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("delegate_jobs: begin claim: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	claimed, err := scanDelegateJob(tx.QueryRowContext(ctx, `
-		UPDATE delegation_jobs
-		SET state = 'running', claimed_by = ?, lease_expires_at = ?, next_attempt_at = NULL,
-		    lease_generation = lease_generation + 1,
-		    started_at = ?, heartbeat_at = ?
-		WHERE id = ? AND state = ? AND lease_generation = ?
-		  AND state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
-		  AND (lease_expires_at IS NULL OR lease_expires_at < ?)
-		RETURNING `+delegateJobColumns, claimedBy, leaseExpiresAt, now, now, selected.ID, selected.State, selected.LeaseGeneration, now, now))
-	if errors.Is(err, sql.ErrNoRows) {
+	claimed, err := claimSelectedJob(ctx, tx, selected, claimedBy, now, leaseExpiresAt)
+	if err != nil {
+		return nil, "", err
+	}
+	if claimed == nil {
 		return nil, selected.ID, nil
-	}
-	if err != nil {
-		return nil, "", fmt.Errorf("delegate_jobs: claim update: %w", err)
-	}
-	claimed.Recovered = false
-	attemptID, err := project.NewDelegateAttemptID()
-	if err != nil {
-		return nil, "", fmt.Errorf("delegate_jobs: generate claim attempt id: %w", err)
-	}
-	attempt := project.DelegateAttempt{
-		ID:              attemptID,
-		JobID:           claimed.ID,
-		Number:          claimed.LeaseGeneration,
-		LeaseGeneration: claimed.LeaseGeneration,
-		ClaimedBy:       claimedBy,
-		ClaimedAt:       now,
-		State:           project.DelegateAttemptClaimed,
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO delegation_attempts
-		(id, job_id, attempt_number, lease_generation, claimed_by, claimed_at, provider, model, state)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		attempt.ID, attempt.JobID, attempt.Number, attempt.LeaseGeneration, attempt.ClaimedBy, attempt.ClaimedAt,
-		nullString(attempt.Provider), nullString(attempt.Model), attempt.State); err != nil {
-		return nil, "", fmt.Errorf("delegate_jobs: insert claim attempt: %w", err)
-	}
-	claimed.AttemptID = attempt.ID
-	if err := appendJobEventTx(ctx, tx, claimed.ID, selected.State, project.JobEventActorWorker, project.JobEventCauseClaimed); err != nil {
-		return nil, "", fmt.Errorf("delegate_jobs: append claim event: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, "", fmt.Errorf("delegate_jobs: commit claim: %w", err)
