@@ -22,10 +22,14 @@ type Request struct {
 	IdempotencyKey        string
 	MaxAttempts           int
 	Priority              int // orders background jobs at claim time: higher runs first
-	ResumeLineageID       string
-	ResumeInputLineage    string
-	SelectedOptions       []string
-	Answer                string
+	// BudgetLines is the inherited cap of the correction budget, in changed
+	// lines (0 = no additional cap). The ticket's own cap is applied on top:
+	// the effective budget is the tightest of both.
+	BudgetLines        int
+	ResumeLineageID    string
+	ResumeInputLineage string
+	SelectedOptions    []string
+	Answer             string
 	// Host is the agent that calls (e.g. "claude"); it names the native
 	// subagents available for overflow.
 	Host string

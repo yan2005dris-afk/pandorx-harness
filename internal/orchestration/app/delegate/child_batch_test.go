@@ -2,6 +2,7 @@ package delegate
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,6 +122,89 @@ func TestValidateChildBatchDecidedBatchIsNotReauthorized(t *testing.T) {
 	admission := ChildBatchAdmission{Decided: true, ParentDepth: 5, Descendants: 9, Pending: 1, Truncated: true}
 	if err := ValidateChildBatch(parent, childBatchProposal(3, "pandorx"), limits, admission); err != nil {
 		t.Fatalf("decided batch blocked by a later limit: %v", err)
+	}
+}
+
+func TestInheritChildRequestNeverGivesMoreThanTheParent(t *testing.T) {
+	requireReview, authorizePRReview := true, true
+	parent := &project.DelegateJob{
+		ID: "parent", Role: "orchestrator",
+		Skills:                []string{"go-testing", "pdd"},
+		RequiredCapabilities:  []string{"live_output"},
+		Priority:              7,
+		MaxAttempts:           4,
+		RequireReviewApproval: &requireReview,
+		AuthorizePRReview:     &authorizePRReview,
+	}
+	child := InheritChildRequest(parent, project.ChildDelegationUnit{Role: "implementer", Ticket: "wu5"}, 25)
+	if child.Role != "implementer" || child.Ticket != "wu5" || !child.Background || child.Task == "" {
+		t.Fatalf("child request = %+v, want the unit filled and background dispatch", child)
+	}
+	for _, skill := range child.Skills {
+		if !slices.Contains(parent.Skills, skill) {
+			t.Errorf("child skill %q is not the parent's", skill)
+		}
+	}
+	for _, capability := range parent.RequiredCapabilities {
+		if !slices.Contains(child.RequiredCapabilities, capability) {
+			t.Errorf("child lost the parent capability %q", capability)
+		}
+	}
+	if child.Priority > parent.Priority {
+		t.Errorf("child priority %d outranks the parent %d", child.Priority, parent.Priority)
+	}
+	if effectiveMaxAttempts(child.MaxAttempts) > effectiveMaxAttempts(parent.MaxAttempts) {
+		t.Errorf("child attempts %d exceed the parent effective %d", child.MaxAttempts, parent.MaxAttempts)
+	}
+	if child.RequireReviewApproval == nil || !*child.RequireReviewApproval {
+		t.Errorf("child downgraded the parent review approval: %v", child.RequireReviewApproval)
+	}
+	if child.AuthorizePRReview == nil || *child.AuthorizePRReview {
+		t.Errorf("child inherited the PR review authorization: %v", child.AuthorizePRReview)
+	}
+	if child.BudgetLines != 25 {
+		t.Errorf("child budget = %d, want the parent cap 25", child.BudgetLines)
+	}
+	if child.GroupID != "" || child.IdempotencyKey != "" {
+		t.Errorf("the batch identity is the caller's: %+v", child)
+	}
+}
+
+func TestInheritChildRequestKeepsTheParentReviewLevel(t *testing.T) {
+	autoReview := false
+	child := InheritChildRequest(&project.DelegateJob{ID: "parent", RequireReviewApproval: &autoReview}, project.ChildDelegationUnit{Role: "implementer", Ticket: "wu5"}, 0)
+	if child.RequireReviewApproval == nil || *child.RequireReviewApproval {
+		t.Fatalf("child review = %v, want the parent's auto review: a child may never downgrade it", child.RequireReviewApproval)
+	}
+	// A job written before the option existed defaults to requiring review.
+	legacy := InheritChildRequest(&project.DelegateJob{ID: "legacy"}, project.ChildDelegationUnit{Role: "implementer", Ticket: "wu5"}, 0)
+	if legacy.RequireReviewApproval == nil || !*legacy.RequireReviewApproval {
+		t.Fatalf("legacy parent review = %v, want required", legacy.RequireReviewApproval)
+	}
+	if negative := InheritChildRequest(nil, project.ChildDelegationUnit{Role: "implementer", Ticket: "wu5"}, -3); negative.BudgetLines != 0 || negative.AuthorizePRReview == nil || *negative.AuthorizePRReview {
+		t.Fatalf("nil parent request = %+v, want no budget, no PR review and the safe defaults", negative)
+	}
+}
+
+func TestEffectiveBudgetLinesTakesTheTightestCap(t *testing.T) {
+	tests := []struct {
+		name                    string
+		ticket, inherited, want int
+	}{
+		{name: "neither caps", want: 0},
+		{name: "ticket only", ticket: 30, want: 30},
+		{name: "parent only", inherited: 20, want: 20},
+		{name: "ticket tighter", ticket: 10, inherited: 20, want: 10},
+		{name: "parent tighter than the ticket", ticket: 30, inherited: 20, want: 20},
+		{name: "equal", ticket: 20, inherited: 20, want: 20},
+		{name: "negative is no cap", ticket: 15, inherited: -1, want: 15},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := effectiveBudgetLines(test.ticket, test.inherited); got != test.want {
+				t.Fatalf("effectiveBudgetLines(%d, %d) = %d, want %d", test.ticket, test.inherited, got, test.want)
+			}
+		})
 	}
 }
 
