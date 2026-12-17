@@ -60,6 +60,9 @@ func (s *Service) Enqueue(ctx context.Context, job *project.DelegateJob) error {
 	if job.State == "" {
 		job.State = string(project.DelegateJobQueued)
 	}
+	if err := project.ValidateDelegateJobPriority(job.Priority); err != nil {
+		return err
+	}
 	if job.QueuedAt.IsZero() && job.State == string(project.DelegateJobQueued) {
 		job.QueuedAt = now
 	}

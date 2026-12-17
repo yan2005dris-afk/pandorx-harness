@@ -176,15 +176,17 @@ func TestTaskStatusJobMeasuresTheJobStateInEveryState(t *testing.T) {
 		wantModel  string
 		wantLin    string
 		wantSumm   string
+		wantPrio   int
 	}{
 		{
 			name:       "queued",
-			job:        project.DelegateJob{ID: "j-queued", Role: "implementer", Provider: "mock", Model: "a-model", Task: "queued task", State: string(project.DelegateJobQueued)},
+			job:        project.DelegateJob{ID: "j-queued", Role: "implementer", Provider: "mock", Model: "a-model", Task: "queued task", State: string(project.DelegateJobQueued), Priority: 3},
 			wantStatus: "queued",
 			wantTitle:  "queued task",
 			wantRole:   "implementer",
 			wantProv:   "mock",
 			wantModel:  "a-model",
+			wantPrio:   3,
 		},
 		{
 			name:       "running",
@@ -237,6 +239,9 @@ func TestTaskStatusJobMeasuresTheJobStateInEveryState(t *testing.T) {
 			}
 			if out.Role != tc.wantRole || out.Provider != tc.wantProv || out.Model != tc.wantModel {
 				t.Fatalf("role/provider/model=%q/%q/%q want %q/%q/%q", out.Role, out.Provider, out.Model, tc.wantRole, tc.wantProv, tc.wantModel)
+			}
+			if out.Priority != tc.wantPrio {
+				t.Fatalf("priority=%d want %d", out.Priority, tc.wantPrio)
 			}
 			if out.LineageID != tc.wantLin {
 				t.Fatalf("lineage=%q want %q", out.LineageID, tc.wantLin)

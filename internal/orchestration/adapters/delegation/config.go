@@ -170,6 +170,15 @@ type Config struct {
 	// task_status reads the trailing lines as recent_output for running jobs.
 	JobLogDir string
 
+	// SchedulingPolicy is the effective scheduling section resolved from the
+	// shared workspace configuration. Global limits come only from it: the
+	// worker flags govern local slots and cannot raise them.
+	SchedulingPolicy governance.SchedulingConfig
+
+	// SchedulingSource names the configuration layer that set the policy
+	// ("workspace", "machine" or "default"). It is recorded with the policy.
+	SchedulingSource string
+
 	// LiveWriter receives real-time output streaming from delegated runs. Optional.
 	LiveWriter io.Writer
 

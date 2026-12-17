@@ -60,6 +60,7 @@ type TaskStatusOutput struct {
 	Role      string `json:"role,omitempty" jsonschema:"the role of the delegation job"`
 	Provider  string `json:"provider,omitempty" jsonschema:"the provider of the delegation job"`
 	Model     string `json:"model,omitempty" jsonschema:"the model of the delegation job"`
+	Priority  int    `json:"priority,omitempty" jsonschema:"the claim priority of the delegation job"`
 	LineageID string `json:"lineage_id,omitempty" jsonschema:"the lineage of the delegation job, when executed"`
 	// Question and UserAnswer are populated when state is needs_input or resumed.
 	Question    string                   `json:"question,omitempty" jsonschema:"pending question requiring user decision (when needs_input)"`
@@ -176,6 +177,7 @@ func taskStatusFromJob(ctx context.Context, jobs JobStore, sink run_flow.Lineage
 		Role:         job.Role,
 		Provider:     job.Provider,
 		Model:        job.Model,
+		Priority:     job.Priority,
 		LineageID:    job.LineageID,
 		ResultCode:   job.ResultCode,
 		CancelReason: job.CancelReason,

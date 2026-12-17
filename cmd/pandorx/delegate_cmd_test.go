@@ -403,7 +403,7 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	}
 	delegateTestCatalog(t)
 
-	args := []string{"delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--idempotency-key", "request-123"}
+	args := []string{"delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--priority", "7", "--idempotency-key", "request-123"}
 	var first, second struct {
 		JobID string `json:"job_id"`
 		State string `json:"state"`
@@ -430,6 +430,9 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	if _, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "1", "--idempotency-key", "request-123"); err == nil {
 		t.Fatal("reusing the key with a different retry policy should be rejected")
 	}
+	if _, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--priority", "8", "--idempotency-key", "request-123"); err == nil {
+		t.Fatal("reusing the key with a different priority should be rejected")
+	}
 
 	db, err := platsqlite.Open(delegateDBPath(work), platsqlite.ScopeWorkspace)
 	if err != nil {
@@ -441,8 +444,27 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list queued jobs: %v", err)
 	}
-	if len(stored) != 1 || stored[0].ID != first.JobID || stored[0].MaxAttempts != 2 {
+	if len(stored) != 1 || stored[0].ID != first.JobID || stored[0].MaxAttempts != 2 || stored[0].Priority != 7 {
 		t.Fatalf("idempotent retries created duplicate jobs: %+v", stored)
+	}
+}
+
+func TestDelegatePriorityRequiresBackgroundAndRespectsRange(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "background required", args: []string{"--priority", "2"}, want: "--priority requires --background"},
+		{name: "range max", args: []string{"--background", "--priority", "101"}, want: "--priority must be between -100 and 100"},
+		{name: "range min", args: []string{"--background", "--priority", "-101"}, want: "--priority must be between -100 and 100"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"delegate", "--role", "implementer", "--task", "fixture"}, tc.args...)
+			if _, err := executeCapability(t, args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		})
 	}
 }
 

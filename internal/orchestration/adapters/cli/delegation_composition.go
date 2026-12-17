@@ -100,6 +100,8 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 	allowOverride := false
 	roleAssignments := governance.RoleAssignments{}
 	modelProviders := map[string]string{}
+	scheduling := governance.DefaultSchedulingConfig()
+	schedulingSource := governance.SchedulingSourceDefault
 	var nativeAgents map[string]map[string]string
 	if cfgSvc := configService(workspaceDir); cfgSvc != nil {
 		if agents, err := cfgSvc.NativeAgents(cmd.Context()); err == nil {
@@ -122,6 +124,16 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 				}
 			}
 		}
+		// Scheduling limits are shared configuration: every worker of the
+		// workspace resolves the same ones here, and no local flag can raise
+		// them. An invalid section stops the composition instead of running
+		// with limits nobody chose.
+		resolved, source, err := cfgSvc.GetSchedulingConfig(cmd.Context())
+		if err != nil {
+			_ = workspaceSink.Close()
+			return orchdelegation.Config{}, nil, nil, fmt.Errorf("resolve the scheduling policy: %w", err)
+		}
+		scheduling, schedulingSource = resolved, source
 	}
 
 	memorySource := projectsqlite.NewSearchSource(workspaceSink.DB())
@@ -166,6 +178,8 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		},
 		ContextRetriever: retriever,
 		WorkLogRecorder:  workRecorder,
+		SchedulingPolicy: scheduling,
+		SchedulingSource: schedulingSource,
 	}
 	closeFn := func() {
 		_ = workspaceSink.Close()

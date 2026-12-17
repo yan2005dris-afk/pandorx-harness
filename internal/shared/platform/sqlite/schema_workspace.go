@@ -156,6 +156,7 @@ CREATE TABLE IF NOT EXISTS delegation_jobs (
     next_attempt_at TIMESTAMP,
     last_error_code TEXT,
     cancel_reason TEXT,
+    priority INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL DEFAULT 'queued',
     question TEXT,
     user_answer TEXT,
@@ -176,7 +177,9 @@ CREATE TABLE IF NOT EXISTS delegation_jobs (
     finished_at TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_delegation_jobs_state_seq ON delegation_jobs(state, seq ASC);
+DROP INDEX IF EXISTS idx_delegation_jobs_state_seq;
+CREATE INDEX IF NOT EXISTS idx_delegation_jobs_state_priority_seq ON delegation_jobs(state, priority DESC, seq ASC);
+CREATE INDEX IF NOT EXISTS idx_delegation_jobs_state_provider_model ON delegation_jobs(state, provider, model);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_delegation_jobs_idempotency_unique ON delegation_jobs(idempotency_key) WHERE idempotency_key IS NOT NULL AND idempotency_key <> '';
 DROP INDEX IF EXISTS idx_delegation_jobs_idempotency;
 CREATE INDEX IF NOT EXISTS idx_delegation_jobs_request_hash ON delegation_jobs(request_hash) WHERE request_hash IS NOT NULL;

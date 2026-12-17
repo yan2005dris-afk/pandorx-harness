@@ -94,6 +94,12 @@ type Config struct {
 	// mode from HasCLI / HasKey. It is never a reason to ignore a saved key.
 	ProviderModes map[string]string `json:"provider_modes,omitempty"`
 
+	// Scheduling is the shared scheduling policy of the workspace: durable
+	// limits every worker of the database applies, plus the knobs of the
+	// features that consume them. It is resolved as workspace over machine
+	// over defaults; nil means the section was never configured.
+	Scheduling *SchedulingConfig `json:"scheduling,omitempty"`
+
 	// MultiProviderDelegation indicates whether multi-provider delegation across
 	// external agent CLIs is enabled. When false, single-provider native subagents
 	// mode is active: MCP servers are not published, cross-provider role assignments

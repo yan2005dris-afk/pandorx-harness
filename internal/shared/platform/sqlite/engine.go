@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 10 // sanitized cancellation reason
+	workspaceSchemaVersion = 12 // scheduler capacity indexes; v11 priority; v10 cancel reason
 )
 
 // DatabaseScope identifies which SQLite schema should be initialized.
@@ -669,6 +669,7 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 	hasNextAttemptAt := false
 	hasLastErrorCode := false
 	hasCancelReason := false
+	hasPriority := false
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -718,6 +719,8 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			hasLastErrorCode = true
 		case "cancel_reason":
 			hasCancelReason = true
+		case "priority":
+			hasPriority = true
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -873,6 +876,16 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			// Another process may have migrated the workspace after the schema read.
 			var count int
 			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'cancel_reason'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasPriority {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;"); err != nil {
+			// Another process may have migrated the workspace after the schema read.
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'priority'").Scan(&count)
 			if checkErr != nil || count == 0 {
 				return err
 			}

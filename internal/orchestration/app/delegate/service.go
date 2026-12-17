@@ -74,13 +74,14 @@ func reconcileDelegateJob(in DelegateInput, job *project.DelegateJob) (DelegateO
 		job.TicketID != strings.TrimSpace(in.Ticket) ||
 		job.GroupID != strings.TrimSpace(in.GroupID) ||
 		job.BaseBranch != ticketBaseBranch(in) || job.Resume != in.Resume || job.MaxAttempts != maxAttempts ||
+		job.Priority != in.Priority ||
 		(job.IdempotencyKey != "" && model != "" && model != job.Model && model != job.Provider+"/"+job.Model) ||
 		(job.IdempotencyKey != "" && !slices.Equal(job.Skills, in.Skills)) {
 		return DelegateOutput{}, fmt.Errorf("delegate: idempotency key belongs to another request")
 	}
 	return DelegateOutput{
 		Role: job.Role, Provider: job.Provider, Model: job.Model, State: job.State,
-		JobID: job.ID, TicketID: job.TicketID, GroupID: job.GroupID, LineageID: job.LineageID, NeedsInput: job.State == string(project.DelegateJobNeedsInput), Question: job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
+		JobID: job.ID, TicketID: job.TicketID, GroupID: job.GroupID, Priority: job.Priority, LineageID: job.LineageID, NeedsInput: job.State == string(project.DelegateJobNeedsInput), Question: job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
 	}, nil
 }
 
@@ -170,6 +171,13 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		if in.Ticket != "" || in.ResumeLineageID != "" {
 			return DelegateOutput{}, fmt.Errorf("delegate: planning starts without an implementation ticket or a lineage override")
 		}
+	}
+
+	if in.Priority != 0 && !in.Background {
+		return DelegateOutput{}, fmt.Errorf("delegate: priority requires background mode")
+	}
+	if err := project.ValidateDelegateJobPriority(in.Priority); err != nil {
+		return DelegateOutput{}, fmt.Errorf("delegate: %w", err)
 	}
 
 	// Background mode: enqueue the job and return immediately.
@@ -305,6 +313,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			IdempotencyKey:        strings.TrimSpace(in.IdempotencyKey),
 			RequireReviewApproval: in.RequireReviewApproval,
 			MaxAttempts:           in.MaxAttempts,
+			Priority:              in.Priority,
 			State:                 string(project.DelegateJobQueued),
 			CreatedAt:             now,
 		}
