@@ -3,7 +3,9 @@ package domain
 
 import (
 	"bytes"
+	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -79,6 +81,11 @@ type StatusDocument struct {
 // the Markdown header before the first level-two heading when no frontmatter
 // exists. Fenced code blocks are ignored in either region.
 func InspectStatusDocument(content []byte) StatusDocument {
+	return inspectMetadataDocument(content, "status")
+}
+
+// inspectMetadataDocument recognizes fields named key in the metadata region.
+func inspectMetadataDocument(content []byte, key string) StatusDocument {
 	lines := strings.SplitAfter(string(content), "\n")
 	doc := StatusDocument{InsertOffset: len(content)}
 	if len(content) == 0 {
@@ -133,9 +140,9 @@ func InspectStatusDocument(content []byte) StatusDocument {
 		var field StatusField
 		var ok bool
 		if doc.HasFrontmatter {
-			field, ok = parseYAMLStatusLine(line)
+			field, ok = parseYAMLFieldLine(line, key)
 		} else {
-			field, ok = parseStatusLine(line)
+			field, ok = parseFieldLine(line, key)
 		}
 		if ok {
 			field.Start = lineStart
@@ -149,7 +156,33 @@ func InspectStatusDocument(content []byte) StatusDocument {
 // StatusValues returns the values of Status fields in the document metadata
 // region, excluding body text and fenced code blocks.
 func StatusValues(content []byte) []string {
-	doc := InspectStatusDocument(content)
+	return metadataValues(InspectStatusDocument(content))
+}
+
+// MaxRevision is the largest accepted task revision (ADR 0033: int64).
+const MaxRevision int64 = 1<<63 - 1
+
+// ParseRevision parses one Revision field value: a non-negative decimal
+// integer within int64. Anything else is rejected, never clamped.
+func ParseRevision(value string) (int64, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || strings.TrimLeft(trimmed, "0123456789") != "" {
+		return 0, fmt.Errorf("revision %q is not a non-negative decimal integer", value)
+	}
+	revision, err := strconv.ParseInt(trimmed, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("revision %q overflows int64 (max %d)", value, MaxRevision)
+	}
+	return revision, nil
+}
+
+// RevisionValues returns the values of Revision fields in the document
+// metadata region, using the same region rules as StatusValues.
+func RevisionValues(content []byte) []string {
+	return metadataValues(inspectMetadataDocument(content, "revision"))
+}
+
+func metadataValues(doc StatusDocument) []string {
 	if len(doc.Fields) == 0 {
 		return nil
 	}
@@ -258,16 +291,16 @@ func fenceMarker(line string) (marker byte, size int, rest string, ok bool) {
 	return marker, size, line[size:], true
 }
 
-func parseYAMLStatusLine(line string) (StatusField, bool) {
+func parseYAMLFieldLine(line, key string) (StatusField, bool) {
 	body := trimLineEnding(line)
 	colon := strings.IndexByte(body, ':')
-	if colon < 0 || !strings.EqualFold(strings.TrimRight(body[:colon], " \t"), "status") {
+	if colon < 0 || !strings.EqualFold(strings.TrimRight(body[:colon], " \t"), key) {
 		return StatusField{}, false
 	}
-	return parseStatusLine(line)
+	return parseFieldLine(line, key)
 }
 
-func parseStatusLine(line string) (field StatusField, ok bool) {
+func parseFieldLine(line, key string) (field StatusField, ok bool) {
 	body := line
 	switch {
 	case strings.HasSuffix(body, "\r\n"):
@@ -281,10 +314,10 @@ func parseStatusLine(line string) (field StatusField, ok bool) {
 	if colon < 0 {
 		return StatusField{}, false
 	}
-	key := strings.TrimSpace(body[:colon])
-	key = strings.TrimSpace(strings.TrimLeft(key, "-"))
-	key = strings.Trim(key, "*")
-	if !strings.EqualFold(strings.TrimSpace(key), "status") {
+	fieldKey := strings.TrimSpace(body[:colon])
+	fieldKey = strings.TrimSpace(strings.TrimLeft(fieldKey, "-"))
+	fieldKey = strings.Trim(fieldKey, "*")
+	if !strings.EqualFold(fieldKey, key) {
 		return StatusField{}, false
 	}
 	valuePart := body[colon+1:]

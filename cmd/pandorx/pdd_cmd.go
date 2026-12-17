@@ -147,9 +147,10 @@ func newPddDoctorCmd() *cobra.Command {
   R2: Same slug present in both legacy pdd/active/ and pdd/archive/ (duplicate).
   R3: Legacy pdd/active/ item with status: done or section 9 filled.
   R4: explicit Status field is not the canonical value for its column (plan, progress, review, done).
+  R5: explicit Revision field is duplicated, not a non-negative decimal integer, or exceeds int64.
 
 With --fix, applies only unambiguous actions (R2: remove active copy,
-R3: move to archive, R4: correct the Status field). R1 is read-only and requires manual review.
+R3: move to archive, R4: correct the Status field). R1 and R5 are read-only and require manual review.
 
 Scanning is bounded: items beyond the per-directory limit and files that
 cannot be read are listed as skipped instead of being ignored silently.

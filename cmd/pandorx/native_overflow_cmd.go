@@ -29,6 +29,9 @@ func newNativeOverflowCmd() *cobra.Command {
 		cmd := &cobra.Command{
 			Use: use, Short: short, Args: cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
+				if err := requireParentOrchestrator("delegation native-overflow " + use); err != nil {
+					return err
+				}
 				if strings.TrimSpace(reason) == "" {
 					return errors.New("native-overflow: --reason is required")
 				}

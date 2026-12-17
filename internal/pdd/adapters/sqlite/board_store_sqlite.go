@@ -42,6 +42,9 @@ func (s *BoardStoreSQLite) UpsertTask(ctx context.Context, task board.Task) (boa
 	if task.Status == "" {
 		task.Status = board.TaskStatusPlan
 	}
+	if !task.Status.Valid() {
+		return board.Task{}, fmt.Errorf("board store: invalid task status %q (want plan, progress, review or done)", task.Status)
+	}
 	now := time.Now().UTC()
 	if task.CreatedAt.IsZero() {
 		task.CreatedAt = now
@@ -72,9 +75,17 @@ func (s *BoardStoreSQLite) GetTaskBySlug(ctx context.Context, slug string) (boar
 	if s == nil || s.db == nil {
 		return board.Task{}, fmt.Errorf("board store: sqlite db is nil")
 	}
+	// One read transaction keeps the task row and its subtasks consistent:
+	// without it a concurrent subtask write could be observed half-applied.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return board.Task{}, fmt.Errorf("board store: begin read transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var t board.Task
 	var status string
-	err := s.db.QueryRowContext(ctx, `
+	err = tx.QueryRowContext(ctx, `
 		SELECT id, slug, title, plan_markdown, status, chat_session_id, lineage_id, review_verdict, created_at, updated_at
 		FROM tasks WHERE slug = ?`, slug,
 	).Scan(&t.ID, &t.Slug, &t.Title, &t.PlanMarkdown, &status, &t.ChatSessionID, &t.LineageID, &t.ReviewVerdict, &t.CreatedAt, &t.UpdatedAt)
@@ -85,9 +96,12 @@ func (s *BoardStoreSQLite) GetTaskBySlug(ctx context.Context, slug string) (boar
 		return board.Task{}, fmt.Errorf("board store: get task %q: %w", slug, err)
 	}
 	t.Status = board.TaskStatus(status)
-	subs, err := s.ListSubtasks(ctx, t.ID)
+	subs, err := listSubtasks(ctx, tx, t.ID)
 	if err != nil {
 		return board.Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return board.Task{}, fmt.Errorf("board store: commit read transaction: %w", err)
 	}
 	t.Subtasks = subs
 	return t, nil
@@ -174,7 +188,17 @@ func (s *BoardStoreSQLite) ListSubtasks(ctx context.Context, taskID string) ([]b
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("board store: sqlite db is nil")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	return listSubtasks(ctx, s.db, taskID)
+}
+
+// subtaskQuerier is the subset of *sql.DB/*sql.Tx listSubtasks needs, so the
+// same query runs inside GetTaskBySlug's read transaction.
+type subtaskQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func listSubtasks(ctx context.Context, q subtaskQuerier, taskID string) ([]board.Subtask, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT id, task_id, seq, title, description, role, status, job_id, step_id, evidence, created_at, updated_at
 		FROM subtasks WHERE task_id = ? ORDER BY seq ASC`, taskID)
 	if err != nil {

@@ -19,6 +19,10 @@ type DelegationPolicy struct {
 	// Source names where the decision came from: the instructions of the
 	// project, the profile, or an explicit request.
 	Source string `yaml:"source,omitempty" json:"source,omitempty"`
+	// AutoReview authorizes skipping the human review checkpoint. It is a
+	// machine decision: the project policy can restrict the delegation but
+	// it cannot lift the checkpoint.
+	AutoReview bool `yaml:"auto_review,omitempty" json:"auto_review,omitempty"`
 }
 
 // Validate enforces the shape of a policy.
@@ -54,6 +58,9 @@ type DelegationDecision struct {
 	Reason string `json:"reason,omitempty"`
 	// Source names where the decision came from.
 	Source string `json:"source,omitempty"`
+	// AutoReview reports whether the machine explicitly authorized skipping
+	// the human review checkpoint. Only the machine policy can grant it.
+	AutoReview bool `json:"auto_review,omitempty"`
 }
 
 // EffectiveDelegation merges the machine policy with the policy of the
@@ -64,6 +71,11 @@ type DelegationDecision struct {
 // what it is willing to delegate. A project refusal also wins over a machine
 // allowance, because the project is the more specific scope.
 //
+// A project policy never authorizes on its own: it can only restrict the
+// trust the machine already granted, never create it. A repository that
+// versions .pandorx/delegation.json cannot authorize the delegation of the
+// machine by itself.
+//
 // An absent policy authorizes nothing. The delegation is denied until someone
 // says otherwise.
 func EffectiveDelegation(machine, project *DelegationPolicy) DelegationDecision {
@@ -72,11 +84,12 @@ func EffectiveDelegation(machine, project *DelegationPolicy) DelegationDecision 
 		return DelegationDecision{Allowed: false, Scope: ScopeGlobal, Reason: machine.Reason, Source: machine.Source}
 	case project != nil && !project.Allowed:
 		return DelegationDecision{Allowed: false, Scope: ScopeProject, Reason: project.Reason, Source: project.Source}
-	case project != nil:
-		return DelegationDecision{Allowed: true, Scope: ScopeProject, Reason: project.Reason, Source: project.Source}
+	case machine != nil && project != nil:
+		return DelegationDecision{Allowed: true, Scope: ScopeProject, Reason: project.Reason, Source: project.Source, AutoReview: machine.AutoReview}
 	case machine != nil:
-		return DelegationDecision{Allowed: true, Scope: ScopeGlobal, Reason: machine.Reason, Source: machine.Source}
+		return DelegationDecision{Allowed: true, Scope: ScopeGlobal, Reason: machine.Reason, Source: machine.Source, AutoReview: machine.AutoReview}
 	default:
-		return DelegationDecision{Allowed: false}
+		// Only the project said something: it does not authorize.
+		return DelegationDecision{}
 	}
 }

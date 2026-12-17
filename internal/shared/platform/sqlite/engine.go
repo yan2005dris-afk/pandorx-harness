@@ -21,8 +21,13 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 12 // scheduler capacity indexes; v11 priority; v10 cancel reason
+	workspaceSchemaVersion = 13 // task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
 )
+
+// WorkspaceSchemaVersion is the workspace schema version this binary expects.
+// Opening a workspace database read-write migrates it to this version; a
+// read-only consumer must check it instead of migrating (see task show --db).
+func WorkspaceSchemaVersion() int { return workspaceSchemaVersion }
 
 // DatabaseScope identifies which SQLite schema should be initialized.
 type DatabaseScope string
@@ -340,6 +345,9 @@ WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersi
 			if err := dropLegacyDelegationGroupStateTriggersTx(ctx, tx); err != nil {
 				return err
 			}
+			if err := migrateTaskRevisionTx(ctx, tx); err != nil {
+				return err
+			}
 		}
 		switch scope {
 		case ScopeWorkspace:
@@ -450,6 +458,58 @@ func dropLegacyDelegationGroupStateTriggersTx(ctx context.Context, tx *sql.Tx) e
 	for _, trigger := range []string{"trg_delegation_group_job_insert", "trg_delegation_group_job_state"} {
 		if _, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS `+trigger); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// migrateTaskRevisionTx upgrades the PDD board to schema v13: the per-task
+// revision counter from ADR 0033 (existing rows stay at 0, no backfill) and
+// the UNIQUE(task_id, seq) key subtask reconciliation relies on. It refuses
+// to drop or merge duplicate subtasks; the operator must resolve them.
+func migrateTaskRevisionTx(ctx context.Context, tx *sql.Tx) error {
+	hasTasks, err := tableExistsTx(ctx, tx, "tasks")
+	if err != nil {
+		return err
+	}
+	if hasTasks {
+		var hasRevision int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'revision'`).Scan(&hasRevision); err != nil {
+			return err
+		}
+		if hasRevision == 0 {
+			if _, err := tx.ExecContext(ctx, `ALTER TABLE tasks ADD COLUMN revision INTEGER NOT NULL DEFAULT 0`); err != nil {
+				return fmt.Errorf("sqlite: add tasks.revision: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, updated_at DESC)`); err != nil {
+			return fmt.Errorf("sqlite: index tasks: %w", err)
+		}
+	}
+
+	hasSubtasks, err := tableExistsTx(ctx, tx, "subtasks")
+	if err != nil {
+		return err
+	}
+	if !hasSubtasks {
+		return nil
+	}
+	var duplicates int
+	if err := tx.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM (
+    SELECT task_id, seq FROM subtasks GROUP BY task_id, seq HAVING COUNT(*) > 1
+)`).Scan(&duplicates); err != nil {
+		return err
+	}
+	if duplicates > 0 {
+		return fmt.Errorf("sqlite: subtasks has %d duplicate (task_id, seq) groups; resolve them before upgrading to workspace schema v13", duplicates)
+	}
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id, seq)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_subtasks_task_seq ON subtasks(task_id, seq)`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("sqlite: index PDD board: %w", err)
 		}
 	}
 	return nil
@@ -634,6 +694,13 @@ SELECT version FROM schema_migrations WHERE scope = ?`, scope).Scan(&version)
 		return 0, nil
 	}
 	return version, err
+}
+
+// SchemaVersion reports the recorded migration version for a scope, or 0 when
+// no migration has been recorded. Read-only consumers use it to refuse a
+// database whose shape they do not understand instead of migrating it.
+func (db *DB) SchemaVersion(ctx context.Context, scope DatabaseScope) (int, error) {
+	return db.schemaVersion(ctx, string(scope))
 }
 
 // migrateDelegationJobsSchema adds columns missing from older delegation job tables.

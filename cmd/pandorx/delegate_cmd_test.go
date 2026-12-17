@@ -355,7 +355,7 @@ func TestDelegateCommandUsesExplicitWorkspace(t *testing.T) {
 	globalHome(t)
 	work := t.TempDir()
 	t.Chdir(work)
-	if _, err := executeCapability(t, "delegation", "allow", "--reason", "fixture"); err != nil {
+	if _, err := executeCapability(t, "delegation", "allow", "--global", "--reason", "fixture"); err != nil {
 		t.Fatal(err)
 	}
 	delegateTestCatalog(t)
