@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,6 +19,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
@@ -203,6 +206,25 @@ type commandAdmission struct{ gate *admissionGate }
 func (a commandAdmission) Acquire(ctx context.Context) error { return a.gate.acquire(ctx) }
 func (a commandAdmission) Release()                          { a.gate.release() }
 
+func workerRetryDecision(job *project.DelegateJob, jitter func(time.Duration) time.Duration) project.DelegateRecoveryDecision {
+	retriesUsed := uint(0)
+	if job.RetryCount > 0 {
+		retriesUsed = uint(job.RetryCount)
+	}
+	maxAttempts := uint(1)
+	if job.MaxAttempts > 0 {
+		maxAttempts = uint(job.MaxAttempts)
+	}
+	return project.EvaluateDelegateRecoveryWithPolicy(project.DelegateRecoveryCauseTransientBeforeEffect, retriesUsed, maxAttempts, jitter)
+}
+
+func workerRetryJitter(max time.Duration) time.Duration {
+	if max <= 0 {
+		return 0
+	}
+	return time.Duration(rand.Int64N(int64(max) + 1))
+}
+
 func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) *workerpool.Pool {
 	return workerpool.New(
 		workerpool.Config{
@@ -237,7 +259,11 @@ func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc 
 // A job runs inside an isolated git worktree when the workspace is a git
 // repository, so concurrent workers never collide in the parent working tree.
 // When the workspace is not a repository the job runs in the shared workspace.
-func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, job *project.DelegateJob, leaseDuration time.Duration) (err error) {
+func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, job *project.DelegateJob, leaseDuration time.Duration) error {
+	return executeJobWithRetryJitter(ctx, cmd, cfg, jobSvc, job, leaseDuration, workerRetryJitter)
+}
+
+func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, job *project.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) (err error) {
 	// The agent and its test runs get a temp dir on disk, removed at the end.
 	if jobCtx, cleanupTemp, tmpErr := prepareJobTempDir(ctx, job.ID); tmpErr != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s %v; using the inherited temp dir\n", job.ID, tmpErr)
@@ -277,6 +303,7 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	var lineageID string
 	var resultCode string
 	var stepID, partialOutput string
+	providerEffects := &providerEffectTracker{}
 	defer func() {
 		if err == nil {
 			return
@@ -286,9 +313,26 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 		defer cancel()
 		cancellationRequested := errors.Is(context.Cause(execCtx), delegate_jobs.ErrCancellationRequested)
 		persistErr := error(nil)
-		if resultCode != "" {
+		if context.Cause(execCtx) == nil && !providerEffects.started.Load() && cliexec.RetryableBeforeEffect(err) {
+			resultCode = "provider_start_transient"
+			decision := workerRetryDecision(job, jitter)
+			if decision.Retry {
+				nextAttemptAt := finishedAt.Add(decision.Delay)
+				persistErr = jobSvc.ScheduleRetry(persistCtx, lease, decision, resultCode, finishedAt, nextAttemptAt)
+				if persistErr == nil {
+					logJob(job.ID, fmt.Sprintf("job=%s state=queued retry_count=%d next_attempt_at=%s result_code=%s", job.ID, decision.NextRetryOrdinal, nextAttemptAt.Format(time.RFC3339Nano), resultCode))
+					jobEvents.Emit(run_flow.Event{JobID: job.ID, Step: "job", State: string(project.DelegateJobQueued), ResultCode: resultCode, Phase: run_flow.EventPhaseEnd})
+					err = nil
+					return
+				}
+				if errors.Is(persistErr, delegate_jobs.ErrRetryNotAllowed) || errors.Is(persistErr, delegate_jobs.ErrRetryUnavailable) {
+					persistErr = nil
+				}
+			}
+		}
+		if persistErr == nil && resultCode != "" {
 			persistErr = jobSvc.FailProvider(persistCtx, lease, lineageID, resultCode, err.Error(), finishedAt)
-		} else {
+		} else if persistErr == nil {
 			persistErr = jobSvc.Fail(persistCtx, lease, err.Error(), finishedAt)
 		}
 		if errors.Is(persistErr, delegate_jobs.ErrLeaseLost) {
@@ -458,6 +502,7 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	if job.Provider != "" && model != "" {
 		model = job.Provider + "/" + model
 	}
+	runCfg.Providers = trackProviderEffects(cfg.Providers, providerEffects)
 	out, err := orchdelegation.DelegationService(runCfg).Execute(ctx, orchdelegate.Request{
 		ResumeInputLineage:    resumeInput,
 		Role:                  job.Role,
@@ -561,6 +606,37 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	logJob(job.ID, fmt.Sprintf("job=%s state=done lineage=%s", job.ID, out.LineageID))
 	emitJobCompletion(jobEvents, job, string(project.DelegateJobDone), out.LineageID, "")
 	return nil
+}
+
+type providerEffectTracker struct{ started atomic.Bool }
+
+type effectTrackingProvider struct {
+	run_flow.Provider
+	tracker *providerEffectTracker
+}
+
+func (p *effectTrackingProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+	response, err := p.Provider.Complete(ctx, req)
+	if !cliexec.RetryableBeforeEffect(err) {
+		p.tracker.started.Store(true)
+	}
+	return response, err
+}
+
+func (p *effectTrackingProvider) ReadsWorkspace() bool {
+	return run_flow.ProviderReadsWorkspace(p.Provider)
+}
+
+func (p *effectTrackingProvider) ProviderCapabilities() run_flow.ProviderCapabilitySet {
+	return run_flow.CapabilitiesOf(p.Provider)
+}
+
+func trackProviderEffects(providers map[string]run_flow.Provider, tracker *providerEffectTracker) map[string]run_flow.Provider {
+	tracked := make(map[string]run_flow.Provider, len(providers))
+	for name, provider := range providers {
+		tracked[name] = &effectTrackingProvider{Provider: provider, tracker: tracker}
+	}
+	return tracked
 }
 
 // logJob appends one line to the per-job log read back by task_status as

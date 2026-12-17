@@ -41,6 +41,9 @@ func TestRun(t *testing.T) {
 		if runErr.Kind != cliexec.KindFailed {
 			t.Errorf("expected KindFailed, got %v", runErr.Kind)
 		}
+		if !runErr.Started || cliexec.RetryableBeforeEffect(err) {
+			t.Errorf("started provider failure must not be retryable: %+v", runErr)
+		}
 		if runErr.Stdout != "hello world\n" {
 			t.Errorf("expected captured stdout, got %q", runErr.Stdout)
 		}
@@ -268,6 +271,24 @@ func TestRun(t *testing.T) {
 			t.Errorf("expected stderr 'some_err\\n', got %q", runErr.Stderr)
 		}
 	})
+}
+
+func TestRetryableBeforeEffectRequiresTypedTemporaryPreStartFailure(t *testing.T) {
+	if !cliexec.RetryableBeforeEffect(&cliexec.RunError{Kind: cliexec.KindFailed, RetryableBeforeEffect: true}) {
+		t.Fatal("typed temporary pre-start failure should be retryable")
+	}
+	for name, err := range map[string]error{
+		"started":  &cliexec.RunError{Kind: cliexec.KindFailed, Started: true, RetryableBeforeEffect: true},
+		"timeout":  &cliexec.RunError{Kind: cliexec.KindTimeout, RetryableBeforeEffect: true},
+		"canceled": &cliexec.RunError{Kind: cliexec.KindCanceled, RetryableBeforeEffect: true},
+		"ordinary": errors.New("provider failed"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if cliexec.RetryableBeforeEffect(err) {
+				t.Fatalf("%T %v must not be retryable", err, err)
+			}
+		})
+	}
 }
 
 func TestResolveBinary(t *testing.T) {

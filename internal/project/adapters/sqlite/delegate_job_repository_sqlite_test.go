@@ -168,7 +168,7 @@ func TestDelegateJobClaimCompleteFail(t *testing.T) {
 	}
 }
 
-func TestDelegateJobReclaimsExpiredLease(t *testing.T) {
+func TestDelegateJobDoesNotReclaimExpiredLease(t *testing.T) {
 	repo, _ := newTestDelegateRepo(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -187,13 +187,28 @@ func TestDelegateJobReclaimsExpiredLease(t *testing.T) {
 	if err := repo.Heartbeat(ctx, leaseOf(claimed), expired); err != nil {
 		t.Fatalf("heartbeat expire: %v", err)
 	}
-	// Another worker can reclaim.
-	reclaimed, err := repo.Claim(ctx, "worker-2", time.Minute)
-	if err != nil {
-		t.Fatalf("reclaim: %v", err)
+	// An expired running lease is indeterminate: do not hand the same
+	// execution to another worker, because the provider may have started.
+	if _, err := repo.Claim(ctx, "worker-2", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+		t.Fatalf("claim after expired lease = %v, want ErrNoQueuedJob", err)
 	}
-	if reclaimed.ID != claimed.ID || reclaimed.ClaimedBy != "worker-2" {
-		t.Fatalf("reclaimed %+v", reclaimed)
+	failed, err := repo.Get(ctx, claimed.ID)
+	if err != nil {
+		t.Fatalf("get expired job: %v", err)
+	}
+	if failed.State != string(project.DelegateJobFailed) || failed.ResultCode != "lease_expired_indeterminate" {
+		t.Fatalf("expired job = %+v, want terminal indeterminate failure", failed)
+	}
+	attemptReader, ok := repo.(delegate_jobs.AttemptQueryRepository)
+	if !ok {
+		t.Fatal("repository does not implement AttemptQueryRepository")
+	}
+	attempts, err := attemptReader.ListAttempts(ctx, claimed.ID)
+	if err != nil {
+		t.Fatalf("list attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].State != project.DelegateAttemptLeaseLost || attempts[0].ResultCode != "lease_expired_indeterminate" {
+		t.Fatalf("expired lease attempts = %+v, want one indeterminate attempt", attempts)
 	}
 }
 

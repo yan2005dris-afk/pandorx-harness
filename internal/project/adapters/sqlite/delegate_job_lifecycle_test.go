@@ -12,7 +12,7 @@ import (
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
-func TestRecoveredRunningJobDoesNotExpireInQueue(t *testing.T) {
+func TestExpiredLeaseIsNotRequeuedOrExpiredByQueueTTL(t *testing.T) {
 	db, _ := openTwoConnections(t)
 	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
 	svc := delegate_jobs.NewService(repo).WithQueueTTL(time.Minute)
@@ -29,8 +29,15 @@ func TestRecoveredRunningJobDoesNotExpireInQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := svc.Claim(ctx, "worker-b", time.Minute)
-	if err != nil || got == nil || got.ID != first.ID {
-		t.Fatalf("recovery = %v, %v; want recovered job", got, err)
+	if got != nil || !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+		t.Fatalf("claim expired lease = %v, %v; want ErrNoQueuedJob", got, err)
+	}
+	failed, err := repo.Get(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed.State != string(project.DelegateJobFailed) || failed.ResultCode != "lease_expired_indeterminate" {
+		t.Fatalf("expired lease state = %+v, want terminal indeterminate failure", failed)
 	}
 }
 

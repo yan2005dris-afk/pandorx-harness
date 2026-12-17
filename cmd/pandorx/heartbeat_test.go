@@ -13,8 +13,8 @@ import (
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
-// TestHeartbeatReportsLostLease is S7.4: when another worker reclaims the job,
-// the heartbeat must report the lost lease so the executor can cancel.
+// TestHeartbeatReportsLostLease confirms that an expired lease is terminalized
+// as indeterminate and the old worker is told to stop.
 func TestHeartbeatReportsLostLease(t *testing.T) {
 	db, err := platsqlite.Open(":memory:")
 	if err != nil {
@@ -34,16 +34,13 @@ func TestHeartbeatReportsLostLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Put A's lease in the past so B can reclaim it.
+	// An expired running lease cannot be safely reclaimed because the provider
+	// may have started, so the next claim terminalizes it as indeterminate.
 	if err := repo.Heartbeat(ctx, leaseOf(claimedA), time.Now().UTC().Add(-time.Hour)); err != nil {
 		t.Fatalf("expire lease: %v", err)
 	}
-	claimedB, err := svc.Claim(ctx, "worker-b", time.Minute)
-	if err != nil {
-		t.Fatalf("reclaim: %v", err)
-	}
-	if claimedB.LeaseGeneration <= claimedA.LeaseGeneration {
-		t.Fatalf("generation did not grow: A=%d B=%d", claimedA.LeaseGeneration, claimedB.LeaseGeneration)
+	if _, err := svc.Claim(ctx, "worker-b", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+		t.Fatalf("claim after expired lease = %v, want ErrNoQueuedJob", err)
 	}
 
 	errs, stop := startHeartbeat(ctx, svc, leaseOf(claimedA), 30*time.Millisecond)
@@ -55,6 +52,20 @@ func TestHeartbeatReportsLostLease(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("heartbeat did not report the lost lease")
+	}
+	got, err := svc.Get(ctx, claimedA.ID)
+	if err != nil {
+		t.Fatalf("get expired job: %v", err)
+	}
+	if got.State != string(project.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != claimedA.LeaseGeneration {
+		t.Fatalf("expired job = %+v, want terminal indeterminate failure without another generation", got)
+	}
+	attempts, err := repo.ListAttempts(ctx, claimedA.ID)
+	if err != nil {
+		t.Fatalf("list attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].ID != claimedA.AttemptID || attempts[0].State != project.DelegateAttemptLeaseLost {
+		t.Fatalf("expired lease attempts = %+v, want only the original lease-lost attempt", attempts)
 	}
 }
 

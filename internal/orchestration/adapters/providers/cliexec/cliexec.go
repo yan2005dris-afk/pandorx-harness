@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
@@ -45,11 +46,13 @@ func (k Kind) String() string {
 
 // RunError represents a failed CLI execution with captured context.
 type RunError struct {
-	Kind    Kind
-	Err     error
-	Stdout  string
-	Stderr  string
-	Timeout time.Duration
+	Kind                  Kind
+	Err                   error
+	Stdout                string
+	Stderr                string
+	Timeout               time.Duration
+	Started               bool
+	RetryableBeforeEffect bool
 }
 
 func (e *RunError) Error() string {
@@ -146,7 +149,25 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	}
 
 	start := time.Now()
-	err := cmd.Run()
+	if err := cmd.Start(); err != nil {
+		duration := time.Since(start)
+		res := Result{Stdout: stdout.String(), Stderr: stderr.String(), Duration: duration}
+		kind := KindFailed
+		if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) {
+			kind = KindTimeout
+		} else if errors.Is(cmdCtx.Err(), context.Canceled) {
+			kind = KindCanceled
+		}
+		return res, &RunError{
+			Kind:                  kind,
+			Err:                   err,
+			Stdout:                stdout.String(),
+			Stderr:                stderr.String(),
+			Timeout:               spec.Timeout,
+			RetryableBeforeEffect: kind == KindFailed && temporaryStartError(err),
+		}
+	}
+	err := cmd.Wait()
 	duration := time.Since(start)
 
 	res := Result{
@@ -169,10 +190,24 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 			Stdout:  stdout.String(),
 			Stderr:  stderr.String(),
 			Timeout: spec.Timeout,
+			Started: true,
 		}
 	}
 
 	return res, nil
+}
+
+// RetryableBeforeEffect reports only a typed temporary process-start failure.
+// Failures after Start, including provider errors and timeouts, are ambiguous.
+func RetryableBeforeEffect(err error) bool {
+	var runErr *RunError
+	return errors.As(err, &runErr) && runErr.Kind == KindFailed && !runErr.Started && runErr.RetryableBeforeEffect
+}
+
+func temporaryStartError(err error) bool {
+	return errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.EINTR) ||
+		errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) ||
+		errors.Is(err, syscall.ENOMEM) || errors.Is(err, syscall.EBUSY)
 }
 
 // ResolveBinary returns the explicit binary path if non-empty; otherwise it looks up name via exec.LookPath.
