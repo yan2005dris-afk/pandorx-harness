@@ -68,6 +68,37 @@ func TestDelegateJobRetrySchedulingIsDurableAndClaimWaitsUntilDue(t *testing.T) 
 	}
 }
 
+func TestDelegateJobRetrySchedulingRejectsExpiredLease(t *testing.T) {
+	db, err := platsqlite.Open(newTestDBPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	if err := repo.Enqueue(ctx, &project.DelegateJob{
+		ID: "job-retry-expired-lease", Role: "implementer", Provider: "mock", Model: "m", Task: "x", MaxAttempts: 4,
+	}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	claimed, err := repo.Claim(ctx, "worker", time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+
+	now := time.Now().UTC()
+	failedAt := now.Add(-2 * time.Minute)
+	leaseExpiredAt := now.Add(-time.Minute)
+	if _, err := db.ExecContext(ctx, `UPDATE delegation_jobs SET lease_expires_at = ? WHERE id = ?`, leaseExpiredAt, claimed.ID); err != nil {
+		t.Fatalf("expire lease: %v", err)
+	}
+	decision := project.EvaluateDelegateRecovery(project.DelegateRecoveryCauseTransientBeforeEffect, 0)
+	err = repo.ScheduleRetry(ctx, leaseOf(claimed), decision, "transient_before_effect", failedAt, failedAt.Add(decision.Delay))
+	if !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		t.Fatalf("schedule retry with expired lease = %v, want ErrLeaseLost", err)
+	}
+}
+
 func TestDelegateJobRetrySchedulingRejectsDisabledPolicy(t *testing.T) {
 	repo, _ := newTestDelegateRepo(t)
 	ctx := context.Background()

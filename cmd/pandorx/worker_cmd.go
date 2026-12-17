@@ -263,6 +263,33 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	return executeJobWithRetryJitter(ctx, cmd, cfg, jobSvc, job, leaseDuration, workerRetryJitter)
 }
 
+func scheduleWorkerRetry(
+	persistCtx context.Context,
+	jobSvc *delegate_jobs.Service,
+	job *project.DelegateJob,
+	lease delegate_jobs.Lease,
+	finishedAt time.Time,
+	jitter func(time.Duration) time.Duration,
+	jobEvents *jobLogEventSink,
+) (string, error, bool) {
+	resultCode := "provider_start_transient"
+	decision := workerRetryDecision(job, jitter)
+	if !decision.Retry {
+		return resultCode, nil, false
+	}
+	nextAttemptAt := finishedAt.Add(decision.Delay)
+	persistErr := jobSvc.ScheduleRetry(persistCtx, lease, decision, resultCode, finishedAt, nextAttemptAt)
+	if persistErr == nil {
+		logJob(job.ID, fmt.Sprintf("job=%s state=queued retry_count=%d next_attempt_at=%s result_code=%s", job.ID, decision.NextRetryOrdinal, nextAttemptAt.Format(time.RFC3339Nano), resultCode))
+		jobEvents.Emit(run_flow.Event{JobID: job.ID, Step: "job", State: string(project.DelegateJobQueued), ResultCode: resultCode, Phase: run_flow.EventPhaseEnd})
+		return resultCode, nil, true
+	}
+	if errors.Is(persistErr, delegate_jobs.ErrRetryNotAllowed) || errors.Is(persistErr, delegate_jobs.ErrRetryUnavailable) {
+		return resultCode, nil, false
+	}
+	return resultCode, persistErr, false
+}
+
 func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, job *project.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) (err error) {
 	// The agent and its test runs get a temp dir on disk, removed at the end.
 	if jobCtx, cleanupTemp, tmpErr := prepareJobTempDir(ctx, job.ID); tmpErr != nil {
@@ -312,22 +339,13 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		persistCtx, cancel := cleanupContext()
 		defer cancel()
 		cancellationRequested := errors.Is(context.Cause(execCtx), delegate_jobs.ErrCancellationRequested)
-		persistErr := error(nil)
+		var persistErr error
 		if context.Cause(execCtx) == nil && !providerEffects.started.Load() && cliexec.RetryableBeforeEffect(err) {
-			resultCode = "provider_start_transient"
-			decision := workerRetryDecision(job, jitter)
-			if decision.Retry {
-				nextAttemptAt := finishedAt.Add(decision.Delay)
-				persistErr = jobSvc.ScheduleRetry(persistCtx, lease, decision, resultCode, finishedAt, nextAttemptAt)
-				if persistErr == nil {
-					logJob(job.ID, fmt.Sprintf("job=%s state=queued retry_count=%d next_attempt_at=%s result_code=%s", job.ID, decision.NextRetryOrdinal, nextAttemptAt.Format(time.RFC3339Nano), resultCode))
-					jobEvents.Emit(run_flow.Event{JobID: job.ID, Step: "job", State: string(project.DelegateJobQueued), ResultCode: resultCode, Phase: run_flow.EventPhaseEnd})
-					err = nil
-					return
-				}
-				if errors.Is(persistErr, delegate_jobs.ErrRetryNotAllowed) || errors.Is(persistErr, delegate_jobs.ErrRetryUnavailable) {
-					persistErr = nil
-				}
+			var retryScheduled bool
+			resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, jobSvc, job, lease, finishedAt, jitter, jobEvents)
+			if retryScheduled {
+				err = nil
+				return
 			}
 		}
 		if persistErr == nil && resultCode != "" {
