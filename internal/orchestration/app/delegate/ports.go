@@ -138,6 +138,8 @@ type Config struct {
 	WorkLogRecorder    run_flow.WorkLogRecorder
 	DecisionRecorder   run_flow.DecisionRecorder
 	AllowModelOverride bool
+	// SchedulingPolicy is the effective shared scheduling section.
+	SchedulingPolicy governance.SchedulingConfig
 	// RoleAssignments is the machine's model choice per role. When it names a
 	// model for a role, it wins over the model recorded in the catalog
 	// profile; the profile still carries skills, permissions and MCP servers.

@@ -29,6 +29,11 @@ type Request struct {
 	// Host is the agent that calls (e.g. "claude"); it names the native
 	// subagents available for overflow.
 	Host string
+
+	// RequiredCapabilities are adapter capabilities the resolved provider must
+	// support. They are validated before enqueueing and before executing; a
+	// missing one fails with provider_capability_unavailable.
+	RequiredCapabilities []string
 }
 
 // Result describes the outcome of a delegated run or queued job.

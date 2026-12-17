@@ -90,6 +90,11 @@ type DelegateJob struct {
 	// Skills is the optional list of specific skill IDs to inject into the delegated agent.
 	Skills []string `db:"skills" jsonschema:"the optional list of skill IDs to inject into the delegated agent"`
 
+	// RequiredCapabilities are the adapter capabilities the resolved provider
+	// must support. They are validated before enqueueing and before running;
+	// a missing one fails the job with provider_capability_unavailable.
+	RequiredCapabilities []string `db:"required_capabilities" json:"required_capabilities,omitempty"`
+
 	// RequireReviewApproval distinguishes explicit auto-review from the default pause.
 	RequireReviewApproval *bool `db:"require_review_approval" json:"require_review_approval,omitempty"`
 

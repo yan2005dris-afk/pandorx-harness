@@ -636,6 +636,7 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		Skills:                job.Skills,
 		Model:                 model,
 		Background:            false,
+		RequiredCapabilities:  job.RequiredCapabilities,
 		RequireReviewApproval: job.RequireReviewApproval,
 	})
 	lease.Provider = out.Provider

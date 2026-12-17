@@ -63,6 +63,10 @@ func TestSchedulingConfigValidation(t *testing.T) {
 		{"bad duration", SchedulingConfig{RetryAfterCap: "soon"}, "retry_after_cap"},
 		{"negative duration", SchedulingConfig{PriorityAgingWait: "-5m"}, "negative"},
 		{"bad fallback", SchedulingConfig{FallbackMode: "always"}, "fallback_mode"},
+		{"valid fallback chain", SchedulingConfig{FallbackMode: SchedulingFallbackExplicit, FallbackChains: map[string][]string{"implementer": {"claude", "codex/gpt-5"}}}, ""},
+		{"fallback without adapter", SchedulingConfig{FallbackChains: map[string][]string{"implementer": {"ghost"}}}, "no run_flow adapter"},
+		{"dangling fallback model", SchedulingConfig{FallbackChains: map[string][]string{"implementer": {"claude/"}}}, "provider or provider/model"},
+		{"repeated fallback provider", SchedulingConfig{FallbackChains: map[string][]string{"implementer": {"claude", "claude/x"}}}, "repeats"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

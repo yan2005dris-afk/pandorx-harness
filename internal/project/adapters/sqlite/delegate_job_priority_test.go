@@ -74,7 +74,15 @@ func TestEnqueuePersistsPriorityAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enqueuePriorityJob(t, projectsqlite.NewDelegateJobRepositorySQLite(db1.DB), "job-priority", 42)
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db1.DB)
+	enqueuePriorityJob(t, repo, "job-priority", 42)
+	// Required capabilities are durable too, not a property of the process.
+	if err := repo.Enqueue(context.Background(), &project.DelegateJob{
+		ID: "job-caps", Role: "implementer", Provider: "mock", Model: "m", Task: "t",
+		RequiredCapabilities: []string{"live_output", "capability_records"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := db1.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +98,13 @@ func TestEnqueuePersistsPriorityAcrossReopen(t *testing.T) {
 	}
 	if got.Priority != 42 {
 		t.Fatalf("priority after reopen = %d, want 42", got.Priority)
+	}
+	caps, err := projectsqlite.NewDelegateJobRepositorySQLite(db2.DB).Get(context.Background(), "job-caps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(caps.RequiredCapabilities, ",") != "live_output,capability_records" {
+		t.Fatalf("required capabilities after reopen = %v", caps.RequiredCapabilities)
 	}
 }
 

@@ -116,6 +116,9 @@ type StepRecord struct {
 	// with quota-exhaustion before the step succeeded (or all were exhausted).
 	// Empty when no failover was triggered.
 	FailedAttempts []string `json:"failed_attempts,omitempty"`
+	// FallbackDecisions records the explicit fallback switches as sanitized
+	// "from -> to (cause)" lines: provider names and a code, never output.
+	FallbackDecisions []string `json:"fallback_decisions,omitempty"`
 	// PracticeRefs lists the practice guidelines used in this step.
 	PracticeRefs []PracticeRef `json:"practice_refs,omitempty"`
 }

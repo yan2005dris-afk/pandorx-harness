@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -104,7 +105,36 @@ func (s SchedulingConfig) Validate() error {
 	default:
 		return fmt.Errorf("scheduling fallback_mode %q is not one of %q, %q", s.FallbackMode, SchedulingFallbackOff, SchedulingFallbackExplicit)
 	}
+	for key, chain := range s.FallbackChains {
+		if strings.TrimSpace(key) == "" || len(chain) == 0 {
+			return fmt.Errorf("scheduling fallback_chains[%q] is empty", key)
+		}
+		seen := make(map[string]struct{}, len(chain))
+		for _, entry := range chain {
+			provider, _, err := ParseFallbackTarget(entry)
+			if err != nil {
+				return fmt.Errorf("scheduling fallback_chains[%q]: %w", key, err)
+			}
+			if _, duplicate := seen[provider]; duplicate {
+				return fmt.Errorf("scheduling fallback_chains[%q] repeats %q", key, provider)
+			}
+			seen[provider] = struct{}{}
+			desc, ok := Provider(provider)
+			if !ok || !desc.HasFlowAdapter {
+				return fmt.Errorf("scheduling fallback_chains[%q]: provider %q has no run_flow adapter", key, provider)
+			}
+		}
+	}
 	return nil
+}
+
+func ParseFallbackTarget(entry string) (provider, model string, err error) {
+	provider, model, hasModel := strings.Cut(strings.TrimSpace(entry), "/")
+	provider, model = strings.TrimSpace(provider), strings.TrimSpace(model)
+	if provider == "" || (hasModel && model == "") {
+		return "", "", fmt.Errorf("fallback entry %q must be provider or provider/model", entry)
+	}
+	return provider, model, nil
 }
 
 // MergeSchedulingConfig layers override over base. Scalars replace a base
