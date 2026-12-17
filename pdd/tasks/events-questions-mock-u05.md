@@ -20,7 +20,7 @@ S6. Evidencia y límites: `pnpm run build` sin conservar lockfile, comprobación
 ## Tasks
 
 - [x] T1: U1 - capacidad `events/` con dominio, port, aplicación, mock, feed durable y conexiones; sección en el shell; CSS base.
-- [ ] T2: U2 - preguntas, respuestas y estados pendiente/aceptado/error; accesibilidad y escenarios.
+- [x] T2: U2 - preguntas, respuestas y estados pendiente/aceptado/error; accesibilidad y escenarios.
 - [ ] T3: Verificar teclado, escenarios, viewport y ausencia de reanudación; registrar evidencia.
 - [ ] T4: Medir el diff contra develop y registrar tamaño, diff-check y limitaciones.
 
@@ -28,3 +28,4 @@ S6. Evidencia y límites: `pnpm run build` sin conservar lockfile, comprobación
 
 - L1: Task creado desde el plan aprobado el 2026-12-16.
 - L2: T1 completada (U1): capacidad `events/` con dominio/port/aplicación/mock agnósticos a React, feed durable y conexiones, sección "Eventos" en el shell y CSS base. `pnpm run build` OK, `git diff --check` OK, 399 líneas de código en 10 archivos.
+- L3: T2 completada (U2): `QuestionPanel` con la pregunta como estado actual del Job en `needs_input` ligada al evento del cursor 68; respuestas locales pendiente/aceptada/error (`not_respondable`, `invalid_answer`) y `answer_accepted` con `job_state: queued` + `runner_status: unavailable`, sin pasar a `running` ni añadir eventos. Foco gestionado, `aria-live`, teclado nativo, 390 px y `prefers-reduced-motion`. `pnpm run build` OK, `git diff --check` OK, script de comprobación del mock OK (estados, feed intacto, aislamiento), 266 líneas netas de código en 7 archivos.

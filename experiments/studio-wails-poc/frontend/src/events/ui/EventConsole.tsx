@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Surface } from '../../shared/ui/components'
 import type { EventConsoleActions } from '../application/event-console'
-import { cursorCheckpoint, jobStateLabels } from '../domain/event-console'
+import { checkpointEvent, cursorCheckpoint, jobStateLabels } from '../domain/event-console'
 import type { EventConsoleResult, EventConsoleScenario } from '../ports/event-console-reader'
 import { ConnectionPanel } from './ConnectionPanel'
 import { EventFeed } from './EventFeed'
+import { QuestionPanel } from './QuestionPanel'
 import './events.css'
 
 const scenarios: { id: EventConsoleScenario; label: string }[] = [
@@ -39,6 +40,23 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
   useEffect(() => {
     headingRef.current?.focus()
   }, [scenario])
+
+  async function answer(selections: string[]) {
+    if (result.kind !== 'ready') return
+    const jobId = result.snapshot.job.id
+    try {
+      const outcome = await actions.answer(jobId, selections)
+      if (outcome.kind === 'answered') {
+        setAnnouncement(outcome.answer.status === 'accepted'
+          ? 'Respuesta aceptada: el Job queda en cola y sin runner; no se reanuda en la demostración.'
+          : `Respuesta rechazada con el error ${outcome.answer.error}; el Job conserva su estado.`)
+      }
+      // Se relee del mock: la respuesta se registra fuera de la UI y el feed no cambia.
+      setResult(await actions.read(jobId))
+    } catch {
+      setAnnouncement('No se pudo registrar la respuesta de demostración.')
+    }
+  }
 
   const currentJobId = result.kind === 'ready' ? result.snapshot.job.id : selectedJobId
   const statusMessage = result.kind === 'loading'
@@ -98,6 +116,14 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
               <ConnectionPanel connections={result.snapshot.connections} checkpoint={cursorCheckpoint(result.snapshot)} />
               <EventFeed events={result.snapshot.events} />
             </div>
+            <QuestionPanel
+              key={result.snapshot.job.id}
+              job={result.snapshot.job}
+              checkpoint={result.snapshot.checkpoint}
+              event={checkpointEvent(result.snapshot)}
+              answers={result.snapshot.answers}
+              onAnswer={(selections) => { void answer(selections) }}
+            />
             <p className="events-note">El evento durable no transporta la pregunta del checkpoint: la pregunta es estado actual del Job y se consulta aparte.</p>
           </>
         ) : (

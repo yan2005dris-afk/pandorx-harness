@@ -1,4 +1,4 @@
-import type { DemoJob, EventConsoleSnapshot } from '../domain/event-console'
+import type { CheckpointAnswer, DemoJob, EventConsoleSnapshot } from '../domain/event-console'
 
 export type EventConsoleScenario = 'sample' | 'loading' | 'empty' | 'error'
 
@@ -8,6 +8,11 @@ export type EventConsoleResult =
   | { kind: 'empty' }
   | { kind: 'error' }
 
+export type EventConsoleAnswerResult =
+  | { kind: 'answered'; answer: CheckpointAnswer }
+  | { kind: 'unavailable' }
+
 export interface EventConsoleReader {
   read(jobId?: string): Promise<EventConsoleResult>
+  answer(jobId: string, selections: string[]): Promise<EventConsoleAnswerResult>
 }

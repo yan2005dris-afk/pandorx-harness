@@ -77,14 +77,58 @@ export type JobConnection = {
 
 export type DemoJob = { id: string; title: string; state: JobState }
 
+export type QuestionOption = { label: string; recommended?: boolean }
+
+// La pregunta es estado actual del Job en needs_input, no contenido del evento durable.
+// event_cursor la une de forma observada al evento needs_input que la hizo visible.
+export type CheckpointQuestion = {
+  event_cursor: number
+  question: string
+  options: QuestionOption[]
+  multi_select: boolean
+}
+
+export const answerStatuses = ['pending', 'accepted', 'error'] as const
+export type AnswerStatus = (typeof answerStatuses)[number]
+export const answerStatusLabels: Record<AnswerStatus, string> = { pending: 'Pendiente', accepted: 'Aceptada', error: 'Error' }
+
+// Códigos reales de jobs/answer en job stdio; no se inventan.
+export const answerErrorCodes = ['not_respondable', 'invalid_answer'] as const
+export type AnswerErrorCode = (typeof answerErrorCodes)[number]
+export const answerErrorLabels: Record<AnswerErrorCode, string> = {
+  not_respondable: 'La pregunta ya no admite respuesta',
+  invalid_answer: 'La respuesta no es válida',
+}
+
+// answer_accepted cuando no hay runner: el Job queda en cola y no se ejecuta.
+export type AcceptedAnswer = { type: 'answer_accepted'; job_state: JobState; runner_status: 'unavailable' }
+
+export type CheckpointAnswer = {
+  id: string
+  event_cursor: number
+  selections: string[]
+  status: Exclude<AnswerStatus, 'pending'>
+  error?: AnswerErrorCode
+  accepted?: AcceptedAnswer
+}
+
 export type EventConsoleSnapshot = {
   job: DemoJob
   connections: JobConnection[]
   events: DurableJobEvent[]
+  checkpoint?: CheckpointQuestion
+  answers: CheckpointAnswer[]
 }
 
 // Estado de reanudación del cliente: el último cursor realmente recibido, nunca un cursor global no visto.
 export function cursorCheckpoint(snapshot: EventConsoleSnapshot): number {
   const received = snapshot.events.reduce((last, event) => Math.max(last, event.cursor), 0)
   return Math.max(received, snapshot.connections[0]?.after_cursor ?? 0)
+}
+
+// Unión temporal pregunta↔evento: se busca por cursor, nunca por payload del evento.
+export function checkpointEvent(snapshot: EventConsoleSnapshot): DurableJobEvent | undefined {
+  return snapshot.checkpoint
+    ? snapshot.events.find((event) => event.cursor === snapshot.checkpoint?.event_cursor)
+    : undefined
 }
