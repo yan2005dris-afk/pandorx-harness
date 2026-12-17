@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -8,6 +9,7 @@ import (
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
@@ -29,6 +31,7 @@ func taskCommand() *cobra.Command {
 
 func taskCreateCommand() *cobra.Command {
 	var workspace, slug, title, status string
+	var expectedRevision int64
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -45,18 +48,22 @@ func taskCreateCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			task, err := pddsqlite.NewBoardStoreSQLite(db).UpsertTask(cmd.Context(), board.Task{
+			task := board.Task{
 				Slug:   slug,
 				Title:  title,
 				Status: board.TaskStatus(status),
-			})
+			}
+			if cmd.Flags().Changed("expected-revision") {
+				task.ExpectedRevision = &expectedRevision
+			}
+			task, err = pddsqlite.NewBoardStoreSQLite(db).UpsertTask(cmd.Context(), task)
 			if err != nil {
-				return err
+				return reportTaskError(cmd, asJSON, err)
 			}
 			if asJSON {
 				return writeJSON(cmd, task)
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s [%s] %s\n", task.Slug, task.Status, task.Title)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s [%s] %s (revision %d)\n", task.Slug, task.Status, task.Title, task.Revision)
 			return err
 		},
 	}
@@ -64,6 +71,7 @@ func taskCreateCommand() *cobra.Command {
 	cmd.Flags().StringVar(&slug, "slug", "", "task slug (required)")
 	cmd.Flags().StringVar(&title, "title", "", "task title")
 	cmd.Flags().StringVar(&status, "status", string(board.TaskStatusPlan), "task status: plan, progress, review, done")
+	cmd.Flags().Int64Var(&expectedRevision, "expected-revision", 0, "revision read before updating an existing task")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit task as JSON")
 	return cmd
 }
@@ -152,7 +160,7 @@ func taskShowCommand() *cobra.Command {
 			if asJSON {
 				return writeJSON(cmd, task)
 			}
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s [%s] %s\n", task.Slug, task.Status, task.Title); err != nil {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s [%s] %s (revision %d)\n", task.Slug, task.Status, task.Title, task.Revision); err != nil {
 				return err
 			}
 			for _, sub := range task.Subtasks {
@@ -193,16 +201,17 @@ func taskSubtaskCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			sub, err := repo.UpsertSubtask(cmd.Context(), board.Subtask{
+			sub := board.Subtask{
 				TaskID:   task.ID,
 				Seq:      seq,
 				Title:    title,
 				Role:     role,
 				Status:   board.SubtaskStatus(status),
 				Evidence: evidence,
-			})
+			}
+			sub, err = repo.UpsertSubtask(cmd.Context(), sub)
 			if err != nil {
-				return err
+				return reportTaskError(cmd, asJSON, err)
 			}
 			if asJSON {
 				return writeJSON(cmd, sub)
@@ -261,7 +270,7 @@ func taskExportPDDCommand() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "export-pdd",
-		Short: "Export SQLite PDD tasks and subtasks to pdd/<column>/<slug>.md",
+		Short: "Export SQLite PDD tasks to their living pdd/<column>/<slug>.md document",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
@@ -276,7 +285,7 @@ func taskExportPDDCommand() *cobra.Command {
 
 			res, err := board.ExportPDDMarkdown(cmd.Context(), pddsqlite.NewBoardStoreSQLite(db), ws.Dir, slug)
 			if err != nil {
-				return err
+				return reportTaskError(cmd, asJSON, err)
 			}
 			if asJSON {
 				return writeJSON(cmd, res)
@@ -289,4 +298,24 @@ func taskExportPDDCommand() *cobra.Command {
 	cmd.Flags().StringVar(&slug, "slug", "", "optional task slug to export (defaults to all tasks)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit export summary as JSON")
 	return cmd
+}
+
+type ExitConflict struct{}
+
+func (ExitConflict) Error() string { return "revision conflict" }
+
+// reportTaskError emits the stable revision_conflict JSON payload (ADR 0033
+// D4) when the command runs with --json, and returns the original error
+// otherwise.
+func reportTaskError(cmd *cobra.Command, asJSON bool, err error) error {
+	var conflict *pdddomain.RevisionConflictError
+	if !asJSON || !errors.As(err, &conflict) {
+		return err
+	}
+	payload := map[string]any{"code": conflict.Code(), "slug": conflict.Slug, "representation": conflict.Representation,
+		"expected_revision": conflict.Expected, "actual_revision": conflict.Actual, "error": conflict.Error()}
+	if writeErr := writeJSON(cmd, payload); writeErr != nil {
+		return writeErr
+	}
+	return ExitConflict{}
 }
