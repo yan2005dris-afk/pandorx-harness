@@ -149,7 +149,7 @@ func (r *DelegateJobRepositorySQLite) RequestGroupCancellation(ctx context.Conte
 	}
 	result := delegate_jobs.GroupCancellation{GroupID: groupID, Members: make([]delegate_jobs.GroupCancellationMember, 0, len(memberIDs))}
 	for _, id := range memberIDs {
-		member, err := r.requestGroupMemberCancellationTx(ctx, tx, id, reason)
+		member, err := r.requestMemberCancellationTx(ctx, tx, id, reason)
 		if err != nil {
 			return delegate_jobs.GroupCancellation{}, err
 		}
@@ -164,15 +164,18 @@ func (r *DelegateJobRepositorySQLite) RequestGroupCancellation(ctx context.Conte
 	return result, nil
 }
 
-// requestGroupMemberCancellationTx classifies one member and applies the shared
+// requestMemberCancellationTx classifies one member and applies the shared
 // cancellation CAS only when the lifecycle has a transition for it. Paused
-// Jobs are reported untouched because their human cancellation transition is
-// delivered by WU4; terminal Jobs are never rewritten.
-func (r *DelegateJobRepositorySQLite) requestGroupMemberCancellationTx(ctx context.Context, tx *sql.Tx, id, reason string) (delegate_jobs.GroupCancellationMember, error) {
+// Jobs without a live lease are cancelled explicitly with an audited event;
+// terminal Jobs are never rewritten.
+func (r *DelegateJobRepositorySQLite) requestMemberCancellationTx(ctx context.Context, tx *sql.Tx, id, reason string) (delegate_jobs.GroupCancellationMember, error) {
 	member := delegate_jobs.GroupCancellationMember{JobID: id}
 	var state string
 	if err := tx.QueryRowContext(ctx, `SELECT state, COALESCE(cancel_reason, '') FROM delegation_jobs WHERE id = ?`, id).
 		Scan(&state, &member.CancelReason); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return member, delegate_jobs.ErrNotFound
+		}
 		return member, fmt.Errorf("delegate_jobs: read group member %s: %w", id, err)
 	}
 	member.State = project.DelegateJobState(state)
@@ -182,9 +185,6 @@ func (r *DelegateJobRepositorySQLite) requestGroupMemberCancellationTx(ctx conte
 		return member, nil
 	case project.DelegateJobCancelled:
 		member.Outcome = delegate_jobs.GroupMemberAlreadyCancelled
-		return member, nil
-	case project.DelegateJobNeedsInput, project.DelegateJobAwaitingReviewApproval:
-		member.Outcome = delegate_jobs.GroupMemberSkippedPaused
 		return member, nil
 	}
 	cancellation, err := r.requestCancellationTx(ctx, tx, id, reason)

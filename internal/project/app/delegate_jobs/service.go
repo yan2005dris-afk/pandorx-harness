@@ -248,6 +248,22 @@ func (s *Service) RequestGroupCancellation(ctx context.Context, groupID, reason 
 	return repository.RequestGroupCancellation(ctx, groupID, formatHumanCancelReason(reason))
 }
 
+// RequestCascadeCancellation cancels a Job and every dispatched descendant,
+// target first, and returns one result per visited Job. The tree is rebuilt
+// from existing child decisions and group membership; no new work is launched.
+// Repeating the call recovers anything a partial run left pending.
+func (s *Service) RequestCascadeCancellation(ctx context.Context, rootID, reason string) (CascadeCancellation, error) {
+	rootID = strings.TrimSpace(rootID)
+	if rootID == "" {
+		return CascadeCancellation{}, errors.New("delegate_jobs: job id is required")
+	}
+	repository, ok := s.repository.(CascadeCancellationRepository)
+	if !ok {
+		return CascadeCancellation{}, ErrCancellationUnavailable
+	}
+	return repository.RequestCascadeCancellation(ctx, rootID, formatHumanCancelReason(reason))
+}
+
 // ConfirmCancellation records cancellation after the executor has returned.
 func (s *Service) ConfirmCancellation(ctx context.Context, lease Lease, lineageID, stepID, output string, finishedAt time.Time) error {
 	repository, ok := s.repository.(CancellationRepository)
