@@ -70,7 +70,7 @@ func newJobChildrenCmd() *cobra.Command {
 				if err := repo.CheckChildBatchDecision(ctx, batch, "approve"); err != nil {
 					return err
 				}
-				var results []byte
+				var results project.ChildBatchResults
 				if proposal.Mode == "native" {
 					results, err = readNativeChildResults(nativeResults, proposal)
 				} else {
@@ -79,10 +79,14 @@ func newJobChildrenCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := repo.ResumeInputCheckpoint(ctx, parent, "Authorized child batch "+batch+" results: "+string(results)); err != nil {
+				payload, err := repo.SealChildBatch(ctx, batch, results)
+				if err != nil {
 					return err
 				}
-				_, err := runner.EnsureRunner(ctx, 1)
+				if err := repo.ResumeInputCheckpoint(ctx, parent, "Authorized child batch "+batch+" results: "+payload); err != nil {
+					return err
+				}
+				_, err = runner.EnsureRunner(ctx, 1)
 				return err
 			case approval != "":
 				if err := repo.DecideChildBatch(ctx, parent, batch, "approve"); err != nil {
@@ -136,15 +140,19 @@ type childResult struct {
 	Output  string `json:"output,omitempty"`
 }
 
-func sealedChildResults(repo *projectsqlite.DelegateJobRepositorySQLite, cmd *cobra.Command, batch string, expected int) ([]byte, error) {
+func sealedChildResults(repo *projectsqlite.DelegateJobRepositorySQLite, cmd *cobra.Command, batch string, expected int) (project.ChildBatchResults, error) {
 	jobs, err := repo.ListGroup(cmd.Context(), batch)
 	if err != nil {
-		return nil, err
+		return project.ChildBatchResults{}, err
 	}
 	if len(jobs) != expected {
-		return nil, fmt.Errorf("batch %s has %d of %d expected jobs; retry approval to dispatch missing jobs", batch, len(jobs), expected)
+		return project.ChildBatchResults{}, fmt.Errorf("batch %s has %d of %d expected jobs; retry approval to dispatch missing jobs", batch, len(jobs), expected)
 	}
-	results := make([]childResult, 0, len(jobs))
+	results := project.ChildBatchResults{
+		Schema:  project.ChildBatchResultsSchema,
+		Outcome: project.ChildBatchOutcomeCompleted,
+		Units:   make([]project.ChildBatchUnit, 0, len(jobs)),
+	}
 	for _, job := range jobs {
 		switch project.DelegateJobState(job.State) {
 		case project.DelegateJobDone, project.DelegateJobFailed, project.DelegateJobExpired, project.DelegateJobSkipped, project.DelegateJobCancelled:
@@ -152,35 +160,48 @@ func sealedChildResults(repo *projectsqlite.DelegateJobRepositorySQLite, cmd *co
 			if job.Error != "" {
 				output = job.Error
 			}
-			results = append(results, childResult{Ticket: job.TicketID, ID: job.ID, Lineage: job.LineageID, State: job.State, Output: output})
+			results.Units = append(results.Units, project.ChildBatchUnit{
+				Ticket: job.TicketID, Role: job.Role, Mode: project.ChildBatchModePandorx,
+				JobID: job.ID, LineageID: job.LineageID, State: job.State, Output: output,
+			})
 		default:
-			return nil, fmt.Errorf("child job %s is %s; finish or review it before resuming the parent", job.ID, job.State)
+			return project.ChildBatchResults{}, fmt.Errorf("child job %s is %s; finish or review it before resuming the parent", job.ID, job.State)
 		}
 	}
-	return json.Marshal(results)
+	return results, nil
 }
 
-func readNativeChildResults(path string, proposal project.ChildDelegationProposal) ([]byte, error) {
+func readNativeChildResults(path string, proposal project.ChildDelegationProposal) (project.ChildBatchResults, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read --native-results: %w", err)
+		return project.ChildBatchResults{}, fmt.Errorf("read --native-results: %w", err)
 	}
 	var results []childResult
 	if err := json.Unmarshal(raw, &results); err != nil {
-		return nil, err
+		return project.ChildBatchResults{}, err
 	}
 	if len(results) != len(proposal.Units) {
-		return nil, fmt.Errorf("expected one native result per approved unit")
+		return project.ChildBatchResults{}, fmt.Errorf("expected one native result per approved unit")
 	}
-	remaining := make(map[string]bool)
+	units := make(map[string]project.ChildDelegationUnit, len(proposal.Units))
 	for _, unit := range proposal.Units {
-		remaining[unit.Ticket] = true
+		units[unit.Ticket] = unit
+	}
+	sealed := project.ChildBatchResults{
+		Schema:  project.ChildBatchResultsSchema,
+		Outcome: project.ChildBatchOutcomeCompleted,
+		Units:   make([]project.ChildBatchUnit, 0, len(results)),
 	}
 	for _, result := range results {
-		if !remaining[result.Ticket] || result.ID == "" || (result.State != "done" && result.State != "failed" && result.State != "skipped" && result.State != "cancelled") {
-			return nil, fmt.Errorf("invalid native result for ticket %q", result.Ticket)
+		unit, proposed := units[result.Ticket]
+		if !proposed || result.ID == "" || (result.State != "done" && result.State != "failed" && result.State != "skipped" && result.State != "cancelled") {
+			return project.ChildBatchResults{}, fmt.Errorf("invalid native result for ticket %q", result.Ticket)
 		}
-		delete(remaining, result.Ticket)
+		delete(units, result.Ticket)
+		sealed.Units = append(sealed.Units, project.ChildBatchUnit{
+			Ticket: result.Ticket, Role: unit.Role, Mode: project.ChildBatchModeNative,
+			AgentID: result.ID, LineageID: result.Lineage, State: result.State, Output: result.Output,
+		})
 	}
-	return json.Marshal(results)
+	return sealed, nil
 }

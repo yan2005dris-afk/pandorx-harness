@@ -24,6 +24,7 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 	freshColumns, freshIndexes := schemaShape(t, fresh)
 	freshAttemptColumns := columnNamesForTable(t, fresh.DB, "delegation_attempts")
 	freshAttemptIndexes := indexNamesForTable(t, fresh, "delegation_attempts")
+	freshDecisionColumns := columnNamesForTable(t, fresh.DB, "delegation_child_decisions")
 	if err := fresh.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +48,8 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 		"ALTER TABLE delegation_jobs DROP COLUMN started_at",
 		"ALTER TABLE delegation_jobs DROP COLUMN heartbeat_at",
 		"DROP TABLE delegation_attempts",
+		"DROP TABLE delegation_child_decisions",
+		`CREATE TABLE delegation_child_decisions (batch_id TEXT PRIMARY KEY, parent_job_id TEXT NOT NULL, parent_step_id TEXT NOT NULL, decision TEXT NOT NULL, decided_at TIMESTAMP NOT NULL, UNIQUE (parent_job_id, parent_step_id))`,
 		"UPDATE schema_migrations SET version = 6 WHERE scope = 'workspace'",
 	} {
 		if _, err := legacy.DB.Exec(stmt); err != nil {
@@ -75,6 +78,9 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotAttemptIndexes, freshAttemptIndexes) {
 		t.Fatalf("attempt indexes after migration = %v, want %v", gotAttemptIndexes, freshAttemptIndexes)
+	}
+	if got := columnNamesForTable(t, migrated.DB, "delegation_child_decisions"); !reflect.DeepEqual(got, freshDecisionColumns) {
+		t.Fatalf("child decision columns after migration = %v, want %v", got, freshDecisionColumns)
 	}
 	preserved, err := projectsqlite.NewDelegateJobRepositorySQLite(migrated.DB).Get(context.Background(), "job-preserved")
 	if err != nil || preserved.ID != "job-preserved" {

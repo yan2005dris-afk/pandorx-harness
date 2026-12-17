@@ -1,6 +1,7 @@
 package sqlite_test
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,7 +30,7 @@ func TestOpenReadOnlyWarnsForPendingWorkspaceMigrationWithoutMutation(t *testing
 	}
 
 	warning := captureReadOnlyWarning(t, dbPath)
-	if !strings.Contains(warning, "older than 15") || !strings.Contains(warning, "continuing with legacy data") {
+	if !strings.Contains(warning, fmt.Sprintf("older than %d", platsqlite.WorkspaceSchemaVersion())) || !strings.Contains(warning, "continuing with legacy data") {
 		t.Fatalf("warning = %q, expected pending migration warning", warning)
 	}
 	readOnlyDB, err := platsqlite.OpenReadOnly(dbPath)

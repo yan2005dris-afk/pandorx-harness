@@ -47,6 +47,12 @@ var ErrCooldownUnavailable = errors.New("delegation job provider cooldown unavai
 // spinning or reporting the queue as empty.
 var ErrCapacitySaturated = errors.New("delegation job capacity saturated")
 
+// ErrChildBatchNotFound is returned when a batch ledger row is unknown.
+var ErrChildBatchNotFound = errors.New("child batch not found")
+
+// ErrChildBatchSealed is returned when a batch already holds a different seal.
+var ErrChildBatchSealed = errors.New("child batch already sealed with different results")
+
 // Lease identifies the execution that currently owns a job. Generation is the
 // monotonic fencing token assigned by Claim: a worker holding a stale
 // generation can no longer write to the job. It is independent of the durable
@@ -284,4 +290,16 @@ type CancellationReconciler interface {
 	// ReconcileCancellation finalizes a cancelling Job from evidence; with
 	// force it closes an unconfirmed stop as failed/cancellation_indeterminate.
 	ReconcileCancellation(ctx context.Context, id string, force bool) (CancellationReconciliation, error)
+}
+
+// ChildBatchRepository is the durable ledger of child batches: decision,
+// typed mode and sealed results, external or native.
+type ChildBatchRepository interface {
+	// DecideChildBatch records approve/reject and the proposal's typed mode.
+	DecideChildBatch(ctx context.Context, parent *project.DelegateJob, batch, decision string) error
+	// SealChildBatch stores a batch seal without overwriting a different one
+	// and returns the canonical sealed payload.
+	SealChildBatch(ctx context.Context, batch string, results project.ChildBatchResults) (string, error)
+	// GetChildBatch reads the ledger row of a batch.
+	GetChildBatch(ctx context.Context, batch string) (project.ChildBatch, error)
 }

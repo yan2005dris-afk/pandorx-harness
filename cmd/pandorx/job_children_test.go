@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,15 +34,11 @@ func TestSealedChildResultsTreatsCancelledAsTerminal(t *testing.T) {
 	}
 	cmd := &cobra.Command{}
 	cmd.SetContext(ctx)
-	raw, err := sealedChildResults(repo, cmd, "batch-cancelled", 1)
+	results, err := sealedChildResults(repo, cmd, "batch-cancelled", 1)
 	if err != nil {
 		t.Fatalf("sealed cancelled child: %v", err)
 	}
-	var results []childResult
-	if err := json.Unmarshal(raw, &results); err != nil {
-		t.Fatal(err)
-	}
-	if len(results) != 1 || results[0].ID != cancelled.ID || results[0].State != string(project.DelegateJobCancelled) {
+	if len(results.Units) != 1 || results.Units[0].JobID != cancelled.ID || results.Units[0].State != string(project.DelegateJobCancelled) {
 		t.Fatalf("child results = %+v", results)
 	}
 }

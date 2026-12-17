@@ -1,12 +1,14 @@
 package sqlite_test
 
 import (
+	"errors"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
@@ -207,6 +209,38 @@ func TestResumeInputCheckpointRejectsObsoleteProposalWithoutMutation(t *testing.
 	}
 	if !reflect.DeepEqual(afterEvents, beforeEvents) {
 		t.Fatalf("stale resume changed durable events:\nbefore: %+v\nafter:  %+v", beforeEvents, afterEvents)
+	}
+}
+
+func TestChildBatchLedgerStoresModeAndSealsResults(t *testing.T) {
+	_, repo := openChildDecisionTestRepo(t)
+	parent := createChildInputCheckpoint(t, repo, "child-ledger")
+	ctx := t.Context()
+	_, batch, err := parent.ChildProposal()
+	if err != nil {
+		t.Fatalf("get child batch: %v", err)
+	}
+	if err := repo.DecideChildBatch(ctx, parent, batch, "approve"); err != nil {
+		t.Fatalf("record native decision: %v", err)
+	}
+	if ledger, err := repo.GetChildBatch(ctx, batch); err != nil || ledger.Mode != project.ChildBatchModeNative || ledger.Decision != "approve" || ledger.Results != nil {
+		t.Fatalf("ledger = %+v, %v; want approve/native without results", ledger, err)
+	}
+	results := project.ChildBatchResults{
+		Schema: project.ChildBatchResultsSchema, Outcome: project.ChildBatchOutcomeCompleted,
+		Units: []project.ChildBatchUnit{{Ticket: "first", Role: "implementer", Mode: project.ChildBatchModeNative, AgentID: "agent-1", State: "done"}},
+	}
+	sealed, err := repo.SealChildBatch(ctx, batch, results)
+	if err != nil {
+		t.Fatalf("seal child batch: %v", err)
+	}
+	if again, err := repo.SealChildBatch(ctx, batch, results); err != nil || again != sealed {
+		t.Fatalf("repeated seal = %q, %v; want the stored seal", again, err)
+	}
+	conflicting := results
+	conflicting.Outcome = project.ChildBatchOutcomeAbandoned
+	if _, err := repo.SealChildBatch(ctx, batch, conflicting); !errors.Is(err, delegate_jobs.ErrChildBatchSealed) {
+		t.Fatalf("conflicting seal = %v, want ErrChildBatchSealed", err)
 	}
 }
 
