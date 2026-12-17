@@ -20,7 +20,7 @@ func newNativeFallbackCmd() *cobra.Command {
 		Use:   "native-fallback",
 		Short: "Reserve and record a host-native implementation fallback",
 	}
-	for _, action := range []string{"begin", "finish", "status"} {
+	for _, action := range []string{"begin", "finish"} {
 		cmd.AddCommand(&cobra.Command{
 			Use:   action,
 			Short: "Read a native fallback request from standard input",
@@ -35,7 +35,65 @@ func newNativeFallbackCmd() *cobra.Command {
 			},
 		})
 	}
+	cmd.AddCommand(newNativeFallbackStatusCmd(), newNativeFallbackReconcileCmd())
 	return cmd
+}
+
+func newNativeFallbackStatusCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "List active native fallback reservations",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			store, closeDB, err := nativeFallbackStore()
+			if err != nil {
+				return err
+			}
+			defer closeDB()
+			active, err := (native_fallback.Service{Store: store}).Active(cmd.Context())
+			if err != nil {
+				return err
+			}
+			return writeJSON(cmd, map[string]any{"active": active})
+		},
+	}
+}
+
+func newNativeFallbackReconcileCmd() *cobra.Command {
+	var id, state, evidence string
+	cmd := &cobra.Command{
+		Use:   "reconcile",
+		Short: "Record an administrative outcome for a stale native fallback reservation",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			store, closeDB, err := nativeFallbackStore()
+			if err != nil {
+				return err
+			}
+			defer closeDB()
+			record, err := (native_fallback.Service{Store: store}).Reconcile(cmd.Context(), id, state, evidence, os.Getenv("USER"))
+			if err != nil {
+				return err
+			}
+			return writeJSON(cmd, record)
+		},
+	}
+	cmd.Flags().StringVar(&id, "id", "", "reservation id (required)")
+	cmd.Flags().StringVar(&state, "state", "", "reconciled outcome; only indeterminate is accepted (required)")
+	cmd.Flags().StringVar(&evidence, "evidence", "", "why the reservation is stale (required)")
+	return cmd
+}
+
+func nativeFallbackStore() (orchsqlite.NativeFallbackSQLite, func(), error) {
+	workspace, err := os.Getwd()
+	if err != nil {
+		return orchsqlite.NativeFallbackSQLite{}, func() {}, err
+	}
+	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	if err != nil {
+		return orchsqlite.NativeFallbackSQLite{}, func() {}, err
+	}
+	return orchsqlite.NativeFallbackSQLite{DB: db.DB}, func() { _ = db.Close() }, nil
 }
 
 func runNativeFallback(cmd *cobra.Command, action string) error {
@@ -101,10 +159,8 @@ func runNativeFallback(cmd *cobra.Command, action string) error {
 			"Implement the bounded task as a leaf agent. Do not delegate or start a fallback. Return evidence and wait for human review."}
 		return writeJSON(cmd, handoff)
 	}
-	if action == "finish" {
-		if err := service.Finish(cmd.Context(), in.ID, in.Session, in.State, in.AgentID, in.Evidence); err != nil {
-			return err
-		}
+	if err := service.Finish(cmd.Context(), in.ID, in.Session, in.State, in.AgentID, in.Evidence); err != nil {
+		return err
 	}
 	record, err := store.Get(cmd.Context(), in.ID, in.Session)
 	if err != nil {

@@ -30,6 +30,11 @@ type admissionFixture struct {
 
 func newAdmissionFixture(t *testing.T, units int) *admissionFixture {
 	t.Helper()
+	return newAdmissionFixtureMode(t, units, "pandorx")
+}
+
+func newAdmissionFixtureMode(t *testing.T, units int, mode string) *admissionFixture {
+	t.Helper()
 	home, workspace := globalHome(t), t.TempDir()
 	t.Chdir(workspace)
 	t.Setenv(run_flow.DelegatedRoleEnv, "")
@@ -47,7 +52,7 @@ func newAdmissionFixture(t *testing.T, units int) *admissionFixture {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	ctx := t.Context()
-	proposal := project.ChildDelegationProposal{Mode: "pandorx"}
+	proposal := project.ChildDelegationProposal{Mode: mode}
 	boardStore := pddsqlite.NewBoardStoreSQLite(db)
 	for index := range units {
 		ticket := fmt.Sprintf("fixture-%d", index+1)

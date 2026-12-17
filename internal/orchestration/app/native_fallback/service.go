@@ -14,6 +14,8 @@ type Store interface {
 	Reserve(context.Context, orchestration.NativeFallbackRecord) error
 	Finish(ctx context.Context, id, session, state, agentID string, evidence []string) error
 	Get(ctx context.Context, id, session string) (orchestration.NativeFallbackRecord, error)
+	ListActive(ctx context.Context) ([]orchestration.NativeFallbackRecord, error)
+	Reconcile(ctx context.Context, id, state, evidence, actor string) (orchestration.NativeFallbackRecord, error)
 }
 
 type Service struct {
@@ -65,4 +67,30 @@ func (s Service) Finish(ctx context.Context, id, session, state, agentID string,
 		return fmt.Errorf("invalid native fallback outcome %q", state)
 	}
 	return s.Store.Finish(ctx, id, session, state, agentID, evidence)
+}
+
+// Active lists the reservations a host still owns, so a human can see what a
+// dead session left behind.
+func (s Service) Active(ctx context.Context) ([]orchestration.NativeFallbackRecord, error) {
+	return s.Store.ListActive(ctx)
+}
+
+// Reconcile records an administrative assessment of a stale reservation
+// without the host session that created it. It only accepts indeterminate:
+// Pandorx never claims a native agent failed or stopped when nobody proved it.
+func (s Service) Reconcile(ctx context.Context, id, state, evidence, actor string) (orchestration.NativeFallbackRecord, error) {
+	id, state, evidence = strings.TrimSpace(id), strings.TrimSpace(state), strings.TrimSpace(evidence)
+	if id == "" {
+		return orchestration.NativeFallbackRecord{}, fmt.Errorf("native fallback reconcile requires an id")
+	}
+	if state != orchestration.NativeIndeterminate {
+		return orchestration.NativeFallbackRecord{}, fmt.Errorf("native fallback reconcile only records %q", orchestration.NativeIndeterminate)
+	}
+	if evidence == "" {
+		return orchestration.NativeFallbackRecord{}, fmt.Errorf("native fallback reconcile requires evidence")
+	}
+	if strings.TrimSpace(actor) == "" {
+		actor = "administrator"
+	}
+	return s.Store.Reconcile(ctx, id, state, evidence, actor)
 }

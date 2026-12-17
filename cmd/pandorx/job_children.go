@@ -19,11 +19,11 @@ import (
 )
 
 func newJobChildrenCmd() *cobra.Command {
-	var workspaceFlag, approval, rejection, resume, nativeResults string
+	var workspaceFlag, approval, rejection, resume, nativeResults, abandon, status string
 	var maxQueued int
 	cmd := &cobra.Command{
 		Use:   "children <parent-job-id>",
-		Short: "Inspect, authorize, or return the results of a proposed child batch",
+		Short: "Inspect, authorize, repair, or abandon a proposed child batch",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireParentOrchestrator("job children"); err != nil {
@@ -44,6 +44,15 @@ func newJobChildrenCmd() *cobra.Command {
 			}
 			defer db.Close()
 			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+			if status != "" {
+				// Status is keyed by the batch, not by the parent's current
+				// proposal: it must work after the parent was resumed.
+				inspection, err := childBatchStatus(ctx, repo, args[0], status)
+				if err != nil {
+					return err
+				}
+				return writeJSON(cmd, inspection)
+			}
 			parent, err := repo.Get(ctx, args[0])
 			if err != nil {
 				return err
@@ -55,7 +64,7 @@ func newJobChildrenCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			for _, supplied := range []string{approval, rejection, resume} {
+			for _, supplied := range []string{approval, rejection, resume, abandon} {
 				if supplied != "" && supplied != batch {
 					return fmt.Errorf("batch ID does not match the parent's current proposal")
 				}
@@ -71,6 +80,8 @@ func newJobChildrenCmd() *cobra.Command {
 				}
 				_, err := runner.EnsureRunner(ctx, 1)
 				return err
+			case abandon != "":
+				return abandonChildBatch(ctx, cmd, repo, runner, parent, batch)
 			case resume != "":
 				if err := repo.CheckChildBatchDecision(ctx, batch, "approve"); err != nil {
 					return err
@@ -168,8 +179,10 @@ func newJobChildrenCmd() *cobra.Command {
 	cmd.Flags().StringVar(&rejection, "reject", "", "reject this exact batch ID")
 	cmd.Flags().StringVar(&resume, "resume", "", "return the completed batch results to the parent job")
 	cmd.Flags().StringVar(&nativeResults, "native-results", "", "JSON results from the authorized native host")
+	cmd.Flags().StringVar(&abandon, "abandon", "", "cancel and seal this exact batch, then resume the parent")
+	cmd.Flags().StringVar(&status, "status", "", "show the ledger and per-unit dispatch of this batch without resuming anything")
 	cmd.Flags().IntVar(&maxQueued, "max-queued", 0, "maximum queued jobs allowed (0 = unlimited); a batch that cannot fit is rejected whole")
-	cmd.MarkFlagsMutuallyExclusive("approve", "reject", "resume")
+	cmd.MarkFlagsMutuallyExclusive("approve", "reject", "resume", "abandon", "status")
 	return cmd
 }
 
@@ -266,6 +279,144 @@ func inspectChildBatch(ctx context.Context, repo *projectsqlite.DelegateJobRepos
 		units = append(units, map[string]string{"ticket": unit.Ticket, "role": unit.Role, "mode": string(mode), "dispatch": dispatch})
 	}
 	return map[string]any{"mode": mode, "sealed": sealed, "outcome": outcome, "units": units}, nil
+}
+
+// terminalChildState reports whether a dispatched child can no longer change
+// state, matching the set sealedChildResults accepts.
+func terminalChildState(state project.DelegateJobState) bool {
+	switch state {
+	case project.DelegateJobDone, project.DelegateJobFailed, project.DelegateJobExpired, project.DelegateJobSkipped, project.DelegateJobCancelled:
+		return true
+	}
+	return false
+}
+
+// abandonChildBatch closes a decided batch that cannot complete. External
+// children are cancelled through the JOB-09 group cancellation and the batch is
+// sealed only when every child is terminal; native units are sealed host_owned
+// because Pandorx cannot stop or confirm an agent the host owns. Repeating the
+// command is safe: an existing matching seal is resumed, never rewritten.
+func abandonChildBatch(ctx context.Context, cmd *cobra.Command, repo *projectsqlite.DelegateJobRepositorySQLite, runner *orchprocess.WorkerSpawnerExec, parent *project.DelegateJob, batch string) error {
+	ledger, err := repo.GetChildBatch(ctx, batch)
+	if err != nil {
+		return fmt.Errorf("abandon batch %s: %w", batch, err)
+	}
+	if ledger.Results != nil {
+		if outcome := ledger.Results.Outcome; outcome == project.ChildBatchOutcomeAbandoned || outcome == project.ChildBatchOutcomeHostOwned {
+			return resumeAbandonedBatch(ctx, repo, runner, parent, batch, outcome)
+		}
+		return fmt.Errorf("batch %s is already sealed as %s; it cannot be abandoned", batch, ledger.Results.Outcome)
+	}
+	if ledger.Decision != "approve" {
+		return fmt.Errorf("batch %s was %s, not approved; nothing to abandon", batch, ledger.Decision)
+	}
+	results := project.ChildBatchResults{
+		Schema:  project.ChildBatchResultsSchema,
+		Outcome: project.ChildBatchOutcomeAbandoned,
+		Units:   []project.ChildBatchUnit{},
+	}
+	if ledger.Mode == project.ChildBatchModePandorx {
+		if _, err := repo.Group(ctx, batch); err == nil {
+			if _, err := repo.RequestGroupCancellation(ctx, batch, "child batch abandoned"); err != nil {
+				return fmt.Errorf("cancel abandoned batch %s: %w", batch, err)
+			}
+		} else if !errors.Is(err, delegate_jobs.ErrGroupNotFound) {
+			return err
+		}
+		jobs, err := repo.ListGroup(ctx, batch)
+		if err != nil && !errors.Is(err, delegate_jobs.ErrGroupNotFound) {
+			return err
+		}
+		var pending []string
+		for _, job := range jobs {
+			if !terminalChildState(project.DelegateJobState(job.State)) {
+				pending = append(pending, job.ID+"="+job.State)
+				continue
+			}
+			output := job.Output
+			if job.Error != "" {
+				output = job.Error
+			}
+			results.Units = append(results.Units, project.ChildBatchUnit{
+				Ticket: job.TicketID, Role: job.Role, Mode: project.ChildBatchModePandorx,
+				JobID: job.ID, LineageID: job.LineageID, State: job.State, Output: output,
+			})
+		}
+		if len(pending) > 0 {
+			_ = writeJSON(cmd, map[string]any{"batch_id": batch, "sealed": false, "pending": pending})
+			return fmt.Errorf("batch %s still has %d non-terminal children (%s); close them (job cancel --force-indeterminate) and repeat --abandon", batch, len(pending), strings.Join(pending, ", "))
+		}
+	} else {
+		// A native unit has no Job row and no state Pandorx can observe: the
+		// seal says the host owns it instead of inventing a stop.
+		results.Outcome = project.ChildBatchOutcomeHostOwned
+	}
+	if _, err := repo.SealChildBatch(ctx, batch, results); err != nil {
+		return fmt.Errorf("seal abandoned batch %s: %w", batch, err)
+	}
+	return resumeAbandonedBatch(ctx, repo, runner, parent, batch, results.Outcome)
+}
+
+// resumeAbandonedBatch delivers an abandoned seal to the paused parent. It is
+// the second half of the operation, so repeating it after an interruption
+// between the seal and the resume finishes the recovery.
+func resumeAbandonedBatch(ctx context.Context, repo *projectsqlite.DelegateJobRepositorySQLite, runner *orchprocess.WorkerSpawnerExec, parent *project.DelegateJob, batch string, outcome project.ChildBatchOutcome) error {
+	answer := fmt.Sprintf("Child batch %s was abandoned (%s). Do not wait for it; report the blocker or propose a new batch.", batch, outcome)
+	if outcome == project.ChildBatchOutcomeHostOwned {
+		answer += " Its native units are host-owned: Pandorx cannot stop or confirm them."
+	}
+	if err := repo.ResumeInputCheckpoint(ctx, parent, answer); err != nil {
+		return err
+	}
+	_, err := runner.EnsureRunner(ctx, 1)
+	return err
+}
+
+// childBatchStatus reports one batch by id, independently of the parent's
+// current proposal: the durable ledger and, per ticket, whether the unit is
+// dispatched or still missing.
+func childBatchStatus(ctx context.Context, repo *projectsqlite.DelegateJobRepositorySQLite, parentID, batch string) (map[string]any, error) {
+	status := map[string]any{
+		"batch_id": batch, "parent_job_id": parentID, "mode": project.ChildBatchModePandorx,
+		"decision": "", "sealed": false, "units": []map[string]string{},
+	}
+	var sealed []project.ChildBatchUnit
+	if ledger, err := repo.GetChildBatch(ctx, batch); err == nil {
+		status["parent_job_id"], status["mode"], status["decision"] = ledger.ParentJobID, ledger.Mode, ledger.Decision
+		if ledger.Results != nil {
+			status["sealed"], status["outcome"] = true, ledger.Results.Outcome
+			sealed = ledger.Results.Units
+		}
+	} else if !errors.Is(err, delegate_jobs.ErrChildBatchNotFound) {
+		return nil, err
+	}
+	sealedTickets := make(map[string]bool, len(sealed))
+	for _, unit := range sealed {
+		sealedTickets[unit.Ticket] = true
+	}
+	jobs, err := repo.ListGroup(ctx, batch)
+	if err != nil && !errors.Is(err, delegate_jobs.ErrGroupNotFound) {
+		return nil, err
+	}
+	live := make(map[string]string, len(jobs))
+	for _, job := range jobs {
+		live[job.TicketID] = job.State
+	}
+	units := status["units"].([]map[string]string)
+	for _, unit := range sealed {
+		state := unit.State
+		if current, ok := live[unit.Ticket]; ok {
+			state = current
+		}
+		units = append(units, map[string]string{"ticket": unit.Ticket, "role": unit.Role, "mode": string(unit.Mode), "dispatch": delegate_jobs.DelegationUnitDispatched, "state": state})
+	}
+	for _, job := range jobs {
+		if !sealedTickets[job.TicketID] {
+			units = append(units, map[string]string{"ticket": job.TicketID, "role": job.Role, "mode": string(project.ChildBatchModePandorx), "dispatch": delegate_jobs.DelegationUnitDispatched, "state": job.State})
+		}
+	}
+	status["units"] = units
+	return status, nil
 }
 
 type childResult struct {

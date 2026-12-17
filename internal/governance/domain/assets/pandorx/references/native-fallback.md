@@ -27,6 +27,8 @@ envía `id`, `agent_id`, una lista de referencias en `evidence` y el estado
 Presenta la evidencia al usuario y espera su decisión de revisión. Si el
 subagente falla, registra `failed` y el motivo en la evidencia. Si no puedes
 confirmar si arrancó o terminó, registra `indeterminate` y mantén la reserva
-hasta saber el resultado. Consulta el registro con
-`pandorx delegation native-fallback status` enviando el `id` por stdin.
+hasta saber el resultado. Lista las reservas activas con
+`pandorx delegation native-fallback status` y registra una obsoleta, con la
+evidencia del motivo, con
+`pandorx delegation native-fallback reconcile --id <id> --state indeterminate --evidence "..."`.
 Evita valores secretos en los datos del registro.
