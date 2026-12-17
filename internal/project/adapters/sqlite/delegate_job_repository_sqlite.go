@@ -566,7 +566,7 @@ func (r *DelegateJobRepositorySQLite) ScheduleRetry(ctx context.Context, lease d
 		WHERE id = ? AND claimed_by = ? AND lease_generation = ? AND state = 'running'
 		  AND lease_expires_at > ? AND retry_count = ? AND retry_count + 1 < max_attempts`,
 		nextAttemptAt, errorCode, nextAttemptAt, lease.JobID, lease.WorkerID, lease.Generation,
-		failedAt, decision.NextRetryOrdinal-1)
+		time.Now().UTC(), decision.NextRetryOrdinal-1)
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: schedule retry: %w", err)
 	}
