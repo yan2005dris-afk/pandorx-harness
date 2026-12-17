@@ -83,7 +83,7 @@ func TestTaskShowDBDoesNotMigrateForeignDatabase(t *testing.T) {
 	if runErr == nil {
 		t.Fatalf("task show --db on a v12 database succeeded, want a clear version error: %s", out.String())
 	}
-	if !strings.Contains(runErr.Error(), "workspace schema version 12") || !strings.Contains(runErr.Error(), "want 15") {
+	if !strings.Contains(runErr.Error(), "workspace schema version 12") || !strings.Contains(runErr.Error(), "want 16") {
 		t.Fatalf("error = %v, want it to name the found and expected schema versions", runErr)
 	}
 

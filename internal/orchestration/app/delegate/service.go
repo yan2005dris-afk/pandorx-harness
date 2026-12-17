@@ -304,8 +304,11 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			return DelegateOutput{}, err
 		}
 		ticketID := ""
+		budget := 0
 		if ticket != nil {
 			ticketID = ticket.ID
+			// The cap travels with the fingerprint: a later ticket edit is a different request.
+			budget = ticket.CorrectionBudgetLines
 		}
 
 		// Create the delegation job.
@@ -326,6 +329,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			RequireReviewApproval: in.RequireReviewApproval,
 			MaxAttempts:           in.MaxAttempts,
 			Priority:              in.Priority,
+			BudgetLines:           budget,
 			RequiredCapabilities:  required,
 			State:                 string(project.DelegateJobQueued),
 			CreatedAt:             now,

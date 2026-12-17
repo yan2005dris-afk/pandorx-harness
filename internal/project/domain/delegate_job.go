@@ -51,6 +51,10 @@ type DelegateJob struct {
 	// survives retries and resumes.
 	Priority int `db:"priority" json:"priority,omitempty"`
 
+	// BudgetLines is the correction-budget cap resolved at enqueue (0 = no
+	// cap). It is durable and part of the request fingerprint.
+	BudgetLines int `db:"budget_lines" json:"budget_lines,omitempty"`
+
 	// GroupID associates this job with a resumable group wait.
 	GroupID string `db:"group_id" json:"group_id,omitempty"`
 

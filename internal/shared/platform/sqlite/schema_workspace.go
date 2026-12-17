@@ -175,7 +175,8 @@ CREATE TABLE IF NOT EXISTS delegation_jobs (
     queued_at TIMESTAMP,
     started_at TIMESTAMP,
     heartbeat_at TIMESTAMP,
-    finished_at TIMESTAMP
+    finished_at TIMESTAMP,
+    budget_lines INTEGER NOT NULL DEFAULT 0
 );
 
 DROP INDEX IF EXISTS idx_delegation_jobs_state_seq;
@@ -212,6 +213,8 @@ CREATE TABLE IF NOT EXISTS delegation_child_decisions (
     parent_step_id TEXT NOT NULL,
     decision TEXT NOT NULL CHECK (decision IN ('approve', 'reject')),
     decided_at TIMESTAMP NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'pandorx' CHECK (mode IN ('pandorx', 'native')),
+    results_json TEXT,
     UNIQUE (parent_job_id, parent_step_id)
 );
 

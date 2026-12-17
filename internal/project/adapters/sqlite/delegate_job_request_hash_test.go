@@ -104,3 +104,27 @@ func TestDuplicateIdempotencyKeysAbortMigration(t *testing.T) {
 		t.Fatalf("open with duplicated keys = %v, want the duplicate report", err)
 	}
 }
+
+// TestBudgetLinesAreDurableAndPartOfTheFingerprint is S4/S7: the cap survives
+// and a request that differs only in it is a different job.
+func TestBudgetLinesAreDurableAndPartOfTheFingerprint(t *testing.T) {
+	db, err := platsqlite.Open(newTestDBPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	request := func(id string, budget int) *project.DelegateJob {
+		return &project.DelegateJob{ID: id, Role: "implementer", Provider: "claude", Model: "sonnet", Task: "same task", TicketID: "issue-1", BudgetLines: budget}
+	}
+	other, same := request("job-budget-other", 10), request("job-budget-repeat", 25)
+	for _, job := range []*project.DelegateJob{request("job-budget", 25), other, same} {
+		if err := repo.Enqueue(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if other.ID != "job-budget-other" || same.ID != "job-budget" || same.BudgetLines != 25 {
+		t.Fatalf("dedup by budget = %q/%d, %q/%d; want a new job then the original", other.ID, other.BudgetLines, same.ID, same.BudgetLines)
+	}
+}
