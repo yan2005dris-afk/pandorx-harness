@@ -11,6 +11,7 @@ const (
 	R2               // same slug in both active and archive (duplicate)
 	R3               // item in active with status: done or section 9 filled
 	R4               // Status value does not match the canonical column
+	R5               // Revision field invalid, duplicated or out of int64 range
 )
 
 func (r Rule) String() string {
@@ -23,6 +24,8 @@ func (r Rule) String() string {
 		return "R3"
 	case R4:
 		return "R4"
+	case R5:
+		return "R5"
 	default:
 		return "Unknown"
 	}

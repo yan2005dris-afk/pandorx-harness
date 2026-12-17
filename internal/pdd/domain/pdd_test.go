@@ -30,6 +30,33 @@ func TestStatusValues(t *testing.T) {
 	}
 }
 
+func TestRevisionValues(t *testing.T) {
+	cases := map[string][]string{
+		"Status: review\nRevision: 3\n":                          {"3"},
+		"---\nrevision: 7\n---\n# Plan\nRevision: 2\n## Scope\n": {"7"},
+		"# Plan\nRevision: 2\n## Scope\nRevision: 9\n":           {"2"},
+		"# Plan\n```yaml\nRevision: 9\n```\n## Scope\n":          nil,
+	}
+	for content, want := range cases {
+		if got := RevisionValues([]byte(content)); !reflect.DeepEqual(got, want) {
+			t.Fatalf("RevisionValues(%q) = %v, want %v", content, got, want)
+		}
+	}
+}
+
+func TestParseRevision(t *testing.T) {
+	for value, want := range map[string]int64{"0": 0, " 5 ": 5, "9223372036854775807": MaxRevision} {
+		if got, err := ParseRevision(value); err != nil || got != want {
+			t.Fatalf("ParseRevision(%q) = %d, %v; want %d", value, got, err, want)
+		}
+	}
+	for _, value := range []string{"9223372036854775808", "three", "-1", ""} {
+		if _, err := ParseRevision(value); err == nil {
+			t.Fatalf("ParseRevision(%q) succeeded, want an error", value)
+		}
+	}
+}
+
 func TestStatusFor(t *testing.T) {
 	tests := []struct {
 		column string

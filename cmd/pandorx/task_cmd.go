@@ -122,11 +122,26 @@ func taskShowCommand() *cobra.Command {
 			var db *sqlite.DB
 			if dbPath == "" {
 				db, err = openRecordProject(ws.Dir)
+				if err != nil {
+					return err
+				}
 			} else {
-				db, err = sqlite.Open(dbPath, sqlite.ScopeWorkspace)
-			}
-			if err != nil {
-				return err
+				// --db may point at a database this binary did not create:
+				// open it strictly read-only and refuse a mismatched schema
+				// instead of running the workspace migration on it.
+				db, err = sqlite.OpenReadOnly(dbPath)
+				if err != nil {
+					return err
+				}
+				version, verr := db.SchemaVersion(cmd.Context(), sqlite.ScopeWorkspace)
+				if verr != nil {
+					db.Close()
+					return fmt.Errorf("task show: read workspace schema version of %s: %w", dbPath, verr)
+				}
+				if version != sqlite.WorkspaceSchemaVersion() {
+					db.Close()
+					return fmt.Errorf("task show: %s is at workspace schema version %d, want %d; refusing to migrate a foreign database (use a matching pandorx binary or migrate it explicitly)", dbPath, version, sqlite.WorkspaceSchemaVersion())
+				}
 			}
 			defer db.Close()
 
@@ -149,7 +164,7 @@ func taskShowCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
-	cmd.Flags().StringVar(&dbPath, "db", "", "path to the project SQLite database")
+	cmd.Flags().StringVar(&dbPath, "db", "", "path to an existing project SQLite database (opened read-only)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit task as JSON")
 	return cmd
 }
