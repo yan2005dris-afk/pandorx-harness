@@ -38,6 +38,12 @@ var ErrRetryNotAllowed = errors.New("delegation job retry is not allowed")
 // ErrRetryUnavailable is returned when the configured repository cannot durably schedule retries.
 var ErrRetryUnavailable = errors.New("delegation job retry scheduling unavailable")
 
+// ErrCapacitySaturated is returned by a scheduled claim when claimable work
+// exists but every scope it belongs to is at its shared capacity limit. It is
+// backpressure, not a failure: the caller waits and retries instead of
+// spinning or reporting the queue as empty.
+var ErrCapacitySaturated = errors.New("delegation job capacity saturated")
+
 // Lease identifies the execution that currently owns a job. Generation is the
 // monotonic fencing token assigned by Claim: a worker holding a stale
 // generation can no longer write to the job. It is independent of the durable
@@ -66,6 +72,14 @@ type AttemptQueryRepository interface {
 // classified pre-effect retries.
 type RetrySchedulerRepository interface {
 	ScheduleRetry(ctx context.Context, lease Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time) error
+}
+
+// ScheduledClaimRepository is an optional repository capability: a claim that
+// applies the shared scheduling policy (capacity limits) over every worker
+// sharing the database. Repositories without it keep the historical claim
+// through JobRepository.Claim.
+type ScheduledClaimRepository interface {
+	ClaimScheduled(ctx context.Context, claimedBy string, leaseTTL time.Duration, policy project.SchedulingPolicy) (*project.DelegateJob, error)
 }
 
 // Cancellation describes the durable state after a cancellation request.

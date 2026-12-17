@@ -32,6 +32,7 @@ type LeaseVerifier interface {
 type Service struct {
 	repository JobRepository
 	queueTTL   time.Duration
+	scheduling project.SchedulingPolicy
 }
 
 // NewService wires the service to a repository with DefaultQueuedTTL.
@@ -45,6 +46,13 @@ func NewService(repository JobRepository) *Service {
 // WithQueueTTL configures the expiration TTL for queued jobs (0 disables expiration).
 func (s *Service) WithQueueTTL(ttl time.Duration) *Service {
 	s.queueTTL = ttl
+	return s
+}
+
+// WithSchedulingPolicy configures the shared capacity limits applied by
+// Claim. The zero policy keeps the historical claim.
+func (s *Service) WithSchedulingPolicy(policy project.SchedulingPolicy) *Service {
+	s.scheduling = policy
 	return s
 }
 
@@ -74,9 +82,13 @@ func (s *Service) Enqueue(ctx context.Context, job *project.DelegateJob) error {
 // running with claimed_by and lease_expires_at, and returns it.
 // If a claimed job is older than queueTTL, it is marked expired and the next
 // claimable job is claimed without invoking any LLM provider.
+//
+// When a scheduling policy with capacity limits is configured and the
+// repository supports scheduled claims, the claim applies the shared limits of
+// every worker in the database; otherwise it keeps the historical behavior.
 func (s *Service) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error) {
 	for {
-		job, err := s.repository.Claim(ctx, claimedBy, leaseTTL)
+		job, err := s.claim(ctx, claimedBy, leaseTTL)
 		if err != nil {
 			return nil, err
 		}
@@ -101,6 +113,18 @@ func (s *Service) Claim(ctx context.Context, claimedBy string, leaseTTL time.Dur
 		}
 		return job, nil
 	}
+}
+
+// claim selects the claim path for the configured scheduling policy. A
+// repository without the optional capability keeps its historical claim, so
+// fakes and other adapters do not break.
+func (s *Service) claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error) {
+	if s.scheduling.HasCapacityLimits() {
+		if scheduled, ok := s.repository.(ScheduledClaimRepository); ok {
+			return scheduled.ClaimScheduled(ctx, claimedBy, leaseTTL, s.scheduling)
+		}
+	}
+	return s.repository.Claim(ctx, claimedBy, leaseTTL)
 }
 
 // StartAttempt records that the worker entered execution for this accepted claim.

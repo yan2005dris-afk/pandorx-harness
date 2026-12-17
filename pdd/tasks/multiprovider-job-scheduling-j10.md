@@ -23,7 +23,7 @@ S8. Compatibilidad y entrega: comportamiento actual intacto por defecto; migraci
 
 - [x] T1: WU1 - prioridad durable y orden de claim (schema v10).
 - [x] T2: WU2 - política de scheduling y configuración efectiva (v11).
-- [ ] T3: WU3 - capacidad global y por proveedor/modelo en el claim.
+- [x] T3: WU3 - capacidad global y por proveedor/modelo en el claim.
 - [ ] T4: WU4 - promoción anti-inanición.
 - [ ] T5: WU5 - `Retry-After` y cooldown de proveedor (v12).
 - [ ] T6: WU6 - fallback explícito y capacidades requeridas (v13).
@@ -34,3 +34,4 @@ S8. Compatibilidad y entrega: comportamiento actual intacto por defecto; migraci
 - L1: Task creado desde el plan aprobado el 2026-12-16.
 - L2: 2026-12-16 T1/WU1 completada: prioridad durable por Job ([-100,100], default 0), claim `ORDER BY priority DESC, seq ASC`, esquema workspace v10 aditivo sin backfill, `--priority` solo con `--background`, fingerprint de request v3 y pruebas de orden, empate, rango y migración v9→v10. Verificado con `go build ./...` y `go test -race` en los paquetes tocados (diff ≤600 líneas).
 - L3: 2026-12-17 T2/WU2 completada: sección `scheduling` compartida con resolución workspace > máquina > default y validación estricta de límites y duraciones; política efectiva registrada en el log durable del worker (hash sha256 estable + valores JSON) y `--concurrency` acotado por el límite global compartido. Esquema workspace v11 con índice de capacidad por proveedor/modelo; según D10 no hay tabla dedicada ni subcomando. Verificado con `go build ./...`, `go vet` y `go test -race` en los paquetes tocados (diff ≤600 líneas).
+- L4: 2026-12-17 T3/WU3 completada: `ClaimScheduled` opcional aplica los límites global, por proveedor y por proveedor/modelo sobre todos los workers de la base, con conteo y CAS en una transacción `BEGIN IMMEDIATE` corta sobre el índice `(state, provider, model)`; un scope saturado solo se excluye a sí mismo y se devuelve `ErrCapacitySaturated` cuando hay trabajo pero no capacidad. Límites "por proyecto" = por base de datos; el gate local de memoria se conserva. Sin subida de esquema (v12). Verificado con `go build ./...`, `go vet` y `go test -race` en los paquetes tocados (diff ≤600 líneas).
