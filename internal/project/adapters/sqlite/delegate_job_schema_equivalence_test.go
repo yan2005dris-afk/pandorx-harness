@@ -38,6 +38,7 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 	for _, stmt := range []string{
 		"DROP INDEX idx_delegation_jobs_state_priority_seq",
 		"ALTER TABLE delegation_jobs DROP COLUMN priority",
+		"ALTER TABLE delegation_jobs DROP COLUMN required_capabilities",
 		"DROP INDEX idx_delegation_jobs_idempotency_unique",
 		"DROP INDEX idx_delegation_jobs_request_hash",
 		"ALTER TABLE delegation_jobs DROP COLUMN request_hash",

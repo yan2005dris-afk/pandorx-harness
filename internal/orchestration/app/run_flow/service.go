@@ -2318,10 +2318,18 @@ func (s *Service) invokeProviderWithFailover(
 	failedAttempts *[]string,
 ) (ProviderResponse, error) {
 	*failedAttempts = nil
+	if resetter, ok := strategy.(interface{ Reset() }); ok {
+		resetter.Reset()
+	}
 
 	currentProvider := provider
 	currentRef := ref
 	lastResp := ProviderResponse{}
+	var lastErr error
+	// Keep the typed cause so the worker still recognizes a rate limit.
+	exhausted := func() error {
+		return errors.Join(fmt.Errorf("%w: tried %s", ErrAllProvidersExhausted, strings.Join(*failedAttempts, ", ")), lastErr)
+	}
 
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		resp, err := currentProvider.Complete(ctx, providerReq)
@@ -2337,19 +2345,19 @@ func (s *Service) invokeProviderWithFailover(
 			return resp, err
 		}
 
-		lastResp = resp
+		lastResp, lastErr = resp, err
 
 		// Try to get the next candidate.
 		nextRef, ok := strategy.NextCandidate(ctx, "", *currentRef, candidates, err)
 		if !ok {
 			// No more candidates — all exhausted.
-			return lastResp, fmt.Errorf("%w: tried %s", ErrAllProvidersExhausted, strings.Join(*failedAttempts, ", "))
+			return lastResp, exhausted()
 		}
 
 		// Resolve the next provider from the registry.
 		nextProvider, found := lookupProvider(buildProviderIndexFromSlice(req.Providers), nextRef.Name)
 		if !found {
-			return lastResp, fmt.Errorf("%w: tried %s", ErrAllProvidersExhausted, strings.Join(*failedAttempts, ", "))
+			return lastResp, exhausted()
 		}
 
 		currentProvider = nextProvider
@@ -2359,7 +2367,7 @@ func (s *Service) invokeProviderWithFailover(
 		providerReq.Model = nextRef.Model
 	}
 
-	return lastResp, fmt.Errorf("%w: tried %s", ErrAllProvidersExhausted, strings.Join(*failedAttempts, ", "))
+	return lastResp, exhausted()
 }
 
 // buildProviderIndexFromSlice builds a name → Provider map from a slice.

@@ -285,6 +285,18 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			return delegateUnavailable(profile, providerNames(cfg))
 		}
 
+		// An invalid capability or fallback chain never waits in the queue.
+		required, err := requiredCapabilities(in)
+		if err != nil {
+			return DelegateOutput{}, err
+		}
+		if err := validateAdapterCapabilities(cfg, profile, required); err != nil {
+			return capabilityUnavailable(profile, err)
+		}
+		if _, err := stepFailover(cfg, profile.ID, profile.Provider, required); err != nil {
+			return DelegateOutput{}, err
+		}
+
 		// Assign the sequence number and write the job to the store.
 		now := time.Now().UTC()
 		ticket, _, _, err := resolveTicket(ctx, cfg, in)
@@ -314,6 +326,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			RequireReviewApproval: in.RequireReviewApproval,
 			MaxAttempts:           in.MaxAttempts,
 			Priority:              in.Priority,
+			RequiredCapabilities:  required,
 			State:                 string(project.DelegateJobQueued),
 			CreatedAt:             now,
 		}
@@ -449,6 +462,18 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 
 	if _, ok := cfg.Providers[profile.Provider]; !ok {
 		return delegateUnavailable(profile, providerNames(cfg))
+	}
+
+	required, err := requiredCapabilities(in)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+	if err := validateAdapterCapabilities(cfg, profile, required); err != nil {
+		return capabilityUnavailable(profile, err)
+	}
+	workerFailover, err := stepFailover(cfg, profile.ID, profile.Provider, required)
+	if err != nil {
+		return DelegateOutput{}, err
 	}
 
 	if len(in.Skills) > 0 {
@@ -611,6 +636,10 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		ReviewFeedback: in.ReviewFeedback,
 		PDDGatePolicy:  pddGatePolicy,
 		LiveWriter:     cfg.LiveWriter,
+
+		RequiredCapabilities: required,
+		WorkerFailover:       workerFailover,
+		FallbackProviders:    providerSlice(cfg),
 	})
 	if err != nil {
 		var failure *run_flow.ProviderFailure
@@ -1487,6 +1516,54 @@ func activeRunnersCount(ctx context.Context, jobs JobStore) int {
 // reached the worker concurrency ceiling (WorkerConcurrencyCeiling).
 func runnerAtCapacity(ctx context.Context, jobs JobStore) bool {
 	return activeRunnersCount(ctx, jobs) >= WorkerConcurrencyCeiling()
+}
+
+// requiredCapabilities normalizes the requested capabilities: an unknown name
+// is a request error, never a capability that silently passes.
+func requiredCapabilities(in Request) ([]string, error) {
+	required, err := run_flow.NormalizeRequiredCapabilities(in.RequiredCapabilities)
+	if err != nil {
+		return nil, fmt.Errorf("delegate: %w", err)
+	}
+	return required, nil
+}
+
+// validateAdapterCapabilities checks the required capabilities against the
+// adapter that will run the request; provider availability has its own error.
+func validateAdapterCapabilities(cfg Config, profile governance.AgentProfile, required []string) error {
+	provider, ok := cfg.Providers[profile.Provider]
+	if !ok {
+		return nil
+	}
+	return run_flow.ValidateRequiredCapabilities(provider, required)
+}
+
+// capabilityUnavailable reports a missing capability with the sanitized code
+// a worker persists, and never with a substitute provider.
+func capabilityUnavailable(profile governance.AgentProfile, err error) (DelegateOutput, error) {
+	out := DelegateOutput{
+		Role: profile.ID, Provider: profile.Provider, Model: profile.Model,
+		State: string(project.DelegateJobFailed), ResultCode: run_flow.ProviderCapabilityUnavailable,
+		Output: err.Error(),
+	}
+	return out, err
+}
+
+// providerSlice lists the configured adapters for the run_flow policy.
+func providerSlice(cfg Config) []run_flow.Provider {
+	providers := make([]run_flow.Provider, 0, len(cfg.Providers))
+	for _, p := range cfg.Providers {
+		providers = append(providers, p)
+	}
+	return providers
+}
+
+func stepFailover(cfg Config, role, provider string, required []string) (run_flow.FailoverStrategy, error) {
+	strategy, err := run_flow.ResolveStepFailover(cfg.SchedulingPolicy, role, provider, providerSlice(cfg), required, cfg.AllowModelOverride)
+	if err != nil {
+		return nil, fmt.Errorf("delegate: %w", err)
+	}
+	return strategy, nil
 }
 
 // applyModelOverride validates and applies an optional dynamic model override to a role profile.

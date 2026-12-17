@@ -45,6 +45,7 @@ func TestRequestHashIsDeterministicAndDiscriminating(t *testing.T) {
 		"review approval": func(j *project.DelegateJob) { no := false; j.RequireReviewApproval = &no },
 		"max attempts":    func(j *project.DelegateJob) { j.MaxAttempts = 2 },
 		"priority":        func(j *project.DelegateJob) { j.Priority = 5 },
+		"capabilities":    func(j *project.DelegateJob) { j.RequiredCapabilities = []string{"live_output"} },
 	}
 	for name, mutate := range variants {
 		changed := *base

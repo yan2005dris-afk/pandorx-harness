@@ -149,6 +149,14 @@ type DelegatedRunRequest struct {
 
 	// LiveWriter receives real-time output streams during worker and correction execution.
 	LiveWriter io.Writer
+
+	// RequiredCapabilities must be supported by the worker provider.
+	RequiredCapabilities []string
+
+	// WorkerFailover is the fallback strategy of the work step; nil is strict.
+	WorkerFailover FailoverStrategy
+
+	FallbackProviders []Provider
 }
 
 // DelegatedRunResult is what a delegated run returns.
@@ -275,9 +283,10 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		}
 	}
 
+	flowProviders := append([]Provider{req.WorkerProvider, req.ReviewerProvider}, req.FallbackProviders...)
 	runReq := RunFlowRequest{
 		FlowSpec:              spec,
-		Providers:             []Provider{req.WorkerProvider, req.ReviewerProvider},
+		Providers:             flowProviders,
 		Sink:                  req.Sink,
 		Task:                  req.Task,
 		WorkspaceDir:          req.WorkspaceDir,
@@ -629,7 +638,7 @@ func (s *Service) runDelegatedWork(
 		workPrompt = prependMemoryBlock(workPrompt, rc.RetrievedContext, memoryBlock)
 	}
 
-	resp, err := provider.Complete(ctx, ProviderRequest{
+	providerReq := ProviderRequest{
 		Provider:          ref.Provider,
 		Model:             ref.Model,
 		Prompt:            workPrompt,
@@ -638,7 +647,13 @@ func (s *Service) runDelegatedWork(
 		CapabilityRecords: capabilityRecords(req.capabilityRecords, delegated.Capabilities[delegated.Worker.Ref]),
 		LiveWriter:        delegated.LiveWriter,
 		SessionID:         resumeSessionID,
-	})
+	}
+	strategy := delegated.WorkerFailover
+	if strategy == nil {
+		strategy = StrictFailoverStrategy{}
+	}
+	var failedAttempts []string
+	resp, err := s.invokeProviderWithFailover(ctx, req, provider, ref, nil, providerReq, strategy, 3, &failedAttempts)
 	if err != nil {
 		return "", "", fmt.Errorf("delegate: the role %q failed: %w", delegated.Worker.Profile.ID, err)
 	}
@@ -658,6 +673,10 @@ func (s *Service) runDelegatedWork(
 	sr := BuildStepRecord(lineage.ID, stepID, parent, *stepsExecuted,
 		orchestration.StepKind(delegated.Worker.Profile.ID), "", ref,
 		governance.HashString(workPrompt), resp, startedAt, nil)
+	sr.FailedAttempts = failedAttempts
+	if reporter, ok := strategy.(FailoverReporter); ok {
+		sr.FallbackDecisions = reporter.Decisions()
+	}
 	sr.ReviewWorkspace, err = observeReviewWorkspace(delegated.Observer, delegated.WorkspaceDir, baseline)
 	if err != nil {
 		return "", "", err
@@ -911,6 +930,9 @@ func validateDelegatedRequest(req DelegatedRunRequest) error {
 	}
 	if req.ReviewerProvider == nil {
 		return fmt.Errorf("run_flow: the reviewer needs a provider")
+	}
+	if err := ValidateRequiredCapabilities(req.WorkerProvider, req.RequiredCapabilities); err != nil {
+		return fmt.Errorf("run_flow: %w", err)
 	}
 	if req.Sink == nil {
 		return fmt.Errorf("run_flow: Sink is required")

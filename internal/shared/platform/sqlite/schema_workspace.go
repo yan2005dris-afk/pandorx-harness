@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS delegation_jobs (
     base_branch TEXT,
     resume INTEGER NOT NULL DEFAULT 0,
     skills TEXT NOT NULL DEFAULT '[]',
+    required_capabilities TEXT NOT NULL DEFAULT '[]',
     idempotency_key TEXT,
     request_hash TEXT,
     max_attempts INTEGER NOT NULL DEFAULT 1,

@@ -41,6 +41,7 @@ func newDelegateCmd() *cobra.Command {
 	var authorizePRReview bool
 	var maxAttempts int
 	var priority int
+	var requiredCapabilities []string
 	cmd := &cobra.Command{
 		Use:   "delegate",
 		Short: "Delegate a task to a role of the catalog",
@@ -133,6 +134,7 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&background, "background", false, "enqueue the delegation as a job and return immediately")
 	cmd.Flags().IntVar(&maxAttempts, "max-attempts", int(project.DelegateRecoveryDefaultMaxAttempts), "maximum total executions for a background job (1 disables retries; A14 caps this at 4)")
 	cmd.Flags().IntVar(&priority, "priority", 0, "claim priority for a background job (-100..100, higher runs first)")
+	cmd.Flags().StringArrayVar(&requiredCapabilities, "require-capability", nil, "adapter capability the resolved provider must support (repeatable: live_output, session_continuity, capability_records)")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "reuse an existing background job when retrying the same request")
 	cmd.Flags().String("host", "", "calling host agent (claude, codex, antigravity, opencode, junie, mcode); with --background and native overflow allowed, a saturated queue returns the native subagent to spawn")
 	cmd.Flags().StringVar(&groupID, "group", "", "associate a background job with a resumable group")
@@ -185,6 +187,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 	}
 	approvalVal := requireApproval
 	host, _ := cmd.Flags().GetString("host") // absent in callers that do not declare it
+	requiredCapabilities, _ := cmd.Flags().GetStringArray("require-capability")
 	out, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{
 		Host:                  strings.TrimSpace(host),
 		Role:                  role,
@@ -201,6 +204,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		IdempotencyKey:        idempotencyKey,
 		MaxAttempts:           maxAttempts,
 		Priority:              priority,
+		RequiredCapabilities:  requiredCapabilities,
 		RequireReviewApproval: &approvalVal,
 	})
 	if err != nil {

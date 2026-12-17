@@ -29,7 +29,7 @@ var _ delegate_jobs.JobRepository = (*DelegateJobRepositorySQLite)(nil)
 var _ delegate_jobs.LeaseVerifier = (*DelegateJobRepositorySQLite)(nil)
 var _ delegate_jobs.CancellationReconciler = (*DelegateJobRepositorySQLite)(nil)
 
-const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, cancel_reason, priority`
+const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, cancel_reason, priority, required_capabilities`
 
 const (
 	cancellationIndeterminateCode    = "cancellation_indeterminate"
@@ -40,7 +40,7 @@ func scanDelegateJob(row interface {
 	Scan(dest ...any) error
 }) (*project.DelegateJob, error) {
 	var job project.DelegateJob
-	var skillsRaw, details sql.NullString
+	var skillsRaw, details, requiredCapabilities sql.NullString
 	var ticketID, groupID, baseBranch, idempotencyKey, requestHash, question, userAnswer, lineageID, stepID, output, errMsg, claimedBy, resultCode, lastErrorCode, cancelReason sql.NullString
 	var leaseExpiresAt, finishedAt, nextAttemptAt sql.NullTime
 	var queuedAt, startedAt, heartbeatAt sql.NullTime
@@ -50,7 +50,7 @@ func scanDelegateJob(row interface {
 		&ticketID, &groupID, &baseBranch, &job.Resume, &skillsRaw, &idempotencyKey, &job.State, &question, &userAnswer, &job.RequireReviewApproval,
 		&lineageID, &stepID, &output, &errMsg, &createdAt, &claimedBy, &leaseExpiresAt, &finishedAt, &resultCode, &details, &job.LeaseGeneration,
 		&queuedAt, &startedAt, &heartbeatAt, &requestHash, &job.MaxAttempts, &job.RetryCount, &nextAttemptAt, &lastErrorCode, &cancelReason,
-		&job.Priority,
+		&job.Priority, &requiredCapabilities,
 	)
 	if err != nil {
 		return nil, err
@@ -107,16 +107,23 @@ func scanDelegateJob(row interface {
 	} else {
 		job.Skills = nil
 	}
+	if requiredCapabilities.Valid && strings.TrimSpace(requiredCapabilities.String) != "" && strings.TrimSpace(requiredCapabilities.String) != "[]" {
+		var capabilities []string
+		if err := json.Unmarshal([]byte(requiredCapabilities.String), &capabilities); err != nil {
+			return nil, fmt.Errorf("delegate_jobs: decode required capabilities: %w", err)
+		}
+		job.RequiredCapabilities = capabilities
+	}
 	return &job, nil
 }
 
-func marshalSkills(skills []string) (string, error) {
-	if len(skills) == 0 {
+func marshalSkills(values []string) (string, error) {
+	if len(values) == 0 {
 		return "[]", nil
 	}
-	b, err := json.Marshal(skills)
+	b, err := json.Marshal(values)
 	if err != nil {
-		return "", fmt.Errorf("delegate_jobs: encode skills: %w", err)
+		return "", fmt.Errorf("delegate_jobs: encode string list: %w", err)
 	}
 	return string(b), nil
 }
@@ -165,6 +172,10 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 		return fmt.Errorf("delegate_jobs: job is nil")
 	}
 	skillsJSON, err := marshalSkills(job.Skills)
+	if err != nil {
+		return err
+	}
+	capabilitiesJSON, err := marshalSkills(job.RequiredCapabilities)
 	if err != nil {
 		return err
 	}
@@ -246,10 +257,10 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 		INSERT INTO delegation_jobs (
 			id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, state,
 			question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by,
-			lease_expires_at, queued_at, started_at, heartbeat_at, finished_at, priority
+			lease_expires_at, queued_at, started_at, heartbeat_at, finished_at, priority, required_capabilities
 		)
 		SELECT ?, COALESCE(NULLIF(?, 0), (SELECT COALESCE(MAX(seq), 0) + 1 FROM delegation_jobs)),
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM delegation_jobs WHERE idempotency_key = ?)`,
 		job.ID, job.Seq, job.Role, job.Provider, job.Model, job.Task, job.Phase,
 		nullString(job.TicketID), nullString(job.GroupID), nullString(job.BaseBranch), job.Resume, skillsJSON, nullString(job.IdempotencyKey), job.RequestHash,
@@ -257,7 +268,7 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 		nullString(job.Question), nullString(job.UserAnswer), job.RequireReviewApproval,
 		nullString(job.LineageID), nullString(job.StepID), nullString(job.Output), nullString(job.Error),
 		createdAt, nullString(job.ClaimedBy), nullTime(job.LeaseExpiresAt),
-		nullTime(job.QueuedAt), nullTime(job.StartedAt), nullTime(job.HeartbeatAt), nullTime(job.FinishedAt), job.Priority,
+		nullTime(job.QueuedAt), nullTime(job.StartedAt), nullTime(job.HeartbeatAt), nullTime(job.FinishedAt), job.Priority, capabilitiesJSON,
 		job.IdempotencyKey, job.IdempotencyKey,
 	)
 	if err != nil {

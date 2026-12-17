@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 14 // provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
+	workspaceSchemaVersion = 15 // required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
 )
 
 // WorkspaceSchemaVersion is the workspace schema version this binary expects.
@@ -742,6 +742,7 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 	hasLastErrorCode := false
 	hasCancelReason := false
 	hasPriority := false
+	hasRequiredCapabilities := false
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -793,6 +794,8 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			hasCancelReason = true
 		case "priority":
 			hasPriority = true
+		case "required_capabilities":
+			hasRequiredCapabilities = true
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -958,6 +961,16 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			// Another process may have migrated the workspace after the schema read.
 			var count int
 			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'priority'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasRequiredCapabilities {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN required_capabilities TEXT NOT NULL DEFAULT '[]';"); err != nil {
+			// Another process may have migrated the workspace after the schema read.
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'required_capabilities'").Scan(&count)
 			if checkErr != nil || count == 0 {
 				return err
 			}

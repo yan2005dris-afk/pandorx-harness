@@ -43,6 +43,7 @@ func DelegationService(cfg Config) *delegate.Service {
 		WorkLogRecorder:     cfg.WorkLogRecorder,
 		DecisionRecorder:    cfg.DecisionRecorder,
 		AllowModelOverride:  cfg.AllowModelOverride,
+		SchedulingPolicy:    cfg.SchedulingPolicy,
 		RoleAssignments:     cfg.RoleAssignments,
 		ModelProviders:      cfg.ModelProviders,
 		Warn:                cfg.Warn,
