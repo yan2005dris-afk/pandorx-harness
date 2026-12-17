@@ -50,7 +50,8 @@ func isTerminalJobState(state string) bool {
 	case string(project.DelegateJobDone),
 		string(project.DelegateJobFailed),
 		string(project.DelegateJobExpired),
-		string(project.DelegateJobSkipped), string(project.DelegateJobNeedsInput), string(project.DelegateJobAwaitingReviewApproval):
+		string(project.DelegateJobSkipped), string(project.DelegateJobCancelled),
+		string(project.DelegateJobNeedsInput), string(project.DelegateJobAwaitingReviewApproval):
 		return true
 	}
 	return false

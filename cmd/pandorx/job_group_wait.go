@@ -138,7 +138,7 @@ func groupJobsComplete(jobs []project.DelegateJob) bool {
 	}
 	for _, job := range jobs {
 		switch job.State {
-		case string(project.DelegateJobDone), string(project.DelegateJobFailed), string(project.DelegateJobExpired), string(project.DelegateJobSkipped):
+		case string(project.DelegateJobDone), string(project.DelegateJobFailed), string(project.DelegateJobExpired), string(project.DelegateJobSkipped), string(project.DelegateJobCancelled):
 		default:
 			return false
 		}

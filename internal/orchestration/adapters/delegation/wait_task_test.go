@@ -136,6 +136,8 @@ func TestIsTerminalJobState(t *testing.T) {
 		{state: "failed", want: true},
 		{state: "expired", want: true},
 		{state: "skipped", want: true},
+		{state: "cancelled", want: true},
+		{state: "cancelling", want: false},
 		{state: "queued", want: false},
 		{state: "running", want: false},
 		{state: "needs_input", want: true},

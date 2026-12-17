@@ -210,6 +210,17 @@ func (s *Service) ConfirmCancellation(ctx context.Context, lease Lease, lineageI
 	return repository.ConfirmCancellation(ctx, lease, lineageID, stepID, output, finishedAt)
 }
 
+// ReconcileCancellation resolves a Job left in cancelling. By default it only
+// repairs the Job when the current Attempt proves how it ended; force closes
+// an unconfirmable stop as failed/cancellation_indeterminate.
+func (s *Service) ReconcileCancellation(ctx context.Context, id string, force bool) (CancellationReconciliation, error) {
+	repository, ok := s.repository.(CancellationReconciler)
+	if !ok {
+		return CancellationReconciliation{}, ErrCancellationUnavailable
+	}
+	return repository.ReconcileCancellation(ctx, id, force)
+}
+
 // VerifyLease checks ownership without extending the lease.
 func (s *Service) VerifyLease(ctx context.Context, lease Lease) error {
 	verifier, ok := s.repository.(LeaseVerifier)

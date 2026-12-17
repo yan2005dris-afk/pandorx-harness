@@ -147,7 +147,7 @@ func sealedChildResults(repo *projectsqlite.DelegateJobRepositorySQLite, cmd *co
 	results := make([]childResult, 0, len(jobs))
 	for _, job := range jobs {
 		switch project.DelegateJobState(job.State) {
-		case project.DelegateJobDone, project.DelegateJobFailed, project.DelegateJobExpired, project.DelegateJobSkipped:
+		case project.DelegateJobDone, project.DelegateJobFailed, project.DelegateJobExpired, project.DelegateJobSkipped, project.DelegateJobCancelled:
 			output := job.Output
 			if job.Error != "" {
 				output = job.Error
@@ -177,7 +177,7 @@ func readNativeChildResults(path string, proposal project.ChildDelegationProposa
 		remaining[unit.Ticket] = true
 	}
 	for _, result := range results {
-		if !remaining[result.Ticket] || result.ID == "" || (result.State != "done" && result.State != "failed" && result.State != "skipped") {
+		if !remaining[result.Ticket] || result.ID == "" || (result.State != "done" && result.State != "failed" && result.State != "skipped" && result.State != "cancelled") {
 			return nil, fmt.Errorf("invalid native result for ticket %q", result.Ticket)
 		}
 		delete(remaining, result.Ticket)

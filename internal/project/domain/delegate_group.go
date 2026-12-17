@@ -33,8 +33,10 @@ const (
 )
 
 const (
-	JobEventCauseCancellationRequested = "cancellation_requested"
-	JobEventCauseCancellationConfirmed = "cancellation_confirmed"
+	JobEventCauseCancellationRequested     = "cancellation_requested"
+	JobEventCauseCancellationConfirmed     = "cancellation_confirmed"
+	JobEventCauseCancellationReconciled    = "cancellation_reconciled"
+	JobEventCauseCancellationIndeterminate = "cancellation_indeterminate"
 )
 
 // DelegateJobGroup records group-wide behavior that must survive process restarts.

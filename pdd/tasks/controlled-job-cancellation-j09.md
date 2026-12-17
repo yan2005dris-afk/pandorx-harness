@@ -22,7 +22,7 @@ S9. Compatibilidad y verificación: migración aditiva, bases SQLite temporales,
 
 ## Tasks
 
-- [ ] T1: WU1 - recuperación de `cancelling` (conservador + `--force-indeterminate`), consistencia terminal y carrera con `ScheduleRetry`.
+- [x] T1: WU1 - recuperación de `cancelling` (conservador + `--force-indeterminate`), consistencia terminal y carrera con `ScheduleRetry`.
 - [ ] T2: WU2 - motivo persistido (`cancel_reason`) con `--reason` sanitizado.
 - [ ] T3: WU3 - cancelación de grupo con resultado por miembro.
 - [ ] T4: WU4 - cascada recursiva padre→hijos y estados pausados.
@@ -33,3 +33,4 @@ S9. Compatibilidad y verificación: migración aditiva, bases SQLite temporales,
 ## Log
 
 - L1: Task creado desde el plan aprobado el 2026-12-16.
+- L2 (2026-12-16): T1 completado. Reconciliación de `cancelling` con evidencia (Attempt `cancelled`) y `--force-indeterminate` → `failed/cancellation_indeterminate`; `result_code=cancelled` y limpieza de lease/retry; `cancelled` terminal en esperas, grupo y lotes hijos; carrera cancelación/reintento probada con dos conexiones. Diff: 581 líneas añadidas (599 con eliminaciones); `go build ./...` y `go test -race` de los paquetes tocados en verde.

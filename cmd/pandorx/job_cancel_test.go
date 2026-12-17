@@ -59,3 +59,45 @@ func jobCancelTestNoError(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+func TestJobCancelForceIndeterminate(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("PANDORX_DB", workerDBPath(workspace))
+	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	for _, id := range []string{"stuck", "running"} {
+		jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: id, Role: "implementer", Task: id}))
+	}
+	stuck, err := repo.Claim(ctx, "worker", time.Minute)
+	jobCancelTestNoError(t, err)
+	_, err = repo.Claim(ctx, "worker", time.Minute)
+	jobCancelTestNoError(t, err)
+	_, err = repo.RequestCancellation(ctx, stuck.ID)
+	jobCancelTestNoError(t, err)
+	run := func(args ...string) (string, error) {
+		return executeCapability(t, append([]string{"job", "cancel"}, append(args, "--workspace", workspace)...)...)
+	}
+
+	// A fresh request for a running job is graceful even with the force flag.
+	out, err := run("running", "--force-indeterminate")
+	if err != nil || !strings.Contains(out, "state=cancelling") || !strings.Contains(out, "request_accepted") {
+		t.Fatalf("running forced cancel = %q, %v", out, err)
+	}
+	// Without force a stuck job stays pending and points at the manual escape.
+	out, err = run(stuck.ID)
+	if err != nil || !strings.Contains(out, "already_requested") || !strings.Contains(out, "--force-indeterminate") {
+		t.Fatalf("pending cancel = %q, %v", out, err)
+	}
+	// Force closes the unconfirmed stop as indeterminate, not cancelled, once.
+	for _, want := range []string{"state=failed result=cancellation_indeterminate", "already_cancellation_indeterminate"} {
+		out, err = run(stuck.ID, "--force-indeterminate")
+		if err != nil || !strings.Contains(out, want) {
+			t.Fatalf("forced cancel = %q, want %q, %v", out, want, err)
+		}
+	}
+}
