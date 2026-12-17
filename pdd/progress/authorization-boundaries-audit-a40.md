@@ -1,4 +1,4 @@
-# Plan: [A40.1] Auditar políticas y fronteras de autorización existentes
+# Plan: [A40] Políticas y autorización: auditoría y comprobación compartida
 
 Status: progress
 
@@ -6,8 +6,10 @@ Status: progress
 
 Auditar en la base actual de `develop` (`98f4c98`, 2026-12-17) las políticas y fronteras de autorización existentes de Pandorx: CLI, superficie MCP, worker, revisión/checkpoints, `internal/governance`, la guarda `requireParentOrchestrator` y las comprobaciones repartidas por `internal/project`. Producir un mapa entrada → comprobación → política con archivo:línea, enumerar bypass posibles y señalar políticas duplicadas o inconsistentes. No modificar código de producción, no proponer implementación y no cerrar issues relacionadas.
 
-Tamaño estimado: M (documental).
-Estrategia de entrega: un PR documental a `develop`, máximo 600 líneas frente a su base inmediata.
+La segunda unidad, A40.2 (#74), implementa la comprobación compartida que la auditoría confirmó: las entradas al mismo caso de uso que hoy no pasan por ninguna guarda pasan por la misma que sus entradas hermanas, sin cambiar permisos ya aprobados. La unidad no crea un motor de políticas: reutiliza la guarda de rol existente y la política de delegación de máquina/proyecto.
+
+Tamaño estimado: M (documental + cambios acotados).
+Estrategia de entrega: un PR documental a `develop` (A40.1, `ec79180`) y un segundo PR acotado con la comprobación compartida (A40.2), máximo 600 líneas frente a su base inmediata cada uno.
 
 ## 2. Dependencias previas
 
@@ -25,6 +27,11 @@ Estrategia de entrega: un PR documental a `develop`, máximo 600 líneas frente 
 - **S3**: Detectar políticas duplicadas o inconsistentes — Buscar la misma política implementada en varios lugares con decisiones distintas (guardas, denylists, gates de alcance, resolución de workspace/DB, allowlist de herramientas) y señalar contradicciones entre documentación, datos y código.
 - **S4**: Confirmar o descartar unidades siguientes — Decidir si la auditoría confirma A40.2 y si mantiene las dependencias de A39.2, A36.3 y A46.2, con el alcance que cada una puede consumir. No proponer implementación todavía.
 - **S5**: Registrar evidencia, riesgos y límites — Documentar riesgos, preguntas abiertas para el humano y límites de la auditoría; validar la estructura PDD y el tamaño del cambio.
+- **S6 (A40.2)**: Clasificar y centralizar la guarda de rol — `requireParentOrchestrator` se documenta como guardarraíl de coherencia, no frontera de seguridad (la cuenta del SO es la frontera, ADR 0032). Su implementación pasa a `run_flow.RequireParentOrchestrator` para que la CLI y los adaptadores de comando usen la misma regla.
+- **S7 (A40.2)**: La política de proyecto solo restringe — `EffectiveDelegation` deja de autorizar con la política de proyecto sola: el proyecto puede vetar o acotar, pero no crear la confianza de la máquina. `AutoReview` solo se honra desde la política de máquina.
+- **S8 (A40.2)**: Cubrir las entradas no protegidas del mismo caso de uso — `review rerun` / `lineage review`, `run --plan-decision`, `delegation allow|deny`, `delegation native-overflow allow|revoke` y `job pr-published` pasan por la guarda compartida. Los flujos legítimos de hoy (humano u orquestador padre) siguen funcionando.
+- **S9 (A40.2)**: Checkpoint de revisión con decisión de máquina — `--auto-review` / `--require-review-approval=false` solo omite la pausa humana si la política de máquina lo autorizó explícitamente (`delegation allow --global --auto-review`); una política de proyecto no puede levantarlo.
+- **S10 (A40.2)**: Evidencia y límites — Probar que cada entrada protegida y no protegida rechaza igual una acción no autorizada; dejar fuera la unificación de resolución de workspace/DB (unidad aparte) y documentar la allowlist con la división harness / servidor MCP externo sin cambiarla.
 
 ## 4. Contrato de entrada
 
@@ -32,10 +39,10 @@ Issue épica #74 con la unidad A40.1 y su criterio; base `origin/develop` en `98
 
 ## 5. Contrato de salida
 
-- `docs/architecture/authorization-boundaries-a40.md`: mapa de autorización, bypass, duplicaciones, riesgos y unidades siguientes.
+- `docs/architecture/authorization-boundaries-a40.md`: mapa de autorización, bypass, duplicaciones, riesgos, unidades siguientes y las decisiones de A40.2.
 - `pdd/progress/authorization-boundaries-audit-a40.md`: este plan con evidencia.
 - `pdd/tasks/authorization-boundaries-audit-a40.md`: ticket de la unidad.
-- Sin cambios de producción, esquema, comportamiento, issues ni PR.
+- A40.2 añade la comprobación compartida en `run_flow`, las guardas de las entradas listadas en S8 y la autorización explícita de `--auto-review`; sin cambios de esquema, de issues ni de PR.
 
 ## 6. Seguridad y resiliencia
 
@@ -46,9 +53,20 @@ Auditoría read-only de código, documentos y tests existentes. No se ejecutan w
 
 ## 7. Archivos afectados
 
+A40.1:
+
 - `docs/architecture/authorization-boundaries-a40.md`
 - `pdd/progress/authorization-boundaries-audit-a40.md`
 - `pdd/tasks/authorization-boundaries-audit-a40.md`
+
+A40.2:
+
+- `internal/orchestration/app/run_flow/delegated_context.go` (comprobación compartida)
+- `cmd/pandorx/delegated_guard.go`, `cmd/pandorx/auto_review_guard.go`
+- `cmd/pandorx/delegation_cmd.go`, `cmd/pandorx/native_overflow_cmd.go`, `cmd/pandorx/job_pr_published.go`, `cmd/pandorx/delegate_cmd.go`
+- `internal/orchestration/adapters/cli/cli_lineage.go`, `internal/orchestration/adapters/cli/cli_run.go`
+- `internal/governance/domain/delegation.go` y sus pruebas
+- `cmd/pandorx/authorization_boundaries_test.go` y pruebas ajustadas a la nueva semántica
 
 ## 8. Evidencia y decisión
 
@@ -77,6 +95,28 @@ Comandos ejecutados (cada fila es una ejecución independiente):
 
 La auditoría no crea un motor de políticas ni cambia permisos. Las severidades del informe se expresan respecto del invariante declarado (agente hoja, checkpoint humano), no de una frontera entre usuarios.
 
+### Evidencia de A40.2
+
+Decisiones aplicadas (elegidas por el humano): guarda de rol como guardarraíl de coherencia; política de proyecto solo restrictiva; comprobación compartida para `review rerun`/`lineage review`, `run --plan-decision` y las escrituras `delegation allow|deny` y `native-overflow allow|revoke`; `--auto-review` con decisión explícita de máquina; `job pr-published` con la guarda de `job children`. Fuera de la unidad: unificación de resolución workspace/DB y aplicación local de la allowlist (se documenta la división harness / servidor MCP externo).
+
+| Specs | Required | State | Exact command | Exit/result and observed output | Output link |
+|---|---|---:|---|---|---|
+| S6-S10 | yes | passed | `go build ./...` | 0; todo el árbol compila. | Inline |
+| S6-S10 | yes | passed | `go vet ./...` | 0; sin hallazgos en todo el árbol. | Inline |
+| S7-S10 | yes | passed | `go test ./internal/governance/...` | 0; `adapters/fs`, `adapters/mcp`, `adapters/sqlite`, `app/*` y `domain` ok. | Inline |
+| S8-S10 | yes | passed | `go test ./internal/orchestration/adapters/cli/` | 0; la composición y la resolución de workspace pasan con la nueva semántica. | Inline |
+| S8 | yes | passed | `go test ./cmd/pandorx/` | 0; 116 s, toda la CLI pasa, incluidas `authorization_boundaries_test.go` y las pruebas ajustadas a máquina. | Inline |
+| S6-S10 | yes | passed | `go test -race ./cmd/pandorx/` | 0; 184 s, sin avisos de data race. Una ejecución combinada anterior falló de forma intermitente en `cmd/pandorx`; la repetición aislada pasó. | `/tmp/opencode/race-cmd.log` |
+| S6-S10 | yes | passed | `go test -race ./internal/governance/... ./internal/orchestration/adapters/cli ./internal/orchestration/app/run_flow ./internal/orchestration/app/delegate` | 0 en los paquetes tocados; sin avisos de data race. `TestStdioHealth/valid` falla bajo `-race` en `adapters/mcp` (paquete no tocado) y se reprodujo igual en el HEAD base: pre-existente. | Inline |
+| S10 | yes | passed | `pandorx pdd validate plan pdd/progress/authorization-boundaries-audit-a40.md` | 0; 7 secciones canónicas presentes y ordenadas. | Inline |
+
 ## 9. Revisión y memoria
 
-Pendiente de decisión humana sobre las preguntas abiertas registradas en el informe de arquitectura: clasificación de la guarda de rol como guardarraíl (no barrera), confianza en la política de proyecto, guarda de `review rerun`/`--plan-decision`/escrituras de política, y aplicación de la allowlist de herramientas.
+A40.1 dejó preguntas que A40.2 resolvió con las decisiones del humano: la guarda de rol se clasifica como guardarraíl (no barrera), la política de proyecto solo restringe, las entradas de revisión/plan/política y `job pr-published` comparten guarda, y `--auto-review` exige decisión de máquina.
+
+Pendientes (fuera de esta unidad, documentados para las siguientes):
+
+- Unificación de la resolución de workspace/DB entre comandos (B4, D6, D7): unidad aparte.
+- Aplicación local de la allowlist de herramientas: el harness la declara y el servidor MCP externo la aplica (B6, D8); sin cambio aquí.
+- A39.2, A36.3 y A46.2 consumen este mapa; A36.3 debe usar la comprobación compartida al autorizar un ExecutionRun.
+- Repetición de lentes (`review rerun`) sigue permitida al orquestador padre: la guarda cierra la entrada delegada, no cambia el permiso aprobado del humano.

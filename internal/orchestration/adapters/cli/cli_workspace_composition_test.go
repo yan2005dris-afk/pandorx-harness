@@ -173,7 +173,12 @@ func TestDelegationPolicyFollowsWorkspace(t *testing.T) {
 	elsewhere := t.TempDir()
 	t.Chdir(elsewhere)
 
-	// The working directory refuses the delegation...
+	// The machine trusts the delegation...
+	writeDelegationPolicy(t, filepath.Join(home, ".pandorx"), governance.DelegationPolicy{
+		Allowed: true,
+		Reason:  "the machine trusts it",
+	})
+	// ... the working directory refuses the delegation...
 	writeDelegationPolicy(t, filepath.Join(elsewhere, ".pandorx"), governance.DelegationPolicy{
 		Allowed: false,
 		Reason:  "refused here",

@@ -74,28 +74,37 @@ func delegationStoreForScope(cmd *cobra.Command) (*govfs.DelegationPolicyStoreFS
 
 func newDelegationAllowCmd() *cobra.Command {
 	var reason, source string
+	var autoReview bool
 	cmd := &cobra.Command{
 		Use:   "allow",
 		Short: "Authorize the delegation",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireParentOrchestrator("delegation allow"); err != nil {
+				return err
+			}
 			store, scope, err := delegationStoreForScope(cmd)
 			if err != nil {
 				return err
 			}
-			policy := governance.DelegationPolicy{Allowed: true, Reason: reason, Source: source}
+			if autoReview && scope != governance.ScopeGlobal {
+				return fmt.Errorf("delegation allow: --auto-review is a decision of the machine; pass --global")
+			}
+			policy := governance.DelegationPolicy{Allowed: true, Reason: reason, Source: source, AutoReview: autoReview}
 			if err := store.Save(policy); err != nil {
 				return err
 			}
 			return writeJSON(cmd, map[string]any{
-				"allowed": true,
-				"scope":   scope,
-				"path":    store.Path(),
+				"allowed":     true,
+				"auto_review": autoReview,
+				"scope":       scope,
+				"path":        store.Path(),
 			})
 		},
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "why the delegation is authorized")
 	cmd.Flags().StringVar(&source, "source", "an explicit request", "where the decision came from")
+	cmd.Flags().BoolVar(&autoReview, "auto-review", false, "also authorize skipping the human review checkpoint (machine scope only)")
 	return cmd
 }
 
@@ -106,6 +115,9 @@ func newDelegationDenyCmd() *cobra.Command {
 		Short: "Refuse the delegation",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireParentOrchestrator("delegation deny"); err != nil {
+				return err
+			}
 			store, scope, err := delegationStoreForScope(cmd)
 			if err != nil {
 				return err
@@ -157,6 +169,7 @@ func newDelegationStatusCmd() *cobra.Command {
 			}
 			return writeJSON(cmd, map[string]any{
 				"allowed":      decision.Allowed,
+				"auto_review":  decision.AutoReview,
 				"scope":        decision.Scope,
 				"reason":       decision.Reason,
 				"source":       decision.Source,

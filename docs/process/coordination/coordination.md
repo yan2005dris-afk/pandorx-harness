@@ -734,7 +734,7 @@ una decisión de confianza le pertenece a la persona que la tomó.
 | Scope | Archivo | Qué decide |
 |---|---|---|
 | máquina | `~/.pandorx/delegation.json` | la confianza de la máquina, en todos sus proyectos |
-| proyecto | `<proyecto>/.pandorx/delegation.json` | si este proyecto delega |
+| proyecto | `<proyecto>/.pandorx/delegation.json` | si este proyecto restringe la delegación |
 
 ```bash
 pandorx delegation allow --global --reason "la máquina confía en este agente"
@@ -744,8 +744,15 @@ pandorx delegation status
 **Una negativa gana.** La negativa de la máquina le gana a la permiso del
 proyecto —la máquina es la confianza de la máquina y un proyecto no la levanta—
 y la negativa del proyecto le gana al permiso de la máquina, porque el proyecto
-es el scope más específico. Una política ausente no autoriza nada: la
-delegación está denegada hasta que alguien diga lo contrario.
+es el scope más específico. **La política de proyecto nunca autoriza por sí
+sola**: solo restringe sobre la política de máquina, así que un
+`.pandorx/delegation.json` versionado en un repositorio no puede autorizar la
+máquina. Una política ausente no autoriza nada: la delegación está denegada
+hasta que alguien diga lo contrario.
+
+**Saltarse la pausa de revisión también es una decisión de máquina.** El
+checkpoint humano solo se omite con `pandorx delegation allow --global
+--auto-review`; una política de proyecto no lo levanta.
 
 **El server relee la decisión mientras corre**, y el SDK notifica
 `notifications/tools/list_changed` a las sesiones conectadas: una decisión

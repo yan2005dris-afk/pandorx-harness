@@ -144,3 +144,14 @@ Ninguna unidad de la épica se descarta en esta auditoría.
 - El servidor MCP "pandorx" que los materializadores referencian no está en este repositorio; no se puede verificar su aplicación de la allowlist desde este árbol.
 - No se midió comportamiento entre plataformas; las conclusiones de Windows se basan en la lectura de su endpoint.
 - La frontera de cuenta del SO hace que muchas de estas comprobaciones sean de coherencia y no de aislamiento; la severidad se expresa respecto del invariante declarado, no de una frontera de usuario.
+
+## A40.2: la comprobación compartida
+
+Decisiones del humano ya aplicadas sobre este mapa:
+
+- `requireParentOrchestrator` es un **guardarraíl de coherencia**, no una frontera de seguridad. Su implementación vive en `run_flow.RequireParentOrchestrator` y la usan igual la CLI y los adaptadores que poseen comandos (`review rerun`, `run --plan-decision`).
+- La política de proyecto **no autoriza** la delegación por sí sola: solo restringe sobre la política de máquina (`EffectiveDelegation`). Un `.pandorx/delegation.json` versionado ya no puede autorizar la máquina (cierra B3/R2).
+- La comprobación cubre las entradas antes no protegidas del mismo caso de uso: `review rerun`/`lineage review`, `run --plan-decision`, `delegation allow|deny` y `delegation native-overflow allow|revoke`; `job pr-published` recibe la guarda de `job children`.
+- `--auto-review` / `--require-review-approval=false` exige una decisión explícita de máquina (`delegation allow --global --auto-review`). Una política de proyecto no la concede.
+- Queda fuera la unificación de resolución de workspace/DB (unidad aparte; B4, D6, D7).
+- La allowlist de herramientas sigue dividida entre el harness que la declara y el servidor MCP externo que la aplica (B6, D8); no se cambia aquí.

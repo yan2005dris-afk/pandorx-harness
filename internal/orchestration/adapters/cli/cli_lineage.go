@@ -150,6 +150,9 @@ consolidated result, and the verdict is the one the engine takes after every
 review.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := run_flow.RequireParentOrchestrator("review rerun"); err != nil {
+				return err
+			}
 			ctx := context.Background()
 			sink, err := orchsqlite.Open(dbPath)
 			if err != nil {

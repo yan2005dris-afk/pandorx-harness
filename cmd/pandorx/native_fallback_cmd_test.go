@@ -52,7 +52,7 @@ func TestNativeFallbackHostHandoff(t *testing.T) {
 	if _, err := begin(req); err == nil || !strings.Contains(err.Error(), "policy") {
 		t.Fatalf("expected policy denial, got %v", err)
 	}
-	if _, err := run([]string{"allow", "--reason", "fixture"}, nil); err != nil {
+	if _, err := run([]string{"allow", "--global", "--reason", "fixture"}, nil); err != nil {
 		t.Fatal(err)
 	}
 

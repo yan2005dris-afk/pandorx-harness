@@ -71,6 +71,14 @@ When the run completes, the lineage id is printed to stdout and the
 terminal receipt is emitted as a pretty-printed JSON object.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// Deciding the Planner checkpoint is a parent-orchestrator action,
+			// the same way approving a review is: a delegated agent requests
+			// changes to its parent instead of deciding its own plan.
+			if planDecision != "" {
+				if err := run_flow.RequireParentOrchestrator("run --plan-decision"); err != nil {
+					return err
+				}
+			}
 			if flowPath == "" {
 				return fmt.Errorf("--flow is required")
 			}
