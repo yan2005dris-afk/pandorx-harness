@@ -100,6 +100,11 @@ type Config struct {
 	// over defaults; nil means the section was never configured.
 	Scheduling *SchedulingConfig `json:"scheduling,omitempty"`
 
+	// Delegation is the shared limits of the nested delegation tree: depth,
+	// children per Job and total descendants. It is resolved as workspace
+	// over machine over defaults; nil means the section was never configured.
+	Delegation *DelegationLimitsConfig `json:"delegation,omitempty"`
+
 	// MultiProviderDelegation indicates whether multi-provider delegation across
 	// external agent CLIs is enabled. When false, single-provider native subagents
 	// mode is active: MCP servers are not published, cross-provider role assignments
