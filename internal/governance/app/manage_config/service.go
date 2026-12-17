@@ -521,6 +521,22 @@ func (s *Service) GetSchedulingConfig(ctx context.Context) (governance.Schedulin
 	return governance.ResolveSchedulingConfig(machine.Scheduling, projectConfig.Scheduling)
 }
 
+// GetDelegationLimitsConfig resolves the shared delegation limits with
+// workspace over machine over defaults. Both layers are shared configuration
+// files, so every worker of the workspace resolves the same caps; the returned
+// source names the highest layer that set a value.
+func (s *Service) GetDelegationLimitsConfig(ctx context.Context) (governance.DelegationLimitsConfig, string, error) {
+	machine, err := s.machineConfig()
+	if err != nil {
+		return governance.DelegationLimitsConfig{}, "", fmt.Errorf("load config: %w", err)
+	}
+	projectConfig, err := s.projectConfig()
+	if err != nil {
+		return governance.DelegationLimitsConfig{}, "", fmt.Errorf("load config: %w", err)
+	}
+	return governance.ResolveDelegationLimitsConfig(machine.Delegation, projectConfig.Delegation)
+}
+
 // SetNativeProviderRoleModel validates and persists a single (provider, role) -> model
 // override in the machine configuration. An empty model clears that override.
 func (s *Service) SetNativeProviderRoleModel(ctx context.Context, provider, role, model string) error {

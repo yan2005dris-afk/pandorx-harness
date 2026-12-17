@@ -53,7 +53,7 @@ lotes y la carrera de sellado.
 
 ## Tasks
 
-- [ ] T1: WU1 - sección `delegation` de límites y validación pura.
+- [x] T1: WU1 - sección `delegation` de límites y validación pura.
 - [ ] T2: WU2 - ledger del lote (`mode`, `results_json`) y `budget_lines` del Job (esquema v16).
 - [ ] T3: WU3 - consulta del árbol y comando `job tree`; inspección por unidad.
 - [ ] T4: WU4 - aplicación de límites en el despacho y preflight de admisión.
@@ -66,3 +66,10 @@ lotes y la carrera de sellado.
 
 - L1: Task creado desde la auditoría JOB-11. Pendiente de aprobación humana del plan antes de
   tocar código de producción.
+- L2 (2026-12-17): T1 completado. `DelegationLimitsConfig` (max_depth/max_children_per_job/
+  max_descendants_total) con defaults 1/8/16, `IsZero`, `Merge` por capas (0 = no configurado,
+  nunca resetea), `Validate` (negativos inválidos, sin "ilimitado"), `JSON`, `Fingerprint` y
+  `ResolveDelegationLimitsConfig`; campo `Config.Delegation` y
+  `manage_config.GetDelegationLimitsConfig`. Sin DDL: la migración v16 es de WU2. Diff: 375 líneas
+  añadidas (376 con eliminaciones); `go build ./...`, `go vet` y `go test -race` de los paquetes
+  tocados en verde.
