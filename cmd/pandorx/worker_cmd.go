@@ -309,16 +309,19 @@ func scheduleWorkerRetry(
 	job *project.DelegateJob,
 	lease delegate_jobs.Lease,
 	finishedAt time.Time,
-	jitter func(time.Duration) time.Duration,
+	resultCode string,
+	decision project.DelegateRecoveryDecision,
+	detailJSON string,
 	jobEvents *jobLogEventSink,
 ) (string, error, bool) {
-	resultCode := "provider_start_transient"
-	decision := workerRetryDecision(job, jitter)
 	if !decision.Retry {
 		return resultCode, nil, false
 	}
+	if resultCode == "" {
+		resultCode = "provider_start_transient"
+	}
 	nextAttemptAt := finishedAt.Add(decision.Delay)
-	persistErr := jobSvc.ScheduleRetry(persistCtx, lease, decision, resultCode, finishedAt, nextAttemptAt)
+	persistErr := jobSvc.ScheduleRetryWithDetail(persistCtx, lease, decision, resultCode, finishedAt, nextAttemptAt, detailJSON)
 	if persistErr == nil {
 		logJob(job.ID, fmt.Sprintf("job=%s state=queued retry_count=%d next_attempt_at=%s result_code=%s", job.ID, decision.NextRetryOrdinal, nextAttemptAt.Format(time.RFC3339Nano), resultCode))
 		jobEvents.Emit(run_flow.Event{JobID: job.ID, Step: "job", State: string(project.DelegateJobQueued), ResultCode: resultCode, Phase: run_flow.EventPhaseEnd})
@@ -384,10 +387,42 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		persistCtx, cancel := cleanupContext()
 		defer cancel()
 		cancellationRequested := errors.Is(context.Cause(execCtx), delegate_jobs.ErrCancellationRequested)
+		rateLimit, rateLimited := run_flow.RateLimitOf(err)
+		decision := workerRetryDecision(job, jitter)
+		detailJSON := ""
+		if rateLimited {
+			resultCode = run_flow.ProviderRateLimited
+			_, cap, jitterMax, _ := cfg.SchedulingPolicy.Durations()
+			detail := project.RetryAfterDelay(project.DelegateRecoveryBackoff(uint(job.RetryCount)+1),
+				rateLimit.RetryAfter, rateLimit.RetryAfterKnown, project.RetryAfterPolicy{Cap: cap, Jitter: jitterMax}, jitter)
+			decision.Delay = detail.Delay
+			source := "backoff"
+			if detail.Known {
+				source = "retry_after"
+			}
+			detailJSON = detail.EventDetail(source)
+			// A cooldown is recorded for pre-effect and ambiguous limits alike:
+			// a rate limit after the start only cools the provider.
+			scope := strings.TrimSpace(rateLimit.Provider)
+			if scope == "" {
+				scope = strings.TrimSpace(job.Provider)
+			}
+			if scope != "" {
+				cooldown := delegate_jobs.ProviderCooldown{Scope: scope, Until: finishedAt.Add(detail.Delay), ReasonCode: run_flow.ProviderRateLimited, Source: source, JobID: job.ID, Capped: detail.Capped}
+				if cooldownErr := jobSvc.SetProviderCooldown(persistCtx, cooldown); cooldownErr != nil {
+					logJob(job.ID, fmt.Sprintf("job=%s provider_cooldown=failed error=%q", job.ID, cooldownErr.Error()))
+				}
+			}
+		}
 		var persistErr error
-		if context.Cause(execCtx) == nil && !providerEffects.started.Load() && cliexec.RetryableBeforeEffect(err) {
+		// Retry only before any effect: a typed temporary start failure or a
+		// rate limit the adapter proved pre-effect. A post-start rate limit is
+		// ambiguous and only leaves the cooldown above.
+		retrySafe := context.Cause(execCtx) == nil && !providerEffects.started.Load() &&
+			(cliexec.RetryableBeforeEffect(err) || (rateLimited && rateLimit.BeforeEffect))
+		if retrySafe {
 			var retryScheduled bool
-			resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, jobSvc, job, lease, finishedAt, jitter, jobEvents)
+			resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, jobSvc, job, lease, finishedAt, resultCode, decision, detailJSON, jobEvents)
 			if retryScheduled {
 				err = nil
 				return
@@ -704,7 +739,9 @@ type effectTrackingProvider struct {
 
 func (p *effectTrackingProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
 	response, err := p.Provider.Complete(ctx, req)
-	if !cliexec.RetryableBeforeEffect(err) {
+	// Only a rate limit proven pre-effect leaves no provider work started;
+	// every other failure (including an ambiguous limit) may have.
+	if !cliexec.RetryableBeforeEffect(err) && !run_flow.RateLimitBeforeEffect(err) {
 		p.tracker.started.Store(true)
 	}
 	return response, err
