@@ -1,0 +1,34 @@
+# Task: Scheduling multiproveedor con límites y prioridades (JOB-10)
+
+Slug: multiprovider-job-scheduling-j10
+Status: active
+Date: 2026-12-16
+
+## Context
+
+Scheduling multiproveedor con límites y prioridades (JOB-10, #11). Plan aprobado en `pdd/progress/multiprovider-job-scheduling-j10.md`. Construye sobre el scheduling durable de reintentos de JOB-08 (#157-#159); no lo duplica. WU7 (presupuestos de tokens) queda diferido a #13.
+
+## Specs
+
+S1. Límites entre procesos: concurrencia global y por proveedor/modelo aplicada sobre todos los workers de la base; un proveedor saturado no bloquea a otros (claim salta scopes sin capacidad).
+S2. Prioridad y anti-inanición: prioridad explícita por Job, mayor primero, desempate determinista y promoción tras `starvationWait` de 15 min con dos niveles; regla pura y testeable con reloj inyectado.
+S3. Retry-After y rate limits: señal tipada del adaptador (no string matching en el scheduler); siguiente intento respeta `Retry-After` con cap 15 min y jitter 30 s; cooldown compartido de proveedor; nunca se reintenta un fallo ambiguo o posterior a efecto.
+S4. Admisión por recursos: se conserva el gate local de memoria; la capacidad durable de S1 es la nueva dimensión; se documenta lo local/heurístico.
+S5. Fallback explícito y auditable: desactivable por defecto, solo candidatos declarados y validando capacidades, permisos, modelo solicitado, herramientas, restricciones, presupuesto y gobernanza; decisión registrada y sin sustitución silenciosa.
+S6. Capacidades requeridas: se validan contra el adaptador resuelto antes de encolar y de ejecutar; sin fallback, error con código claro.
+S7. Configuración efectiva registrada: política resuelta persistida en log durable; límites globales desde configuración compartida, sin flags divergentes por proceso.
+S8. Compatibilidad y entrega: comportamiento actual intacto por defecto; migraciones aditivas; APIs/CLI conservadas; cada PR ≤600 líneas contra su base; pruebas con recursos temporales.
+
+## Tasks
+
+- [ ] T1: WU1 - prioridad durable y orden de claim (schema v10).
+- [ ] T2: WU2 - política de scheduling y configuración efectiva (v11).
+- [ ] T3: WU3 - capacidad global y por proveedor/modelo en el claim.
+- [ ] T4: WU4 - promoción anti-inanición.
+- [ ] T5: WU5 - `Retry-After` y cooldown de proveedor (v12).
+- [ ] T6: WU6 - fallback explícito y capacidades requeridas (v13).
+- [ ] T7: Verificar con pruebas multiproceso, SQLite temporal y `-race`; medir cada PR contra su base.
+
+## Log
+
+- L1: Task creado desde el plan aprobado el 2026-12-16.
