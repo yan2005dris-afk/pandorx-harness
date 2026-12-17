@@ -829,17 +829,14 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 
 	var sqliteTicket *project.WorkLogEntry
 	if lineage.SQLitePlanSlug != "" {
-		if cfg.PDDTasks == nil {
-			return DelegateOutput{}, missingPort("delegate: no SQLite PDD board configured for review")
-		}
-		plan, err := cfg.PDDTasks.GetTaskBySlug(ctx, lineage.SQLitePlanSlug)
+		ticket, _, err := resolvePlanTicket(ctx, cfg, lineage.SQLitePlanSlug)
 		if err != nil {
-			return DelegateOutput{}, fmt.Errorf("delegate: read SQLite PDD plan for review: %w", err)
+			return DelegateOutput{}, fmt.Errorf("delegate: read PDD plan for review: %w", err)
 		}
-		if strings.TrimSpace(plan.PlanMarkdown) == "" {
-			return DelegateOutput{}, fmt.Errorf("delegate: missing SQLite PDD plan %q for review", lineage.SQLitePlanSlug)
+		if ticket == nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: missing PDD plan %q for review", lineage.SQLitePlanSlug)
 		}
-		sqliteTicket = &project.WorkLogEntry{ID: plan.Slug, Body: plan.PlanMarkdown}
+		sqliteTicket = ticket
 	}
 	if lineage.ReviewWorktree != "" {
 		cfg.WorkspaceDir = lineage.ReviewWorktree
@@ -1055,19 +1052,15 @@ func resolveTicket(ctx context.Context, cfg Config, in DelegateInput) (*project.
 		return nil, nil, false, nil
 	}
 	slug, _, valid := pddTicketCandidates(strings.TrimSpace(in.Ticket))
-	if cfg.PDDTasks != nil && valid {
-		plan, err := cfg.PDDTasks.GetTaskBySlug(ctx, slug)
-		if err != nil && !errors.Is(err, board.ErrTaskNotFound) {
-			return nil, nil, false, fmt.Errorf("delegate: read PDD plan %q from SQLite: %w", slug, err)
+	// The markdown living document is authoritative: it must never be
+	// shadowed by the SQLite mirror (ADR 0033 D2).
+	if valid {
+		ticket, fromSQLite, err := resolvePlanTicket(ctx, cfg, slug)
+		if err != nil {
+			return nil, nil, false, err
 		}
-		if err == nil && strings.TrimSpace(plan.PlanMarkdown) != "" {
-			if plan.Status != board.TaskStatusPlan && plan.Status != board.TaskStatusProgress {
-				return nil, nil, false, fmt.Errorf("delegate: SQLite PDD plan %q has status %q; expected plan or progress", slug, plan.Status)
-			}
-			ticket := &project.WorkLogEntry{
-				ID: slug, Kind: project.WorkKindTask, Title: plan.Title, Body: plan.PlanMarkdown, Status: project.WorkStatusOpen,
-			}
-			return ticket, gates.PDDGatePolicyFromPlan(ticket.Body), true, nil
+		if ticket != nil {
+			return ticket, gates.PDDGatePolicyFromPlan(ticket.Body), fromSQLite, nil
 		}
 	}
 	if cfg.Board != nil {
@@ -1086,15 +1079,34 @@ func resolveTicket(ctx context.Context, cfg Config, in DelegateInput) (*project.
 			return &entry, nil, false, nil
 		}
 	}
-	if ticket, found, err := resolvePDDWorkItemTicket(cfg.WorkspaceFiles, projectWorkspace(cfg), in.Ticket); err != nil {
-		return nil, nil, false, err
-	} else if found {
-		return ticket, gates.PDDGatePolicyFromPlan(ticket.Body), false, nil
-	}
 	if cfg.Board == nil {
 		return nil, nil, false, missingPort("delegate: the server has no board of the project to find the ticket in")
 	}
 	return nil, nil, false, fmt.Errorf("delegate: no usable plan for ticket %q in the SQLite board, work log, or PDD files", in.Ticket)
+}
+
+// resolvePlanTicket prefers the markdown living document over the SQLite
+// mirror (ADR 0033 D2); the bool reports whether it came from SQLite.
+func resolvePlanTicket(ctx context.Context, cfg Config, slug string) (*project.WorkLogEntry, bool, error) {
+	if ticket, found, err := resolvePDDWorkItemTicket(cfg.WorkspaceFiles, projectWorkspace(cfg), slug); err != nil {
+		return nil, false, err
+	} else if found {
+		return ticket, false, nil
+	}
+	if cfg.PDDTasks == nil {
+		return nil, false, nil
+	}
+	plan, err := cfg.PDDTasks.GetTaskBySlug(ctx, slug)
+	if errors.Is(err, board.ErrTaskNotFound) || (err == nil && strings.TrimSpace(plan.PlanMarkdown) == "") {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("delegate: read PDD plan %q from SQLite: %w", slug, err)
+	}
+	if plan.Status != board.TaskStatusPlan && plan.Status != board.TaskStatusProgress {
+		return nil, false, fmt.Errorf("delegate: SQLite PDD plan %q has status %q; expected plan or progress", slug, plan.Status)
+	}
+	return &project.WorkLogEntry{ID: slug, Kind: project.WorkKindTask, Title: plan.Title, Body: plan.PlanMarkdown, Status: project.WorkStatusOpen}, true, nil
 }
 
 var pddTicketSlugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)

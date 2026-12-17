@@ -1,11 +1,14 @@
 package delegate
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 )
 
 func TestResolveTicketAcceptsPDDSlugAndPathAcrossColumns(t *testing.T) {
@@ -59,5 +62,32 @@ func TestResolveTicketReportsUnavailableWorkspaceForPDDReference(t *testing.T) {
 	_, _, _, err := resolveTicket(t.Context(), Config{WorkspaceFiles: workspaceFilesOS{}}, Request{Ticket: "pdd/plan/example.md"})
 	if !errors.Is(err, ErrPortUnavailable) {
 		t.Fatalf("resolveTicket() error = %v, want ErrPortUnavailable", err)
+	}
+}
+
+type fixedPDDTaskReader struct {
+	task board.Task
+	err  error
+}
+
+func (r fixedPDDTaskReader) GetTaskBySlug(context.Context, string) (board.Task, error) {
+	return r.task, r.err
+}
+
+func TestResolveTicketPrefersMarkdownOverSQLiteMirror(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "pdd", "progress", "dual.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("# Plan: Living\n\nStatus: progress\n\nNEW body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{WorkspaceDir: root, WorkspaceFiles: workspaceFilesOS{}, PDDTasks: fixedPDDTaskReader{
+		task: board.Task{Slug: "dual", PlanMarkdown: "OLD body", Status: board.TaskStatusProgress},
+	}}
+	ticket, _, fromSQLite, err := resolveTicket(t.Context(), cfg, Request{Ticket: "dual"})
+	if err != nil || fromSQLite || ticket == nil || !strings.Contains(ticket.Body, "NEW body") {
+		t.Fatalf("markdown-first = %+v, fromSQLite=%v, %v; want the markdown body", ticket, fromSQLite, err)
 	}
 }

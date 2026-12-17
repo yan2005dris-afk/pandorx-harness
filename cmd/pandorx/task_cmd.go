@@ -180,6 +180,7 @@ func taskShowCommand() *cobra.Command {
 func taskSubtaskCommand() *cobra.Command {
 	var workspace, slug, title, role, status, evidence string
 	var seq int
+	var expectedRevision int64
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "subtask",
@@ -209,6 +210,9 @@ func taskSubtaskCommand() *cobra.Command {
 				Status:   board.SubtaskStatus(status),
 				Evidence: evidence,
 			}
+			if cmd.Flags().Changed("expected-revision") {
+				sub.ExpectedRevision = &expectedRevision
+			}
 			sub, err = repo.UpsertSubtask(cmd.Context(), sub)
 			if err != nil {
 				return reportTaskError(cmd, asJSON, err)
@@ -227,6 +231,7 @@ func taskSubtaskCommand() *cobra.Command {
 	cmd.Flags().StringVar(&role, "role", "implementer", "role responsible for the subtask")
 	cmd.Flags().StringVar(&status, "status", string(board.SubtaskStatusPending), "status: pending, in_progress, done, failed, skipped")
 	cmd.Flags().StringVar(&evidence, "evidence", "", "optional execution evidence")
+	cmd.Flags().Int64Var(&expectedRevision, "expected-revision", 0, "parent task revision (required to update an existing subtask)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit subtask as JSON")
 	return cmd
 }
@@ -267,6 +272,7 @@ func taskImportPDDCommand() *cobra.Command {
 
 func taskExportPDDCommand() *cobra.Command {
 	var workspace, slug string
+	var expectedRevision int64
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "export-pdd",
@@ -283,7 +289,14 @@ func taskExportPDDCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			res, err := board.ExportPDDMarkdown(cmd.Context(), pddsqlite.NewBoardStoreSQLite(db), ws.Dir, slug)
+			var expected *int64
+			if cmd.Flags().Changed("expected-revision") {
+				if slug == "" {
+					return fmt.Errorf("export-pdd: --expected-revision requires --slug")
+				}
+				expected = &expectedRevision
+			}
+			res, err := board.ExportPDDMarkdown(cmd.Context(), pddsqlite.NewBoardStoreSQLite(db), ws.Dir, slug, expected)
 			if err != nil {
 				return reportTaskError(cmd, asJSON, err)
 			}
@@ -296,6 +309,7 @@ func taskExportPDDCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
 	cmd.Flags().StringVar(&slug, "slug", "", "optional task slug to export (defaults to all tasks)")
+	cmd.Flags().Int64Var(&expectedRevision, "expected-revision", 0, "markdown revision (requires --slug)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit export summary as JSON")
 	return cmd
 }

@@ -130,9 +130,17 @@ y `README.md` con la matriz de escenarios (S1-S8, V1-V3).
 - Esquema workspace v13 aditivo: `tasks.revision INTEGER NOT NULL DEFAULT 0` (filas existentes en 0, sin backfill) e índice único `idx_subtasks_task_seq` sobre `(task_id, seq)`; los duplicados abortan la migración sin borrar datos y se conserva el backup previo (`VACUUM INTO`).
 - `task show --db` abre el fichero ajeno en solo lectura y rechaza una versión distinta de la esperada sin migrarlo; el store valida el vocabulario de estado y `GetTaskBySlug` lee tarea y subtareas en una transacción.
 - `pdd doctor` gana R5 para `Revision:` duplicada, no numérica o fuera de int64 (máximo documentado en `domain.MaxRevision`). El fixture v12 migra a v13 conservando datos y la forma fresh/migrado es equivalente (lectores antiguos con columnas explícitas siguen funcionando; rollback sin eliminar la columna).
-- Pendientes: A34.3 (CAS, `RevisionConflictError`, CLI, import/export atómico, `resolveTicket` markdown-first y decisión de borrado).
+- Pendientes: D7 (subtasks derivadas de `## Tasks` en import) y borrado CAS.
 
-## 11. A34.4 implementada
+## 11. A34.3 implementada en dos unidades apiladas
+
+- **A34.3a (CAS + error tipado + CLI de tarea):** primitivas de revisión en el dominio (`DocumentRevision`, `RewriteStatusAndRevision`, `RevisionConflictError`, `RevisionRequired`, código `revision_conflict`), CAS transaccional del espejo SQLite (`UPDATE ... WHERE revision = ?`, escritura ciega rechazada, no-op sin incremento, subtareas guardadas por la revisión del padre), campos de revisión en `board.Task`/`board.Subtask` y `task create`/`task show` con `--expected-revision`.
+- **A34.3b (markdown, import/export, autoridad y lectores):** CAS markdown con lock exclusivo y relectura en `pdd move --expected-revision`; import atómico que valida Status de columna, `Revision:` y slug único; export que rechaza Status divergente, no duplica documento y conserva cuerpo y Status; `task subtask`/`export-pdd` con `--expected-revision`; `resolveTicket` y la reanudación de revisión comparten `resolvePlanTicket` markdown-first.
+- **Decisiones:** borrado (G2) diferido porque el puerto no expone `Delete`; export solo actualiza `Revision:` del documento existente o lo crea desde el espejo; `pdd doctor --fix` queda fuera del CAS (reparación no concurrente).
+- **Pendientes:** D7 (subtasks derivadas de `## Tasks`) y borrado CAS.
+- **Límites:** contenido recortado en pruebas y comentarios para caber en las 600 líneas por PR; en 3a el import sobre filas existentes sigue siendo ciego hasta 3b; sin superficie MCP de CRUD de tareas.
+
+## 12. A34.4 implementada
 
 - **Emisor del work log (D8, G12):** `run_flow` ya no copia el estado de lineage al campo `status` del work log: lo mapea al vocabulario del contrato (`approved`→`done`; `escalated`, `invalidated`, checkpoints de aprobación y `needs_input`→`blocked`; `planning`→`open`; implementación, revisión y corrección→`in_progress`). El resumen de costo se registra como `note` en `done` en vez del kind inválido `orchestrator_cost` con estado `completed`, y la decisión del post-hook usa `done` en vez de `completed`.
 - **Rechazo no silencioso:** `recordWork` y el respaldo de decisión reportan en stderr la entrada rechazada y el error del recorder. No se hace fallar la ejecución: el trabajo ya se hizo y el contrato existente documenta que un recorder que falla no invalida el run.
