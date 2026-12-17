@@ -52,7 +52,7 @@ func TestPDDNextHandoff(t *testing.T) {
 	if _, err := executeCapability(t, next...); err == nil {
 		t.Fatal("expected denied")
 	}
-	if _, err := executeCapability(t, "delegation", "allow", "--reason", "fixture"); err != nil {
+	if _, err := executeCapability(t, "delegation", "allow", "--global", "--reason", "fixture"); err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"ticket", "reason"} {

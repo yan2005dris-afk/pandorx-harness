@@ -151,6 +151,11 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 	}
 
 	workspace := resolved.Dir
+	if !requireApproval {
+		if err := requireAutoReviewAuthorization(workspace); err != nil {
+			return fmt.Errorf("pandorx delegate: %w", err)
+		}
+	}
 	if ticket != "" {
 		ticket = strings.TrimSpace(ticket)
 		if filepath.Base(ticket) != ticket || ticket == "." || ticket == ".." {
