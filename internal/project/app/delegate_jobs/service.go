@@ -192,13 +192,15 @@ func (s *Service) Heartbeat(ctx context.Context, lease Lease, leaseExpiresAt tim
 	return s.repository.Heartbeat(ctx, lease, leaseExpiresAt)
 }
 
-// RequestCancellation persists a cancellation request for one job.
-func (s *Service) RequestCancellation(ctx context.Context, id string) (Cancellation, error) {
+// RequestCancellation persists a cancellation request for one job. The
+// optional motive is sanitized (controls removed, bounded, credentials
+// redacted) and stored with a fixed code; a repeated request keeps the first.
+func (s *Service) RequestCancellation(ctx context.Context, id, reason string) (Cancellation, error) {
 	repository, ok := s.repository.(CancellationRepository)
 	if !ok {
 		return Cancellation{}, ErrCancellationUnavailable
 	}
-	return repository.RequestCancellation(ctx, id)
+	return repository.RequestCancellation(ctx, id, formatHumanCancelReason(reason))
 }
 
 // ConfirmCancellation records cancellation after the executor has returned.
@@ -208,6 +210,17 @@ func (s *Service) ConfirmCancellation(ctx context.Context, lease Lease, lineageI
 		return ErrCancellationUnavailable
 	}
 	return repository.ConfirmCancellation(ctx, lease, lineageID, stepID, output, finishedAt)
+}
+
+// ReconcileCancellation resolves a Job left in cancelling. By default it only
+// repairs the Job when the current Attempt proves how it ended; force closes
+// an unconfirmable stop as failed/cancellation_indeterminate.
+func (s *Service) ReconcileCancellation(ctx context.Context, id string, force bool) (CancellationReconciliation, error) {
+	repository, ok := s.repository.(CancellationReconciler)
+	if !ok {
+		return CancellationReconciliation{}, ErrCancellationUnavailable
+	}
+	return repository.ReconcileCancellation(ctx, id, force)
 }
 
 // VerifyLease checks ownership without extending the lease.

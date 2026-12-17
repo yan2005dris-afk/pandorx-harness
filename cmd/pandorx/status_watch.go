@@ -25,6 +25,7 @@ type statusEvent struct {
 	ActivityAt     *time.Time `json:"activity_at,omitempty"`
 	HeartbeatAlive *bool      `json:"heartbeat_alive,omitempty"`
 	Review         string     `json:"review,omitempty"`
+	CancelReason   string     `json:"cancel_reason,omitempty"`
 }
 
 func eventOf(s orchdelegation.TaskStatusOutput) statusEvent {
@@ -33,7 +34,7 @@ func eventOf(s orchdelegation.TaskStatusOutput) statusEvent {
 		id = s.LineageID
 	}
 	ev := statusEvent{ID: id, State: s.Status, Phase: s.ProgressPhase, Activity: s.LastActivity,
-		ActivityAt: s.LastActivityAt, Review: s.Review}
+		ActivityAt: s.LastActivityAt, Review: s.Review, CancelReason: s.CancelReason}
 	if s.Heartbeat != nil {
 		alive := s.Heartbeat.Alive
 		ev.HeartbeatAlive = &alive

@@ -31,8 +31,8 @@ func TestProjectMemoryRankingMigrationBackfillsMetadata(t *testing.T) {
 	if err := db.QueryRow(`SELECT version FROM schema_migrations WHERE scope='workspace'`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 {
-		t.Fatalf("schema version = %d, want 9", version)
+	if version != 10 {
+		t.Fatalf("schema version = %d, want 10", version)
 	}
 	var importance float64
 	var count int

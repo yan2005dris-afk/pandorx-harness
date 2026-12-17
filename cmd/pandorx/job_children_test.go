@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
@@ -13,6 +17,36 @@ import (
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
+
+func TestSealedChildResultsTreatsCancelledAsTerminal(t *testing.T) {
+	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "children.db"), platsqlite.ScopeWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	cancelled := &project.DelegateJob{ID: "cancelled-child", GroupID: "batch-cancelled", Role: "implementer", Task: "child"}
+	if err := repo.Enqueue(ctx, cancelled); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.RequestCancellation(ctx, cancelled.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(ctx)
+	raw, err := sealedChildResults(repo, cmd, "batch-cancelled", 1)
+	if err != nil {
+		t.Fatalf("sealed cancelled child: %v", err)
+	}
+	var results []childResult
+	if err := json.Unmarshal(raw, &results); err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].ID != cancelled.ID || results[0].State != string(project.DelegateJobCancelled) {
+		t.Fatalf("child results = %+v", results)
+	}
+}
 
 func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	globalHome(t)

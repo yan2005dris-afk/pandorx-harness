@@ -261,7 +261,7 @@ func TestCancellationTransitionsAreDurableIdempotentAndAttemptFenced(t *testing.
 	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	cancellationTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "cancel-queued", Role: "implementer", Task: "queued"}))
-	queued, err := repo.RequestCancellation(ctx, "cancel-queued")
+	queued, err := repo.RequestCancellation(ctx, "cancel-queued", "")
 	if err != nil || queued.State != project.DelegateJobCancelled || !queued.Changed {
 		t.Fatalf("queued cancellation = %+v, %v", queued, err)
 	}
@@ -273,11 +273,11 @@ func TestCancellationTransitionsAreDurableIdempotentAndAttemptFenced(t *testing.
 	claimed, err := repo.Claim(ctx, "worker", time.Minute)
 	cancellationTestNoError(t, err)
 	lease := delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}
-	requested, err := repo.RequestCancellation(ctx, claimed.ID)
+	requested, err := repo.RequestCancellation(ctx, claimed.ID, "")
 	if err != nil || requested.State != project.DelegateJobCancelling || !requested.Changed || requested.AttemptID != claimed.AttemptID || requested.LeaseGeneration != claimed.LeaseGeneration {
 		t.Fatalf("running cancellation = %+v, %v; claimed=%+v", requested, err, claimed)
 	}
-	repeated, err := repo.RequestCancellation(ctx, claimed.ID)
+	repeated, err := repo.RequestCancellation(ctx, claimed.ID, "")
 	if err != nil || repeated.Changed {
 		t.Fatalf("repeated running cancellation = %+v, %v", repeated, err)
 	}
@@ -321,7 +321,7 @@ func TestCancellationEventFailureRollsBackAndCompleteRaceHasOneWinner(t *testing
 	cancellationTestNoError(t, repoA.Enqueue(ctx, &project.DelegateJob{ID: "cancel-rollback", Role: "implementer", Task: "task"}))
 	_, err := first.ExecContext(ctx, `CREATE TRIGGER reject_cancel_event BEFORE INSERT ON delegation_group_events WHEN NEW.cause_code = 'cancellation_requested' BEGIN SELECT RAISE(ABORT, 'reject cancellation'); END`)
 	cancellationTestNoError(t, err)
-	if _, err := repoA.RequestCancellation(ctx, "cancel-rollback"); err == nil {
+	if _, err := repoA.RequestCancellation(ctx, "cancel-rollback", ""); err == nil {
 		t.Fatal("cancellation succeeded despite event append failure")
 	}
 	unchanged, err := repoA.Get(ctx, "cancel-rollback")
@@ -338,7 +338,7 @@ func TestCancellationEventFailureRollsBackAndCompleteRaceHasOneWinner(t *testing
 	requestResults, completeResults := make(chan error, 1), make(chan error, 1)
 	go func() {
 		<-start
-		_, err := repoB.RequestCancellation(ctx, claimed.ID)
+		_, err := repoB.RequestCancellation(ctx, claimed.ID, "")
 		requestResults <- err
 	}()
 	go func() {

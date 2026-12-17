@@ -243,7 +243,7 @@ func TestExecuteJobCancellationWaitsForProviderReturn(t *testing.T) {
 	finished := make(chan error, 1)
 	go func() { finished <- executeJob(ctx, cmd, cfg, jobSvc, job, 150*time.Millisecond) }()
 	waitWorkerLeaseSignal(t, provider.started, "provider start")
-	requested, err := delegate_jobs.NewService(repoB).RequestCancellation(ctx, job.ID)
+	requested, err := delegate_jobs.NewService(repoB).RequestCancellation(ctx, job.ID, "")
 	if err != nil || requested.State != project.DelegateJobCancelling || requested.AttemptID != job.AttemptID || requested.LeaseGeneration != job.LeaseGeneration {
 		t.Fatalf("cancellation request = %+v, %v", requested, err)
 	}

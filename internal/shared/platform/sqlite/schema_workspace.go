@@ -155,6 +155,7 @@ CREATE TABLE IF NOT EXISTS delegation_jobs (
     retry_count INTEGER NOT NULL DEFAULT 0,
     next_attempt_at TIMESTAMP,
     last_error_code TEXT,
+    cancel_reason TEXT,
     state TEXT NOT NULL DEFAULT 'queued',
     question TEXT,
     user_answer TEXT,

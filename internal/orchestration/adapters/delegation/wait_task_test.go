@@ -136,6 +136,8 @@ func TestIsTerminalJobState(t *testing.T) {
 		{state: "failed", want: true},
 		{state: "expired", want: true},
 		{state: "skipped", want: true},
+		{state: "cancelled", want: true},
+		{state: "cancelling", want: false},
 		{state: "queued", want: false},
 		{state: "running", want: false},
 		{state: "needs_input", want: true},
@@ -216,6 +218,23 @@ func TestWaitTask(t *testing.T) {
 				}
 				if out.Error != "Junie could not authenticate" || out.ResultCode != "provider_auth_failed" || out.LineageID != "lin-auth" {
 					t.Errorf("unexpected failure result: %+v", out)
+				}
+			},
+		},
+		{
+			name: "cancelled job returns the stored motive",
+			input: WaitTaskInput{
+				JobID: "job-3",
+			},
+			setup: func(m *mutableJobStore) {
+				m.jobs["job-3"] = project.DelegateJob{
+					ID: "job-3", State: "cancelled", ResultCode: "cancelled",
+					CancelReason: "human_requested: deploy freeze",
+				}
+			},
+			want: func(t *testing.T, out WaitTaskOutput) {
+				if out.State != "cancelled" || out.CancelReason != "human_requested: deploy freeze" {
+					t.Errorf("unexpected cancellation result: %+v", out)
 				}
 			},
 		},

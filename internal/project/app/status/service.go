@@ -116,6 +116,8 @@ func defaultActivity(job project.DelegateJob) string {
 		return "expired"
 	case string(project.DelegateJobSkipped):
 		return "skipped"
+	case string(project.DelegateJobCancelled):
+		return "cancelled"
 	default:
 		return job.State
 	}

@@ -172,6 +172,9 @@ func renderTaskStatus(s orchdelegation.TaskStatusOutput, now time.Time) string {
 	if s.ResultCode != "" {
 		fmt.Fprintf(&b, "  código: %s\n", s.ResultCode)
 	}
+	if s.CancelReason != "" {
+		fmt.Fprintf(&b, "  motivo de cancelación: %s\n", s.CancelReason)
+	}
 	return b.String()
 }
 

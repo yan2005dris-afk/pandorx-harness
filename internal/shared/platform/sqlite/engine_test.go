@@ -38,7 +38,7 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 
 	migrated, err := sqlite.Open(dbPath)
 	if err != nil {
-		t.Fatalf("migrate workspace v6 to v9: %v", err)
+		t.Fatalf("migrate workspace v6 to v10: %v", err)
 	}
 	defer migrated.Close()
 
@@ -46,8 +46,8 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 9 {
-		t.Fatalf("workspace schema version = %d, want 9", version)
+	if version != 10 {
+		t.Fatalf("workspace schema version = %d, want 10", version)
 	}
 	var tableCount int
 	if err := migrated.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'delegation_attempts'`).Scan(&tableCount); err != nil {
@@ -102,15 +102,15 @@ func TestWorkspaceV7MigratesAttemptMetadataWithoutInferringHistory(t *testing.T)
 
 	migrated, err := sqlite.Open(dbPath)
 	if err != nil {
-		t.Fatalf("migrate workspace v7 to v9: %v", err)
+		t.Fatalf("migrate workspace v7 to v10: %v", err)
 	}
 	defer migrated.Close()
 	var version int
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 9 {
-		t.Fatalf("workspace schema version = %d, want 9", version)
+	if version != 10 {
+		t.Fatalf("workspace schema version = %d, want 10", version)
 	}
 	var id, jobID, claimedBy, state string
 	var number, generation int64
@@ -313,7 +313,7 @@ func TestOpenMigratesTicketWorktreeColumns(t *testing.T) {
 		t.Fatalf("Open migrated database: %v", err)
 	}
 	defer db.Close()
-	for _, column := range []string{"base_branch", "resume"} {
+	for _, column := range []string{"base_branch", "resume", "cancel_reason"} {
 		t.Run(column, func(t *testing.T) {
 			var count int
 			if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = ?", column).Scan(&count); err != nil {

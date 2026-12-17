@@ -240,6 +240,22 @@ func TestWaitForGroupReturnsOnWatcherCreationFailure(t *testing.T) {
 	}
 }
 
+func TestGroupJobsCompleteTreatsCancelledAsTerminal(t *testing.T) {
+	jobs := func(states ...project.DelegateJobState) []project.DelegateJob {
+		out := make([]project.DelegateJob, 0, len(states))
+		for _, state := range states {
+			out = append(out, project.DelegateJob{State: string(state)})
+		}
+		return out
+	}
+	if !groupJobsComplete(jobs(project.DelegateJobDone, project.DelegateJobCancelled)) {
+		t.Fatal("a cancelled job did not count as terminal")
+	}
+	if groupJobsComplete(jobs(project.DelegateJobDone, project.DelegateJobCancelling)) {
+		t.Fatal("a cancelling job counted as terminal")
+	}
+}
+
 func newGroupWaitTestRepo(t *testing.T, jobID, groupID string) (string, *projectsqlite.DelegateJobRepositorySQLite, *project.DelegateJob) {
 	t.Helper()
 	workspace := t.TempDir()

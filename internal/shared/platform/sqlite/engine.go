@@ -20,8 +20,8 @@ const (
 	defaultBusyTimeout = 5000 // milliseconds
 
 	// currentSchemaVersion is the knowledge-scope schema version.
-	currentSchemaVersion   = 1 // knowledge schema
-	workspaceSchemaVersion = 9 // durable delegate retry scheduling
+	currentSchemaVersion   = 1  // knowledge schema
+	workspaceSchemaVersion = 10 // sanitized cancellation reason
 )
 
 // DatabaseScope identifies which SQLite schema should be initialized.
@@ -668,6 +668,7 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 	hasRetryCount := false
 	hasNextAttemptAt := false
 	hasLastErrorCode := false
+	hasCancelReason := false
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -715,6 +716,8 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			hasNextAttemptAt = true
 		case "last_error_code":
 			hasLastErrorCode = true
+		case "cancel_reason":
+			hasCancelReason = true
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -863,6 +866,16 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 	if !hasLastErrorCode {
 		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN last_error_code TEXT;"); err != nil {
 			return err
+		}
+	}
+	if !hasCancelReason {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN cancel_reason TEXT;"); err != nil {
+			// Another process may have migrated the workspace after the schema read.
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'cancel_reason'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
 		}
 	}
 	// A UNIQUE index over idempotency_key needs unambiguous rows. Report the

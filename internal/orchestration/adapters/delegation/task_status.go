@@ -46,15 +46,16 @@ type CurrentStepSummary struct {
 
 // TaskStatusOutput is the structured answer of the task_status tool.
 type TaskStatusOutput struct {
-	JobID       string              `json:"job_id,omitempty" jsonschema:"the identifier of the delegation job"`
-	ResultCode  string              `json:"result_code,omitempty" jsonschema:"the provider failure code"`
-	Status      string              `json:"status" jsonschema:"the current state: \"queued\", \"running\", \"done\" or \"failed\" for a job; \"in_progress\", \"completed\" or \"failed\" otherwise"`
-	Title       string              `json:"title" jsonschema:"the title or description of the task"`
-	URL         string              `json:"url,omitempty" jsonschema:"the tracking URL, if any (e.g. a Jules session link)"`
-	Summary     string              `json:"summary" jsonschema:"the last activity or current state description"`
-	Artifacts   []string            `json:"artifacts,omitempty" jsonschema:"modified files, diffs or PR references, if any"`
-	CurrentStep *CurrentStepSummary `json:"current_step,omitempty" jsonschema:"the in-flight step currently running, if any"`
-	Steps       []StepSummary       `json:"steps,omitempty" jsonschema:"the sealed steps completed so far"`
+	JobID        string              `json:"job_id,omitempty" jsonschema:"the identifier of the delegation job"`
+	ResultCode   string              `json:"result_code,omitempty" jsonschema:"the provider failure code"`
+	CancelReason string              `json:"cancel_reason,omitempty" jsonschema:"the sanitized motive recorded when the job was cancelled"`
+	Status       string              `json:"status" jsonschema:"the current state: \"queued\", \"running\", \"done\" or \"failed\" for a job; \"in_progress\", \"completed\" or \"failed\" otherwise"`
+	Title        string              `json:"title" jsonschema:"the title or description of the task"`
+	URL          string              `json:"url,omitempty" jsonschema:"the tracking URL, if any (e.g. a Jules session link)"`
+	Summary      string              `json:"summary" jsonschema:"the last activity or current state description"`
+	Artifacts    []string            `json:"artifacts,omitempty" jsonschema:"modified files, diffs or PR references, if any"`
+	CurrentStep  *CurrentStepSummary `json:"current_step,omitempty" jsonschema:"the in-flight step currently running, if any"`
+	Steps        []StepSummary       `json:"steps,omitempty" jsonschema:"the sealed steps completed so far"`
 	// Role/Provider/Model/LineageID are set for source=job.
 	Role      string `json:"role,omitempty" jsonschema:"the role of the delegation job"`
 	Provider  string `json:"provider,omitempty" jsonschema:"the provider of the delegation job"`
@@ -168,16 +169,17 @@ func taskStatusFromJob(ctx context.Context, jobs JobStore, sink run_flow.Lineage
 		summary = truncate(job.Output, 200)
 	}
 	out := TaskStatusOutput{
-		Status:     job.State,
-		JobID:      job.ID,
-		Title:      job.Task,
-		Summary:    summary,
-		Role:       job.Role,
-		Provider:   job.Provider,
-		Model:      job.Model,
-		LineageID:  job.LineageID,
-		ResultCode: job.ResultCode,
-		Question:   job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
+		Status:       job.State,
+		JobID:        job.ID,
+		Title:        job.Task,
+		Summary:      summary,
+		Role:         job.Role,
+		Provider:     job.Provider,
+		Model:        job.Model,
+		LineageID:    job.LineageID,
+		ResultCode:   job.ResultCode,
+		CancelReason: job.CancelReason,
+		Question:     job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
 		UserAnswer: job.UserAnswer,
 	}
 
