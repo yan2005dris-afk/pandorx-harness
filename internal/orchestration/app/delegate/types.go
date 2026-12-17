@@ -21,6 +21,7 @@ type Request struct {
 	TargetID              string
 	IdempotencyKey        string
 	MaxAttempts           int
+	Priority              int // orders background jobs at claim time: higher runs first
 	ResumeLineageID       string
 	ResumeInputLineage    string
 	SelectedOptions       []string
@@ -57,6 +58,7 @@ type Result struct {
 	JobID                  string                    `json:"job_id,omitempty"`
 	TicketID               string                    `json:"ticket_id,omitempty"`
 	GroupID                string                    `json:"group_id,omitempty"`
+	Priority               int                       `json:"priority,omitempty"`
 	Notice                 string                    `json:"notice,omitempty"`
 }
 

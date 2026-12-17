@@ -46,8 +46,8 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 10 {
-		t.Fatalf("workspace schema version = %d, want 10", version)
+	if version != 11 {
+		t.Fatalf("workspace schema version = %d, want 11", version)
 	}
 	var tableCount int
 	if err := migrated.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'delegation_attempts'`).Scan(&tableCount); err != nil {
@@ -66,6 +66,62 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 	}
 	if attemptCount != 0 {
 		t.Fatalf("legacy attempts = %d, want none without claim evidence", attemptCount)
+	}
+}
+
+// TestWorkspaceV9MigratesJobPriorityWithoutBackfill is S8: the workspace
+// upgrade to v10 adds the priority column and claim index without inventing a
+// priority for existing jobs.
+func TestWorkspaceV9MigratesJobPriorityWithoutBackfill(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "workspace-v9.sqlite")
+	db, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open fresh workspace: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO delegation_jobs (id, seq, role, provider, model, task, created_at, priority)
+		VALUES ('prioritized-job', 1, 'implementer', 'mock', 'm', 'task', CURRENT_TIMESTAMP, 7)`); err != nil {
+		t.Fatalf("seed prioritized job: %v", err)
+	}
+	for _, stmt := range []string{
+		`DROP INDEX idx_delegation_jobs_state_priority_seq`,
+		`ALTER TABLE delegation_jobs DROP COLUMN priority`,
+		`UPDATE schema_migrations SET version = 9 WHERE scope = 'workspace'`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v9 workspace: %v", err)
+	}
+
+	migrated, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("migrate workspace v9 to v10: %v", err)
+	}
+	defer migrated.Close()
+	var version int
+	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
+		t.Fatalf("read workspace schema version: %v", err)
+	}
+	if version != 11 {
+		t.Fatalf("workspace schema version = %d, want 11", version)
+	}
+	var priority int
+	if err := migrated.QueryRow(`SELECT priority FROM delegation_jobs WHERE id = 'prioritized-job'`).Scan(&priority); err != nil {
+		t.Fatalf("read migrated priority: %v", err)
+	}
+	if priority != 0 {
+		t.Fatalf("migrated priority = %d, want the default 0 without backfill", priority)
+	}
+	for index, want := range map[string]int{"idx_delegation_jobs_state_priority_seq": 1, "idx_delegation_jobs_state_seq": 0} {
+		var count int
+		if err := migrated.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, index).Scan(&count); err != nil {
+			t.Fatalf("check index %s: %v", index, err)
+		}
+		if count != want {
+			t.Fatalf("index %s count = %d, want %d", index, count, want)
+		}
 	}
 }
 
@@ -109,8 +165,8 @@ func TestWorkspaceV7MigratesAttemptMetadataWithoutInferringHistory(t *testing.T)
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 10 {
-		t.Fatalf("workspace schema version = %d, want 10", version)
+	if version != 11 {
+		t.Fatalf("workspace schema version = %d, want 11", version)
 	}
 	var id, jobID, claimedBy, state string
 	var number, generation int64

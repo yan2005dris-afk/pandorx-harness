@@ -21,7 +21,7 @@ S8. Compatibilidad y entrega: comportamiento actual intacto por defecto; migraci
 
 ## Tasks
 
-- [ ] T1: WU1 - prioridad durable y orden de claim (schema v10).
+- [x] T1: WU1 - prioridad durable y orden de claim (schema v10).
 - [ ] T2: WU2 - política de scheduling y configuración efectiva (v11).
 - [ ] T3: WU3 - capacidad global y por proveedor/modelo en el claim.
 - [ ] T4: WU4 - promoción anti-inanición.
@@ -32,3 +32,4 @@ S8. Compatibilidad y entrega: comportamiento actual intacto por defecto; migraci
 ## Log
 
 - L1: Task creado desde el plan aprobado el 2026-12-16.
+- L2: 2026-12-16 T1/WU1 completada: prioridad durable por Job ([-100,100], default 0), claim `ORDER BY priority DESC, seq ASC`, esquema workspace v10 aditivo sin backfill, `--priority` solo con `--background`, fingerprint de request v3 y pruebas de orden, empate, rango y migración v9→v10. Verificado con `go build ./...` y `go test -race` en los paquetes tocados (diff ≤600 líneas).

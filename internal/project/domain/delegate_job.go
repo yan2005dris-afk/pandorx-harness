@@ -3,6 +3,7 @@ package domain
 import sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 
 import (
+	"fmt"
 	"time"
 )
 
@@ -44,6 +45,11 @@ type DelegateJob struct {
 	MaxAttempts   int       `db:"max_attempts" json:"max_attempts,omitempty"`
 	NextAttemptAt time.Time `db:"next_attempt_at" json:"next_attempt_at,omitempty"`
 	LastErrorCode string    `db:"last_error_code" json:"last_error_code,omitempty"`
+
+	// Priority orders queued jobs at claim time: higher values are claimed
+	// first and equal values keep the FIFO seq order. It is durable and
+	// survives retries and resumes.
+	Priority int `db:"priority" json:"priority,omitempty"`
 
 	// GroupID associates this job with a resumable group wait.
 	GroupID string `db:"group_id" json:"group_id,omitempty"`
@@ -151,6 +157,21 @@ type DelegateJob struct {
 
 // SchemaDelegateJob is the JSON schema ID for DelegateJob.
 const SchemaDelegateJob = "DelegateJob"
+
+// Delegate job priority bounds. Higher values are claimed first; zero keeps
+// the historical FIFO behavior.
+const (
+	DelegateJobPriorityMin = -100
+	DelegateJobPriorityMax = 100
+)
+
+// ValidateDelegateJobPriority rejects priorities outside the durable range.
+func ValidateDelegateJobPriority(priority int) error {
+	if priority < DelegateJobPriorityMin || priority > DelegateJobPriorityMax {
+		return fmt.Errorf("delegate job priority %d is outside [%d, %d]", priority, DelegateJobPriorityMin, DelegateJobPriorityMax)
+	}
+	return nil
+}
 
 // ReviewApprovalRequired applies the MCP default to jobs written before this option existed.
 func (j DelegateJob) ReviewApprovalRequired() bool {

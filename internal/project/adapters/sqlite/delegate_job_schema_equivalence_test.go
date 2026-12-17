@@ -36,6 +36,8 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 	repo := projectsqlite.NewDelegateJobRepositorySQLite(legacy.DB)
 	enqueueJob(t, repo, "job-preserved")
 	for _, stmt := range []string{
+		"DROP INDEX idx_delegation_jobs_state_priority_seq",
+		"ALTER TABLE delegation_jobs DROP COLUMN priority",
 		"DROP INDEX idx_delegation_jobs_idempotency_unique",
 		"DROP INDEX idx_delegation_jobs_request_hash",
 		"ALTER TABLE delegation_jobs DROP COLUMN request_hash",
