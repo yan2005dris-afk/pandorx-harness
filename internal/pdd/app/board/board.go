@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 )
 
 // ErrTaskNotFound indicates that the requested slug has no board entry.
@@ -33,7 +35,6 @@ func (s TaskStatus) Valid() bool {
 	}
 }
 
-// SubtaskStatus is the execution state of a subtask (intentionally no review state).
 type SubtaskStatus string
 
 const (
@@ -88,6 +89,9 @@ type Repository interface {
 	ListTasks(ctx context.Context, status TaskStatus) ([]Task, error)
 	UpsertSubtask(ctx context.Context, sub Subtask) (Subtask, error)
 	ListSubtasks(ctx context.Context, taskID string) ([]Subtask, error)
+	// ImportTasks applies a markdown import atomically: any conflict aborts
+	// every row (ADR 0033 D10).
+	ImportTasks(ctx context.Context, tasks []Task) error
 }
 
 // AllRequiredSubtasksDone reports whether all non-skipped subtasks are done,
@@ -113,19 +117,66 @@ type ImportResult struct {
 	Slugs    []string `json:"slugs"`
 }
 
-// ImportPDDMarkdown imports existing pdd/plan|progress|review|archive/*.md files into SQLite idempotently.
+// ImportPDDMarkdown imports the living columns atomically; the document is
+// authoritative (ADR 0033 D2/D10).
 func ImportPDDMarkdown(ctx context.Context, repo Repository, workspaceDir string) (ImportResult, error) {
-	columns := []struct {
-		dir    string
-		status TaskStatus
-	}{
-		{"plan", TaskStatusPlan},
-		{"progress", TaskStatusProgress},
-		{"review", TaskStatusReview},
-		{"archive", TaskStatusDone},
+	docs, err := readPDDDocuments(workspaceDir)
+	if err != nil {
+		return ImportResult{}, err
 	}
 
 	res := ImportResult{Slugs: []string{}}
+	tasks := make([]Task, 0, len(docs))
+	for _, doc := range docs {
+		status, err := pdddomain.DocumentStatus(doc.content)
+		if err == nil && status != "" && status != string(doc.status) {
+			err = fmt.Errorf("Status %q disagrees with column %q", status, doc.column)
+		}
+		if err == nil {
+			_, err = pdddomain.DocumentRevision(doc.content)
+		}
+		if err != nil {
+			return res, fmt.Errorf("import-pdd: %s: %w", doc.path, err)
+		}
+		if status == "" {
+			status = string(doc.status)
+		}
+		now := time.Now().UTC()
+		tasks = append(tasks, Task{
+			ID:           "task-" + doc.slug,
+			Slug:         doc.slug,
+			Title:        extractMarkdownTitle(string(doc.content), doc.slug),
+			PlanMarkdown: string(doc.content),
+			Status:       TaskStatus(status),
+			CreatedAt:    now,
+			UpdatedAt:    now,
+		})
+		res.Slugs = append(res.Slugs, doc.slug)
+	}
+	if err := repo.ImportTasks(ctx, tasks); err != nil {
+		return res, fmt.Errorf("import-pdd: %w", err)
+	}
+	res.Imported = len(tasks)
+	return res, nil
+}
+
+type pddDocument struct {
+	slug    string
+	path    string
+	column  string
+	status  TaskStatus
+	content []byte
+}
+
+// readPDDDocuments reads the four living columns, rejecting a slug that
+// appears in more than one of them instead of letting the last column win.
+func readPDDDocuments(workspaceDir string) ([]pddDocument, error) {
+	columns := []struct {
+		dir    string
+		status TaskStatus
+	}{{"plan", TaskStatusPlan}, {"progress", TaskStatusProgress}, {"review", TaskStatusReview}, {"archive", TaskStatusDone}}
+	seen := make(map[string]string)
+	var docs []pddDocument
 	for _, col := range columns {
 		dir := filepath.Join(workspaceDir, "pdd", col.dir)
 		entries, err := os.ReadDir(dir)
@@ -133,45 +184,33 @@ func ImportPDDMarkdown(ctx context.Context, repo Repository, workspaceDir string
 			if os.IsNotExist(err) {
 				continue
 			}
-			return res, fmt.Errorf("import-pdd: read %s: %w", dir, err)
+			return nil, fmt.Errorf("import-pdd: read %s: %w", dir, err)
 		}
 		for _, entry := range entries {
 			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
 				continue
 			}
 			slug := strings.TrimSuffix(entry.Name(), ".md")
+			rel := filepath.ToSlash(filepath.Join("pdd", col.dir, entry.Name()))
+			if other, ok := seen[slug]; ok {
+				return nil, fmt.Errorf("import-pdd: slug %q appears in both %s and %s; keep one living document", slug, other, rel)
+			}
+			seen[slug] = rel
 			raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 			if err != nil {
-				return res, fmt.Errorf("import-pdd: read %s: %w", entry.Name(), err)
+				return nil, fmt.Errorf("import-pdd: read %s: %w", rel, err)
 			}
-			content := string(raw)
-			title := extractMarkdownTitle(content, slug)
-			now := time.Now().UTC()
-			if _, err := repo.UpsertTask(ctx, Task{
-				ID:           "task-" + slug,
-				Slug:         slug,
-				Title:        title,
-				PlanMarkdown: content,
-				Status:       col.status,
-				CreatedAt:    now,
-				UpdatedAt:    now,
-			}); err != nil {
-				return res, fmt.Errorf("import-pdd: upsert %s: %w", slug, err)
-			}
-			res.Imported++
-			res.Slugs = append(res.Slugs, slug)
+			docs = append(docs, pddDocument{slug: slug, path: rel, column: col.dir, status: col.status, content: raw})
 		}
 	}
-	return res, nil
+	return docs, nil
 }
 
 func extractMarkdownTitle(md, fallback string) string {
 	for _, line := range strings.Split(md, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "# ") {
-			title := strings.TrimSpace(strings.TrimPrefix(trimmed, "# "))
-			title = strings.TrimPrefix(title, "Plan: ")
-			if title != "" {
+		title := strings.TrimPrefix(strings.TrimSpace(line), "# ")
+		if title != strings.TrimSpace(line) {
+			if title = strings.TrimPrefix(title, "Plan: "); title != "" {
 				return title
 			}
 		}
@@ -179,15 +218,15 @@ func extractMarkdownTitle(md, fallback string) string {
 	return fallback
 }
 
-// ExportResult summarizes a pandorx task export-pdd run.
 type ExportResult struct {
 	Exported int      `json:"exported"`
 	Files    []string `json:"files"`
 }
 
-// ExportPDDMarkdown exports tasks (and their subtasks) from SQLite to pdd/<column>/<slug>.md.
-// When slug is non-empty, only that task is exported; otherwise all tasks are exported.
-func ExportPDDMarkdown(ctx context.Context, repo Repository, workspaceDir, slug string) (ExportResult, error) {
+// ExportPDDMarkdown writes the next revision of each living document,
+// refusing a divergent Status and never creating a second document (ADR 0033
+// D2/D10).
+func ExportPDDMarkdown(ctx context.Context, repo Repository, workspaceDir, slug string, expected *int64) (ExportResult, error) {
 	var tasks []Task
 	if strings.TrimSpace(slug) != "" {
 		t, err := repo.GetTaskBySlug(ctx, strings.TrimSpace(slug))
@@ -200,32 +239,72 @@ func ExportPDDMarkdown(ctx context.Context, repo Repository, workspaceDir, slug 
 		if err != nil {
 			return ExportResult{}, fmt.Errorf("export-pdd: %w", err)
 		}
-		for _, item := range list {
-			subs, err := repo.ListSubtasks(ctx, item.ID)
-			if err != nil {
-				return ExportResult{}, fmt.Errorf("export-pdd: list subtasks %s: %w", item.Slug, err)
-			}
-			item.Subtasks = subs
-			tasks = append(tasks, item)
-		}
+		tasks = list
+	}
+	if expected != nil && len(tasks) > 1 {
+		return ExportResult{}, fmt.Errorf("export-pdd: --expected-revision requires a single --slug")
 	}
 
 	res := ExportResult{Files: []string{}}
 	for _, t := range tasks {
-		col := statusToColumnDir(t.Status)
-		dir := filepath.Join(workspaceDir, "pdd", col)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return res, fmt.Errorf("export-pdd: mkdir %s: %w", dir, err)
+		relPath, content, found, err := findPDDDocument(workspaceDir, t.Slug)
+		if err != nil {
+			return res, err
 		}
-		relPath := filepath.ToSlash(filepath.Join("pdd", col, t.Slug+".md"))
-		content := renderTaskMarkdown(t)
-		if err := os.WriteFile(filepath.Join(dir, t.Slug+".md"), []byte(content), 0o644); err != nil {
+		if !found {
+			relPath = filepath.ToSlash(filepath.Join("pdd", statusToColumnDir(t.Status), t.Slug+".md"))
+			content = []byte(renderTaskMarkdown(t))
+		}
+		docStatus, err := pdddomain.DocumentStatus(content)
+		if err != nil {
+			return res, fmt.Errorf("export-pdd: %s: %w", relPath, err)
+		}
+		if docStatus != "" && docStatus != string(t.Status) {
+			return res, fmt.Errorf("export-pdd: task %q: document Status %q differs from mirror Status %q; import or move the document first", t.Slug, docStatus, t.Status)
+		}
+		current, err := pdddomain.DocumentRevision(content)
+		if err != nil {
+			return res, fmt.Errorf("export-pdd: %s: %w", relPath, err)
+		}
+		if expected != nil && *expected != current {
+			return res, &pdddomain.RevisionConflictError{Slug: t.Slug, Representation: pdddomain.RepresentationMarkdown, Expected: *expected, Actual: current}
+		}
+		next, err := pdddomain.RewriteStatusAndRevision(content, string(t.Status), current+1)
+		if err != nil {
+			return res, fmt.Errorf("export-pdd: %s: %w", relPath, err)
+		}
+		fullPath := filepath.Join(workspaceDir, filepath.FromSlash(relPath))
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			return res, fmt.Errorf("export-pdd: mkdir %s: %w", relPath, err)
+		}
+		if err := os.WriteFile(fullPath, next, 0o644); err != nil {
 			return res, fmt.Errorf("export-pdd: write %s: %w", relPath, err)
 		}
 		res.Exported++
 		res.Files = append(res.Files, relPath)
 	}
 	return res, nil
+}
+
+// findPDDDocument locates the single living document of a slug.
+func findPDDDocument(workspaceDir, slug string) (string, []byte, bool, error) {
+	var foundPath string
+	var foundContent []byte
+	for _, column := range []string{"plan", "progress", "review", "archive"} {
+		rel := filepath.ToSlash(filepath.Join("pdd", column, slug+".md"))
+		raw, err := os.ReadFile(filepath.Join(workspaceDir, filepath.FromSlash(rel)))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", nil, false, fmt.Errorf("export-pdd: read %s: %w", rel, err)
+		}
+		if foundPath != "" {
+			return "", nil, false, fmt.Errorf("export-pdd: slug %q has documents in both %s and %s; keep one", slug, foundPath, rel)
+		}
+		foundPath, foundContent = rel, raw
+	}
+	return foundPath, foundContent, foundPath != "", nil
 }
 
 func statusToColumnDir(status TaskStatus) string {
@@ -241,26 +320,11 @@ func statusToColumnDir(status TaskStatus) string {
 	}
 }
 
+// renderTaskMarkdown returns the mirror content of a task (never appends
+// board-owned sections to the living document, A34 audit G9).
 func renderTaskMarkdown(t Task) string {
-	var b strings.Builder
 	if strings.TrimSpace(t.PlanMarkdown) != "" {
-		b.WriteString(strings.TrimRight(t.PlanMarkdown, "\n"))
-		b.WriteString("\n")
-	} else {
-		b.WriteString(fmt.Sprintf("# Plan: %s\n\nStatus: %s\n", t.Title, t.Status))
+		return strings.TrimRight(t.PlanMarkdown, "\n") + "\n"
 	}
-	if len(t.Subtasks) > 0 {
-		b.WriteString("\n## Subtasks (SQLite)\n\n")
-		for _, sub := range t.Subtasks {
-			b.WriteString(fmt.Sprintf("- %d. [%s] %s (%s)", sub.Seq, sub.Status, sub.Title, sub.Role))
-			if strings.TrimSpace(sub.Evidence) != "" {
-				b.WriteString(" — " + strings.TrimSpace(sub.Evidence))
-			}
-			b.WriteString("\n")
-		}
-	}
-	if strings.TrimSpace(t.ReviewVerdict) != "" {
-		b.WriteString(fmt.Sprintf("\n## Veredicto\n\n- Dictamen: %s\n", strings.TrimSpace(t.ReviewVerdict)))
-	}
-	return b.String()
+	return fmt.Sprintf("# Plan: %s\n\nStatus: %s\n", t.Title, t.Status)
 }

@@ -30,6 +30,7 @@ var pddMoveSlugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
 func newPddMoveCmd() *cobra.Command {
 	var workspace string
+	var expectedRevision int64
 	cmd := &cobra.Command{
 		Use:   "move <slug> <plan|progress|review|archive>",
 		Short: "Move a PDD work item between canonical columns",
@@ -45,74 +46,94 @@ func newPddMoveCmd() *cobra.Command {
 					return fmt.Errorf("pdd move: get working directory: %w", err)
 				}
 			}
-			moved, err := movePDDItem(rootDir, args[0], args[1])
+			var expected *int64
+			if cmd.Flags().Changed("expected-revision") {
+				expected = &expectedRevision
+			}
+			moved, revision, err := movePDDItem(rootDir, args[0], args[1], expected)
 			if err != nil {
 				return err
 			}
 			status, _ := pdddomain.StatusFor(args[1])
 			if moved {
-				fmt.Fprintf(cmd.OutOrStdout(), "Moved %s to pdd/%s/ (Status: %s).\n", args[0], args[1], status)
+				fmt.Fprintf(cmd.OutOrStdout(), "Moved %s to pdd/%s/ (Status: %s, revision %d).\n", args[0], args[1], status, revision)
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s is already in pdd/%s/ (Status: %s).\n", args[0], args[1], status)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s is already in pdd/%s/ (Status: %s, revision %d).\n", args[0], args[1], status, revision)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "repository root (default: current directory)")
+	cmd.Flags().Int64Var(&expectedRevision, "expected-revision", 0, "revision read from the document (required)")
 	return cmd
 }
 
-func movePDDItem(rootDir, slug, destination string) (bool, error) {
+func movePDDItem(rootDir, slug, destination string, expected *int64) (bool, int64, error) {
 	status, ok := pdddomain.StatusFor(destination)
 	if !ok {
-		return false, fmt.Errorf("pdd move: invalid column %q; choose plan, progress, review, or archive", destination)
+		return false, 0, fmt.Errorf("pdd move: invalid column %q; choose plan, progress, review, or archive", destination)
 	}
 	if !pddMoveSlugPattern.MatchString(slug) {
-		return false, fmt.Errorf("pdd move: invalid slug %q", slug)
+		return false, 0, fmt.Errorf("pdd move: invalid slug %q", slug)
 	}
 
 	sources, err := findPDDMoveSources(rootDir, slug)
 	if err != nil {
-		return false, fmt.Errorf("pdd move: find %q: %w", slug, err)
+		return false, 0, fmt.Errorf("pdd move: find %q: %w", slug, err)
 	}
 	if len(sources) == 0 {
-		return false, fmt.Errorf("pdd move: work item %q not found in pdd/plan, pdd/progress, pdd/review, pdd/archive, or legacy pdd/active", slug)
+		return false, 0, fmt.Errorf("pdd move: work item %q not found in pdd/plan, pdd/progress, pdd/review, pdd/archive, or legacy pdd/active", slug)
 	}
 	if len(sources) > 1 {
-		return false, fmt.Errorf("pdd move: multiple work items found for slug %q: %s", slug, strings.Join(sources, ", "))
+		return false, 0, fmt.Errorf("pdd move: multiple work items found for slug %q: %s", slug, strings.Join(sources, ", "))
 	}
 
+	// Validate identity and CAS before touching the worktree; the locked write
+	// below re-checks both.
 	source := sources[0]
 	content, err := os.ReadFile(filepath.Join(rootDir, filepath.FromSlash(source)))
 	if err != nil {
-		return false, fmt.Errorf("pdd move: read %s: %w", source, err)
+		return false, 0, fmt.Errorf("pdd move: read %s: %w", source, err)
 	}
-	if count := len(pdddomain.InspectStatusDocument(content).Fields); count > 1 {
-		return false, fmt.Errorf("pdd move: document has %d Status fields in its metadata region", count)
+	if _, err := pdddomain.DocumentStatus(content); err != nil {
+		return false, 0, fmt.Errorf("pdd move: %w", err)
 	}
+	current, err := pdddomain.DocumentRevision(content)
+	if err != nil {
+		return false, 0, fmt.Errorf("pdd move: %w", err)
+	}
+	if expected == nil {
+		return false, 0, pdddomain.RevisionRequired(slug, pdddomain.RepresentationMarkdown, current)
+	}
+	if *expected != current {
+		return false, 0, &pdddomain.RevisionConflictError{Slug: slug, Representation: pdddomain.RepresentationMarkdown, Expected: *expected, Actual: current}
+	}
+
 	destinationPath := filepath.ToSlash(filepath.Join("pdd", destination, slug+".md"))
 	if source == destinationPath {
-		if err := git.UpdateStatusFile(filepath.Join(rootDir, filepath.FromSlash(destinationPath)), status); err != nil {
-			return false, fmt.Errorf("pdd move: update Status in %s: %w", destinationPath, err)
+		revision, _, err := git.UpdateRevisionFile(filepath.Join(rootDir, filepath.FromSlash(destinationPath)), expected, status)
+		if err != nil {
+			return false, 0, fmt.Errorf("pdd move: update %s: %w", destinationPath, err)
 		}
-		return false, nil
+		return false, revision, nil
 	}
 	if err := os.MkdirAll(filepath.Join(rootDir, "pdd", destination), 0o755); err != nil {
-		return false, fmt.Errorf("pdd move: create destination column: %w", err)
+		return false, 0, fmt.Errorf("pdd move: create destination column: %w", err)
 	}
 	gitCmd := exec.Command("git", "-C", rootDir, "mv", source, destinationPath)
 	if output, err := gitCmd.CombinedOutput(); err != nil {
-		return false, fmt.Errorf("pdd move: git mv %s %s: %w: %s", source, destinationPath, err, strings.TrimSpace(string(output)))
+		return false, 0, fmt.Errorf("pdd move: git mv %s %s: %w: %s", source, destinationPath, err, strings.TrimSpace(string(output)))
 	}
-	if err := git.UpdateStatusFile(filepath.Join(rootDir, filepath.FromSlash(destinationPath)), status); err != nil {
+	revision, _, err := git.UpdateRevisionFile(filepath.Join(rootDir, filepath.FromSlash(destinationPath)), expected, status)
+	if err != nil {
 		rollback := exec.Command("git", "-C", rootDir, "mv", destinationPath, source)
 		rollbackOutput, rollbackErr := rollback.CombinedOutput()
 		if rollbackErr != nil {
-			return false, fmt.Errorf("pdd move: update Status in %s: %w; rollback failed: %v: %s", destinationPath, err, rollbackErr, strings.TrimSpace(string(rollbackOutput)))
+			return false, 0, fmt.Errorf("pdd move: update %s: %w; rollback failed: %v: %s", destinationPath, err, rollbackErr, strings.TrimSpace(string(rollbackOutput)))
 		}
-		return false, fmt.Errorf("pdd move: update Status in %s: %w (move rolled back)", destinationPath, err)
+		return false, 0, fmt.Errorf("pdd move: update %s: %w (move rolled back)", destinationPath, err)
 	}
-	return true, nil
+	return true, revision, nil
 }
 
 func findPDDMoveSources(rootDir, slug string) ([]string, error) {

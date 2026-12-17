@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,5 +93,28 @@ func TestTaskShowDBDoesNotMigrateForeignDatabase(t *testing.T) {
 	}
 	if !bytes.Equal(before, after) {
 		t.Fatal("task show --db mutated the foreign database")
+	}
+}
+
+func TestTaskCreateReportsRevisionConflictAsJSON(t *testing.T) {
+	t.Setenv("PANDORX_HOME", t.TempDir())
+	ws := t.TempDir()
+	run := func(args ...string) (string, error) {
+		cmd := taskCommand()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	if _, err := run("create", "--workspace", ws, "--slug", "cas-cli"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	out, err := run("create", "--workspace", ws, "--slug", "cas-cli", "--expected-revision", "7", "--json")
+	var exit ExitConflict
+	if !errors.As(err, &exit) || !strings.Contains(out, `"code": "revision_conflict"`) ||
+		!strings.Contains(out, `"actual_revision": 1`) {
+		t.Fatalf("conflict = %q, %v; want revision_conflict JSON with expected 7 and actual 1", out, err)
 	}
 }

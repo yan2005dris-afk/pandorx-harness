@@ -71,7 +71,7 @@ func TestPddMoveCmd(t *testing.T) {
 			}
 			initPDDTestRepo(t, rootDir)
 
-			out, err := executePDDTestCommand(t, rootDir, "pdd", "move", tt.slug, tt.column)
+			out, err := executePDDTestCommand(t, rootDir, "pdd", "move", tt.slug, tt.column, "--expected-revision", "0")
 			if tt.wantError != "" {
 				if err == nil || !strings.Contains(strings.ToLower(err.Error()), tt.wantError) {
 					t.Fatalf("pdd move error = %v, want text %q (output: %s)", err, tt.wantError, out)
@@ -81,7 +81,7 @@ func TestPddMoveCmd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("pdd move: %v (output: %s)", err, out)
 			}
-			if !strings.Contains(out, "(Status: "+tt.wantStatus+").") {
+			if !strings.Contains(out, "(Status: "+tt.wantStatus+",") {
 				t.Errorf("pdd move output = %q, want canonical Status %q", out, tt.wantStatus)
 			}
 
@@ -92,7 +92,7 @@ func TestPddMoveCmd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read destination: %v", err)
 			}
-			if got, want := string(content), "# Demo\nStatus: "+tt.wantStatus+"\n\nKeep this text.\n"; got != want {
+			if got, want := string(content), "# Demo\nStatus: "+tt.wantStatus+"\nRevision: 1\n\nKeep this text.\n"; got != want {
 				t.Fatalf("destination content = %q, want %q", got, want)
 			}
 		})
@@ -104,7 +104,7 @@ func TestPddMoveCmdSameColumn(t *testing.T) {
 	writePDDTestFile(t, rootDir, "pdd/progress/demo.md", "# Demo\nStatus: active\n\nKeep this text.\n")
 	initPDDTestRepo(t, rootDir)
 
-	output, err := executePDDTestCommand(t, rootDir, "pdd", "move", "demo", "progress")
+	output, err := executePDDTestCommand(t, rootDir, "pdd", "move", "demo", "progress", "--expected-revision", "0")
 	if err != nil {
 		t.Fatalf("pdd move: %v (output: %s)", err, output)
 	}
@@ -115,7 +115,7 @@ func TestPddMoveCmdSameColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(content), "# Demo\nStatus: progress\n\nKeep this text.\n"; got != want {
+	if got, want := string(content), "# Demo\nStatus: progress\nRevision: 1\n\nKeep this text.\n"; got != want {
 		t.Fatalf("content = %q, want %q", got, want)
 	}
 }
@@ -136,11 +136,11 @@ func TestPddMoveCmdSilencesCobraErrorOutput(t *testing.T) {
 func TestPddMovePreservesStatusLikeBodyText(t *testing.T) {
 	rootDir := t.TempDir()
 	content := "---\nstatus: plan\n---\n\n# Plan\n- **Status:** ready\n\n## Example\n```http\nStatus: 200 OK\n```\n"
-	want := "---\nstatus: progress\n---\n\n# Plan\n- **Status:** ready\n\n## Example\n```http\nStatus: 200 OK\n```\n"
+	want := "---\nstatus: progress\nrevision: 1\n---\n\n# Plan\n- **Status:** ready\n\n## Example\n```http\nStatus: 200 OK\n```\n"
 	writePDDTestFile(t, rootDir, "pdd/plan/a.md", content)
 	initPDDTestRepo(t, rootDir)
 
-	if output, err := executePDDTestCommand(t, rootDir, "pdd", "move", "a", "progress"); err != nil {
+	if output, err := executePDDTestCommand(t, rootDir, "pdd", "move", "a", "progress", "--expected-revision", "0"); err != nil {
 		t.Fatalf("pdd move: %v (output: %s)", err, output)
 	}
 	got, err := os.ReadFile(filepath.Join(rootDir, "pdd/progress/a.md"))
@@ -158,7 +158,7 @@ func TestPddMoveRejectsDuplicateHeaderStatusWithoutChangingFile(t *testing.T) {
 	writePDDTestFile(t, rootDir, "pdd/plan/a.md", content)
 	initPDDTestRepo(t, rootDir)
 
-	if output, err := executePDDTestCommand(t, rootDir, "pdd", "move", "a", "progress"); err == nil || !strings.Contains(err.Error(), "2 Status fields") {
+	if output, err := executePDDTestCommand(t, rootDir, "pdd", "move", "a", "progress", "--expected-revision", "0"); err == nil || !strings.Contains(err.Error(), "2 Status fields") {
 		t.Fatalf("pdd move error = %v, want duplicate Status error (output: %s)", err, output)
 	}
 	got, err := os.ReadFile(filepath.Join(rootDir, "pdd/plan/a.md"))
