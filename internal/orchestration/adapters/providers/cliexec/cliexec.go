@@ -100,9 +100,10 @@ type Result struct {
 
 // Run executes a CLI binary according to Spec, returning the captured outputs or a *RunError.
 // On Unix, cancellation terminates the command's private process group, including
-// descendants that remain in it. Detached descendants are outside that guarantee.
-// On Windows, cancellation terminates only the direct command; WaitDelay bounds
-// how long descendants can keep Run blocked by retaining output pipes.
+// descendants that remain in it. On Windows, the command runs inside a private Job
+// Object and cancellation terminates its descendants too. Detached descendants that
+// leave the group or break away from the job are outside that guarantee; WaitDelay
+// bounds how long they can keep Run blocked by retaining output pipes.
 func Run(ctx context.Context, spec Spec) (Result, error) {
 	cmdCtx := ctx
 	if spec.Timeout > 0 {
@@ -112,7 +113,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	}
 
 	cmd := exec.CommandContext(cmdCtx, spec.Bin, spec.Args...)
-	configureCommand(cmd)
+	tree := configureCommand(cmd)
 	cmd.WaitDelay = commandWaitDelay
 	if spec.Dir != "" {
 		cmd.Dir = spec.Dir
@@ -167,7 +168,9 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 			RetryableBeforeEffect: kind == KindFailed && temporaryStartError(err),
 		}
 	}
+	treeErr := tree.attach(cmd)
 	err := cmd.Wait()
+	tree.finish()
 	duration := time.Since(start)
 
 	res := Result{
@@ -182,6 +185,11 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 			kind = KindTimeout
 		} else if errors.Is(cmdCtx.Err(), context.Canceled) {
 			kind = KindCanceled
+		}
+		if treeErr != nil && kind != KindFailed {
+			// Record why the platform could not manage the whole tree: the
+			// command then fell back to terminating only the direct child.
+			err = fmt.Errorf("%w (process tree unavailable: %v)", err, treeErr)
 		}
 
 		return res, &RunError{

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,13 +19,20 @@ const (
 	windowsTreeDirEnv  = "PANDORX_CLIEXEC_WINDOWS_TREE_DIR"
 )
 
-func TestRunWindowsCancellationStopsDirectChildAndBoundsWait(t *testing.T) {
+// TestRunWindowsCancellationTerminatesJobTree starts a parent that spawns a
+// descendant and cancels the context. The descendant inherits the Job Object,
+// so it must die with the tree instead of surviving as an orphan.
+func TestRunWindowsCancellationTerminatesJobTree(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	var runErr error
 	go func() {
-		_, runErr = cliexec.Run(ctx, cliexec.Spec{Bin: os.Args[0], Args: []string{"-test.run=^TestCliexecWindowsProcessTreeHelper$"}, Env: []string{windowsTreeRoleEnv + "=parent", windowsTreeDirEnv + "=" + dir}})
+		_, runErr = cliexec.Run(ctx, cliexec.Spec{
+			Bin:  os.Args[0],
+			Args: []string{"-test.run=^TestCliexecWindowsProcessTreeHelper$"},
+			Env:  []string{windowsTreeRoleEnv + "=parent", windowsTreeDirEnv + "=" + dir},
+		})
 		close(done)
 	}()
 	childHeartbeat := filepath.Join(dir, "child.heartbeat")
@@ -36,12 +44,9 @@ func TestRunWindowsCancellationStopsDirectChildAndBoundsWait(t *testing.T) {
 		case <-time.After(4 * time.Second):
 			t.Error("cliexec.Run did not return during cleanup")
 		}
-		if _, err := os.Stat(childHeartbeat); err == nil {
-			waitWindowsFile(t, filepath.Join(dir, "child.stopped"))
-		}
 	})
 	waitWindowsFile(t, childHeartbeat)
-	before := readWindowsHeartbeat(t, childHeartbeat)
+
 	cancel()
 	select {
 	case <-done:
@@ -50,15 +55,32 @@ func TestRunWindowsCancellationStopsDirectChildAndBoundsWait(t *testing.T) {
 			t.Fatalf("cancellation error = %T %v", typedErr, runErr)
 		}
 	case <-time.After(4 * time.Second):
-		t.Fatal("direct child did not stop or WaitDelay did not bound descendant pipes")
+		t.Fatal("cliexec.Run did not return after cancellation")
 	}
-	time.Sleep(100 * time.Millisecond)
-	if after := readWindowsHeartbeat(t, childHeartbeat); after == before {
-		t.Fatalf("descendant heartbeat stopped with direct child: %q", after)
+
+	waitWindowsHeartbeatToStop(t, childHeartbeat, 5*time.Second)
+}
+
+// TestRunWindowsNormalExitKeepsDescendantsAlive pins the Unix-compatible
+// behavior: without cancellation the Job Object is released without killing
+// the descendants that outlive the command (for example, detached workers).
+func TestRunWindowsNormalExitKeepsDescendantsAlive(t *testing.T) {
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		_ = os.WriteFile(filepath.Join(dir, "stop"), []byte("stop"), 0o600)
+	})
+	_, err := cliexec.Run(context.Background(), cliexec.Spec{
+		Bin:  os.Args[0],
+		Args: []string{"-test.run=^TestCliexecWindowsProcessTreeHelper$"},
+		Env:  []string{windowsTreeRoleEnv + "=exiting-parent", windowsTreeDirEnv + "=" + dir},
+	})
+	if err != nil {
+		t.Fatalf("unexpected run error: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "stop"), []byte("stop"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+
+	childHeartbeat := filepath.Join(dir, "child.heartbeat")
+	waitWindowsFile(t, childHeartbeat)
+	waitWindowsHeartbeatChange(t, childHeartbeat, 2*time.Second)
 }
 
 func TestCliexecWindowsProcessTreeHelper(t *testing.T) {
@@ -67,16 +89,24 @@ func TestCliexecWindowsProcessTreeHelper(t *testing.T) {
 		return
 	}
 	dir := os.Getenv(windowsTreeDirEnv)
-	if role == "parent" {
+	switch role {
+	case "parent", "exiting-parent":
 		child := exec.Command(os.Args[0], "-test.run=^TestCliexecWindowsProcessTreeHelper$")
-		child.Env = append(os.Environ(), windowsTreeRoleEnv+"=descendant", windowsTreeDirEnv+"="+dir)
-		child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		child.Env = windowsTreeEnv(dir, "descendant")
+		if role == "parent" {
+			// Hold the output pipes so cancellation also exercises the
+			// WaitDelay path when the tree is not terminated.
+			child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		}
 		if err := child.Start(); err != nil {
 			t.Fatal(err)
 		}
+		waitWindowsFile(t, filepath.Join(dir, "child.heartbeat"))
+		if role == "exiting-parent" {
+			return
+		}
 		select {}
-	}
-	if role == "descendant" {
+	case "descendant":
 		for {
 			if _, err := os.Stat(filepath.Join(dir, "stop")); err == nil {
 				_ = os.WriteFile(filepath.Join(dir, "child.stopped"), []byte("stopped"), 0o600)
@@ -87,8 +117,25 @@ func TestCliexecWindowsProcessTreeHelper(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
+	default:
+		t.Fatalf("unknown helper role %q", role)
 	}
-	t.Fatalf("unknown helper role %q", role)
+}
+
+// windowsTreeEnv returns the inherited environment without stale helper
+// variables plus the role and directory of the child. Windows environment
+// names are case-insensitive and duplicate entries resolve unpredictably, so
+// the inherited copies must be removed instead of shadowed.
+func windowsTreeEnv(dir, role string) []string {
+	var env []string
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.EqualFold(name, windowsTreeRoleEnv) || strings.EqualFold(name, windowsTreeDirEnv) {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env, windowsTreeRoleEnv+"="+role, windowsTreeDirEnv+"="+dir)
 }
 
 func waitWindowsFile(t *testing.T, path string) {
@@ -100,6 +147,42 @@ func waitWindowsFile(t *testing.T, path string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", path)
+}
+
+// waitWindowsHeartbeatChange waits until a living descendant advances its
+// heartbeat file.
+func waitWindowsHeartbeatChange(t *testing.T, path string, timeout time.Duration) {
+	t.Helper()
+	initial := readWindowsHeartbeat(t, path)
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); {
+		if readWindowsHeartbeat(t, path) != initial {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("descendant heartbeat %s did not advance", path)
+}
+
+// waitWindowsHeartbeatToStop waits until the heartbeat file has not changed for
+// a stability window: a living descendant rewrites it every few milliseconds.
+func waitWindowsHeartbeatToStop(t *testing.T, path string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	last := readWindowsHeartbeat(t, path)
+	stableSince := time.Now()
+	for time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		current := readWindowsHeartbeat(t, path)
+		if current != last {
+			last = current
+			stableSince = time.Now()
+			continue
+		}
+		if time.Since(stableSince) >= 250*time.Millisecond {
+			return
+		}
+	}
+	t.Fatalf("descendant heartbeat %s kept advancing after cancellation", path)
 }
 
 func readWindowsHeartbeat(t *testing.T, path string) string {

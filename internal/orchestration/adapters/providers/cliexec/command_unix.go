@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-func configureCommand(cmd *exec.Cmd) {
+func configureCommand(cmd *exec.Cmd) *commandTree {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
@@ -24,4 +24,13 @@ func configureCommand(cmd *exec.Cmd) {
 		}
 		return err
 	}
+	return &commandTree{}
 }
+
+// commandTree has no post-start work on Unix: the process group is configured
+// before Start and termination happens through cmd.Cancel.
+type commandTree struct{}
+
+func (*commandTree) attach(*exec.Cmd) error { return nil }
+
+func (*commandTree) finish() {}
