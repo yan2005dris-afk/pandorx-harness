@@ -104,3 +104,40 @@ func TestEvaluateDelegateRecoveryPolicyIsDeterministic(t *testing.T) {
 		t.Fatalf("repeated evaluations differ: first=%+v second=%+v", first, second)
 	}
 }
+
+func TestEvaluateDelegateRecoveryWithPolicy(t *testing.T) {
+	cases := []struct {
+		name        string
+		retriesUsed uint
+		maxAttempts uint
+		wantRetry   bool
+		wantExhaust bool
+	}{
+		{name: "disabled", maxAttempts: 1, wantExhaust: true},
+		{name: "one retry available", maxAttempts: 2, wantRetry: true},
+		{name: "attempt budget exhausted", retriesUsed: 1, maxAttempts: 2, wantExhaust: true},
+		{name: "A14 maximum", maxAttempts: 4, wantRetry: true},
+		{name: "larger budget remains capped", maxAttempts: 10, wantRetry: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			decision := EvaluateDelegateRecoveryWithPolicy(DelegateRecoveryCauseTransientBeforeEffect, tc.retriesUsed, tc.maxAttempts, nil)
+			if decision.Retry != tc.wantRetry || decision.BudgetExhausted != tc.wantExhaust {
+				t.Fatalf("decision=%+v, want retry=%v exhausted=%v", decision, tc.wantRetry, tc.wantExhaust)
+			}
+		})
+	}
+
+	decision := EvaluateDelegateRecoveryWithPolicy(DelegateRecoveryCauseTransientBeforeEffect, 0, 4, func(delay time.Duration) time.Duration {
+		return delay / 2
+	})
+	if decision.Delay != 500*time.Millisecond {
+		t.Fatalf("injected jitter delay=%s, want 500ms", decision.Delay)
+	}
+	decision = EvaluateDelegateRecoveryWithPolicy(DelegateRecoveryCauseTransientBeforeEffect, 0, 4, func(time.Duration) time.Duration {
+		return time.Minute
+	})
+	if decision.Delay != time.Second {
+		t.Fatalf("jitter exceeded original delay: %s", decision.Delay)
+	}
+}

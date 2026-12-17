@@ -12,6 +12,7 @@ const (
 	DelegateJobActorEnqueue         DelegateJobTransitionActor = "enqueue"
 	DelegateJobActorClaim           DelegateJobTransitionActor = "claim"
 	DelegateJobActorWorkerLease     DelegateJobTransitionActor = "worker_lease"
+	DelegateJobActorRetry           DelegateJobTransitionActor = "retry"
 	DelegateJobActorAdminExpire     DelegateJobTransitionActor = "admin_expire"
 	DelegateJobActorAdminResolve    DelegateJobTransitionActor = "admin_resolve"
 	DelegateJobActorHumanAnswer     DelegateJobTransitionActor = "human_answer"
@@ -36,6 +37,8 @@ func ValidateDelegateJobTransition(from, to DelegateJobState, actor DelegateJobT
 			to == DelegateJobExpired || to == DelegateJobSkipped || to == DelegateJobNeedsInput ||
 			to == DelegateJobAwaitingReviewApproval) ||
 			from == DelegateJobCancelling && to == DelegateJobCancelled
+	case DelegateJobActorRetry:
+		valid = from == DelegateJobRunning && to == DelegateJobQueued
 	case DelegateJobActorHumanCancel:
 		valid = (from == DelegateJobQueued && to == DelegateJobCancelled) ||
 			(from == DelegateJobRunning && to == DelegateJobCancelling)

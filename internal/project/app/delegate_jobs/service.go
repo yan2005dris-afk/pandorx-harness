@@ -158,6 +158,15 @@ func (s *Service) FailProvider(ctx context.Context, lease Lease, lineageID, code
 	return s.repository.FailProvider(ctx, lease, lineageID, code, message, finishedAt)
 }
 
+// ScheduleRetry atomically returns a safely retryable execution to the queue.
+func (s *Service) ScheduleRetry(ctx context.Context, lease Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time) error {
+	repository, ok := s.repository.(RetrySchedulerRepository)
+	if !ok {
+		return ErrRetryUnavailable
+	}
+	return repository.ScheduleRetry(ctx, lease, decision, errorCode, failedAt, nextAttemptAt)
+}
+
 // Expire marks a stale queued job as expired and records the reason and finished_at.
 func (s *Service) Expire(ctx context.Context, id string, reason string, finishedAt time.Time) error {
 	return s.repository.Expire(ctx, id, reason, finishedAt)

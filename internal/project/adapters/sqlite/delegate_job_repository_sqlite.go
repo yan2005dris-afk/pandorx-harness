@@ -28,22 +28,22 @@ func NewDelegateJobRepositorySQLite(db *sql.DB) *DelegateJobRepositorySQLite {
 var _ delegate_jobs.JobRepository = (*DelegateJobRepositorySQLite)(nil)
 var _ delegate_jobs.LeaseVerifier = (*DelegateJobRepositorySQLite)(nil)
 
-const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash`
+const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code`
 
 func scanDelegateJob(row interface {
 	Scan(dest ...any) error
 }) (*project.DelegateJob, error) {
 	var job project.DelegateJob
 	var skillsRaw, details sql.NullString
-	var ticketID, groupID, baseBranch, idempotencyKey, requestHash, question, userAnswer, lineageID, stepID, output, errMsg, claimedBy, resultCode sql.NullString
-	var leaseExpiresAt, finishedAt sql.NullTime
+	var ticketID, groupID, baseBranch, idempotencyKey, requestHash, question, userAnswer, lineageID, stepID, output, errMsg, claimedBy, resultCode, lastErrorCode sql.NullString
+	var leaseExpiresAt, finishedAt, nextAttemptAt sql.NullTime
 	var queuedAt, startedAt, heartbeatAt sql.NullTime
 	var createdAt time.Time
 	err := row.Scan(
 		&job.ID, &job.Seq, &job.Role, &job.Provider, &job.Model, &job.Task, &job.Phase,
 		&ticketID, &groupID, &baseBranch, &job.Resume, &skillsRaw, &idempotencyKey, &job.State, &question, &userAnswer, &job.RequireReviewApproval,
 		&lineageID, &stepID, &output, &errMsg, &createdAt, &claimedBy, &leaseExpiresAt, &finishedAt, &resultCode, &details, &job.LeaseGeneration,
-		&queuedAt, &startedAt, &heartbeatAt, &requestHash,
+		&queuedAt, &startedAt, &heartbeatAt, &requestHash, &job.MaxAttempts, &job.RetryCount, &nextAttemptAt, &lastErrorCode,
 	)
 	if err != nil {
 		return nil, err
@@ -68,6 +68,7 @@ func scanDelegateJob(row interface {
 	job.Output = output.String
 	job.Error = errMsg.String
 	job.ResultCode = resultCode.String
+	job.LastErrorCode = lastErrorCode.String
 	job.ClaimedBy = claimedBy.String
 	job.CreatedAt = createdAt
 	if leaseExpiresAt.Valid {
@@ -75,6 +76,9 @@ func scanDelegateJob(row interface {
 	}
 	if finishedAt.Valid {
 		job.FinishedAt = finishedAt.Time
+	}
+	if nextAttemptAt.Valid {
+		job.NextAttemptAt = nextAttemptAt.Time
 	}
 	if queuedAt.Valid {
 		job.QueuedAt = queuedAt.Time
@@ -164,6 +168,12 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 	if job.State == "" {
 		job.State = string(project.DelegateJobQueued)
 	}
+	if job.MaxAttempts == 0 {
+		job.MaxAttempts = int(project.DelegateRecoveryDefaultMaxAttempts)
+	}
+	if job.MaxAttempts < 1 || job.MaxAttempts > int(project.DelegateRecoveryDefaultMaxAttempts) {
+		return fmt.Errorf("delegate_jobs: max_attempts must be between 1 and %d", project.DelegateRecoveryDefaultMaxAttempts)
+	}
 	if err := project.ValidateDelegateJobTransition("", project.DelegateJobState(job.State), project.DelegateJobActorEnqueue); err != nil {
 		return fmt.Errorf("delegate_jobs: enqueue transition: %w", err)
 	}
@@ -223,15 +233,16 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 	// key and sequence, so concurrent processes cannot insert the same key.
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO delegation_jobs (
-			id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, request_hash, state,
+			id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, state,
 			question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by,
 			lease_expires_at, queued_at, started_at, heartbeat_at, finished_at
 		)
 		SELECT ?, COALESCE(NULLIF(?, 0), (SELECT COALESCE(MAX(seq), 0) + 1 FROM delegation_jobs)),
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM delegation_jobs WHERE idempotency_key = ?)`,
 		job.ID, job.Seq, job.Role, job.Provider, job.Model, job.Task, job.Phase,
-		nullString(job.TicketID), nullString(job.GroupID), nullString(job.BaseBranch), job.Resume, skillsJSON, nullString(job.IdempotencyKey), job.RequestHash, job.State,
+		nullString(job.TicketID), nullString(job.GroupID), nullString(job.BaseBranch), job.Resume, skillsJSON, nullString(job.IdempotencyKey), job.RequestHash,
+		job.MaxAttempts, job.RetryCount, nullTime(job.NextAttemptAt), nullString(job.LastErrorCode), job.State,
 		nullString(job.Question), nullString(job.UserAnswer), job.RequireReviewApproval,
 		nullString(job.LineageID), nullString(job.StepID), nullString(job.Output), nullString(job.Error),
 		createdAt, nullString(job.ClaimedBy), nullTime(job.LeaseExpiresAt),
@@ -353,9 +364,10 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 	query := `
 		SELECT ` + delegateJobColumns + `
 		FROM delegation_jobs
-		WHERE ((state = 'queued' AND (lease_expires_at IS NULL OR lease_expires_at < ?))
-		   OR (state = 'running' AND lease_expires_at < ?))`
-	args := []any{now, now}
+		WHERE ((state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+		        AND (lease_expires_at IS NULL OR lease_expires_at < ?))
+		       OR (state = 'running' AND lease_expires_at < ?))`
+	args := []any{now, now, now}
 	if excludeID != "" {
 		query += ` AND id != ?`
 		args = append(args, excludeID)
@@ -385,13 +397,14 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 	defer func() { _ = tx.Rollback() }()
 	claimed, err := scanDelegateJob(tx.QueryRowContext(ctx, `
 		UPDATE delegation_jobs
-		SET state = 'running', claimed_by = ?, lease_expires_at = ?,
+		SET state = 'running', claimed_by = ?, lease_expires_at = ?, next_attempt_at = NULL,
 		    lease_generation = lease_generation + 1,
 		    started_at = ?, heartbeat_at = ?
 		WHERE id = ? AND state = ? AND lease_generation = ?
-		  AND ((state = 'queued' AND (lease_expires_at IS NULL OR lease_expires_at < ?))
-		    OR (state = 'running' AND lease_expires_at < ?))
-		RETURNING `+delegateJobColumns, claimedBy, leaseExpiresAt, now, now, selected.ID, selected.State, selected.LeaseGeneration, now, now))
+		  AND ((state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+		        AND (lease_expires_at IS NULL OR lease_expires_at < ?))
+		       OR (state = 'running' AND lease_expires_at < ?))
+		RETURNING `+delegateJobColumns, claimedBy, leaseExpiresAt, now, now, selected.ID, selected.State, selected.LeaseGeneration, now, now, now))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, selected.ID, nil
 	}
@@ -534,6 +547,39 @@ func (r *DelegateJobRepositorySQLite) FailProvider(ctx context.Context, lease de
 		nullString(lineageID), code, message, finishedAt, lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: persist provider failure: %w", err)
+	}
+	return nil
+}
+
+func (r *DelegateJobRepositorySQLite) ScheduleRetry(ctx context.Context, lease delegate_jobs.Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time) error {
+	if !decision.Retry || decision.Class != project.DelegateRecoveryClassRetryableBeforeEffect || decision.BudgetExhausted || decision.NextRetryOrdinal == 0 {
+		return delegate_jobs.ErrRetryNotAllowed
+	}
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobQueued, project.DelegateJobActorRetry); err != nil {
+		return fmt.Errorf("delegate_jobs: retry transition: %w", err)
+	}
+	if failedAt.IsZero() {
+		failedAt = time.Now().UTC()
+	}
+	if nextAttemptAt.IsZero() || nextAttemptAt.Before(failedAt) {
+		return fmt.Errorf("delegate_jobs: next_attempt_at must not precede the failed attempt")
+	}
+	errorCode = sanitizeAttemptCode(errorCode)
+	if errorCode == "" {
+		return delegate_jobs.ErrRetryNotAllowed
+	}
+	err := r.mutateWithEventAndAttempt(ctx, lease.JobID, string(project.DelegateJobRunning), project.JobEventActorWorker, project.JobEventCauseRetryScheduled, delegate_jobs.ErrLeaseLost,
+		&delegateAttemptUpdate{lease: lease, state: project.DelegateAttemptFailed, provider: lease.Provider, model: lease.Model, resultCode: errorCode, errorCode: errorCode, finishedAt: failedAt}, `
+		UPDATE delegation_jobs
+		SET state = 'queued', retry_count = retry_count + 1, next_attempt_at = ?, last_error_code = ?,
+		    queued_at = ?, error = NULL, result_code = NULL, finished_at = NULL,
+		    claimed_by = NULL, lease_expires_at = NULL, started_at = NULL, heartbeat_at = NULL
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ? AND state = 'running'
+		  AND lease_expires_at > ? AND retry_count = ? AND retry_count + 1 < max_attempts`,
+		nextAttemptAt, errorCode, nextAttemptAt, lease.JobID, lease.WorkerID, lease.Generation,
+		failedAt, decision.NextRetryOrdinal-1)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: schedule retry: %w", err)
 	}
 	return nil
 }

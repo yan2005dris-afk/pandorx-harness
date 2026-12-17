@@ -14,6 +14,7 @@ type capacityJobs struct {
 	JobStore
 	running, queued int
 	enqueued        int
+	maxAttempts     int
 }
 
 func (c *capacityJobs) List(_ context.Context, states ...string) ([]project.DelegateJob, error) {
@@ -31,7 +32,11 @@ func (c *capacityJobs) CountQueued(context.Context) (int, error) { return c.queu
 func (c *capacityJobs) FindByIdempotencyKey(context.Context, string) (*project.DelegateJob, error) {
 	return nil, errNotFoundForTest
 }
-func (c *capacityJobs) Enqueue(context.Context, *project.DelegateJob) error { c.enqueued++; return nil }
+func (c *capacityJobs) Enqueue(_ context.Context, job *project.DelegateJob) error {
+	c.enqueued++
+	c.maxAttempts = job.MaxAttempts
+	return nil
+}
 
 var errNotFoundForTest = errors.New("not found")
 

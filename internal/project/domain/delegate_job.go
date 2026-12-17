@@ -34,6 +34,13 @@ type DelegateJob struct {
 	// ResultCode identifies a classified provider failure.
 	ResultCode string `db:"result_code" json:"result_code,omitempty"`
 
+	// RetryCount is the number of retries durably scheduled, independent of
+	// attempt_number and lease_generation. MaxAttempts includes the initial run.
+	RetryCount    int       `db:"retry_count" json:"retry_count,omitempty"`
+	MaxAttempts   int       `db:"max_attempts" json:"max_attempts,omitempty"`
+	NextAttemptAt time.Time `db:"next_attempt_at" json:"next_attempt_at,omitempty"`
+	LastErrorCode string    `db:"last_error_code" json:"last_error_code,omitempty"`
+
 	// GroupID associates this job with a resumable group wait.
 	GroupID string `db:"group_id" json:"group_id,omitempty"`
 
