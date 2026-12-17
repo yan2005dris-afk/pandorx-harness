@@ -403,7 +403,7 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	}
 	delegateTestCatalog(t)
 
-	args := []string{"delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--idempotency-key", "request-123"}
+	args := []string{"delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--idempotency-key", "request-123"}
 	var first, second struct {
 		JobID string `json:"job_id"`
 		State string `json:"state"`
@@ -427,6 +427,9 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	if _, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "different request", "--background", "--idempotency-key", "request-123"); err == nil || !strings.Contains(err.Error(), "idempotency key belongs to another request") {
 		t.Fatalf("reusing the key for another payload should be rejected, got %v", err)
 	}
+	if _, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "1", "--idempotency-key", "request-123"); err == nil {
+		t.Fatal("reusing the key with a different retry policy should be rejected")
+	}
 
 	db, err := platsqlite.Open(delegateDBPath(work), platsqlite.ScopeWorkspace)
 	if err != nil {
@@ -438,8 +441,26 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list queued jobs: %v", err)
 	}
-	if len(stored) != 1 || stored[0].ID != first.JobID {
+	if len(stored) != 1 || stored[0].ID != first.JobID || stored[0].MaxAttempts != 2 {
 		t.Fatalf("idempotent retries created duplicate jobs: %+v", stored)
+	}
+}
+
+func TestDelegateMaxAttemptsRequiresBackgroundAndRespectsA14(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "background required", args: []string{"--max-attempts", "2"}, want: "--max-attempts requires --background"},
+		{name: "A14 cap", args: []string{"--background", "--max-attempts", "5"}, want: "--max-attempts must be between 1 and 4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"delegate", "--role", "implementer", "--task", "fixture"}, tc.args...)
+			if _, err := executeCapability(t, args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		})
 	}
 }
 

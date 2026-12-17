@@ -68,11 +68,12 @@ func delegatePDDGateFailure(result *run_flow.DelegatedRunResult, err error, prof
 
 func reconcileDelegateJob(in DelegateInput, job *project.DelegateJob) (DelegateOutput, error) {
 	reviewApproval := in.RequireReviewApproval == nil || *in.RequireReviewApproval
+	maxAttempts := effectiveMaxAttempts(in.MaxAttempts)
 	model := strings.TrimSpace(in.Model)
 	if job.Role != in.Role || job.Task != in.Task || job.Phase != in.Phase || job.ReviewApprovalRequired() != reviewApproval ||
 		job.TicketID != strings.TrimSpace(in.Ticket) ||
 		job.GroupID != strings.TrimSpace(in.GroupID) ||
-		job.BaseBranch != ticketBaseBranch(in) || job.Resume != in.Resume ||
+		job.BaseBranch != ticketBaseBranch(in) || job.Resume != in.Resume || job.MaxAttempts != maxAttempts ||
 		(job.IdempotencyKey != "" && model != "" && model != job.Model && model != job.Provider+"/"+job.Model) ||
 		(job.IdempotencyKey != "" && !slices.Equal(job.Skills, in.Skills)) {
 		return DelegateOutput{}, fmt.Errorf("delegate: idempotency key belongs to another request")
@@ -81,6 +82,13 @@ func reconcileDelegateJob(in DelegateInput, job *project.DelegateJob) (DelegateO
 		Role: job.Role, Provider: job.Provider, Model: job.Model, State: job.State,
 		JobID: job.ID, TicketID: job.TicketID, GroupID: job.GroupID, LineageID: job.LineageID, NeedsInput: job.State == string(project.DelegateJobNeedsInput), Question: job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
 	}, nil
+}
+
+func effectiveMaxAttempts(maxAttempts int) int {
+	if maxAttempts == 0 {
+		return int(project.DelegateRecoveryDefaultMaxAttempts)
+	}
+	return maxAttempts
 }
 
 func ticketBaseBranch(in DelegateInput) string {
@@ -166,6 +174,10 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 
 	// Background mode: enqueue the job and return immediately.
 	if in.Background {
+		if in.MaxAttempts < 0 {
+			return DelegateOutput{}, fmt.Errorf("delegate: max attempts must be non-negative")
+		}
+		in.MaxAttempts = effectiveMaxAttempts(in.MaxAttempts)
 		// If no job store is configured, return an error.
 		if cfg.Jobs == nil {
 			return DelegateOutput{}, missingPort("delegate: the server has no job store configured for background delegation")
@@ -292,6 +304,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			Skills:                in.Skills,
 			IdempotencyKey:        strings.TrimSpace(in.IdempotencyKey),
 			RequireReviewApproval: in.RequireReviewApproval,
+			MaxAttempts:           in.MaxAttempts,
 			State:                 string(project.DelegateJobQueued),
 			CreatedAt:             now,
 		}

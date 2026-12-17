@@ -31,6 +31,13 @@ var ErrCancellationUnavailable = errors.New("delegation job cancellation unavail
 // different request configuration.
 var ErrIdempotencyConflict = errors.New("delegation job idempotency key reused with a different request")
 
+// ErrRetryNotAllowed is returned when a retry request is not an allowed
+// pre-effect recovery transition or the durable retry budget is exhausted.
+var ErrRetryNotAllowed = errors.New("delegation job retry is not allowed")
+
+// ErrRetryUnavailable is returned when the configured repository cannot durably schedule retries.
+var ErrRetryUnavailable = errors.New("delegation job retry scheduling unavailable")
+
 // Lease identifies the execution that currently owns a job. Generation is the
 // monotonic fencing token assigned by Claim: a worker holding a stale
 // generation can no longer write to the job. It is independent of the durable
@@ -53,6 +60,12 @@ type AttemptLifecycleRepository interface {
 // AttemptQueryRepository reads the durable execution history for a Job.
 type AttemptQueryRepository interface {
 	ListAttempts(ctx context.Context, jobID string) ([]project.DelegateAttempt, error)
+}
+
+// RetrySchedulerRepository is an optional repository capability for durable,
+// classified pre-effect retries.
+type RetrySchedulerRepository interface {
+	ScheduleRetry(ctx context.Context, lease Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time) error
 }
 
 // Cancellation describes the durable state after a cancellation request.

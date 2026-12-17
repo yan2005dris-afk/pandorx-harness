@@ -15,6 +15,7 @@ import (
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -38,6 +39,7 @@ func newDelegateCmd() *cobra.Command {
 	var idempotencyKey string
 	var groupID string
 	var authorizePRReview bool
+	var maxAttempts int
 	cmd := &cobra.Command{
 		Use:   "delegate",
 		Short: "Delegate a task to a role of the catalog",
@@ -58,6 +60,12 @@ func newDelegateCmd() *cobra.Command {
 			}
 			if strings.TrimSpace(role) == "" {
 				return fmt.Errorf("--role is required")
+			}
+			if maxAttempts < 1 || maxAttempts > int(project.DelegateRecoveryDefaultMaxAttempts) {
+				return fmt.Errorf("--max-attempts must be between 1 and %d", project.DelegateRecoveryDefaultMaxAttempts)
+			}
+			if cmd.Flags().Changed("max-attempts") && !background {
+				return fmt.Errorf("--max-attempts requires --background")
 			}
 			if strings.TrimSpace(ticket) == "" && strings.TrimSpace(task) == "" {
 				return fmt.Errorf("--task is required")
@@ -116,6 +124,7 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&requireApproval, "require-review-approval", true, "pause after worker completes without executing reviewer lenses (default true)")
 	cmd.Flags().BoolVar(&autoReview, "auto-review", false, "bypass human review checkpoint and automatically execute reviewer lenses")
 	cmd.Flags().BoolVar(&background, "background", false, "enqueue the delegation as a job and return immediately")
+	cmd.Flags().IntVar(&maxAttempts, "max-attempts", int(project.DelegateRecoveryDefaultMaxAttempts), "maximum total executions for a background job (1 disables retries; A14 caps this at 4)")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "reuse an existing background job when retrying the same request")
 	cmd.Flags().String("host", "", "calling host agent (claude, codex, antigravity, opencode, junie, mcode); with --background and native overflow allowed, a saturated queue returns the native subagent to spawn")
 	cmd.Flags().StringVar(&groupID, "group", "", "associate a background job with a resumable group")
@@ -156,6 +165,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 	}
 
 	phase, _ := cmd.Flags().GetString("phase")
+	maxAttempts, _ := cmd.Flags().GetInt("max-attempts")
 	if role == "orchestrator" && ticket == "" {
 		cfg.Runner = orchprocess.NewWorkerSpawnerExec(workspace, cfg.DBPath)
 	}
@@ -175,6 +185,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		Skills:                skills,
 		Background:            background,
 		IdempotencyKey:        idempotencyKey,
+		MaxAttempts:           maxAttempts,
 		RequireReviewApproval: &approvalVal,
 	})
 	if err != nil {

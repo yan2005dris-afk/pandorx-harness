@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1 // knowledge schema
-	workspaceSchemaVersion = 8 // attempt lifecycle metadata
+	workspaceSchemaVersion = 9 // durable delegate retry scheduling
 )
 
 // DatabaseScope identifies which SQLite schema should be initialized.
@@ -664,6 +664,10 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 	hasStartedAt := false
 	hasHeartbeatAt := false
 	hasRequestHash := false
+	hasMaxAttempts := false
+	hasRetryCount := false
+	hasNextAttemptAt := false
+	hasLastErrorCode := false
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -703,6 +707,14 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			hasHeartbeatAt = true
 		case "request_hash":
 			hasRequestHash = true
+		case "max_attempts":
+			hasMaxAttempts = true
+		case "retry_count":
+			hasRetryCount = true
+		case "next_attempt_at":
+			hasNextAttemptAt = true
+		case "last_error_code":
+			hasLastErrorCode = true
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -831,6 +843,26 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			if checkErr != nil || count == 0 {
 				return err
 			}
+		}
+	}
+	if !hasMaxAttempts {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1;"); err != nil {
+			return err
+		}
+	}
+	if !hasRetryCount {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0;"); err != nil {
+			return err
+		}
+	}
+	if !hasNextAttemptAt {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN next_attempt_at TIMESTAMP;"); err != nil {
+			return err
+		}
+	}
+	if !hasLastErrorCode {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN last_error_code TEXT;"); err != nil {
+			return err
 		}
 	}
 	// A UNIQUE index over idempotency_key needs unambiguous rows. Report the

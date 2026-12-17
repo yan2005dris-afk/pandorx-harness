@@ -20,6 +20,7 @@ type Request struct {
 	ReviewFeedback        string
 	TargetID              string
 	IdempotencyKey        string
+	MaxAttempts           int
 	ResumeLineageID       string
 	ResumeInputLineage    string
 	SelectedOptions       []string

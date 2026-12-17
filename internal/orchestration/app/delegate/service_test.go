@@ -9,6 +9,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 type deniedAuthorization struct{}
@@ -241,6 +242,9 @@ func TestServiceExecuteEnforcesMaxQueuedLimit(t *testing.T) {
 			}
 			if jobs.enqueued != test.wantEnqueued {
 				t.Fatalf("enqueued jobs = %d, want %d", jobs.enqueued, test.wantEnqueued)
+			}
+			if test.wantEnqueued > 0 && jobs.maxAttempts != int(project.DelegateRecoveryDefaultMaxAttempts) {
+				t.Fatalf("enqueued max attempts = %d, want default %d", jobs.maxAttempts, project.DelegateRecoveryDefaultMaxAttempts)
 			}
 		})
 	}
