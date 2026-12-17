@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
@@ -10,6 +12,7 @@ import (
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
@@ -119,7 +122,16 @@ func newJobChildrenCmd() *cobra.Command {
 				}
 				return writeJSON(cmd, map[string]any{"batch_id": batch, "parent_job_id": parent.ID, "jobs": results})
 			default:
-				return writeJSON(cmd, map[string]any{"batch_id": batch, "parent_job_id": parent.ID, "parent_lineage_id": parent.LineageID, "max_concurrency": len(proposal.Units), "proposal": proposal})
+				inspection, err := inspectChildBatch(cmd.Context(), repo, batch, proposal)
+				if err != nil {
+					return err
+				}
+				inspection["batch_id"] = batch
+				inspection["parent_job_id"] = parent.ID
+				inspection["parent_lineage_id"] = parent.LineageID
+				inspection["max_concurrency"] = len(proposal.Units)
+				inspection["proposal"] = proposal
+				return writeJSON(cmd, inspection)
 			}
 		},
 	}
@@ -130,6 +142,44 @@ func newJobChildrenCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nativeResults, "native-results", "", "JSON results from the authorized native host")
 	cmd.MarkFlagsMutuallyExclusive("approve", "reject", "resume")
 	return cmd
+}
+
+// inspectChildBatch reconciles the proposed units with the durable ledger and
+// the Jobs already dispatched for the batch, so inspection shows per unit
+// whether it is dispatched or missing and which mode the batch really has.
+func inspectChildBatch(ctx context.Context, repo *projectsqlite.DelegateJobRepositorySQLite, batch string, proposal project.ChildDelegationProposal) (map[string]any, error) {
+	mode := project.ChildBatchMode(proposal.Mode)
+	sealed := false
+	var outcome project.ChildBatchOutcome
+	sealedUnits := make(map[string]bool)
+	if ledger, err := repo.GetChildBatch(ctx, batch); err == nil {
+		mode = ledger.Mode
+		if ledger.Results != nil {
+			sealed, outcome = true, ledger.Results.Outcome
+			for _, unit := range ledger.Results.Units {
+				sealedUnits[unit.Ticket] = true
+			}
+		}
+	} else if !errors.Is(err, delegate_jobs.ErrChildBatchNotFound) {
+		return nil, err
+	}
+	dispatched := make(map[string]bool)
+	if jobs, err := repo.ListGroup(ctx, batch); err == nil {
+		for _, job := range jobs {
+			dispatched[job.TicketID] = true
+		}
+	} else if !errors.Is(err, delegate_jobs.ErrGroupNotFound) {
+		return nil, err
+	}
+	units := make([]map[string]string, 0, len(proposal.Units))
+	for _, unit := range proposal.Units {
+		dispatch := delegate_jobs.DelegationUnitMissing
+		if dispatched[unit.Ticket] || sealedUnits[unit.Ticket] {
+			dispatch = delegate_jobs.DelegationUnitDispatched
+		}
+		units = append(units, map[string]string{"ticket": unit.Ticket, "role": unit.Role, "mode": string(mode), "dispatch": dispatch})
+	}
+	return map[string]any{"mode": mode, "sealed": sealed, "outcome": outcome, "units": units}, nil
 }
 
 type childResult struct {
