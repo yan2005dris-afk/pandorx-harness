@@ -28,6 +28,7 @@ S5. Entregar fixture y confirmar unidades: fixture de compatibilidad, confirmaci
 - [x] T3: Registrar lagunas, riesgos y criterios de compatibilidad
 - [x] T4: Crear el fixture de compatibilidad de tareas existentes
 - [x] T5: Confirmar el alcance de A34.2/A34.3, validar el PDD y commitear
+- [x] T6: Corregir las entradas descartadas del work log (A34.4)
 
 ## Log
 
@@ -36,3 +37,4 @@ S5. Entregar fixture y confirmar unidades: fixture de compatibilidad, confirmaci
 - L3: Fixture de compatibilidad en docs/architecture/fixtures/task-persistence/v1/ (workspace válido, workspace inválido, seeds v12/v13).
 - L4: A34.2/A34.3 confirmadas con ajustes: transacción de import, export sin duplicar documento, `task show --db` migra bases ajenas, colisión de nombre con `PlanRevision` y D8 como unidad aparte. Sin cambios de producción.
 - L5: A34.2 implementada: esquema v13 aditivo (`tasks.revision`, único `(task_id, seq)`), `task show --db` sin migrar bases ajenas, R5 de doctor y fixture v12 migrado en bases temporales.
+- L6: A34.4: `run_flow` mapea el estado de lineage al vocabulario del work log, registra el costo como `note`/`done` y reporta en stderr los rechazos en vez de descartarlos. Pruebas con SQLite temporal verifican la persistencia de las entradas antes perdidas y que las existentes no se mutan.
