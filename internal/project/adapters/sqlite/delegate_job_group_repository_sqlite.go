@@ -13,6 +13,7 @@ import (
 )
 
 var _ delegate_jobs.GroupRepository = (*DelegateJobRepositorySQLite)(nil)
+var _ delegate_jobs.GroupCancellationRepository = (*DelegateJobRepositorySQLite)(nil)
 
 func (r *DelegateJobRepositorySQLite) ensureGroup(ctx context.Context, job *project.DelegateJob) error {
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -101,6 +102,115 @@ func (r *DelegateJobRepositorySQLite) ListGroup(ctx context.Context, groupID str
 		return nil, fmt.Errorf("delegate_jobs: iterate group jobs: %w", err)
 	}
 	return jobs, nil
+}
+
+// RequestGroupCancellation applies the individual cancellation CAS to every
+// member of a group inside one transaction. It never overwrites a terminal Job:
+// queued members become cancelled, running members with a live lease and
+// matching Attempt become cancelling, and every other member is reported with
+// its unchanged state. Repeating the call is idempotent because each CAS only
+// writes (and appends an event) while the member still matches.
+func (r *DelegateJobRepositorySQLite) RequestGroupCancellation(ctx context.Context, groupID, reason string) (delegate_jobs.GroupCancellation, error) {
+	groupID = strings.TrimSpace(groupID)
+	if groupID == "" {
+		return delegate_jobs.GroupCancellation{}, fmt.Errorf("delegate_jobs: group id is required")
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return delegate_jobs.GroupCancellation{}, fmt.Errorf("delegate_jobs: begin group cancellation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM delegation_job_groups WHERE id = ?`, groupID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return delegate_jobs.GroupCancellation{}, delegate_jobs.ErrGroupNotFound
+		}
+		return delegate_jobs.GroupCancellation{}, fmt.Errorf("delegate_jobs: read group for cancellation: %w", err)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM delegation_jobs WHERE group_id = ? ORDER BY seq ASC`, groupID)
+	if err != nil {
+		return delegate_jobs.GroupCancellation{}, fmt.Errorf("delegate_jobs: list group for cancellation: %w", err)
+	}
+	var memberIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return delegate_jobs.GroupCancellation{}, fmt.Errorf("delegate_jobs: scan group member: %w", err)
+		}
+		memberIDs = append(memberIDs, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return delegate_jobs.GroupCancellation{}, fmt.Errorf("delegate_jobs: iterate group members: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return delegate_jobs.GroupCancellation{}, fmt.Errorf("delegate_jobs: close group members: %w", err)
+	}
+	result := delegate_jobs.GroupCancellation{GroupID: groupID, Members: make([]delegate_jobs.GroupCancellationMember, 0, len(memberIDs))}
+	for _, id := range memberIDs {
+		member, err := r.requestGroupMemberCancellationTx(ctx, tx, id, reason)
+		if err != nil {
+			return delegate_jobs.GroupCancellation{}, err
+		}
+		if member.Changed {
+			result.Changed++
+		}
+		result.Members = append(result.Members, member)
+	}
+	if err := tx.Commit(); err != nil {
+		return delegate_jobs.GroupCancellation{}, fmt.Errorf("delegate_jobs: commit group cancellation: %w", err)
+	}
+	return result, nil
+}
+
+// requestGroupMemberCancellationTx classifies one member and applies the shared
+// cancellation CAS only when the lifecycle has a transition for it. Paused
+// Jobs are reported untouched because their human cancellation transition is
+// delivered by WU4; terminal Jobs are never rewritten.
+func (r *DelegateJobRepositorySQLite) requestGroupMemberCancellationTx(ctx context.Context, tx *sql.Tx, id, reason string) (delegate_jobs.GroupCancellationMember, error) {
+	member := delegate_jobs.GroupCancellationMember{JobID: id}
+	var state string
+	if err := tx.QueryRowContext(ctx, `SELECT state, COALESCE(cancel_reason, '') FROM delegation_jobs WHERE id = ?`, id).
+		Scan(&state, &member.CancelReason); err != nil {
+		return member, fmt.Errorf("delegate_jobs: read group member %s: %w", id, err)
+	}
+	member.State = project.DelegateJobState(state)
+	switch member.State {
+	case project.DelegateJobDone, project.DelegateJobFailed, project.DelegateJobExpired, project.DelegateJobSkipped:
+		member.Outcome = delegate_jobs.GroupMemberSkippedTerminal
+		return member, nil
+	case project.DelegateJobCancelled:
+		member.Outcome = delegate_jobs.GroupMemberAlreadyCancelled
+		return member, nil
+	case project.DelegateJobNeedsInput, project.DelegateJobAwaitingReviewApproval:
+		member.Outcome = delegate_jobs.GroupMemberSkippedPaused
+		return member, nil
+	}
+	cancellation, err := r.requestCancellationTx(ctx, tx, id, reason)
+	if err != nil {
+		if errors.Is(err, delegate_jobs.ErrNotCancelable) {
+			member.Outcome = delegate_jobs.GroupMemberNotCancelable
+			return member, nil
+		}
+		return member, err
+	}
+	member.State = cancellation.State
+	member.CancelReason = cancellation.CancelReason
+	member.AttemptID = cancellation.AttemptID
+	member.LeaseGeneration = cancellation.LeaseGeneration
+	member.Changed = cancellation.Changed
+	switch {
+	case cancellation.State == project.DelegateJobCancelled && cancellation.Changed:
+		member.Outcome = delegate_jobs.GroupMemberCancelled
+	case cancellation.State == project.DelegateJobCancelled:
+		member.Outcome = delegate_jobs.GroupMemberAlreadyCancelled
+	case cancellation.Changed:
+		member.Outcome = delegate_jobs.GroupMemberCancelling
+	default:
+		member.Outcome = delegate_jobs.GroupMemberAlreadyCancelling
+	}
+	return member, nil
 }
 
 func (r *DelegateJobRepositorySQLite) ListGroupEvents(ctx context.Context, groupID string, cursor int64, limit int) ([]project.DelegateJobGroupEvent, error) {

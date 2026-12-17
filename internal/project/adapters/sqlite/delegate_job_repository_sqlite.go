@@ -1234,18 +1234,36 @@ func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, i
 	if id == "" {
 		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: job id is required")
 	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: begin cancellation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := r.requestCancellationTx(ctx, tx, id, reason)
+	if err != nil {
+		return delegate_jobs.Cancellation{}, err
+	}
+	if !result.Changed {
+		return result, nil
+	}
+	if err := tx.Commit(); err != nil {
+		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: commit cancellation: %w", err)
+	}
+	return result, nil
+}
+
+// requestCancellationTx applies the per-Job cancellation compare-and-set inside
+// tx: queued becomes cancelled and a running Job with a live lease and matching
+// Attempt becomes cancelling. Terminal, paused, or unleased Jobs are reported
+// unchanged as Cancellation or ErrNotCancelable; the caller owns the commit, so
+// a group can apply the same CAS to every member in one transaction.
+func (r *DelegateJobRepositorySQLite) requestCancellationTx(ctx context.Context, tx *sql.Tx, id, reason string) (delegate_jobs.Cancellation, error) {
 	if err := project.ValidateDelegateJobTransition(project.DelegateJobQueued, project.DelegateJobCancelled, project.DelegateJobActorHumanCancel); err != nil {
 		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: queued cancellation transition: %w", err)
 	}
 	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobCancelling, project.DelegateJobActorHumanCancel); err != nil {
 		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: running cancellation transition: %w", err)
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return delegate_jobs.Cancellation{}, fmt.Errorf("delegate_jobs: begin cancellation: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
 	result := delegate_jobs.Cancellation{}
 	now := time.Now().UTC()
 	changed, err := tx.ExecContext(ctx, `UPDATE delegation_jobs
@@ -1307,9 +1325,6 @@ func (r *DelegateJobRepositorySQLite) RequestCancellation(ctx context.Context, i
 	}
 	if err := appendJobEventTx(ctx, tx, id, fromState, project.JobEventActorHuman, project.JobEventCauseCancellationRequested); err != nil {
 		return result, fmt.Errorf("delegate_jobs: append cancellation event: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return result, fmt.Errorf("delegate_jobs: commit cancellation: %w", err)
 	}
 	result.Changed = true
 	return result, nil

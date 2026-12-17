@@ -169,6 +169,53 @@ type CancellationRepository interface {
 	ConfirmCancellation(ctx context.Context, lease Lease, lineageID, stepID, output string, finishedAt time.Time) error
 }
 
+// GroupCancellationMemberOutcome classifies what a group cancellation did to
+// one member. Terminal members are reported, never overwritten.
+type GroupCancellationMemberOutcome string
+
+const (
+	GroupMemberCancelled         GroupCancellationMemberOutcome = "cancelled"
+	GroupMemberAlreadyCancelled  GroupCancellationMemberOutcome = "already_cancelled"
+	GroupMemberCancelling        GroupCancellationMemberOutcome = "cancelling"
+	GroupMemberAlreadyCancelling GroupCancellationMemberOutcome = "already_cancelling"
+	GroupMemberSkippedTerminal   GroupCancellationMemberOutcome = "skipped_terminal"
+	// GroupMemberSkippedPaused marks needs_input/awaiting_review_approval
+	// members: their human cancellation transition belongs to WU4.
+	GroupMemberSkippedPaused GroupCancellationMemberOutcome = "skipped_paused"
+	// GroupMemberNotCancelable marks a member the individual CAS refuses,
+	// such as a running Job without a live lease and matching Attempt.
+	GroupMemberNotCancelable GroupCancellationMemberOutcome = "not_cancelable"
+)
+
+// GroupCancellationMember is the durable outcome for one member of a group.
+type GroupCancellationMember struct {
+	JobID           string
+	State           project.DelegateJobState
+	Outcome         GroupCancellationMemberOutcome
+	CancelReason    string
+	AttemptID       string
+	LeaseGeneration int64
+	Changed         bool
+}
+
+// GroupCancellation is the aggregate outcome of one group cancellation call.
+// Repeating the call is idempotent: members already handled report their
+// unchanged outcome and no new event is written.
+type GroupCancellation struct {
+	GroupID string
+	Members []GroupCancellationMember
+	Changed int
+}
+
+// GroupCancellationRepository is an optional job-store capability that
+// cancels every cancelable member of a group with a per-member result.
+type GroupCancellationRepository interface {
+	// RequestGroupCancellation applies the individual cancellation CAS to each
+	// member in one transaction. The reason must already be sanitized; the
+	// first stored motive per member is kept.
+	RequestGroupCancellation(ctx context.Context, groupID, reason string) (GroupCancellation, error)
+}
+
 // CancellationReconciliation is the durable outcome of reconciling one job in
 // the cancelling state.
 type CancellationReconciliation struct {

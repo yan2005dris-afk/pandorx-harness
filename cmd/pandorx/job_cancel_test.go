@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -124,5 +125,67 @@ func TestJobCancelReasonIsSanitizedAndStored(t *testing.T) {
 	}
 	if !strings.Contains(out, `reason="`+want+`"`) {
 		t.Fatalf("cancel output does not report the reason: %s", out)
+	}
+}
+
+func TestJobCancelGroupCommand(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("PANDORX_DB", workerDBPath(workspace))
+	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	for _, id := range []string{"member-a", "member-b"} {
+		jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: id, GroupID: "group-cli", Role: "implementer", Task: id}))
+	}
+	jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "outside", Role: "implementer", Task: "outside"}))
+	claimed, err := repo.Claim(ctx, "worker", time.Minute)
+	jobCancelTestNoError(t, err)
+	jobCancelTestNoError(t, repo.PauseNeedsInput(ctx, delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}, "question", "lineage", "step"))
+
+	run := func(args ...string) (string, error) {
+		return executeCapability(t, append([]string{"job", "cancel"}, append(args, "--workspace", workspace)...)...)
+	}
+	out, err := run("--group", "group-cli", "--reason", "ops window")
+	if err != nil {
+		t.Fatalf("group cancel: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"group=group-cli members=2 changed=1",
+		"job=member-a state=needs_input result=skipped_paused",
+		`job=member-b state=cancelled result=cancelled reason="human_requested: ops window"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("group cancel output = %q, want %q", out, want)
+		}
+	}
+	if stored, err := repo.Get(ctx, "outside"); err != nil || stored.State != string(project.DelegateJobQueued) {
+		t.Fatalf("job outside the group = %+v, %v", stored, err)
+	}
+	out, err = run("--group", "group-cli")
+	if err != nil || !strings.Contains(out, "changed=0") || !strings.Contains(out, "result=already_cancelled") {
+		t.Fatalf("repeated group cancel = %q, %v", out, err)
+	}
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--workspace", workspace}, "exactly one"},
+		{[]string{"member-b", "--group", "group-cli", "--workspace", workspace}, "exactly one"},
+		{[]string{"--group", "group-cli", "--force-indeterminate", "--workspace", workspace}, "cannot be combined"},
+		{[]string{"--group", "missing-group", "--workspace", workspace}, "not found"},
+	} {
+		if _, err := executeCapability(t, append([]string{"job", "cancel"}, tc.args...)...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%v = %v, want %q", tc.args, err, tc.want)
+		}
+	}
+
+	t.Setenv(run_flow.DelegatedRoleEnv, "implementer")
+	if _, err := run("--group", "group-cli"); err == nil || !strings.Contains(err.Error(), "delegated role") {
+		t.Fatalf("delegated group cancel = %v, want the job children guard", err)
 	}
 }
