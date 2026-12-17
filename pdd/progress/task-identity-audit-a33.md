@@ -13,7 +13,7 @@ El objetivo es decidir si las identidades de tarea existentes deben **separarse 
 
 Fuera de alcance:
 
-- Implementar la revisión inmutable de tarea o `expected_revision` (A33.2).
+- Implementar la revisión inmutable de tarea o `expected_revision`: A33.2 define el contrato y A34.2/A34.3 lo implementan.
 - Migrar filas, documentos o payloads.
 - Redefinir los modelos de ejecución (job, attempt, lineage); solo se contrasta su relación con la tarea.
 
@@ -42,6 +42,7 @@ Fuera de alcance:
 - `pdd/tasks/task-identity-audit-a33.md`: ticket de la unidad con contexto, specs, tareas y log.
 - `pdd/progress/task-identity-audit-a33.md`: este plan/informe con el inventario, evidencia archivo:línea, lagunas, riesgos, criterios de compatibilidad y unidades siguientes.
 - `docs/architecture/task-identity-a33.md`: decisión propuesta (ADR sin migración) con alternativas separar/vincular, extender y fusionar, y recomendación.
+- `docs/decisions/0033-task-revision-and-authority.md`: ADR de revisión y autoridad de tarea (A33.2) con el contrato de `expected_revision`, la semántica de conflicto y los criterios de A34.2/A34.3, A36.1 y A46.1.
 - No se modifica código de producción ni se ejecutan migraciones o pruebas destructivas.
 
 ## 6. Seguridad y resiliencia
@@ -56,6 +57,7 @@ Auditoría read-only del código, documentos y nombres de tests existentes. No s
 - `pdd/tasks/task-identity-audit-a33.md` (nuevo)
 - `pdd/progress/task-identity-audit-a33.md` (nuevo)
 - `docs/architecture/task-identity-a33.md` (nuevo)
+- `docs/decisions/0033-task-revision-and-authority.md` (nuevo, A33.2)
 
 ## 8. Inventario y evidencia
 
@@ -201,39 +203,72 @@ Resumen de por qué:
 
 La decisión es una propuesta: la issue pide ADR propuesto sin migración y la aprobación humana queda pendiente.
 
-### 9.2 A33.2: confirmada, acotada
+### 9.2 A33.2: completada (contrato en ADR 0033)
 
-A33.2 ("Definir revisión inmutable de tarea y conflictos") **se confirma**, pero su alcance debe declararse sobre el lado mutable: la fila `tasks` del board y el `Status:` del documento vivo. Evidencia: no existe `revision`/`expected_revision` en esos modelos ni en el esquema; `UpsertTask` sobrescribe sin condición (`board_store_sqlite.go:51-68`); `pdd move` solo detecta Status duplicado dentro del documento (`cmd/pandorx/pdd_cmd.go:90-92`). El work log append-only no necesita revisión de edición: cada entrada es inmutable y el handoff ya se reclama de forma atómica (`handoff_sqlite.go:14-68`). A33.2 debe además declarar cuál representación es autoritativa cuando el board y el markdown discrepan.
+A33.2 ("Definir revisión inmutable de tarea y conflictos") se ejecutó sobre este mismo work item y queda resuelta por `docs/decisions/0033-task-revision-and-authority.md`: cubre ambos lados mutables (la fila `tasks` del board y el documento vivo markdown) con una regla de autoridad explícita (markdown manda sobre `Status`; SQLite es espejo derivado reconstruible por import) y CAS con `expected_revision` en toda escritura. El work log append-only queda fuera: cada entrada es inmutable y el handoff ya se reclama de forma atómica (`handoff_sqlite.go:14-68`). El resumen del contrato y los criterios que reciben A34.2/A34.3, A36.1 y A46.1 están en §10.
 
 ### 9.3 Unidades siguientes: qué confirma o descarta esta auditoría
 
 | Unidad | Fuente | Lectura de esta auditoría |
 |---|---|---|
 | A34.1 | #68 | **Confirmada.** El inventario y el criterio de compatibilidad de §8.6 son su punto de partida; debe añadir el fixture y los contratos CRUD. |
-| A34.2 | #68 | **Condicionada a A33.2.** Solo tiene sentido después de decidir qué representación lleva la revisión; el worklog v1 no debe reinterpretarse. |
-| A34.3 | #68 | **Condicionada a A34.2.** Un caso de uso de lectura/actualización necesita revisión y autorización previas. |
+| A34.2 | #68 | **Desbloqueada por A33.2.** Implementa la migración aditiva de `revision` y el fixture de compatibilidad definidos en ADR 0033; el worklog v1 no se reinterpreta. |
+| A34.3 | #68 | **Desbloqueada por A34.2.** Implementa el caso de uso CAS, el error tipado de conflicto y los flags CLI del contrato. |
 | A35.1 / A35.2 | #69 | **No decidible aquí.** El refinamiento versionado se apoya en una tarea con revisión (A33.2/A34.2) y en diálogo (A37.1); esta auditoría solo confirma que hoy no hay revisión que aprobar. |
-| A36.1 | #70 | **Confirmada e informada.** El contrato debe distinguir tarea, revisión congelada, job, intento, linaje y step; hoy el lineage carga `PDDGatePolicy`/`SQLitePlanSlug` y el job carga `TicketID` sin una revisión congelada (lineage.go:69-74; delegate_job.go:81-83). |
+| A36.1 | #70 | **Confirmada e informada.** El contrato debe distinguir tarea, revisión congelada, job, intento, linaje y step; hoy el lineage carga `PDDGatePolicy`/`SQLitePlanSlug` y el job carga `TicketID` sin una revisión congelada (lineage.go:69-74; delegate_job.go:81-83). ADR 0033 exige que la ejecución registre `(slug, representación, revisión)` al arrancar. |
 | A36.2 / A36.3 | #70 | **No decidibles aquí.** Dependen de A34.2 y de A40/A39 según sus criterios. |
-| A46.1 | #80 | **Confirmada.** Un cliente Studio vería hoy al menos `board.Task`, `board.Subtask`, `WorkLogEntry`, `BoardTicket`, `NextTaskTicket`, `DelegateJob`, `TaskStatusOutput` y `WorkItemRef`, sin DTO estable. |
+| A46.1 | #80 | **Confirmada.** Un cliente Studio vería hoy al menos `board.Task`, `board.Subtask`, `WorkLogEntry`, `BoardTicket`, `NextTaskTicket`, `DelegateJob`, `TaskStatusOutput` y `WorkItemRef`, sin DTO estable. ADR 0033 fija que el DTO versionado exponga `revision`, representación y `expected_revision` en escrituras. |
 | A46.2 | #80 | **No decidible aquí.** Depende de A38.1 y A40.1. |
 | A44 (artefactos y referencias) | #78 | **Adyacente, no dependencia.** `WorkItemRef` y los kinds de relaciones son capas de referencia; esta auditoría no las decide. |
 
 No se descarta ninguna unidad de las que dependen de A33: la auditoría confirma que las identidades múltiples existen y que A33.2/A34.1/A36.1/A46.1 tienen trabajo real. Lo que no puede decidir es el alcance de las que dependen de otras épicas.
 
-### 9.4 Preguntas abiertas para el humano
+### 9.4 Preguntas resueltas por A33.2
 
-1. ¿La identidad canónica debe ser el slug (legible y ya compartido) o un ID opaco nuevo con slug como alias?
-2. ¿El board SQLite es espejo del markdown o fuente de verdad? Import y export hoy pueden sobrescribir en ambos sentidos.
-3. ¿`pandorx task` se mueve bajo `pandorx pdd` (y `pandorx pdd next` se renombra) para eliminar la colisión de nombres?
-4. ¿Las subtareas SQLite se derivan de `## Tasks` (T1..Tn) o se mantienen manuales? Hoy hay dos lectores del checklist y una tabla sin escritor automático.
-5. ¿Se corrigen las entradas de worklog que `run_flow` descarta en silencio (kind `orchestrator_cost`, estados de lineage) dentro de A34?
-6. ¿A33.2 cubre solo el board SQLite, solo el documento markdown o ambos con una regla de autoridad?
-7. ¿`pdd/tasks/*.md` se importa al board o queda fuera por ADR 0030?
+Todas las preguntas abiertas de la auditoría tienen decisión del propietario en ADR 0033:
 
-### 9.5 Límites
+| Pregunta | Decisión |
+|---|---|
+| 1. Identidad canónica | El slug. Un ID opaco con slug como alias se evalúa en una unidad posterior. |
+| 2. Board SQLite frente a markdown | Markdown de las columnas es fuente de verdad del `Status`; SQLite es espejo derivado reconstruible por import. |
+| 3. `pandorx task` bajo `pandorx pdd` | No ahora: es un cambio CLI aparte con su propia ventana de compatibilidad. |
+| 4. Subtareas SQLite | Derivadas de `## Tasks`, dirección única markdown → SQLite. |
+| 5. Entradas de worklog descartadas | Se corrigen dentro de A34 sin reinterpretar el payload v1. |
+| 6. Alcance de A33.2 | Ambos lados (markdown y espejo SQLite) con la regla de autoridad. |
+| 7. `pdd/tasks/*.md` en el board | Fuera: ADR 0030 lo mantiene como especificación de feature distinta del documento vivo. |
+
+### 9.5 Límites de A33.1
 
 - Auditoría de código y documentos; no se ejecutaron tests, no se abrieron bases reales y no se lanzaron procesos.
 - La evidencia es de `origin/develop` en `98f4c98`; cambios posteriores no se consideran.
 - `pandorx pdd doctor` se ejecutó en el worktree solo para observar hallazgos preexistentes (3 findings R4 por `Status` libre en `pdd/progress`), sin `--fix`.
 - Las decisiones sobre A35, A36, A46 y A44 pertenecen a sus épicas; aquí solo se registra qué necesita cada una de la identidad de tarea.
+
+## 10. Unidad A33.2: contrato de revisión y autoridad
+
+### 10.1 Decisiones registradas
+
+A33.2 se completó como unidad de definición. El contrato completo, con alternativas descartadas y consecuencias, está en `docs/decisions/0033-task-revision-and-authority.md`. Resumen:
+
+- **Identidad:** slug canónico para trabajo PDD; `task-<slug>` es la representación del board y `wl_<hex>` sigue siendo la identidad del trabajo de producto.
+- **Autoridad:** el documento vivo markdown manda sobre `Status`; la fila SQLite es espejo y no puede sombrear un documento existente. Un `Status` de board divergente bloquea `export-pdd`.
+- **Revisión:** `Revision: <n>` en la región de metadatos del markdown (ausente = 0) y `tasks.revision INTEGER NOT NULL DEFAULT 0` en SQLite. Una revisión por work item (tarea + subtareas); cada escritura aceptada que cambia estado fija `expected_revision + 1`, y una escritura sin cambios no incrementa.
+- **Conflicto:** CAS en una sección crítica; si la revisión no coincide no se escribe nada y se devuelve un error tipado con `slug`, representación, esperada y actual. La CLI sale con error y el JSON/MCP usa el código estable `revision_conflict`. Sin reintento automático, merge ni `--force`.
+- **Alcance:** ambos lados mutables; el work log append-only queda fuera.
+- **CLI:** `pandorx task` se mantiene por ahora.
+- **Subtareas:** derivadas de `## Tasks`; se preservan los campos de ejecución y no se inventan filas.
+- **Worklog:** las entradas descartadas en silencio se corrigen en A34.
+- **`pdd/tasks`:** fuera del board, confirmado por ADR 0030.
+
+### 10.2 Criterios que reciben las unidades siguientes
+
+- **A34.2:** migración aditiva v12 → v13 probada en base temporal con upgrade y rollback; fixture de compatibilidad (mismo slug en markdown y SQLite, solo SQLite, solo markdown); `pdd doctor` reporta `Revision:` duplicada o no numérica; límite int64 y rechazo de desbordamiento.
+- **A34.3:** caso de uso CAS para markdown y espejo; error tipado; pruebas de dos escritores con la misma revisión (uno gana), escritura sin cambios, campos duplicados o inválidos, import atómico ante conflicto, export que rechaza `Status` divergente y `resolveTicket` que prefiere markdown; flags y salida de la CLI.
+- **A36.1:** distinguir tarea, revisión congelada, job, intento, linaje y step; la ejecución registra `(slug, representación, revisión)` y la revisión compara la actual con la congelada para reportar deriva.
+- **A46.1:** DTO versionado con `slug`, `revision`, `status`, representación y timestamps; escrituras con `expected_revision`; conflicto con `actual_revision`; sin serializar structs internos.
+
+### 10.3 Límites de A33.2
+
+- Unidad de definición: no se modificó código de producción, no se ejecutaron migraciones y no se usaron bases de datos reales.
+- No se implementan los flags, la columna SQLite ni el parseo de `Revision:`; eso pertenece a A34.2/A34.3.
+- No se decide el ID opaco, el movimiento de `pandorx task` bajo `pandorx pdd`, ni una tabla de historial de revisiones.

@@ -153,4 +153,5 @@ them.
 
 The seven questions are listed in §9.4 of the inventory. The blocking ones for
 the next unit are the canonical key, the authority between markdown and SQLite,
-and the scope of A33.2.
+and the scope of A33.2. They are resolved by
+[ADR 0033](../decisions/0033-task-revision-and-authority.md).
