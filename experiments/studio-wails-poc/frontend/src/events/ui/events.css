@@ -1,0 +1,35 @@
+.events-view { display: grid; min-width: 0; gap: 1rem; }
+.events-surface { display: grid; gap: var(--space-4); }
+.events-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.events-heading h2 { margin: .25rem 0; }
+.events-heading p:not(.eyebrow) { margin: 0; color: var(--color-text-secondary); }
+.events-jobs ul { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.events-job { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-min); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; text-align: start; cursor: pointer; }
+.events-job:hover { background: var(--color-surface-muted); }
+.events-job[aria-pressed='true'] { border-color: var(--color-accent); background: var(--color-surface-muted); }
+.events-badge { display: inline-flex; width: fit-content; padding: .125rem .5rem; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface-muted); font-size: .75rem; font-weight: var(--font-weight-semibold); white-space: nowrap; }
+.events-badge--accepted, .events-badge--done { border-color: var(--color-success); color: var(--color-success); }
+.events-badge--error, .events-badge--failed { border-color: var(--color-error); color: var(--color-error); }
+.events-badge--pending, .events-badge--queued, .events-badge--needs_input { border-color: var(--color-warning); color: var(--color-warning); }
+.events-panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: var(--space-4); align-items: start; }
+.events-card { display: grid; min-width: 0; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface-canvas); }
+.events-card h3 { margin: 0; font-size: 1rem; }
+.events-card-note, .events-feed-empty { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-small); }
+.events-card code, .events-connection code { overflow-wrap: anywhere; font-size: .8125rem; }
+.events-connections, .events-feed { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.events-connection, .events-event { display: grid; min-width: 0; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.events-connection-head, .events-event-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.events-connection dl, .events-event-meta { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0; }
+.events-connection dt, .events-event-meta dt { color: var(--color-text-secondary); font-size: .75rem; }
+.events-connection dd, .events-event-meta dd { margin: 0; overflow-wrap: anywhere; font-size: var(--font-size-small); font-weight: var(--font-weight-semibold); }
+.events-transition { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-weight: var(--font-weight-semibold); }
+.events-cursor { color: var(--color-text-secondary); font-family: ui-monospace, monospace; font-size: var(--font-size-small); }
+.events-checkpoint { margin: 0; padding: var(--space-3); border-left: 3px solid var(--color-accent); background: var(--color-surface-raised); font-size: var(--font-size-small); }
+.events-pr-url { margin: 0; color: var(--color-text-secondary); }
+.events-note { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-small); }
+.events-state { display: grid; gap: var(--space-3); }
+.events-state p { margin: 0; color: var(--color-text-secondary); }
+.events-state--error { padding-left: var(--space-3); border-left: 3px solid var(--color-error); }
+.events-announcement, .events-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 900px) { .events-panels { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .events-job { width: 100%; justify-content: space-between; } .events-heading { flex-direction: column; } }

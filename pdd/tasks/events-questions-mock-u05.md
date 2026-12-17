@@ -19,7 +19,7 @@ S6. Evidencia y límites: `pnpm run build` sin conservar lockfile, comprobación
 
 ## Tasks
 
-- [ ] T1: U1 - capacidad `events/` con dominio, port, aplicación, mock, feed durable y conexiones; sección en el shell; CSS base.
+- [x] T1: U1 - capacidad `events/` con dominio, port, aplicación, mock, feed durable y conexiones; sección en el shell; CSS base.
 - [ ] T2: U2 - preguntas, respuestas y estados pendiente/aceptado/error; accesibilidad y escenarios.
 - [ ] T3: Verificar teclado, escenarios, viewport y ausencia de reanudación; registrar evidencia.
 - [ ] T4: Medir el diff contra develop y registrar tamaño, diff-check y limitaciones.
@@ -27,3 +27,4 @@ S6. Evidencia y límites: `pnpm run build` sin conservar lockfile, comprobación
 ## Log
 
 - L1: Task creado desde el plan aprobado el 2026-12-16.
+- L2: T1 completada (U1): capacidad `events/` con dominio/port/aplicación/mock agnósticos a React, feed durable y conexiones, sección "Eventos" en el shell y CSS base. `pnpm run build` OK, `git diff --check` OK, 399 líneas de código en 10 archivos.

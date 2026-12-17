@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import { Button, Surface } from '../shared/ui/components'
 
-export type SectionId = 'overview' | 'tasks' | 'providers' | 'capabilities' | 'settings'
+export type SectionId = 'overview' | 'tasks' | 'events' | 'providers' | 'capabilities' | 'settings'
 
 const sections: { id: SectionId; label: string; description: string }[] = [
   { id: 'overview', label: 'Resumen', description: 'Un punto de partida claro para tu espacio de Studio.' },
   { id: 'tasks', label: 'Tareas', description: 'Organiza y consulta tareas ficticias del espacio de Studio.' },
+  { id: 'events', label: 'Eventos', description: 'Observa eventos durables y conexiones de suscripción ficticias.' },
   { id: 'providers', label: 'Proveedores', description: 'Un espacio reservado para futuras conexiones de proveedores.' },
   { id: 'capabilities', label: 'Capacidades', description: 'Un espacio reservado para descubrir capacidades.' },
   { id: 'settings', label: 'Ajustes', description: 'Un espacio reservado para preferencias futuras.' },
