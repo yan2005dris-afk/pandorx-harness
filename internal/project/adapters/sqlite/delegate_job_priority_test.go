@@ -7,6 +7,7 @@ import (
 	"time"
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
@@ -15,6 +16,16 @@ func enqueuePriorityJob(t *testing.T, repo *projectsqlite.DelegateJobRepositoryS
 	t.Helper()
 	if err := repo.Enqueue(context.Background(), &project.DelegateJob{
 		ID: id, Role: "implementer", Provider: "mock", Model: "m", Task: "task " + id, Priority: priority,
+	}); err != nil {
+		t.Fatalf("enqueue %s: %v", id, err)
+	}
+}
+
+func enqueueAgedJob(t *testing.T, repo *projectsqlite.DelegateJobRepositorySQLite, id string, priority int, queuedAt time.Time) {
+	t.Helper()
+	if err := repo.Enqueue(context.Background(), &project.DelegateJob{
+		ID: id, Role: "implementer", Provider: "mock", Model: "m", Task: "task " + id,
+		Priority: priority, QueuedAt: queuedAt,
 	}); err != nil {
 		t.Fatalf("enqueue %s: %v", id, err)
 	}
@@ -91,5 +102,75 @@ func TestEnqueueRejectsPriorityOutsideRange(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "priority") {
 			t.Fatalf("priority %d: err = %v, want a priority range error", priority, err)
 		}
+	}
+}
+
+// TestPriorityStarvationPromotion is S2: a Job that waited past the aging
+// threshold is promoted above newer, higher-priority Jobs, and inside each
+// level the order stays deterministic (priority DESC, queue time ASC, seq ASC).
+func TestPriorityStarvationPromotion(t *testing.T) {
+	first, second := openTwoConnections(t)
+	enqueueRepo := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	claimRepo := projectsqlite.NewDelegateJobRepositorySQLite(second.DB)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	enqueueAgedJob(t, enqueueRepo, "old-default", 0, now.Add(-20*time.Minute))
+	enqueueAgedJob(t, enqueueRepo, "old-low", -50, now.Add(-16*time.Minute))
+	enqueueAgedJob(t, enqueueRepo, "fresh-high", 100, now)
+	enqueueAgedJob(t, enqueueRepo, "fresh-default", 0, now)
+	enqueueAgedJob(t, enqueueRepo, "recent-low", -10, now.Add(-14*time.Minute))
+
+	policy := project.SchedulingPolicy{PriorityAgingWait: 15 * time.Minute}
+	// The urgent level first (oldest wait broken by priority), then the rest
+	// by priority: the perpetual high-priority job cannot postpone the low one
+	// past the threshold.
+	want := []string{"old-default", "old-low", "fresh-high", "fresh-default", "recent-low"}
+	for _, wantID := range want {
+		claimed, err := claimRepo.ClaimScheduled(ctx, "worker", time.Minute, policy)
+		if err != nil {
+			t.Fatalf("claim %s: %v", wantID, err)
+		}
+		if claimed.ID != wantID {
+			t.Fatalf("claim order = %q, want %q", claimed.ID, wantID)
+		}
+	}
+}
+
+// TestPriorityStarvationDisabledKeepsPriorityOrder is S2's off switch: without
+// a positive wait the claim keeps the WU1 priority/FIFO order.
+func TestPriorityStarvationDisabledKeepsPriorityOrder(t *testing.T) {
+	first, _ := openTwoConnections(t)
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	now := time.Now().UTC()
+	enqueueAgedJob(t, repo, "old-low", -50, now.Add(-time.Hour))
+	enqueueAgedJob(t, repo, "fresh-high", 100, now)
+
+	claimed, err := repo.ClaimScheduled(context.Background(), "worker", time.Minute, project.SchedulingPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.ID != "fresh-high" {
+		t.Fatalf("claim = %q, want fresh-high with aging disabled", claimed.ID)
+	}
+}
+
+// TestServiceAppliesAgingWithoutCapacityLimits is S2's wiring: an aging-only
+// policy still reaches the scheduled claim, because promotion is a scheduling
+// rule even when no capacity limit is configured.
+func TestServiceAppliesAgingWithoutCapacityLimits(t *testing.T) {
+	first, _ := openTwoConnections(t)
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(first.DB)
+	service := delegate_jobs.NewService(repo).WithQueueTTL(0).
+		WithSchedulingPolicy(project.SchedulingPolicy{PriorityAgingWait: 15 * time.Minute})
+	now := time.Now().UTC()
+	enqueueAgedJob(t, repo, "fresh-high", 100, now)
+	enqueueAgedJob(t, repo, "old-low", -50, now.Add(-16*time.Minute))
+
+	claimed, err := service.Claim(context.Background(), "worker", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.ID != "old-low" {
+		t.Fatalf("claim = %q, want the promoted old-low", claimed.ID)
 	}
 }

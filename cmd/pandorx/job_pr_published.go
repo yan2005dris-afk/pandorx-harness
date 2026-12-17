@@ -109,6 +109,9 @@ func newJobPRPublishedCmd() *cobra.Command {
 		Long:  "Persist a PR publication event. A reviewer job is enqueued only when the group was explicitly authorized for automatic PR review.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireParentOrchestrator("job pr-published"); err != nil {
+				return err
+			}
 			ctx := cmd.Context()
 			if ctx == nil {
 				ctx = context.Background()

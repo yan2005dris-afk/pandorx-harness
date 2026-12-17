@@ -365,14 +365,15 @@ func (r *DelegateJobRepositorySQLite) Claim(ctx context.Context, claimedBy strin
 	}
 }
 
-// ClaimScheduled claims the best eligible job that fits the shared capacity
-// limits of the workspace database. The leased-job count and the claim CAS run
-// in one transaction holding SQLite's write lock from its first statement, so
-// two workers can never both take the last slot. A saturated scope only
-// excludes itself: another scope with capacity is claimed in the same pass.
+// ClaimScheduled claims the best eligible job under the shared scheduling
+// policy of the workspace database: capacity limits and anti-starvation
+// promotion. The leased-job count and the claim CAS run in one transaction
+// holding SQLite's write lock from its first statement, so two workers can
+// never both take the last slot. A saturated scope only excludes itself:
+// another scope with capacity is claimed in the same pass.
 func (r *DelegateJobRepositorySQLite) ClaimScheduled(ctx context.Context, claimedBy string, leaseTTL time.Duration, policy project.SchedulingPolicy) (*project.DelegateJob, error) {
 	claimedBy, leaseTTL = normalizeClaim(claimedBy, leaseTTL)
-	if !policy.HasCapacityLimits() {
+	if !policy.HasSchedulingRules() {
 		return r.Claim(ctx, claimedBy, leaseTTL)
 	}
 	for {
@@ -391,7 +392,7 @@ func (r *DelegateJobRepositorySQLite) ClaimScheduled(ctx context.Context, claime
 			}
 			var selected *project.DelegateJob
 			if !globalSaturated {
-				selected, err = selectClaimCandidate(ctx, conn, now, "", excluded)
+				selected, err = selectClaimCandidate(ctx, conn, now, "", excluded, policy)
 				if err != nil && !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
 					return err
 				}
@@ -528,9 +529,9 @@ func saturatedScopes(ctx context.Context, q claimStatement, now time.Time, polic
 	return excluded, false, nil
 }
 
-// selectClaimCandidate reads the best claimable job, skipping the saturated
-// scopes.
-func selectClaimCandidate(ctx context.Context, q claimStatement, now time.Time, excludeID string, excluded []claimScopeExclusion) (*project.DelegateJob, error) {
+// selectClaimCandidate reads the best claimable job under the policy at now,
+// skipping the saturated scopes.
+func selectClaimCandidate(ctx context.Context, q claimStatement, now time.Time, excludeID string, excluded []claimScopeExclusion, policy project.SchedulingPolicy) (*project.DelegateJob, error) {
 	query := `
 		SELECT ` + delegateJobColumns + `
 		FROM delegation_jobs
@@ -555,7 +556,9 @@ func selectClaimCandidate(ctx context.Context, q claimStatement, now time.Time, 
 		}
 		query += " AND NOT (" + strings.Join(parts, " OR ") + ")"
 	}
-	query += ` ORDER BY priority DESC, seq ASC LIMIT 1`
+	order, orderArgs := claimOrder(policy, now)
+	query += order + ` LIMIT 1`
+	args = append(args, orderArgs...)
 
 	selected, err := scanDelegateJob(q.QueryRowContext(ctx, query, args...))
 	if err != nil {
@@ -565,6 +568,20 @@ func selectClaimCandidate(ctx context.Context, q claimStatement, now time.Time, 
 		return nil, fmt.Errorf("delegate_jobs: claim select: %w", err)
 	}
 	return selected, nil
+}
+
+// claimOrder is the deterministic claim order for the policy at now. With
+// anti-starvation enabled, Jobs whose effective queue time (queued_at, with
+// created_at as the legacy fallback) is at or before now-wait form the urgent
+// level and go first; inside a level the order stays priority DESC, queue time
+// ASC, seq ASC. Without aging the historical priority/FIFO order is untouched.
+func claimOrder(policy project.SchedulingPolicy, now time.Time) (string, []any) {
+	cutoff, aging := policy.StarvationCutoff(now)
+	if !aging {
+		return ` ORDER BY priority DESC, seq ASC`, nil
+	}
+	return ` ORDER BY CASE WHEN COALESCE(queued_at, created_at) <= ? THEN 0 ELSE 1 END,
+		priority DESC, COALESCE(queued_at, created_at) ASC, seq ASC`, []any{cutoff}
 }
 
 // hasClaimableCandidate reports whether any queued job could be claimed now,
@@ -652,7 +669,7 @@ func (r *DelegateJobRepositorySQLite) claimOnce(ctx context.Context, claimedBy s
 		return nil, "", fmt.Errorf("delegate_jobs: finalize expired leases: %w", err)
 	}
 
-	selected, err := selectClaimCandidate(ctx, r.db, now, excludeID, nil)
+	selected, err := selectClaimCandidate(ctx, r.db, now, excludeID, nil, project.SchedulingPolicy{})
 	if err != nil {
 		return nil, "", err
 	}

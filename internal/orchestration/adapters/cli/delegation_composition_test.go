@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"path/filepath"
 	"strings"
@@ -70,7 +71,7 @@ func TestBuildDelegationConfigSuccess(t *testing.T) {
 	}
 }
 
-func TestBuildDelegationConfigUnavailableGlobalCatalogFallbackAndDelegation(t *testing.T) {
+func TestBuildDelegationConfigUnavailableGlobalCatalogFallsBackWithoutAuthorizing(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		warnPrefix string
@@ -84,7 +85,9 @@ func TestBuildDelegationConfigUnavailableGlobalCatalogFallbackAndDelegation(t *t
 
 			dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 
-			// Seed the project catalog with the roles and authorize delegation at project scope.
+			// Seed the project catalog with the roles and write a project
+			// allowance: the project can restrict the machine trust, not
+			// create it.
 			initialSink, err := orchsqlite.Open(dbPath)
 			if err != nil {
 				t.Fatalf("open initial sink: %v", err)
@@ -138,19 +141,15 @@ func TestBuildDelegationConfigUnavailableGlobalCatalogFallbackAndDelegation(t *t
 				t.Errorf("expected warning %q, got: %s", wantPolicyWarn, errOutput)
 			}
 
-			// Delegation continues to work through the project layer
-			out, err := orchdelegation.DelegationService(cfg).Execute(context.Background(), orchdelegate.Request{
+			// The project policy can restrict the machine trust, not create
+			// it: without a machine policy the delegation is refused even
+			// though the project allowed it.
+			_, err = orchdelegation.DelegationService(cfg).Execute(context.Background(), orchdelegate.Request{
 				Role: "implementer",
 				Task: "say hello",
 			})
-			if err != nil {
-				t.Fatalf("delegation failed when global catalog was unavailable: %v", err)
-			}
-			if out.Role != "implementer" || out.Provider != "mock" {
-				t.Errorf("unexpected delegation output: %+v", out)
-			}
-			if out.LineageID == "" {
-				t.Error("expected non-empty lineage_id")
+			if !errors.Is(err, orchdelegate.ErrNotAuthorized) {
+				t.Fatalf("a project policy authorized the delegation without the machine: %v", err)
 			}
 		})
 	}

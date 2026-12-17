@@ -76,7 +76,7 @@ func TestServiceSendPersistenceOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := svc.Send(ctx, send_message.SendRequest{SessionID: "s1", Content: "hola"})
+	res, err := svc.Send(ctx, send_message.SendRequest{SessionID: "s1", Content: "hola", TaskID: "task-42"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,10 +89,18 @@ func TestServiceSendPersistenceOnly(t *testing.T) {
 	if res.Assistant.LineageID != "" {
 		t.Fatalf("persistence-only should not produce a lineage id, got %q", res.Assistant.LineageID)
 	}
+	if res.User.TaskID != "task-42" || res.Assistant.TaskID != "task-42" {
+		t.Fatalf("task identity = %q/%q, want task-42", res.User.TaskID, res.Assistant.TaskID)
+	}
 
 	msgs, _ := svc.ListMessages(ctx, "s1", 0)
 	if len(msgs) != 2 {
 		t.Fatalf("expected 2 messages (user + ack), got %d: %+v", len(msgs), msgs)
+	}
+	for _, msg := range msgs {
+		if msg.TaskID != "task-42" {
+			t.Fatalf("persisted task identity = %q, want task-42", msg.TaskID)
+		}
 	}
 }
 
@@ -362,6 +370,8 @@ func TestServiceSaveMessageWithProvenance(t *testing.T) {
 		SessionID:  "s1",
 		Role:       chat.ChatRoleAssistant,
 		Content:    "answer",
+		TaskID:     "task-7",
+		LineageID:  "lin-7",
 		Provider:   "claude",
 		Model:      "claude-sonnet",
 		TokensIn:   12,
@@ -389,6 +399,9 @@ func TestServiceSaveMessageWithProvenance(t *testing.T) {
 	}
 	if got.CostUSD != 0.25 || got.DurationMs != 987 {
 		t.Fatalf("cost/duration = %v/%d, want 0.25/987", got.CostUSD, got.DurationMs)
+	}
+	if got.TaskID != "task-7" || got.LineageID != "lin-7" {
+		t.Fatalf("identity = %q/%q, want task-7/lin-7", got.TaskID, got.LineageID)
 	}
 }
 

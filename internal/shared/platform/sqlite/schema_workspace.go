@@ -328,7 +328,10 @@ CREATE TABLE IF NOT EXISTS tasks (
     lineage_id TEXT NOT NULL DEFAULT '',
     review_verdict TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMP NOT NULL,
-    updated_at TIMESTAMP NOT NULL
+    updated_at TIMESTAMP NOT NULL,
+    -- Appended last so a fresh table and an ALTER TABLE migration have the
+    -- same column order; every reader uses an explicit column list anyway.
+    revision INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, updated_at DESC);
@@ -350,5 +353,8 @@ CREATE TABLE IF NOT EXISTS subtasks (
 );
 
 CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id, seq);
+-- The UNIQUE(task_id, seq) index is created by migrateTaskRevisionTx so an
+-- existing workspace with duplicate rows fails with an actionable error
+-- instead of a raw DDL constraint error.
 
 `

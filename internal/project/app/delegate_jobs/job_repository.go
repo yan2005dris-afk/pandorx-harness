@@ -75,9 +75,9 @@ type RetrySchedulerRepository interface {
 }
 
 // ScheduledClaimRepository is an optional repository capability: a claim that
-// applies the shared scheduling policy (capacity limits) over every worker
-// sharing the database. Repositories without it keep the historical claim
-// through JobRepository.Claim.
+// applies the shared scheduling policy (capacity limits and anti-starvation)
+// over every worker sharing the database. Repositories without it keep the
+// historical claim through JobRepository.Claim.
 type ScheduledClaimRepository interface {
 	ClaimScheduled(ctx context.Context, claimedBy string, leaseTTL time.Duration, policy project.SchedulingPolicy) (*project.DelegateJob, error)
 }

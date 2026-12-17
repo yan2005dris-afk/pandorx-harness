@@ -12,10 +12,10 @@ import (
 // Items beyond the limit are reported through Skipped, never dropped silently.
 const MaxItemsPerDir = 500
 
-// DoctorService runs the deterministic rules (R1..R4) against a workspace
+// DoctorService runs the deterministic rules (R1..R5) against a workspace
 // and returns findings. It also supports fixing auto-fixable findings.
 //
-// R1..R3 continue to inspect legacy pdd/active/ items for compatibility.
+// R1..R3 and R5 continue to inspect legacy pdd/active/ items for compatibility.
 type DoctorService struct {
 	reader  Reader
 	skipped []string
@@ -120,6 +120,13 @@ func (s *DoctorService) Run() ([]Finding, error) {
 		findings = append(findings, s.checkColumnStatuses(columnItems.column, columnItems.items)...)
 	}
 
+	allItems := append([]string{}, activeItems...)
+	allItems = append(allItems, planItems...)
+	allItems = append(allItems, progressItems...)
+	allItems = append(allItems, reviewItems...)
+	allItems = append(allItems, archiveItems...)
+	findings = append(findings, s.checkRevisions(allItems)...)
+
 	return findings, nil
 }
 
@@ -196,6 +203,46 @@ func (s *DoctorService) checkColumnStatuses(column string, items []string) []Fin
 			Suggestion: SuggestionUpdateStatus,
 			Detail:     detail,
 		})
+	}
+	return findings
+}
+
+// checkRevisions reports R5 for documents whose metadata region has more than
+// one Revision field or a value that is not a non-negative int64.
+func (s *DoctorService) checkRevisions(items []string) []Finding {
+	seen := make(map[string]bool, len(items))
+	var findings []Finding
+	for _, path := range items {
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		content, err := s.reader.ReadFile(path)
+		if err != nil {
+			s.skip(path)
+			continue
+		}
+		values := pdddomain.RevisionValues(content)
+		switch {
+		case len(values) == 0:
+			continue
+		case len(values) > 1:
+			findings = append(findings, Finding{
+				Rule:       R5,
+				Path:       path,
+				Suggestion: SuggestionReviewManually,
+				Detail:     fmt.Sprintf("document has %d Revision fields (%s); exactly one is allowed", len(values), strings.Join(values, ", ")),
+			})
+		default:
+			if _, err := pdddomain.ParseRevision(values[0]); err != nil {
+				findings = append(findings, Finding{
+					Rule:       R5,
+					Path:       path,
+					Suggestion: SuggestionReviewManually,
+					Detail:     err.Error(),
+				})
+			}
+		}
 	}
 	return findings
 }

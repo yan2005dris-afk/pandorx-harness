@@ -16,13 +16,15 @@ type FlowRunner interface {
 
 // ChatRepository defines the storage operations required for sending and listing messages.
 type ChatRepository interface {
-	// SaveMessage persists a chat message. The implementation is responsible
-	// for filling in zero CreatedAt / Schema values before storage.
+	// SaveMessage persists a chat message in an existing session. The
+	// implementation fills zero CreatedAt / Schema values before storage and
+	// never creates the session: the caller ensures it first. TaskID and
+	// LineageID are persisted only when the caller set them.
 	SaveMessage(ctx context.Context, msg *chat.ChatMessage) error
 
-	// ListMessages returns up to limit messages from the given session,
-	// ordered by created_at ascending. If limit <= 0, all messages are
-	// returned.
+	// ListMessages returns up to limit messages from the given session in a
+	// stable ascending order. If limit <= 0, all messages are returned;
+	// otherwise the newest limit messages are returned, oldest first.
 	ListMessages(ctx context.Context, sessionID string, limit int) ([]chat.ChatMessage, error)
 
 	// GetSession returns the ChatSession with the given ID, or (nil, nil)
