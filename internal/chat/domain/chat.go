@@ -9,9 +9,28 @@ import (
 	"time"
 )
 
-// ChatSchema is the schema identifier carried by every chat message and
-// session so consumers can validate the payload against a known shape.
-const ChatSchema = "pandorx.chat/v1"
+// Chat payload schema identifiers. The schema is the payload version, not the
+// SQLite schema: v1 is the original message/session payload, and v2 adds the
+// optional task identity to messages. A payload without a schema was written
+// before versioning existed and is read as v1.
+const (
+	ChatSchemaV1 = "pandorx.chat/v1"
+	ChatSchemaV2 = "pandorx.chat/v2"
+	// ChatSchema is the payload schema written by this build.
+	ChatSchema = ChatSchemaV2
+)
+
+// SupportedChatSchema reports whether schema names a payload shape this build
+// can read. Readers accept the legacy versions so sessions stored by older
+// builds keep opening; writers emit ChatSchema.
+func SupportedChatSchema(schema string) bool {
+	switch schema {
+	case "", ChatSchemaV1, ChatSchemaV2:
+		return true
+	default:
+		return false
+	}
+}
 
 // ChatRole is the speaker of a chat message. Mirrors the canonical
 // user/assistant/system roles used by every chat-style API.
@@ -42,7 +61,11 @@ type ChatMessage struct {
 	SessionID string   `json:"session_id"`
 	Role      ChatRole `json:"role"`
 	Content   string   `json:"content"`
-	LineageID string   `json:"lineage_id,omitempty"`
+	// TaskID and LineageID are the optional identity of the work item the
+	// message belongs to. They stay empty when the caller does not know
+	// them: the store never invents identity.
+	TaskID    string `json:"task_id,omitempty"`
+	LineageID string `json:"lineage_id,omitempty"`
 	// Provider, Model, TokensIn, TokensOut, CostUSD and DurationMs are
 	// optional provenance for the provider turn that produced the message.
 	// Messages persisted before provenance was recorded remain valid.
@@ -73,6 +96,9 @@ func (m *ChatMessage) Validate() error {
 	if m.CreatedAt.IsZero() {
 		return fmt.Errorf("chat message: created_at is required")
 	}
+	if !SupportedChatSchema(m.Schema) {
+		return fmt.Errorf("chat message: schema %q is not supported", m.Schema)
+	}
 	return nil
 }
 
@@ -97,6 +123,9 @@ func (s *ChatSession) Validate() error {
 	}
 	if strings.TrimSpace(s.WorkspaceDir) == "" {
 		return fmt.Errorf("chat session: workspace dir is required")
+	}
+	if !SupportedChatSchema(s.Schema) {
+		return fmt.Errorf("chat session: schema %q is not supported", s.Schema)
 	}
 	return nil
 }

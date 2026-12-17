@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/manage_session"
@@ -32,13 +31,48 @@ func NewChatRepositorySQLite(db *platsqlite.DB) *ChatRepositorySQLite {
 	return &ChatRepositorySQLite{db: db}
 }
 
-// SaveMessage persists a chat message and updates the owning session atomically.
+// decodeMessage decodes a stored message and rejects payload versions this
+// build does not know. Legacy payloads without a schema stay readable.
+func decodeMessage(raw string) (*chat.ChatMessage, error) {
+	var msg chat.ChatMessage
+	if err := json.Unmarshal([]byte(raw), &msg); err != nil {
+		return nil, fmt.Errorf("chat repository: decode message: %w", err)
+	}
+	if !chat.SupportedChatSchema(msg.Schema) {
+		return nil, fmt.Errorf("chat repository: message schema %q is not supported", msg.Schema)
+	}
+	return &msg, nil
+}
+
+// decodeSession decodes a stored session and rejects payload versions this
+// build does not know.
+func decodeSession(raw string) (*chat.ChatSession, error) {
+	var sess chat.ChatSession
+	if err := json.Unmarshal([]byte(raw), &sess); err != nil {
+		return nil, fmt.Errorf("chat repository: decode session: %w", err)
+	}
+	if !chat.SupportedChatSchema(sess.Schema) {
+		return nil, fmt.Errorf("chat repository: session schema %q is not supported", sess.Schema)
+	}
+	return &sess, nil
+}
+
+// SaveMessage persists a chat message and updates the owning session
+// atomically.
+//
+// The session must already exist: a message carries no workspace, so the
+// repository cannot create a valid session for it. Callers ensure the session
+// first (EnsureSession) and the repository never stores an empty workspace.
 func (r *ChatRepositorySQLite) SaveMessage(ctx context.Context, msg *chat.ChatMessage) error {
 	if msg == nil {
 		return fmt.Errorf("chat repository: message is nil")
 	}
 	if msg.CreatedAt.IsZero() {
 		msg.CreatedAt = time.Now().UTC()
+	} else {
+		// SQLite compares TIMESTAMP text lexicographically; normalizing to
+		// UTC keeps that comparison chronological.
+		msg.CreatedAt = msg.CreatedAt.UTC()
 	}
 	if msg.Schema == "" {
 		msg.Schema = chat.ChatSchema
@@ -53,47 +87,47 @@ func (r *ChatRepositorySQLite) SaveMessage(ctx context.Context, msg *chat.ChatMe
 	}
 
 	return r.db.WithTx(ctx, func(tx *sql.Tx) error {
-		const upsertMsg = `
-INSERT INTO chat_messages (session_id, id, created_at, payload)
-VALUES (?, ?, ?, ?)
-ON CONFLICT(session_id, id) DO UPDATE SET
-	created_at = excluded.created_at,
-	payload = excluded.payload;
-`
-		if _, err := tx.ExecContext(ctx, upsertMsg, msg.SessionID, msg.ID, msg.CreatedAt, string(payload)); err != nil {
-			return fmt.Errorf("chat repository: put message: %w", err)
-		}
-
 		var raw string
 		err := tx.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", msg.SessionID).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
-			sess := &chat.ChatSession{
-				Schema:       chat.ChatSchema,
-				ID:           msg.SessionID,
-				WorkspaceDir: "",
-				UpdatedAt:    msg.CreatedAt,
-				MessageCount: 1,
-			}
-			sessPayload, err := json.Marshal(sess)
-			if err != nil {
-				return fmt.Errorf("chat repository: marshal session: %w", err)
-			}
-			_, err = tx.ExecContext(ctx, "INSERT INTO chat_sessions (id, payload, updated_at) VALUES (?, ?, ?);",
-				msg.SessionID, string(sessPayload), sess.UpdatedAt)
-			return err
+			return fmt.Errorf("chat repository: session %q does not exist; ensure it before saving messages", msg.SessionID)
 		} else if err != nil {
 			return fmt.Errorf("chat repository: get session: %w", err)
 		}
-
-		var sess chat.ChatSession
-		if err := json.Unmarshal([]byte(raw), &sess); err != nil {
-			return fmt.Errorf("chat repository: decode session: %w", err)
+		sess, err := decodeSession(raw)
+		if err != nil {
+			return err
 		}
+
+		res, err := tx.ExecContext(ctx, `
+INSERT INTO chat_messages (session_id, id, created_at, payload)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(session_id, id) DO NOTHING;`,
+			msg.SessionID, msg.ID, msg.CreatedAt, string(payload))
+		if err != nil {
+			return fmt.Errorf("chat repository: put message: %w", err)
+		}
+		inserted, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("chat repository: count message insert: %w", err)
+		}
+		if inserted == 0 {
+			// Re-saving an existing message replaces its content and
+			// identity, but it is not a new turn: the count stays.
+			if _, err := tx.ExecContext(ctx, `
+UPDATE chat_messages SET created_at = ?, payload = ?
+WHERE session_id = ? AND id = ?;`,
+				msg.CreatedAt, string(payload), msg.SessionID, msg.ID); err != nil {
+				return fmt.Errorf("chat repository: update message: %w", err)
+			}
+		} else {
+			sess.MessageCount++
+		}
+
 		if msg.CreatedAt.After(sess.UpdatedAt) {
 			sess.UpdatedAt = msg.CreatedAt
 		}
-		sess.MessageCount++
-		updated, err := json.Marshal(&sess)
+		updated, err := json.Marshal(sess)
 		if err != nil {
 			return fmt.Errorf("chat repository: marshal session: %w", err)
 		}
@@ -103,13 +137,30 @@ ON CONFLICT(session_id, id) DO UPDATE SET
 	})
 }
 
-// ListMessages returns up to limit messages from sessionID, ordered by CreatedAt ascending.
+// ListMessages returns up to limit messages from sessionID ordered by
+// (created_at, id) ascending. limit <= 0 returns every message.
+//
+// The order and the limit are resolved by SQLite, so a limited read never
+// loads the whole conversation. Ties on created_at are broken by id: the order
+// is total and stable across calls, and a limit always keeps the newest
+// messages.
 func (r *ChatRepositorySQLite) ListMessages(ctx context.Context, sessionID string, limit int) ([]chat.ChatMessage, error) {
 	if sessionID == "" {
 		return nil, fmt.Errorf("chat repository: sessionID is required")
 	}
 
-	rows, err := r.db.QueryContext(ctx, "SELECT payload FROM chat_messages WHERE session_id = ?;", sessionID)
+	order := "ASC"
+	if limit > 0 {
+		order = "DESC"
+	}
+	query := "SELECT payload FROM chat_messages WHERE session_id = ? ORDER BY created_at " + order + ", id " + order
+	args := []any{sessionID}
+	if limit > 0 {
+		query += " LIMIT ?"
+		args = append(args, limit)
+	}
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,19 +172,22 @@ func (r *ChatRepositorySQLite) ListMessages(ctx context.Context, sessionID strin
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		var msg chat.ChatMessage
-		if err := json.Unmarshal([]byte(raw), &msg); err != nil {
-			return nil, fmt.Errorf("chat repository: decode message: %w", err)
+		msg, err := decodeMessage(raw)
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, msg)
+		out = append(out, *msg)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
-	if limit > 0 && len(out) > limit {
-		out = out[len(out)-limit:]
+	if limit > 0 {
+		// The query read the newest first; the conversation is returned
+		// oldest first.
+		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+			out[i], out[j] = out[j], out[i]
+		}
 	}
 	return out, nil
 }
@@ -157,13 +211,13 @@ func (r *ChatRepositorySQLite) ClearSession(ctx context.Context, sessionID strin
 			return err
 		}
 
-		var sess chat.ChatSession
-		if err := json.Unmarshal([]byte(raw), &sess); err != nil {
-			return fmt.Errorf("chat repository: decode session: %w", err)
+		sess, err := decodeSession(raw)
+		if err != nil {
+			return err
 		}
 		sess.MessageCount = 0
 		sess.UpdatedAt = time.Now().UTC()
-		updated, err := json.Marshal(&sess)
+		updated, err := json.Marshal(sess)
 		if err != nil {
 			return fmt.Errorf("chat repository: marshal session: %w", err)
 		}
@@ -201,15 +255,15 @@ func (r *ChatRepositorySQLite) EnsureSession(ctx context.Context, sess *chat.Cha
 			return err
 		}
 
-		var existing chat.ChatSession
-		if err := json.Unmarshal([]byte(raw), &existing); err != nil {
-			return fmt.Errorf("chat repository: decode session: %w", err)
+		existing, err := decodeSession(raw)
+		if err != nil {
+			return err
 		}
 		existing.UpdatedAt = time.Now().UTC()
 		if existing.WorkspaceDir == "" {
 			existing.WorkspaceDir = sess.WorkspaceDir
 		}
-		payload, err := json.Marshal(&existing)
+		payload, err := json.Marshal(existing)
 		if err != nil {
 			return fmt.Errorf("chat repository: marshal session: %w", err)
 		}
@@ -233,11 +287,7 @@ func (r *ChatRepositorySQLite) GetSession(ctx context.Context, sessionID string)
 		return nil, err
 	}
 
-	var sess chat.ChatSession
-	if err := json.Unmarshal([]byte(raw), &sess); err != nil {
-		return nil, fmt.Errorf("chat repository: decode session: %w", err)
-	}
-	return &sess, nil
+	return decodeSession(raw)
 }
 
 // ListSessions returns all existing chat sessions ordered by updated_at descending.
@@ -254,11 +304,11 @@ func (r *ChatRepositorySQLite) ListSessions(ctx context.Context) ([]chat.ChatSes
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		var sess chat.ChatSession
-		if err := json.Unmarshal([]byte(raw), &sess); err != nil {
-			return nil, fmt.Errorf("chat repository: decode session: %w", err)
+		sess, err := decodeSession(raw)
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, sess)
+		out = append(out, *sess)
 	}
 	return out, rows.Err()
 }
@@ -307,12 +357,13 @@ func (r *ChatRepositorySQLite) SetProviderSessionID(ctx context.Context, session
 			return err
 		}
 
-		var sess chat.ChatSession
-		if err := json.Unmarshal([]byte(raw), &sess); err != nil {
-			return fmt.Errorf("chat repository: decode session: %w", err)
+		sess, err := decodeSession(raw)
+		if err != nil {
+			return err
 		}
 		sess.ProviderSessionID = providerSessionID
-		payload, err := json.Marshal(&sess)
+		sess.UpdatedAt = time.Now().UTC()
+		payload, err := json.Marshal(sess)
 		if err != nil {
 			return fmt.Errorf("chat repository: marshal session: %w", err)
 		}

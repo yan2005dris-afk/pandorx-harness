@@ -46,8 +46,8 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 12 {
-		t.Fatalf("workspace schema version = %d, want 12", version)
+	if version != 13 {
+		t.Fatalf("workspace schema version = %d, want 13", version)
 	}
 	var tableCount int
 	if err := migrated.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'delegation_attempts'`).Scan(&tableCount); err != nil {
@@ -104,8 +104,8 @@ func TestWorkspaceV9MigratesJobPriorityWithoutBackfill(t *testing.T) {
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 12 {
-		t.Fatalf("workspace schema version = %d, want 12", version)
+	if version != 13 {
+		t.Fatalf("workspace schema version = %d, want 13", version)
 	}
 	var priority int
 	if err := migrated.QueryRow(`SELECT priority FROM delegation_jobs WHERE id = 'prioritized-job'`).Scan(&priority); err != nil {
@@ -157,8 +157,8 @@ func TestWorkspaceV10MigratesSchedulerCapacityIndex(t *testing.T) {
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 12 {
-		t.Fatalf("workspace schema version = %d, want 12", version)
+	if version != 13 {
+		t.Fatalf("workspace schema version = %d, want 13", version)
 	}
 	var provider, model string
 	if err := migrated.QueryRow(`SELECT provider, model FROM delegation_jobs WHERE id = 'running-job'`).Scan(&provider, &model); err != nil {
@@ -215,8 +215,8 @@ func TestWorkspaceV7MigratesAttemptMetadataWithoutInferringHistory(t *testing.T)
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 12 {
-		t.Fatalf("workspace schema version = %d, want 12", version)
+	if version != 13 {
+		t.Fatalf("workspace schema version = %d, want 13", version)
 	}
 	var id, jobID, claimedBy, state string
 	var number, generation int64
