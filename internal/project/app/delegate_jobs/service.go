@@ -3,6 +3,7 @@ package delegate_jobs
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -204,6 +205,23 @@ func (s *Service) RequestCancellation(ctx context.Context, id, reason string) (C
 		return Cancellation{}, ErrCancellationUnavailable
 	}
 	return repository.RequestCancellation(ctx, id, formatHumanCancelReason(reason))
+}
+
+// RequestGroupCancellation cancels every cancelable member of a group and
+// returns one result per member. The fixed motive code stays
+// "human_requested": it identifies who asked (a human) while the group scope is
+// already carried by the target and the per-member result; WU2's sanitizer
+// bounds and redacts the free text once before any member stores it.
+func (s *Service) RequestGroupCancellation(ctx context.Context, groupID, reason string) (GroupCancellation, error) {
+	groupID = strings.TrimSpace(groupID)
+	if groupID == "" {
+		return GroupCancellation{}, errors.New("delegate_jobs: group id is required")
+	}
+	repository, ok := s.repository.(GroupCancellationRepository)
+	if !ok {
+		return GroupCancellation{}, ErrCancellationUnavailable
+	}
+	return repository.RequestGroupCancellation(ctx, groupID, formatHumanCancelReason(reason))
 }
 
 // ConfirmCancellation records cancellation after the executor has returned.

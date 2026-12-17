@@ -12,17 +12,30 @@ import (
 )
 
 func newJobCancelCmd() *cobra.Command {
-	var workspaceFlag string
-	var reason string
+	var workspaceFlag, reason, groupID string
 	var forceIndeterminate bool
 	cmd := &cobra.Command{
-		Use:   "cancel <job_id>",
-		Short: "Cancel one queued or running delegation job",
-		Args:  cobra.ExactArgs(1),
+		Use:   "cancel [job_id] [--group <group-id>]",
+		Short: "Cancel one delegation job or every cancelable member of a group",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			jobID := strings.TrimSpace(args[0])
-			if jobID == "" {
-				return fmt.Errorf("job cancel: job id is required")
+			jobID := ""
+			if len(args) == 1 {
+				jobID = strings.TrimSpace(args[0])
+			}
+			groupID = strings.TrimSpace(groupID)
+			if (jobID == "") == (groupID == "") {
+				return fmt.Errorf("job cancel: provide exactly one of a job id or --group")
+			}
+			if groupID != "" {
+				if forceIndeterminate {
+					return fmt.Errorf("job cancel: --force-indeterminate cannot be combined with --group")
+				}
+				// Cancelling a whole group has a wider blast radius than one
+				// Job: it keeps the same guard as `job children` (D9).
+				if err := requireParentOrchestrator("job cancel --group"); err != nil {
+					return err
+				}
 			}
 			workspace, err := resolveJobWorkspace(workspaceFlag)
 			if err != nil {
@@ -34,6 +47,13 @@ func newJobCancelCmd() *cobra.Command {
 			}
 			defer db.Close()
 			service := delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB))
+			if groupID != "" {
+				group, err := service.RequestGroupCancellation(cmd.Context(), groupID, reason)
+				if err != nil {
+					return fmt.Errorf("cancel group %s: %w", groupID, err)
+				}
+				return writeGroupCancellation(cmd, group)
+			}
 			result, err := service.RequestCancellation(cmd.Context(), jobID, reason)
 			if err != nil {
 				if !forceIndeterminate {
@@ -83,6 +103,7 @@ func newJobCancelCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workspaceFlag, "workspace", "", "project directory")
 	cmd.Flags().StringVar(&reason, "reason", "", "optional motive for the cancellation (sanitized and stored on the job)")
+	cmd.Flags().StringVar(&groupID, "group", "", "cancel every cancelable member of this group instead of one job")
 	cmd.Flags().BoolVar(&forceIndeterminate, "force-indeterminate", false, "close a stuck cancelling job as failed/cancellation_indeterminate")
 	return cmd
 }
@@ -93,6 +114,29 @@ func writeCancellation(cmd *cobra.Command, jobID string, state project.DelegateJ
 	}
 	_, err := fmt.Fprintf(cmd.OutOrStdout(), "job=%s state=%s result=%s\n", jobID, state, message)
 	return err
+}
+
+// writeGroupCancellation reports the aggregate and one line per member. A
+// member moved to cancelling only had its stop requested, never confirmed.
+func writeGroupCancellation(cmd *cobra.Command, result delegate_jobs.GroupCancellation) error {
+	out := cmd.OutOrStdout()
+	if _, err := fmt.Fprintf(out, "group=%s members=%d changed=%d\n", result.GroupID, len(result.Members), result.Changed); err != nil {
+		return err
+	}
+	for _, member := range result.Members {
+		line := fmt.Sprintf("job=%s state=%s result=%s", member.JobID, member.State, member.Outcome)
+		if member.CancelReason != "" {
+			line += fmt.Sprintf(" reason=%q", member.CancelReason)
+		}
+		switch member.Outcome {
+		case delegate_jobs.GroupMemberCancelling, delegate_jobs.GroupMemberAlreadyCancelling:
+			line += " process=termination_pending artifacts=may_be_partial external_rollback=not_performed"
+		}
+		if _, err := fmt.Fprintln(out, line); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeCancellationResult reports a reconciliation without promising a stop.
