@@ -8,20 +8,27 @@ import { createMockTaskRepository } from '../tasks/adapters/mock/mock-task-repos
 import { createTaskBoard } from '../tasks/application/task-board'
 import type { TaskScenario } from '../tasks/ports/task-repository'
 import { TaskBoard } from '../tasks/ui/TaskBoard'
+import { createMockEventConsole } from '../events/adapters/mock/mock-event-console'
+import { createEventConsole } from '../events/application/event-console'
+import type { EventConsoleScenario } from '../events/ports/event-console-reader'
+import { EventConsole } from '../events/ui/EventConsole'
 import { StudioShell, type SectionId } from './StudioShell'
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<SectionId>('overview')
   const [scenario, setScenario] = useState<DemoScenario>('summary')
   const [taskScenario, setTaskScenario] = useState<TaskScenario>('sample')
+  const [eventScenario, setEventScenario] = useState<EventConsoleScenario>('sample')
   const reader = useMemo(() => createMockOverviewReader(scenario), [scenario])
   const taskBoard = useMemo(() => createTaskBoard(createMockTaskRepository(taskScenario)), [taskScenario])
+  const eventConsole = useMemo(() => createEventConsole(createMockEventConsole(eventScenario)), [eventScenario])
 
   useEffect(() => {
     if (activeSection !== 'tasks') {
       const titles: Record<SectionId, string> = {
         overview: 'Resumen',
         tasks: 'Tareas',
+        events: 'Eventos',
         providers: 'Proveedores',
         capabilities: 'Capacidades',
         settings: 'Ajustes',
@@ -36,6 +43,8 @@ export default function App() {
         <OverviewPanel reader={reader} scenario={scenario} onScenarioChange={setScenario} />
       ) : activeSection === 'tasks' ? (
         <TaskBoard board={taskBoard} scenario={taskScenario} onScenarioChange={setTaskScenario} />
+      ) : activeSection === 'events' ? (
+        <EventConsole actions={eventConsole} scenario={eventScenario} onScenarioChange={setEventScenario} />
       ) : undefined}
     </StudioShell>
   )
