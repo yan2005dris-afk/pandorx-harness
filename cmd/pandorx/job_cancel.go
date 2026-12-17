@@ -161,7 +161,8 @@ func writeGroupCancellation(cmd *cobra.Command, result delegate_jobs.GroupCancel
 }
 
 // writeCascadeCancellation reports the aggregate and one line per visited Job,
-// target first. A member moved to cancelling only had its stop requested.
+// target first, then the ledger seals of the batches the cascade closed. A
+// member moved to cancelling only had its stop requested.
 func writeCascadeCancellation(cmd *cobra.Command, result delegate_jobs.CascadeCancellation) error {
 	out := cmd.OutOrStdout()
 	if _, err := fmt.Fprintf(out, "job=%s cascade members=%d changed=%d\n", result.RootID, len(result.Members), result.Changed); err != nil {
@@ -175,6 +176,21 @@ func writeCascadeCancellation(cmd *cobra.Command, result delegate_jobs.CascadeCa
 		switch member.Outcome {
 		case delegate_jobs.GroupMemberCancelling, delegate_jobs.GroupMemberAlreadyCancelling:
 			line += " process=termination_pending artifacts=may_be_partial external_rollback=not_performed"
+		}
+		if _, err := fmt.Fprintln(out, line); err != nil {
+			return err
+		}
+	}
+	for _, batch := range result.Batches {
+		line := fmt.Sprintf("batch=%s mode=%s sealed=%t", batch.BatchID, batch.Mode, batch.Sealed)
+		if batch.Sealed {
+			line += fmt.Sprintf(" outcome=%s units=%d", batch.Outcome, batch.Units)
+			if batch.Outcome == project.ChildBatchOutcomeHostOwned {
+				line += " host_owned=true process=not_controlled"
+			}
+		}
+		if len(batch.Pending) > 0 {
+			line += " pending=" + strings.Join(batch.Pending, ",")
 		}
 		if _, err := fmt.Fprintln(out, line); err != nil {
 			return err

@@ -160,6 +160,51 @@ func TestJobChildrenAbandonsNativeBatchWithoutInventingStop(t *testing.T) {
 	}
 }
 
+func TestJobCancelCascadeSealsExternalBatch(t *testing.T) {
+	f := newAdmissionFixture(t, 1)
+	if out, err := f.approve(t); err != nil {
+		t.Fatalf("approve: %v\n%s", err, out)
+	}
+	out, err := executeCapability(t, "job", "cancel", f.parent.ID, "--cascade")
+	if err != nil {
+		t.Fatalf("cascade cancel: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "batch="+f.batch+" mode=pandorx sealed=true outcome=cancelled units=1") {
+		t.Fatalf("cascade output does not report the external seal:\n%s", out)
+	}
+	if out, err := executeCapability(t, "job", "tree", f.parent.ID); err != nil || !strings.Contains(out, "sealed=cancelled") {
+		t.Fatalf("tree does not report the cascade seal: %v\n%s", err, out)
+	}
+	out, err = executeCapability(t, "job", "children", f.parent.ID, "--status", f.batch)
+	if err != nil {
+		t.Fatalf("status: %v\n%s", err, out)
+	}
+	var status map[string]any
+	if err := json.Unmarshal([]byte(out), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status["sealed"] != true || status["outcome"] != string(project.ChildBatchOutcomeCancelled) {
+		t.Fatalf("status after cascade = %+v", status)
+	}
+}
+
+func TestJobCancelCascadeSealsNativeBatchHostOwned(t *testing.T) {
+	f := newAdmissionFixtureMode(t, 1, "native")
+	if out, err := f.approve(t); err != nil {
+		t.Fatalf("approve native batch: %v\n%s", err, out)
+	}
+	out, err := executeCapability(t, "job", "cancel", f.parent.ID, "--cascade")
+	if err != nil {
+		t.Fatalf("cascade cancel: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "mode=native sealed=true outcome=host_owned units=0 host_owned=true") {
+		t.Fatalf("cascade did not report the native units as host owned:\n%s", out)
+	}
+	if out, err := executeCapability(t, "job", "tree", f.parent.ID); err != nil || !strings.Contains(out, "sealed=host_owned") {
+		t.Fatalf("tree does not report the host-owned seal: %v\n%s", err, out)
+	}
+}
+
 func TestJobChildrenResumesParentFromExistingAbandonSeal(t *testing.T) {
 	f := newAdmissionFixture(t, 1)
 	ctx := t.Context()

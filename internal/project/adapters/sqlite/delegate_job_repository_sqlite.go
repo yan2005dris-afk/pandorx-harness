@@ -251,6 +251,22 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 	if err := r.ensureGroupTx(ctx, tx, job); err != nil {
 		return err
 	}
+	// Fail closed on a sealed batch: a dispatch that arrives after the
+	// cascade seal must neither create an orphan Job nor reopen the batch.
+	// The check shares this write transaction with the INSERT, so a seal that
+	// commits first is seen here, and one that commits after this transaction
+	// reads the new Job (or the write fails on the stale snapshot).
+	if job.GroupID != "" {
+		var sealed int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM delegation_child_decisions
+			WHERE batch_id = ? AND results_json IS NOT NULL`, job.GroupID).Scan(&sealed); err != nil {
+			return fmt.Errorf("delegate_jobs: check sealed child batch: %w", err)
+		}
+		if sealed > 0 {
+			return fmt.Errorf("%w: %s", delegate_jobs.ErrChildBatchSealed, job.GroupID)
+		}
+	}
 	// INSERT ... SELECT acquires SQLite's write lock before inspecting the
 	// key and sequence, so concurrent processes cannot insert the same key.
 	result, err := tx.ExecContext(ctx, `
@@ -452,16 +468,17 @@ func isSQLiteContention(err error) bool {
 }
 
 // immediateTx runs fn in a transaction holding SQLite's write lock from its
-// first statement, so the capacity count and the claim are atomic against
-// other processes. Only this dedicated connection is affected.
+// first statement, so a read-then-write decision (the capacity count and the
+// claim, or a batch snapshot and its seal) is atomic against other processes.
+// Only this dedicated connection is affected.
 func (r *DelegateJobRepositorySQLite) immediateTx(ctx context.Context, fn func(*sql.Conn) error) error {
 	conn, err := r.db.Conn(ctx)
 	if err != nil {
-		return fmt.Errorf("delegate_jobs: claim connection: %w", err)
+		return fmt.Errorf("delegate_jobs: immediate transaction connection: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return fmt.Errorf("delegate_jobs: begin immediate claim: %w", err)
+		return fmt.Errorf("delegate_jobs: begin immediate transaction: %w", err)
 	}
 	committed := false
 	defer func() {
@@ -476,7 +493,7 @@ func (r *DelegateJobRepositorySQLite) immediateTx(ctx context.Context, fn func(*
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return fmt.Errorf("delegate_jobs: commit immediate claim: %w", err)
+		return fmt.Errorf("delegate_jobs: commit immediate transaction: %w", err)
 	}
 	committed = true
 	return nil
