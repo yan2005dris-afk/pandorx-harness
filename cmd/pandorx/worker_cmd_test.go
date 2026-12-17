@@ -51,6 +51,24 @@ func TestWorkerConfigFlagDefaults(t *testing.T) {
 	}
 }
 
+// TestCapWorkerConcurrency pins S7: the shared global limit is a ceiling for
+// every process, and a local flag can only lower it.
+func TestCapWorkerConcurrency(t *testing.T) {
+	cases := []struct {
+		concurrency, globalLimit, want int
+	}{
+		{5, 0, 5},
+		{5, 2, 2},
+		{2, 5, 2},
+		{1, 1, 1},
+	}
+	for _, tc := range cases {
+		if got := capWorkerConcurrency(tc.concurrency, tc.globalLimit); got != tc.want {
+			t.Fatalf("capWorkerConcurrency(%d, %d) = %d, want %d", tc.concurrency, tc.globalLimit, got, tc.want)
+		}
+	}
+}
+
 func TestWorkerEnqueueClaimCycle(t *testing.T) {
 	db, err := platsqlite.Open(":memory:")
 	if err != nil {

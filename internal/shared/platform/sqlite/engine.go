@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 11 // durable job priority; v10 added cancel reason
+	workspaceSchemaVersion = 12 // scheduler capacity indexes; v11 priority; v10 cancel reason
 )
 
 // DatabaseScope identifies which SQLite schema should be initialized.

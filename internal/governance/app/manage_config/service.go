@@ -505,6 +505,22 @@ func (s *Service) NativeProviderRoleModels(ctx context.Context) (map[string]map[
 	return merged.NativeProviderRoleModels, nil
 }
 
+// GetSchedulingConfig resolves the shared scheduling section with workspace
+// over machine over defaults. Both layers are shared configuration files, so
+// every worker of the workspace resolves the same limits; the returned source
+// names the highest layer that set a value.
+func (s *Service) GetSchedulingConfig(ctx context.Context) (governance.SchedulingConfig, string, error) {
+	machine, err := s.machineConfig()
+	if err != nil {
+		return governance.SchedulingConfig{}, "", fmt.Errorf("load config: %w", err)
+	}
+	projectConfig, err := s.projectConfig()
+	if err != nil {
+		return governance.SchedulingConfig{}, "", fmt.Errorf("load config: %w", err)
+	}
+	return governance.ResolveSchedulingConfig(machine.Scheduling, projectConfig.Scheduling)
+}
+
 // SetNativeProviderRoleModel validates and persists a single (provider, role) -> model
 // override in the machine configuration. An empty model clears that override.
 func (s *Service) SetNativeProviderRoleModel(ctx context.Context, provider, role, model string) error {

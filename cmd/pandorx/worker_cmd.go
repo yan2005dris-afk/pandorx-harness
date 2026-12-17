@@ -115,6 +115,15 @@ func newWorkerCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The effective scheduling policy is recorded in the worker log:
+			// the limits are shared configuration, and the line with its hash
+			// and values is the durable record of what this worker applied.
+			policy := cfg.SchedulingPolicy
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "worker: scheduling source=%s hash=%s policy=%s\n", cfg.SchedulingSource, policy.Fingerprint(), policy.JSON())
+			if capped := capWorkerConcurrency(concurrency, policy.GlobalLimit); capped != concurrency {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "worker: --concurrency %d capped to the shared global limit %d\n", concurrency, capped)
+				concurrency = capped
+			}
 			gate := newWorkerAdmissionGate(cmd)
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "worker: up to %d jobs in parallel; a new job needs %d MiB free\n", concurrency, gate.reserve>>20)
 			if n, err := sweepStaleJobTempDirs(jobTempRoot(), staleJobTempAge, time.Now()); err != nil {
@@ -152,6 +161,16 @@ func newWorkerCmd() *cobra.Command {
 
 func workerID(idx int) string {
 	return fmt.Sprintf("worker-%d-%d", os.Getpid(), idx)
+}
+
+// capWorkerConcurrency applies the shared global limit as a ceiling to the
+// local slot count: a worker flag can lower the local concurrency but never
+// raise the limit every worker of the workspace shares.
+func capWorkerConcurrency(concurrency, globalLimit int) int {
+	if globalLimit > 0 && concurrency > globalLimit {
+		return globalLimit
+	}
+	return concurrency
 }
 
 // workerWorkspace resolves the workspace the worker runs in.

@@ -38,7 +38,7 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 
 	migrated, err := sqlite.Open(dbPath)
 	if err != nil {
-		t.Fatalf("migrate workspace v6 to v10: %v", err)
+		t.Fatalf("migrate workspace v6 to v11: %v", err)
 	}
 	defer migrated.Close()
 
@@ -46,8 +46,8 @@ func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 11 {
-		t.Fatalf("workspace schema version = %d, want 11", version)
+	if version != 12 {
+		t.Fatalf("workspace schema version = %d, want 12", version)
 	}
 	var tableCount int
 	if err := migrated.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'delegation_attempts'`).Scan(&tableCount); err != nil {
@@ -97,15 +97,15 @@ func TestWorkspaceV9MigratesJobPriorityWithoutBackfill(t *testing.T) {
 
 	migrated, err := sqlite.Open(dbPath)
 	if err != nil {
-		t.Fatalf("migrate workspace v9 to v10: %v", err)
+		t.Fatalf("migrate workspace v9 to v11: %v", err)
 	}
 	defer migrated.Close()
 	var version int
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 11 {
-		t.Fatalf("workspace schema version = %d, want 11", version)
+	if version != 12 {
+		t.Fatalf("workspace schema version = %d, want 12", version)
 	}
 	var priority int
 	if err := migrated.QueryRow(`SELECT priority FROM delegation_jobs WHERE id = 'prioritized-job'`).Scan(&priority); err != nil {
@@ -122,6 +122,56 @@ func TestWorkspaceV9MigratesJobPriorityWithoutBackfill(t *testing.T) {
 		if count != want {
 			t.Fatalf("index %s count = %d, want %d", index, count, want)
 		}
+	}
+}
+
+// TestWorkspaceV10MigratesSchedulerCapacityIndex is S7/S8: the v11 workspace
+// adds the index the scheduler uses to count active jobs per provider/model,
+// keeps existing rows and invents no scheduling data.
+func TestWorkspaceV10MigratesSchedulerCapacityIndex(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "workspace-v10.sqlite")
+	db, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open fresh workspace: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO delegation_jobs (id, seq, role, provider, model, task, state, created_at)
+		VALUES ('running-job', 1, 'implementer', 'claude', 'opus', 'task', 'running', CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatalf("seed running job: %v", err)
+	}
+	if _, err := db.Exec(`DROP INDEX idx_delegation_jobs_state_provider_model`); err != nil {
+		t.Fatalf("drop capacity index: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE schema_migrations SET version = 10 WHERE scope = 'workspace'`); err != nil {
+		t.Fatalf("mark workspace v10: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v10 workspace: %v", err)
+	}
+
+	migrated, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("migrate workspace v10 to v11: %v", err)
+	}
+	defer migrated.Close()
+	var version, indexes int
+	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
+		t.Fatalf("read workspace schema version: %v", err)
+	}
+	if version != 12 {
+		t.Fatalf("workspace schema version = %d, want 12", version)
+	}
+	var provider, model string
+	if err := migrated.QueryRow(`SELECT provider, model FROM delegation_jobs WHERE id = 'running-job'`).Scan(&provider, &model); err != nil {
+		t.Fatalf("read preserved job: %v", err)
+	}
+	if provider != "claude" || model != "opus" {
+		t.Fatalf("preserved job = %s/%s, want claude/opus", provider, model)
+	}
+	if err := migrated.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_delegation_jobs_state_provider_model'`).Scan(&indexes); err != nil {
+		t.Fatalf("read capacity index: %v", err)
+	}
+	if indexes != 1 {
+		t.Fatalf("capacity index count = %d, want 1", indexes)
 	}
 }
 
@@ -158,15 +208,15 @@ func TestWorkspaceV7MigratesAttemptMetadataWithoutInferringHistory(t *testing.T)
 
 	migrated, err := sqlite.Open(dbPath)
 	if err != nil {
-		t.Fatalf("migrate workspace v7 to v10: %v", err)
+		t.Fatalf("migrate workspace v7 to v11: %v", err)
 	}
 	defer migrated.Close()
 	var version int
 	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
 		t.Fatalf("read workspace schema version: %v", err)
 	}
-	if version != 11 {
-		t.Fatalf("workspace schema version = %d, want 11", version)
+	if version != 12 {
+		t.Fatalf("workspace schema version = %d, want 12", version)
 	}
 	var id, jobID, claimedBy, state string
 	var number, generation int64
