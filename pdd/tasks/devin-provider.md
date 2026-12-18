@@ -1,0 +1,40 @@
+# Task: Soporte de Devin CLI como proveedor
+
+Slug: devin-provider
+Status: proposed
+Date: 2026-12-18
+
+## Context
+
+Soporte de Devin CLI (Cognition) como proveedor `devin` del harness (#204).
+Plan en `pdd/progress/devin-provider.md`. No hay ADR: las decisiones
+propuestas (D1–D5 del plan) se aprueban en la revisión del plan.
+Construye sobre la arquitectura de adaptadores CLI existente (`cliexec`,
+puerto `Provider`, materializer de capacidades, continuidad de sesión) y sobre
+JOB-09 (árbol de procesos), JOB-10 (capacidades requeridas y rate limit
+tipado) y #161 (timeout por intento).
+
+## Specs
+
+- S1. Adaptador `devin` que implementa `run_flow.Provider` sobre `cliexec` (`devin -p -- <prompt>`).
+- S2. Invocación no interactiva con `--model`, `--permission-mode` y `--respect-workspace-trust false`.
+- S3. Materializer de skills y MCP en `.pandorx/materialized/devin` con allowlist.
+- S4. Continuidad de sesión con `-r <id>`.
+- S5. Capacidades declaradas: LiveOutput, SessionContinuity, CapabilityRecords y WorkspaceReader.
+- S6. Catálogo con `ProviderDevin` y los modelos SWE gratuitos, `(Gratis)` solo si $0.
+- S7. Registro en `buildProviders` y configuración del binario.
+- S8. Rate limit tipado solo si es demostrable; fallo ambiguo sin reintento.
+- S9. Windows mediante el árbol de procesos de `cliexec`.
+- S10. Documentación y matriz de capacidades.
+
+## Tasks
+
+- [ ] T1: Investigar Devin CLI y mapear la arquitectura existente (S1–S10)
+- [ ] T2: WU1: adaptador mínimo, registro y config del binario
+- [ ] T3: WU2: materializer de skills y MCP
+- [ ] T4: WU3: sesión, salida viva y rate limit demostrable
+- [ ] T5: WU4: catálogo de modelos gratuitos, documentación y verificación final
+
+## Log
+
+- L1: Plan propuesto tras la investigación de la documentación de Devin CLI y del mapa de adaptadores del repositorio.
