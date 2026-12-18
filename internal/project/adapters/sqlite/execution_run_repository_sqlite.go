@@ -248,3 +248,19 @@ func (r *ExecutionRunRepositorySQLite) AttachJob(ctx context.Context, id, jobID 
 	return current, fmt.Errorf("%w: run %s is %s at generation %d bound to job %q, not job %q",
 		delegate_jobs.ErrRunGenerationConflict, id, current.State, current.Generation, current.References.JobID, jobID)
 }
+
+// Record stores one reconciliation observation under a CAS on
+// (state, generation), incrementing generation. The caller derives refs from
+// the full run, so overwriting all four reference columns is idempotent.
+func (r *ExecutionRunRepositorySQLite) Record(ctx context.Context, id string, from project.RunState, generation int64, to project.RunState, refs project.RunReferences, at time.Time) (project.ExecutionRun, error) {
+	if !from.Valid() || !to.Valid() {
+		return project.ExecutionRun{}, fmt.Errorf("execution runs: invalid observation %q -> %q", from, to)
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	return r.casUpdate(ctx, id, `UPDATE execution_runs
+		SET state = ?, attempt_id = ?, lineage_id = ?, step_id = ?, generation = generation + 1, updated_at = ?
+		WHERE id = ? AND state = ? AND generation = ?`,
+		string(to), refs.AttemptID, refs.LineageID, refs.StepID, at, id, string(from), generation)
+}
