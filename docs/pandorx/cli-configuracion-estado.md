@@ -520,3 +520,115 @@ the TUI. The current product priority is described in
 - [#14 — external agent registry and configuration-first CLI](https://github.com/yan2005dris-afk/pandorx/issues/14) — source of this historical inventory.
 - [#15 — terminal chat client](https://github.com/yan2005dris-afk/pandorx/issues/15) — historical issue; TUI chat exists in the current code.
 - [#16 — finish the Wails desktop client](https://github.com/yan2005dris-afk/pandorx/issues/16) — historical issue; desktop is not the current priority.
+
+## Addendum: job observability and retention (JOB-12)
+
+This addendum postdates the historical snapshot above and describes the
+current `pandorx job` observability and retention commands. It is not part of
+the #14 inventory.
+
+All commands below resolve the workspace the same way: `--workspace <dir>`,
+then `PANDORX_WORKSPACE`, then the current directory. Reads open the project
+database read-only; only a prune with `--apply` writes.
+
+### `pandorx job stats <job_id> [--json]`
+
+Projects metrics per Job and per attempt from durable history
+(`delegation_jobs`, `delegation_attempts`, `delegation_group_events`, the child
+batch ledger and `step_records`). It adds no metrics table and no counter
+column; the workspace schema stays at v16.
+
+**Unknown is not zero.** A metric that was not measured prints `unknown` in
+text and `null` in JSON; it is never rendered as `0`. A measured zero still
+prints `0`. Token and cost sums add only the steps the adapter marked as
+measured, and `measured(in/out/cost)` says how many steps contributed to each
+sum; `steps` is the number of sealed steps considered. A sum with fewer
+measured steps than `steps` is a lower bound.
+
+The text output has:
+
+- a header with role, state, creation, finish (`open` while running) and
+  `as_of`, the instant the projection was computed;
+- attempts, retries, queue wait, execution, total duration, human wait, child
+  Jobs and corrections;
+- provider errors, lease recoveries and heartbeat failures. The last two have
+  no durable source today and are reported as unknown;
+- the Job `usage`: tokens in/out, total tokens, cost and measured counts;
+- the event count per cause;
+- one line per attempt with its attempt id, lease generation, worker,
+  provider/model (or `unknown`), state, error code, queue wait, execution, the
+  `retry_scheduled` breakdown when recorded (delay, retry-after, jitter,
+  capped, source) and its usage.
+
+`--json` emits the same projection; every unknown metric is `null`.
+
+Grouping (`--by`) is not implemented yet: the command takes one Job and
+returns its per-attempt breakdown.
+
+### Usage ambiguity
+
+An attempt's usage is attributed from the sealed steps of the Job's lineage
+set. A step goes to the attempt that names it in `step_id`; otherwise it goes
+to the single **complete** attempt window `[started_at, finished_at]` that
+contains its seal time. When two windows overlap, or the only candidate window
+is incomplete (the attempt never started or is still running), no attempt
+receives the step: each candidate prints `usage_ambiguous=true` and its usage
+stays unknown. Usage is never split or counted twice. The Job total is
+computed from the whole lineage and is not affected by the ambiguity.
+
+### `pandorx job attempts <job_id> [--json]`
+
+Lists the durable attempt history (`delegation_attempts`), one row per
+accepted claim: attempt id, number, lease generation, worker,
+provider/model, state, result/error code, claimed/started/finished times, wait
+to start, execution, total, lineage and step. A missing provider, model,
+worker or code prints `unknown`; a duration without both timestamps is
+unknown, never zero. Usage comes from the same projection as `job stats`,
+including `usage_ambiguous`.
+
+### `pandorx job events <job_id> [--after <cursor>] [--limit N] [--json]`
+
+Reads the durable lifecycle journal. The text output now appends
+`detail=<json>` when the event carries one (for example `retry_scheduled` and
+`provider_cooldown_set`); the JSON output already included it and does not
+change. `detail` is bounded to 512 bytes, so a consumer must tolerate a
+truncated JSON document instead of assuming it parses.
+
+### `pandorx job prune --before <RFC3339> [--apply] [--json]`
+
+Reports what would be removed and writes nothing by default. `--before` is
+required; `--apply` deletes the selected rows in one transaction, and running
+it again is a no-op.
+
+A Job is pruned only when all of this holds:
+
+- its state is terminal: `done`, `failed`, `cancelled`, `skipped` or
+  `expired`;
+- its creation, its finish (when recorded) and every event are older than the
+  cutoff;
+- it is not a row of `delegation_job_groups`;
+- it is not a parent in `delegation_child_decisions` (the batch ledger is the
+  source of truth of the delegation tree, sealed or open);
+- if it belongs to a group, every member of the group is terminal and the
+  batch has sealed results.
+
+Open Jobs (`queued`, `running`, `needs_input`, `awaiting_review_approval`,
+`cancelling`) are never touched. The prune deletes the Job's journal events,
+its attempts and the Job row, and prints the counts. It does not touch
+`results_json`, sealed child decisions, `step_records`, or the content columns
+(`output`, `question`, `user_answer`).
+
+### `pandorx trace prune --before <RFC3339> [--apply]`
+
+The same dry-run-first contract for `agent_spans`: `--before` is required,
+nothing is deleted without `--apply`, and only spans whose `started_at` is
+before the cutoff are deleted, in one transaction. It prints
+`before=<time> applied=<bool> spans=<n>` and has no `--json`.
+
+### Budgets
+
+JOB-12 measures and reports tokens and cost. It does **not** enforce a
+token/cost budget: a hard stop on unknown usage is a policy decision left to a
+follow-up unit, and a budget must never block because the usage is unknown.
+`budget_lines` is the correction budget and is a different budget; it is not
+affected.

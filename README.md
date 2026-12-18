@@ -148,6 +148,25 @@ pandorx delegate --role implementer --task "add a /ping endpoint"
 pandorx delegate --role implementer --task "add a /ping endpoint" --events  # stream progress per step
 ```
 
+Inspect a delegated Job's durable history:
+
+```bash
+pandorx job stats <job_id>       # per-Job and per-attempt metrics
+pandorx job attempts <job_id>    # durable attempt history
+pandorx job events <job_id>      # lifecycle journal, with event detail in text
+```
+
+`job stats` and `job attempts` print `unknown` (JSON `null`) for a metric that
+was not measured, never `0`; a measured zero still prints `0`. Per-attempt
+usage is marked `usage_ambiguous` when attempt windows overlap or are
+incomplete, and is then unknown instead of split.
+
+History is kept until you prune it. `job prune` and `trace prune` require
+`--before <RFC3339>`, are dry runs by default and only delete terminal history
+older than the cutoff with `--apply`; see
+[the CLI inventory](docs/pandorx/cli-configuracion-estado.md) for what each one
+protects.
+
 ## Quick start
 
 ```bash
