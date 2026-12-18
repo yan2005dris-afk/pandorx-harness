@@ -88,7 +88,7 @@ func TestCascadeSealsExternalAndNativeBatches(t *testing.T) {
 	}
 	if root, err := repo.Get(ctx, "seal-root"); err != nil {
 		t.Fatal(err)
-	} else if err := repo.ResumeInputCheckpoint(ctx, root, "late resume"); err == nil {
+	} else if err := repo.ResumeChildCheckpoint(ctx, root, "late resume"); err == nil {
 		t.Fatal("a late resume overwrote the cancelled parent")
 	}
 }

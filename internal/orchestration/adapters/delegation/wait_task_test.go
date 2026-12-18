@@ -110,6 +110,10 @@ func (m *mutableJobStore) ResumeWithAnswer(ctx context.Context, id string, answe
 	return nil
 }
 
+func (m *mutableJobStore) AnswerInputCheckpoint(ctx context.Context, job *project.DelegateJob, answer string, detail project.CheckpointAnswerDetail) error {
+	return nil
+}
+
 func (m *mutableJobStore) FindByIdempotencyKey(ctx context.Context, key string) (*project.DelegateJob, error) {
 	return nil, delegate_jobs.ErrNotFound
 }

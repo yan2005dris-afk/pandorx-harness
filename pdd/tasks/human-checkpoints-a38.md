@@ -54,7 +54,7 @@ S10. Entrega documental validada; sin push, PR ni cierre de issues.
 
 ## Tasks
 
-- [ ] T1 (WU1): una sola respuesta, ligada al checkpoint y atribuida (S1, S2, S3, S5).
+- [x] T1 (WU1): una sola respuesta, ligada al checkpoint y atribuida (S1, S2, S3, S5).
 - [ ] T2 (WU2): command ID e idempotencia con migración v21 (S4, S7, S8).
 - [ ] T3 (WU3): verificación de compatibilidad, informe y documentación (S6, S7, S9).
 
@@ -63,3 +63,4 @@ S10. Entrega documental validada; sin push, PR ni cierre de issues.
 - L1 (2026-12-18): unidad documental en `feat/a38-human-checkpoints-audit` sobre
   `origin/develop` `a711ff5`: auditoría A38.1, ADR 0042 y plan con tres WUs. Sin
   código de producción, push ni PR.
+- L2 (2026-12-18): WU1 en `feat/a38-answer-command-wu1`: una única respuesta humana ligada a `(job, step, pregunta tipada)`, actor `human/human_answer` con `answered_by` y superficie en el detalle del evento sin el texto, checkpoint obsoleto como conflicto tipado, las cuatro superficies convergen y el lote de hijos conserva `child_checkpoint`; sin DDL.

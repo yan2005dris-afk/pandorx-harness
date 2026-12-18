@@ -101,6 +101,7 @@ type jobStdioSession struct {
 	subscription  *jobSubscription
 	closeDatabase func(close func() error) error
 	ensureRunner  func(context.Context, string, string) error
+	surface       project.AnswerSurface
 }
 
 type jobStdioWriter struct {
@@ -126,7 +127,7 @@ func newJobStdioCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serveJobStdioWithDB(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), dir, dbPath)
+			return serveJobStdioWithDB(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), dir, dbPath, project.AnswerSurfaceStdio)
 		},
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then the current directory)")
@@ -138,10 +139,10 @@ func serveJobStdio(ctx context.Context, input io.Reader, output, diagnostics io.
 	if err != nil {
 		return err
 	}
-	return serveJobStdioWithDB(ctx, input, output, diagnostics, workspace, dbPath)
+	return serveJobStdioWithDB(ctx, input, output, diagnostics, workspace, dbPath, project.AnswerSurfaceStdio)
 }
 
-func serveJobStdioWithDB(ctx context.Context, input io.Reader, output, diagnostics io.Writer, workspace, dbPath string) error {
+func serveJobStdioWithDB(ctx context.Context, input io.Reader, output, diagnostics io.Writer, workspace, dbPath string, surface project.AnswerSurface) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -149,7 +150,7 @@ func serveJobStdioWithDB(ctx context.Context, input io.Reader, output, diagnosti
 		return err
 	}
 	writer := &jobStdioWriter{out: output}
-	session := &jobStdioSession{workspace: workspace, dbPath: dbPath, writer: writer, diagnostics: diagnostics}
+	session := &jobStdioSession{workspace: workspace, dbPath: dbPath, writer: writer, diagnostics: diagnostics, surface: surface}
 	frames := make(chan stdioFrame, jobStdioQueuedFrames)
 	go readStdioFrames(ctx, input, frames)
 	ticker := time.NewTicker(jobStdioPollInterval)
@@ -313,7 +314,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 				return nil, rpcError(-32000, "job unavailable", "internal_error")
 			}
 			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-			err = resumeJobInputCheckpoint(ctx, repo, params.JobID, params.Answer, params.Selections)
+			err = resumeJobInputCheckpoint(ctx, repo, params.JobID, params.Answer, params.Selections, s.surface)
 			closeDatabase := db.Close
 			if s.closeDatabase != nil {
 				closeDatabase = func() error { return s.closeDatabase(db.Close) }

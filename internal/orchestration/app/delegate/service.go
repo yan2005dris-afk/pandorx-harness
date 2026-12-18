@@ -440,22 +440,10 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			return DelegateOutput{}, missingPort("delegate: the server has no job store configured to resume jobs")
 		}
 		targetID := strings.TrimSpace(in.TargetID)
-		answer := strings.TrimSpace(in.Answer)
-		if in.SelectedOptions != nil {
-			job, err := cfg.Jobs.Get(ctx, targetID)
-			if err != nil {
-				return DelegateOutput{}, err
-			}
-			answer, err = (sdomain.InputQuestion{Options: job.Options, MultiSelect: job.MultiSelect}).Selection(in.SelectedOptions)
-			if err != nil {
-				return DelegateOutput{}, err
-			}
-		}
-		if answer == "" {
-			return DelegateOutput{}, fmt.Errorf("empty answer")
-		}
-		if err := cfg.Jobs.ResumeWithAnswer(ctx, targetID, answer); err != nil {
-			return DelegateOutput{}, fmt.Errorf("delegate: resume job with answer: %w", err)
+		if err := delegate_jobs.AnswerCheckpoint(ctx, cfg.Jobs, delegate_jobs.AnswerInput{
+			JobID: targetID, Answer: in.Answer, Selections: in.SelectedOptions, Surface: project.AnswerSurfaceTool,
+		}, delegate_jobs.OSAccount()); err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: answer job checkpoint: %w", err)
 		}
 		job, err := cfg.Jobs.Get(ctx, targetID)
 		if err != nil {

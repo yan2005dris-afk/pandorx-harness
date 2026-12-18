@@ -75,7 +75,7 @@ func newJobChildrenCmd() *cobra.Command {
 				if err := repo.DecideChildBatch(ctx, parent, batch, "reject"); err != nil {
 					return err
 				}
-				if err := repo.ResumeInputCheckpoint(ctx, parent, "Child delegation batch "+batch+" was rejected. Report the blocker or propose an adjusted batch."); err != nil {
+				if err := repo.ResumeChildCheckpoint(ctx, parent, "Child delegation batch "+batch+" was rejected. Report the blocker or propose an adjusted batch."); err != nil {
 					return err
 				}
 				_, err := runner.EnsureRunner(ctx, 1)
@@ -99,7 +99,7 @@ func newJobChildrenCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := repo.ResumeInputCheckpoint(ctx, parent, "Authorized child batch "+batch+" results: "+payload); err != nil {
+				if err := repo.ResumeChildCheckpoint(ctx, parent, "Authorized child batch "+batch+" results: "+payload); err != nil {
 					return err
 				}
 				_, err = runner.EnsureRunner(ctx, 1)
@@ -373,7 +373,7 @@ func resumeAbandonedBatch(ctx context.Context, repo *projectsqlite.DelegateJobRe
 	if outcome == project.ChildBatchOutcomeHostOwned {
 		answer += " Its native units are host-owned: Pandorx cannot stop or confirm them."
 	}
-	if err := repo.ResumeInputCheckpoint(ctx, parent, answer); err != nil {
+	if err := repo.ResumeChildCheckpoint(ctx, parent, answer); err != nil {
 		return err
 	}
 	_, err := runner.EnsureRunner(ctx, 1)
