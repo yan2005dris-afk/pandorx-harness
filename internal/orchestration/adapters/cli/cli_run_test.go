@@ -145,11 +145,11 @@ func TestKnownPrefixesDeriveFromRegistry(t *testing.T) {
 	}
 }
 
-// TestKnownPrefixesPinTheExactTen pins the exact ten prefix strings so
+// TestKnownPrefixesPinTheExactSet pins the exact prefix strings so
 // any addition or removal is a deliberate, visible change.
-func TestKnownPrefixesPinTheExactTen(t *testing.T) {
+func TestKnownPrefixesPinTheExactSet(t *testing.T) {
 	exact := []string{
-		"antigravity:", "claude:", "codex:", "gemini:",
+		"antigravity:", "claude:", "codex:", "devin:", "gemini:",
 		"junie:", "mcode:", "minimax:", "mock:", "ollama:", "openai:", "opencode:",
 	}
 	sort.Strings(exact)

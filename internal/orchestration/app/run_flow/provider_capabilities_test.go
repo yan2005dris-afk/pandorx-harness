@@ -6,6 +6,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/codex"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/devin"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/gemini"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/junie"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mcode"
@@ -26,6 +27,7 @@ func TestProviderCapabilities(t *testing.T) {
 		{name: "junie", provider: junie.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
 		{name: "antigravity", provider: antigravity.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, CapabilityRecords: true}},
 		{name: "codex", provider: codex.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
+		{name: "devin", provider: devin.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
 		{name: "mcode", provider: mcode.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
 		{name: "minimax api", provider: minimax.NewProvider(""), want: run_flow.ProviderCapabilitySet{CapabilityRecords: true}},
 		{name: "gemini api", provider: gemini.New(gemini.NewHTTPAPIStrategy("")), want: run_flow.ProviderCapabilitySet{CapabilityRecords: true}},

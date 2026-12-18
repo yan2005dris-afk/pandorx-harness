@@ -34,6 +34,7 @@ var providerOrder = []string{
 	ProviderMCode,
 	ProviderOpenCode,
 	ProviderJunie,
+	ProviderDevin,
 	ProviderOllama,
 	ProviderOpenAI,
 }
@@ -135,6 +136,14 @@ var registry = map[string]ProviderDescriptor{
 		HasTransportAlt:  true,
 		HasCredentialKey: true,
 		HasFlowAdapter:   true,
+	},
+	ProviderDevin: {
+		ID:              ProviderDevin,
+		DisplayName:     "Devin CLI (Cognition)",
+		CLIBinary:       "devin",
+		CanRunAPI:       false,
+		HasTransportAlt: false,
+		HasFlowAdapter:  true,
 	},
 }
 

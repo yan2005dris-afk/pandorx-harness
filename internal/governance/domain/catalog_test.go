@@ -207,6 +207,7 @@ func TestTheRuntimesThatCarryTheirOwnSessionNeedNoCredential(t *testing.T) {
 		{provider: ProviderOpenCode, want: "", needed: false},
 		{provider: ProviderJunie, want: "", needed: false},
 		{provider: ProviderOllama, want: "", needed: false},
+		{provider: ProviderDevin, want: "", needed: false},
 	}
 	for _, tt := range tests {
 		credential, needed := CredentialFor(tt.provider)

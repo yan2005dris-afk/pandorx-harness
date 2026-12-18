@@ -30,7 +30,7 @@ tipado) y #161 (timeout por intento).
 ## Tasks
 
 - [ ] T1: Investigar Devin CLI y mapear la arquitectura existente (S1–S10)
-- [ ] T2: WU1: adaptador mínimo, registro y config del binario
+- [x] T2: WU1: adaptador mínimo, registro y config del binario
 - [ ] T3: WU2: materializer de skills y MCP
 - [ ] T4: WU3: sesión, salida viva y rate limit demostrable
 - [ ] T5: WU4: catálogo de modelos gratuitos, documentación y verificación final
@@ -38,3 +38,4 @@ tipado) y #161 (timeout por intento).
 ## Log
 
 - L1: Plan propuesto tras la investigación de la documentación de Devin CLI y del mapa de adaptadores del repositorio.
+- L2: WU1 completada: adaptador `devin` mínimo (S1, S2, S5), constante y registro del proveedor (S7) y pruebas fakebin con `-race` (S9).

@@ -23,6 +23,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/codex"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/devin"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/gemini"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/junie"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mcode"
@@ -64,7 +65,7 @@ func NewRunCmd(
 		Long: `run executes the flow defined in --flow against the configured
 providers. By default, the in-process mock is selected. Use --provider to
 select a flow adapter: claude, gemini, minimax, codex, antigravity, mcode,
-opencode, junie, or ollama. The selected provider must have its required
+opencode, junie, devin, or ollama. The selected provider must have its required
 executable, service, or credentials; transport and capability support vary.
 
 When the run completes, the lineage id is printed to stdout and the
@@ -518,6 +519,14 @@ func buildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provide
 			for _, alias := range aliases {
 				providers = append(providers, &namedProvider{name: alias, inner: inner})
 			}
+		case entry == "devin":
+			// devin runs local CLI with the session stored by `devin auth login`.
+			providers = append(providers, devin.New())
+		case strings.HasPrefix(entry, "devin:"):
+			aliases := splitCSV(strings.TrimPrefix(entry, "devin:"))
+			for _, alias := range aliases {
+				providers = append(providers, &namedProvider{name: alias, inner: devin.New()})
+			}
 		case entry == "ollama":
 			var mode string
 			if cfg != nil {
@@ -664,6 +673,11 @@ func BuildAvailableProviders(cfg *manage_config.Service) []run_flow.Provider {
 	junieProv := buildJunieProvider(cfg)
 	if _, err := junieProv.ResolveBinary(); err == nil || strings.TrimSpace(junieProv.APIKey) != "" {
 		providers = append(providers, junieProv)
+	}
+
+	devinProv := devin.New()
+	if _, err := devinProv.ResolveBinary(); err == nil {
+		providers = append(providers, devinProv)
 	}
 
 	var ollamaMode string

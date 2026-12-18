@@ -142,7 +142,7 @@ func GroupByAgent(catalog []ModelCatalogEntry) []AgentOffer {
 // pandorx for a key there would be asking for a credential that nobody uses.
 func CredentialFor(provider string) (credential string, needed bool) {
 	switch provider {
-	case ProviderAntigravity, ProviderCodex, ProviderMCode, ProviderOpenCode, ProviderJunie, ProviderOllama:
+	case ProviderAntigravity, ProviderCodex, ProviderMCode, ProviderOpenCode, ProviderJunie, ProviderOllama, ProviderDevin:
 		return "", false
 	default:
 		return provider, true
