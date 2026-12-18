@@ -1,0 +1,47 @@
+# Task: [A35] Refinamiento versionado: propuesta, aprobación y vínculo con la revisión de tarea
+
+Slug: versioned-refinement-a35
+Status: proposed
+Date: 2026-12-18
+Epic: [#69](https://github.com/yan2005dris-afk/pandorx-harness/issues/69)
+
+## Context
+
+A35 pide que un diálogo produzca una propuesta revisable, que un comentario
+ordinario no apruebe ni inicie trabajo, y que la aprobación explícita guarde una
+revisión sin duplicarse en reintentos. La auditoría
+(`docs/architecture/versioned-refinement-a35.md`) encontró que el checkpoint de
+plan ya versiona la propuesta y exige una decisión explícita, que la revisión de
+implementación se aprueba pero no se versiona, y que la revisión de tarea de A34
+existe sin vínculo con la propuesta aprobada. El contrato está en el ADR 0039.
+Esta unidad no implementa código de producción: audita, decide y planifica.
+
+## Specs
+
+S1. Auditar los flujos de propuesta y aprobación: checkpoint de plan (`PlanRevision`, `DecidePlan`, `awaitPlanApproval`), checkpoint de revisión (`awaiting_review_approval`, `review approve|reject|request-changes`), revisión de tarea de A34 (`Revision:`, `tasks.revision`, `pdd move`, import/export) y conversaciones de A37.1, con archivo:línea.
+S2. Contrastar con A33.2 (ADR 0033), A34.2/A34.3 y A37.1 para no duplicar sus contratos; declarar qué se reutiliza.
+S3. Documentar qué existe de propuesta, revisión, aprobación, versionado e idempotencia y qué falta.
+S4. Decidir en un ADR: propuesta versionada inmutable, aprobación solo por comando, idempotencia por clave, markdown autoritativo y board espejo, y no cierre automático de issues.
+S5. Resolver justificadamente A35.1 y A35.2: confirmarlas, acotarlas o descartarlas con sus dependencias.
+S6. Producir un plan PDD con WUs ≤600 líneas, orden apilado, decisiones humanas y criterios mapeados a la épica.
+S7. Verificar con `go run ./cmd/pandorx pdd validate plan pdd/progress/versioned-refinement-a35.md`, `git diff --check` y `pdd pr-size --base origin/develop --head HEAD`.
+S8. Preservar compatibilidad y gobernanza: sin código de producción, sin cerrar issues y sin publicar PR.
+
+## Out of scope
+
+- Implementar el ledger, la proyección a la revisión de tarea o el vínculo de conversación: son las WUs del plan.
+- Reabrir las decisiones de A33/A34 (ADR 0033) o el modelo de chat de A37.
+- Crear issues individuales para las unidades: lo decide el humano al aprobar el plan.
+## Acceptance criteria
+
+- [ ] Auditoría con citas archivo:línea y brechas G1-G12.
+- [ ] A35.1 y A35.2 confirmadas o descartadas con justificación y dependencias.
+- [ ] ADR 0039 con decisiones, alternativas, compatibilidad y criterios de seguimiento.
+- [ ] Plan con secciones 1-7 canónicas en orden, WUs ≤600 líneas y estimación total.
+- [ ] Plan validado y cambio medido bajo el límite de PR.
+- [ ] Sin cambios de producción, sin push, sin PR y sin cierre de issues.
+## Evidence
+
+- Auditoría: `docs/architecture/versioned-refinement-a35.md`
+- ADR: `docs/decisions/0039-versioned-refinement-approvals.md`
+- Plan y evidencia: `pdd/progress/versioned-refinement-a35.md`
