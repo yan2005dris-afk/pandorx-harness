@@ -13,7 +13,7 @@ Issues relacionadas: [#14](https://github.com/yan2005dris-afk/pandorx-harness/is
 Precedentes: `docs/architecture/worker-pipeline-channels-evaluation-a30.md` (caracterización de
 contención), `docs/architecture/runtime-supervisor-drain-contract-a31.md` (contrato de drenaje) y
 `pdd/progress/evaluate-multiprocess-admission-a11.md` (dos procesos, un SQLite).
-Decisiones propuestas: [ADR 0037](../decisions/0037-worker-concurrency-pipeline.md).
+Decisiones propuestas: [ADR 0038](../decisions/0038-worker-concurrency-pipeline.md).
 Plan: `pdd/progress/worker-concurrency-pipeline.md`.
 
 ## 1. Resumen

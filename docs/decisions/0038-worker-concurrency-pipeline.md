@@ -1,4 +1,4 @@
-# ADR 0037: Worker Concurrency Pipeline Owns Job-State Ordering with One Writer, Bounded Stages and an errgroup Lifecycle
+# ADR 0038: Worker Concurrency Pipeline Owns Job-State Ordering with One Writer, Bounded Stages and an errgroup Lifecycle
 
 - **Status:** Proposed
 - **Date:** 2026-12-17
