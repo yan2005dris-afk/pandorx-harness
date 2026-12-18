@@ -7,7 +7,7 @@ Issue: [#14](https://github.com/yan2005dris-afk/pandorx-harness/issues/14)
 Base: `origin/develop` `90ad2c2` · Worktree:
 `.pandorx/worktrees/worker-concurrency-audit` (`feat/worker-concurrency-audit`)
 Auditoría: `docs/architecture/worker-concurrency.md`
-ADR: `docs/decisions/0037-worker-concurrency-pipeline.md`
+ADR: `docs/decisions/0038-worker-concurrency-pipeline.md`
 Ticket: `pdd/tasks/worker-concurrency-pipeline.md`
 
 ## 1. Descripción y alcance
@@ -134,7 +134,7 @@ se implementa aquí.
 - `cmd/pandorx/worker_admission.go` - semáforo por canal si la prueba justifica el cambio.
 - `internal/orchestration/adapters/cli/eventwriter.go` - serialización del sink si se demuestra.
 - `go.mod` - promover `golang.org/x/sync` a dependencia directa (sin módulo nuevo).
-- `docs/architecture/worker-concurrency.md`, `docs/decisions/0037-worker-concurrency-pipeline.md`,
+- `docs/architecture/worker-concurrency.md`, `docs/decisions/0038-worker-concurrency-pipeline.md`,
   `pdd/tasks/worker-concurrency-pipeline.md`, `pdd/progress/worker-concurrency-pipeline.md` -
   este trabajo documental.
 
@@ -264,7 +264,7 @@ WU1 ──▶ WU2 ──▶ WU3 ──▶ WU4 ──▶ WU5
 
 ## 12. Decisiones y criterios de aceptación
 
-Decisiones para aprobación humana (ADR 0037): alcance del escritor único a un proceso worker;
+Decisiones para aprobación humana (ADR 0038): alcance del escritor único a un proceso worker;
 tabla de precedencia; cola de admisión transferida; `errgroup` sin cancelar hermanos por error de
 runner; segunda señal cancela runs sin matar el proceso.
 

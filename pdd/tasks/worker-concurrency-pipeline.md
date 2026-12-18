@@ -12,7 +12,7 @@ JOB-10 (#11); convive con JOB-09 (#10), JOB-11 (#12), JOB-12 (#13) y el timeout 
 en vuelo). No sustituye la cola SQLite, no coordina entre procesos y no reemplaza el lease CAS.
 
 Auditoría en `docs/architecture/worker-concurrency.md`; decisiones irreversibles en
-`docs/decisions/0037-worker-concurrency-pipeline.md`; plan en
+`docs/decisions/0038-worker-concurrency-pipeline.md`; plan en
 `pdd/progress/worker-concurrency-pipeline.md`. Precedente de caracterización:
 `docs/architecture/worker-pipeline-channels-evaluation-a30.md`.
 
@@ -48,7 +48,7 @@ sin fugas de goroutines ni canales sin cerrar, y comparación de contención de 
 ## Tasks
 
 - [x] T1: Auditar el worker, sus goroutines, canales, locks y escritores; documentar en
-  `docs/architecture/worker-concurrency.md` y proponer el ADR 0037.
+  `docs/architecture/worker-concurrency.md` y proponer el ADR 0038.
 - [x] T2 (WU1): escritor único del estado del Job y tabla de precedencia.
 - [x] T3 (WU2): pipeline reclamador único → cola acotada → N ejecutores con token de admisión.
 - [x] T4 (WU3): ciclo de vida con `errgroup.WithContext` conservando la semántica de Drain.
@@ -58,7 +58,7 @@ sin fugas de goroutines ni canales sin cerrar, y comparación de contención de 
 ## Log
 
 - L1 (2026-12-17): Task creado desde la auditoría de #14 sobre `origin/develop` `90ad2c2`.
-  T1 completado con auditoría, ADR 0037 y plan de WUs; sin cambios de código de producción.
+  T1 completado con auditoría, ADR 0038 y plan de WUs; sin cambios de código de producción.
   A30 sigue siendo la única medición de contención y no se repitió.
 - L2 (2026-12-18): WU1 completado: `JobWriter` único por proceso (cola `4×concurrency`),
   precedencia cancelación > timeout > lease perdido > resultado, latch terminal y fin del
@@ -74,5 +74,5 @@ sin fugas de goroutines ni canales sin cerrar, y comparación de contención de 
 - L5 (2026-12-18): WU4 completado: fuente de señales inyectable con política de dos etapas
   (primera SIGINT/SIGTERM drena, la segunda cancela los runs en vuelo sin `os.Exit`, con unión,
   cleanup y resultado tipado `ErrShutdownForced`); `--once` documenta que no instala la política
-  (ADR 0037); `EventWriter` y el append del log del Job quedan serializados, con pruebas de
+  (ADR 0038); `EventWriter` y el append del log del Job quedan serializados, con pruebas de
   intercalado concurrente bajo `-race`; sin DDL.
