@@ -119,10 +119,12 @@ func (r *DelegateJobRepositorySQLite) GetChildBatch(ctx context.Context, batch s
 	return ledger, nil
 }
 
-// ResumeInputCheckpoint delivers the outcome only to the paused checkpoint it belongs to.
-func (r *DelegateJobRepositorySQLite) ResumeInputCheckpoint(ctx context.Context, parent *project.DelegateJob, answer string) error {
+// ResumeChildCheckpoint delivers a child-batch outcome only to the paused
+// proposal it belongs to. It keeps the child_checkpoint actor and ledger; a
+// human answer goes through AnswerInputCheckpoint instead.
+func (r *DelegateJobRepositorySQLite) ResumeChildCheckpoint(ctx context.Context, parent *project.DelegateJob, answer string) error {
 	if err := project.ValidateDelegateJobTransition(project.DelegateJobNeedsInput, project.DelegateJobQueued, project.DelegateJobActorChildCheckpoint); err != nil {
-		return fmt.Errorf("delegate_jobs: resume input checkpoint transition: %w", err)
+		return fmt.Errorf("delegate_jobs: resume child checkpoint transition: %w", err)
 	}
 	err := r.mutateWithEvent(ctx, parent.ID, string(project.DelegateJobNeedsInput), project.JobEventActorChildCheckpoint, project.JobEventCauseChildCheckpoint, fmt.Errorf("parent proposal is no longer awaiting input"), `
 		UPDATE delegation_jobs SET state = 'queued', user_answer = ?, queued_at = ?, claimed_by = NULL, lease_expires_at = NULL

@@ -50,7 +50,7 @@ type JobStore interface {
 	Get(context.Context, string) (*project.DelegateJob, error)
 	List(context.Context, ...string) ([]project.DelegateJob, error)
 	CountQueued(context.Context) (int, error)
-	ResumeWithAnswer(context.Context, string, string) error
+	AnswerInputCheckpoint(context.Context, *project.DelegateJob, string, project.CheckpointAnswerDetail) error
 	FindByIdempotencyKey(context.Context, string) (*project.DelegateJob, error)
 	ResolveSuspendedJob(context.Context, string, string, string, string, bool) error
 }

@@ -224,7 +224,15 @@ func newJobWatchCmd() *cobra.Command {
 				if err != nil || answer == "" {
 					return err
 				}
-				if err := jobSvc.ResumeWithAnswer(ctx, jobID, answer); err != nil {
+				var selections []string
+				if len(q.Options) > 0 {
+					if err := json.Unmarshal([]byte(answer), &selections); err != nil {
+						return err
+					}
+				}
+				if err := delegate_jobs.AnswerCheckpoint(ctx, repo, delegate_jobs.AnswerInput{
+					JobID: jobID, Answer: answer, Selections: selections, Surface: project.AnswerSurfaceCLI,
+				}, delegate_jobs.OSAccount()); err != nil {
 					return err
 				}
 				_, err = orchprocess.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)

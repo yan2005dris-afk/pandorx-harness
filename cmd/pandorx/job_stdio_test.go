@@ -579,7 +579,7 @@ func TestJobStdioContextCancellationClosesInput(t *testing.T) {
 }
 
 func TestJobAnswerRejectsTextAndSelectionsTogether(t *testing.T) {
-	if err := resumeJobInputCheckpoint(context.Background(), nil, "job", "answer", []string{"choice"}); !errors.Is(err, errJobAnswerInvalid) {
+	if err := resumeJobInputCheckpoint(context.Background(), nil, "job", "answer", []string{"choice"}, project.AnswerSurfaceCLI); !errors.Is(err, errJobAnswerInvalid) {
 		t.Fatalf("answer with selections error = %v, want invalid-answer error", err)
 	}
 }

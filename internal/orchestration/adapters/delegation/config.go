@@ -222,6 +222,7 @@ type JobStore interface {
 	CountQueued(ctx context.Context) (int, error)
 	MaxSeq(ctx context.Context) (int, error)
 	ResumeWithAnswer(ctx context.Context, id string, answer string) error
+	AnswerInputCheckpoint(ctx context.Context, job *project.DelegateJob, answer string, detail project.CheckpointAnswerDetail) error
 	FindByIdempotencyKey(ctx context.Context, key string) (*project.DelegateJob, error)
 	PauseNeedsInput(ctx context.Context, lease delegate_jobs.Lease, question string, lineageID string, stepID string) error
 	PauseAwaitingReview(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string) error

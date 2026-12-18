@@ -120,7 +120,7 @@ func TestDecideChildBatchRejectsObsoleteProposal(t *testing.T) {
 	}
 }
 
-func TestResumeInputCheckpointRequeuesMatchingProposalAndAppendsEvent(t *testing.T) {
+func TestResumeChildCheckpointRequeuesMatchingProposalAndAppendsEvent(t *testing.T) {
 	_, repo := openChildDecisionTestRepo(t)
 	parent := createChildInputCheckpoint(t, repo, "child-checkpoint-resume")
 	_, batch, err := parent.ChildProposal()
@@ -139,7 +139,7 @@ func TestResumeInputCheckpointRequeuesMatchingProposalAndAppendsEvent(t *testing
 		t.Fatalf("list events before resume: %v", err)
 	}
 	const answer = "child result"
-	if err := repo.ResumeInputCheckpoint(t.Context(), parent, answer); err != nil {
+	if err := repo.ResumeChildCheckpoint(t.Context(), parent, answer); err != nil {
 		t.Fatalf("resume matching checkpoint: %v", err)
 	}
 	after, err := repo.Get(t.Context(), parent.ID)
@@ -166,7 +166,7 @@ func TestResumeInputCheckpointRequeuesMatchingProposalAndAppendsEvent(t *testing
 	}
 }
 
-func TestResumeInputCheckpointRejectsObsoleteProposalWithoutMutation(t *testing.T) {
+func TestResumeChildCheckpointRejectsObsoleteProposalWithoutMutation(t *testing.T) {
 	db, repo := openChildDecisionTestRepo(t)
 	parent := createChildInputCheckpoint(t, repo, "child-checkpoint-obsolete")
 	if _, err := db.DB.ExecContext(t.Context(), `UPDATE delegation_jobs SET step_id = ?, question = ? WHERE id = ?`,
@@ -193,7 +193,7 @@ func TestResumeInputCheckpointRejectsObsoleteProposalWithoutMutation(t *testing.
 		t.Fatalf("list events before stale resume: %v", err)
 	}
 
-	if err := repo.ResumeInputCheckpoint(t.Context(), parent, "stale child result"); err == nil {
+	if err := repo.ResumeChildCheckpoint(t.Context(), parent, "stale child result"); err == nil {
 		t.Fatal("resume for an obsolete proposal succeeded")
 	}
 	after, err := repo.Get(t.Context(), parent.ID)
@@ -244,7 +244,7 @@ func TestChildBatchLedgerStoresModeAndSealsResults(t *testing.T) {
 	}
 }
 
-func TestResumeInputCheckpointRollsBackWhenEventAppendFails(t *testing.T) {
+func TestResumeChildCheckpointRollsBackWhenEventAppendFails(t *testing.T) {
 	db, repo := openChildDecisionTestRepo(t)
 	parent := createChildInputCheckpoint(t, repo, "child-checkpoint-event-failure")
 	_, batch, err := parent.ChildProposal()
@@ -267,7 +267,7 @@ func TestResumeInputCheckpointRollsBackWhenEventAppendFails(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT, 'injected child checkpoint append failure'); END`); err != nil {
 		t.Fatalf("install event failure trigger: %v", err)
 	}
-	if err := repo.ResumeInputCheckpoint(t.Context(), parent, "child result"); err == nil {
+	if err := repo.ResumeChildCheckpoint(t.Context(), parent, "child result"); err == nil {
 		t.Fatal("resume succeeded despite event append failure")
 	}
 	after, err := repo.Get(t.Context(), parent.ID)

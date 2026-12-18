@@ -98,13 +98,17 @@ func (m *memJobStore) CountQueued(ctx context.Context) (int, error) {
 func (m *memJobStore) MaxSeq(ctx context.Context) (int, error) { return 0, nil }
 
 func (m *memJobStore) ResumeWithAnswer(ctx context.Context, id string, answer string) error {
-	j, ok := m.jobs[id]
+	return m.AnswerInputCheckpoint(ctx, &project.DelegateJob{ID: id}, answer, project.CheckpointAnswerDetail{})
+}
+
+func (m *memJobStore) AnswerInputCheckpoint(ctx context.Context, job *project.DelegateJob, answer string, detail project.CheckpointAnswerDetail) error {
+	j, ok := m.jobs[job.ID]
 	if !ok {
 		return delegate_jobs.ErrNotFound
 	}
 	j.State = string(project.DelegateJobQueued)
 	j.UserAnswer = answer
-	m.jobs[id] = j
+	m.jobs[job.ID] = j
 	return nil
 }
 

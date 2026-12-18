@@ -3,14 +3,13 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
@@ -50,7 +49,7 @@ func newJobAnswerCmd() *cobra.Command {
 			}
 			defer db.Close()
 			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-			if err := resumeJobInputCheckpoint(ctx, repo, args[0], answer, selections); err != nil {
+			if err := resumeJobInputCheckpoint(ctx, repo, args[0], answer, selections, project.AnswerSurfaceCLI); err != nil {
 				return err
 			}
 			_, err = orchprocess.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
@@ -64,27 +63,21 @@ func newJobAnswerCmd() *cobra.Command {
 	return cmd
 }
 
-func resumeJobInputCheckpoint(ctx context.Context, repo *projectsqlite.DelegateJobRepositorySQLite, jobID, answer string, selections []string) error {
+func resumeJobInputCheckpoint(ctx context.Context, repo *projectsqlite.DelegateJobRepositorySQLite, jobID, answer string, selections []string, surface project.AnswerSurface) error {
 	if strings.TrimSpace(answer) != "" && len(selections) > 0 {
 		return jobAnswerFailure{message: "answer and selections are mutually exclusive", kind: errJobAnswerInvalid}
 	}
-	job, err := repo.Get(ctx, jobID)
-	if err != nil {
+	err := delegate_jobs.AnswerCheckpoint(ctx, repo, delegate_jobs.AnswerInput{
+		JobID: jobID, Answer: answer, Selections: selections, Surface: surface,
+	}, delegate_jobs.OSAccount())
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, delegate_jobs.ErrInvalidCheckpointAnswer):
+		return jobAnswerFailure{message: err.Error(), kind: errJobAnswerInvalid}
+	case errors.Is(err, delegate_jobs.ErrCheckpointObsolete), errors.Is(err, delegate_jobs.ErrCheckpointChildBatch):
+		return jobAnswerFailure{message: err.Error(), kind: errJobAnswerNotRespondable}
+	default:
 		return err
 	}
-	if job.State != string(project.DelegateJobNeedsInput) {
-		return jobAnswerFailure{message: fmt.Sprintf("job %s is %s; expected needs_input", job.ID, job.State), kind: errJobAnswerNotRespondable}
-	}
-	if strings.HasPrefix(job.Question, project.ChildDelegationPrefix) {
-		return jobAnswerFailure{message: fmt.Sprintf("job %s requested an approved child batch; use pandorx job children", job.ID), kind: errJobAnswerNotRespondable}
-	}
-	if len(job.Options) != 0 {
-		answer, err = (sdomain.InputQuestion{Options: job.Options, MultiSelect: job.MultiSelect}).Selection(selections)
-		if err != nil {
-			return jobAnswerFailure{message: err.Error(), kind: errJobAnswerInvalid}
-		}
-	} else if len(selections) > 0 || strings.TrimSpace(answer) == "" {
-		return jobAnswerFailure{message: "this question requires --answer text", kind: errJobAnswerInvalid}
-	}
-	return repo.ResumeInputCheckpoint(ctx, job, answer)
 }
