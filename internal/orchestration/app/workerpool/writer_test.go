@@ -174,8 +174,11 @@ func TestJobWriterSerializesAndCloses(t *testing.T) {
 	if got, want := m.count("heartbeat"), int(accepted.Load()); got != want {
 		t.Fatalf("completed mutations = %d, accepted = %d", got, want)
 	}
-	if max := m.maxConcurrent(); max != 1 {
-		t.Fatalf("max concurrent mutations = %d, want 1", max)
+	if max := m.maxConcurrent(); max > 1 {
+		t.Fatalf("max concurrent mutations = %d, want at most 1", max)
+	}
+	if accepted.Load() > 0 && m.maxConcurrent() != 1 {
+		t.Fatalf("max concurrent mutations = %d, want 1 with accepted work", m.maxConcurrent())
 	}
 	if err := w.Submit(context.Background(), WriteOp{JobID: "job", Generation: 1, Kind: WriteHeartbeat, Run: m.op("heartbeat")}); !errors.Is(err, ErrWriterClosed) {
 		t.Fatalf("submit after close = %v, want ErrWriterClosed", err)
