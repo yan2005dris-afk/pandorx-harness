@@ -56,7 +56,7 @@ intactos por defecto; cada Work Unit ≤600 líneas contra su base inmediata y c
 
 ## Tasks
 
-- [ ] T1: WU1 - modelo de lectura por Job e intento y `pandorx job stats`.
+- [x] T1: WU1 - modelo de lectura por Job e intento y `pandorx job stats`.
 - [ ] T2: WU2 - `pandorx job attempts` y `detail` en `job events`.
 - [ ] T3: WU3 - tokens y coste por Job e intento desde step records.
 - [ ] T4: WU4 - saneamiento de atributos de span y poda manual con dry-run.
@@ -66,3 +66,5 @@ intactos por defecto; cada Work Unit ≤600 líneas contra su base inmediata y c
 
 - L1: Task creado desde la auditoría JOB-12. Pendiente de aprobación humana del plan antes de
   tocar código de producción.
+- L2: WU1 implementada: `job stats` proyecta intentos, esperas, duraciones y conteos por causa con
+  desconocido ≠ cero; sin migración (v16).
