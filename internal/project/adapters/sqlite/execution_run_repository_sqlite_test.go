@@ -77,6 +77,26 @@ func TestExecutionRunCreateIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestExecutionRunListAllNewestFirst(t *testing.T) {
+	ctx := context.Background()
+	repo := openRunRepository(t, filepath.Join(t.TempDir(), "runs.db"))
+	older := newTestRun(t, "key-older")
+	older.Authorization = project.Authorization{Basis: project.AuthorizationBasisLegacyTaskStatus, Reason: "test"}
+	older.CreatedAt = time.Now().Add(-time.Minute).UTC()
+	newer := newTestRun(t, "key-newer")
+	newer.Authorization = older.Authorization
+	newer.CreatedAt = time.Now().UTC()
+	for _, run := range []*project.ExecutionRun{older, newer} {
+		if _, _, err := repo.Create(ctx, run); err != nil {
+			t.Fatalf("create %s: %v", run.ID, err)
+		}
+	}
+	all, err := repo.ListAll(ctx)
+	if err != nil || len(all) != 2 || all[0].ID != newer.ID || all[1].ID != older.ID {
+		t.Fatalf("ListAll = %+v, %v; want the newest run first", all, err)
+	}
+}
+
 func TestExecutionRunTransitionCAS(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "runs.db")

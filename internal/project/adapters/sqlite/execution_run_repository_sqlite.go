@@ -95,6 +95,25 @@ func (r *ExecutionRunRepositorySQLite) ListByTask(ctx context.Context, taskSlug 
 	return out, rows.Err()
 }
 
+// ListAll returns every run, newest first.
+func (r *ExecutionRunRepositorySQLite) ListAll(ctx context.Context) ([]project.ExecutionRun, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+executionRunColumns+` FROM execution_runs ORDER BY created_at DESC, id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("execution runs: list all: %w", err)
+	}
+	defer rows.Close()
+	out := []project.ExecutionRun{}
+	for rows.Next() {
+		run, err := scanExecutionRun(rows)
+		if err != nil {
+			return nil, fmt.Errorf("execution runs: scan row: %w", err)
+		}
+		out = append(out, run)
+	}
+	return out, rows.Err()
+}
+
 // Create inserts the run once and returns the stored row.
 func (r *ExecutionRunRepositorySQLite) Create(ctx context.Context, run *project.ExecutionRun) (project.ExecutionRun, bool, error) {
 	if run == nil {

@@ -170,9 +170,12 @@ func newPddDoctorCmd() *cobra.Command {
   R4: explicit Status field is not the canonical value for its column (plan, progress, review, done).
   R5: explicit Revision field is duplicated, not a non-negative decimal integer, or exceeds int64.
   R6: a refinement approval is pending after its proposal was decided, or its task mirror lags (missing lineage or verdict, or no row).
+  R7: an execution run disagrees with its approval, job or frozen task revision:
+      an applied approval without a run, a dispatched run without a Job,
+      a run whose frozen revision is not the task's, or a terminal run with a live Job.
 
 With --fix, applies only unambiguous actions (R2: remove active copy,
-R3: move to archive, R4: correct the Status field). R1, R5 and R6 are read-only and require manual review.
+R3: move to archive, R4: correct the Status field). R1, R5, R6 and R7 are read-only and require manual review.
 
 Scanning is bounded: items beyond the per-directory limit and files that
 cannot be read are listed as skipped instead of being ignored silently.
@@ -201,6 +204,11 @@ Exit code is non-zero if any findings exist.`,
 				return fmt.Errorf("doctor approval check failed: %w", err)
 			}
 			findings = append(findings, approvalIssues...)
+			runIssues, err := runFindings(cmd.Context(), rootDir)
+			if err != nil {
+				return fmt.Errorf("doctor run check failed: %w", err)
+			}
+			findings = append(findings, runIssues...)
 
 			out := cmd.OutOrStdout()
 			printSkipped := func() {

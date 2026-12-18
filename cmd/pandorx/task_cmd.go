@@ -10,6 +10,7 @@ import (
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
@@ -173,6 +174,15 @@ func taskShowCommand() *cobra.Command {
 			} else if ok {
 				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  approval: %s [%s] %s %s task-revision=%d key=%s\n",
 					approval.ID, approval.State, approval.Decision, approval.Proposal, approval.TaskRevision, approval.IdempotencyKey); err != nil {
+					return err
+				}
+			}
+			if runs, err := projectsqlite.NewExecutionRunRepositorySQLite(db.DB).ListByTask(cmd.Context(), task.Slug); err != nil {
+				return err
+			} else if len(runs) > 0 {
+				latest := runs[0]
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  run: %s [%s] job=%s revision=%d\n",
+					latest.ID, latest.State, latest.References.JobID, latest.Task.Revision); err != nil {
 					return err
 				}
 			}

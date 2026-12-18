@@ -50,6 +50,8 @@ func consolidateCommands(root *cobra.Command) {
 
 	// review: decisions at the review checkpoint, and re-running the lenses.
 	mustFind(root, "review").AddCommand(renamed(detach(orchcli.NewLineageCmd(), "review"), "rerun"))
+	// run: inspecting execution runs lives with the flow runner.
+	mustFind(root, "run").AddCommand(newRunShowCmd(), newRunListCmd())
 	// code: static analysis lives with the rest of the code commands.
 	mustFind(root, "code").AddCommand(detach(pddcli.NewReviewCmd(), "complexity"))
 	// capability: the effective (merged) catalog next to the stored one.
