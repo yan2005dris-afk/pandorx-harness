@@ -800,6 +800,11 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 		return DelegateOutput{}, err
 	}
 	if !outcome.Run {
+		if outcome.Reconcile {
+			if err := applyReviewApproval(ctx, cfg, lineage, outcome.Approval); err != nil {
+				return DelegateOutput{}, err
+			}
+		}
 		stepID, output := delegatedWorkStep(lineage, in.Role)
 		return DelegateOutput{LineageID: lineage.ID, StepID: stepID, Role: in.Role, Output: output, State: string(lineage.State)}, nil
 	}
@@ -807,7 +812,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 	if err := cfg.Sink.Save(ctx, lineage); err != nil {
 		return DelegateOutput{}, fmt.Errorf("delegate: persist the review decision: %w", err)
 	}
-	if err := refinement.MarkApplied(ctx, cfg.Approvals, outcome.Approval); err != nil {
+	if err := applyReviewApproval(ctx, cfg, lineage, outcome.Approval); err != nil {
 		return DelegateOutput{}, err
 	}
 

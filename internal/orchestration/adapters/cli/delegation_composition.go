@@ -15,6 +15,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/native_fallback"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	orchwork "github.com/yan2005dris-afk/pandorx/internal/project/adapters/orchestrator"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
@@ -145,6 +146,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 	}
 	projectRepo := projectsqlite.NewProjectRepositorySQLite(workspaceSink.DB())
 	workRecorder := orchwork.NewWorkRecorder(projectRepo)
+	approvals := pddsqlite.NewApprovalStoreSQLite(workspaceSink.DB())
 
 	cfg := orchdelegation.Config{
 		Providers:        set,
@@ -156,12 +158,17 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		DBPath:           dbPath,
 		ProjectWorkspace: workspaceDir,
 		PDDTasks:         pddsqlite.NewBoardStoreSQLite(workspaceSink.DB()),
-		Approvals:        pddsqlite.NewApprovalStoreSQLite(workspaceSink.DB()),
-		Authorization:    govfs.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),
-		ClaimHandoff:     projectRepo.ClaimHandoff,
-		Board:            worklog.NewService(projectRepo),
-		Jobs:             projectsqlite.NewDelegateJobRepositorySQLite(workspaceSink.DB().DB),
-		MaxQueued:        opts.MaxQueued,
+		Approvals:        approvals,
+		Projector: &refinement.Projector{
+			Ledger:       approvals,
+			Mirror:       pddsqlite.NewBoardStoreSQLite(workspaceSink.DB()),
+			WorkspaceDir: workspaceDir,
+		},
+		Authorization: govfs.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),
+		ClaimHandoff:  projectRepo.ClaimHandoff,
+		Board:         worklog.NewService(projectRepo),
+		Jobs:          projectsqlite.NewDelegateJobRepositorySQLite(workspaceSink.DB().DB),
+		MaxQueued:     opts.MaxQueued,
 		// Saturated background work goes to the caller's native subagent
 		// only when the project allowed it (.pandorx/native-overflow.json).
 		NativeOverflow: native_fallback.Overflow{

@@ -49,6 +49,21 @@ func (d ApprovalDecision) Valid() bool {
 	return d == DecisionApprove || d == DecisionReject || d == DecisionRequestChanges
 }
 
+// Verdict maps the decision onto the board verdict. The approval itself stays
+// in the ledger (ADR 0039 D7).
+func (d ApprovalDecision) Verdict() string {
+	switch d {
+	case DecisionApprove:
+		return "approved"
+	case DecisionRequestChanges:
+		return "correction_required"
+	case DecisionReject:
+		return "rejected"
+	default:
+		return ""
+	}
+}
+
 // ApprovalState tracks whether the approved work was applied.
 type ApprovalState string
 

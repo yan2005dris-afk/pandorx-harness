@@ -66,6 +66,9 @@ type Config struct {
 	// Approvals is the refinement approval ledger of the workspace. Optional:
 	// without it a review decision keeps its pre-ledger behaviour.
 	Approvals refinement.Ledger
+	// Projector writes an applied review approval to its task revision.
+	// Optional: without it the approval closes without a task revision.
+	Projector *refinement.Projector
 
 	// WorkspaceDir is the directory the delegated agent works in.
 	WorkspaceDir string

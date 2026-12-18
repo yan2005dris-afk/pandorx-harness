@@ -124,6 +124,10 @@ type Config struct {
 	// Approvals is the refinement approval ledger of the workspace. Nil
 	// keeps the pre-ledger review behaviour.
 	Approvals refinement.Ledger
+	// Projector writes an applied review approval to its task revision
+	// (markdown authoritative, board mirror). Nil closes approvals without a
+	// task revision.
+	Projector *refinement.Projector
 	// NativeOverflow diverts background work to a host-native subagent when the
 	// external workers are saturated; nil disables overflow.
 	NativeOverflow     NativeOverflow

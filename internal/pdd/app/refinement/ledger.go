@@ -5,6 +5,7 @@ package refinement
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 )
@@ -21,11 +22,16 @@ type Ledger interface {
 // Outcome is the ledger gate of one checkpoint decision.
 type Outcome struct {
 	Approval domain.Approval
-	// Run means this caller owns the decision work. When it is false and err
-	// is nil the decision is already recorded: return the stored result
-	// without invoking a provider or appending a step.
-	Run bool
+	// Run means this caller owns the decision work; Reconcile means the
+	// checkpoint already carries it and only the projection is missing
+	// (ADR 0039 D4). Neither runs a provider or appends a step.
+	Run       bool
+	Reconcile bool
 }
+
+// PendingLease bounds how long a pending approval of a process that never
+// finished blocks a retry. After it expires an explicit retry takes over.
+const PendingLease = 10 * time.Minute
 
 // Claim records req in the ledger and decides who owns the work.
 // proposalDecided says the checkpoint already carries the decision (a crashed
@@ -40,39 +46,37 @@ func Claim(ctx context.Context, ledger Ledger, req domain.ApprovalRequest, propo
 		return Outcome{}, err
 	}
 	if claimed {
-		if proposalDecided {
-			// The proposal was decided before the ledger existed; the claim
-			// only reconciles the row, it does not reopen the work.
-			applied, err := ledger.MarkApplied(ctx, approval.ID, 0)
-			if err != nil {
-				return Outcome{}, err
-			}
-			return Outcome{Approval: applied}, nil
-		}
-		return Outcome{Approval: approval, Run: true}, nil
+		// A decided proposal is only reconciled; otherwise this caller runs.
+		return Outcome{Approval: approval, Run: !proposalDecided, Reconcile: proposalDecided}, nil
 	}
 	switch approval.State {
 	case domain.ApprovalApplied:
 		return Outcome{Approval: approval}, nil
 	case domain.ApprovalPending:
 		if proposalDecided {
-			applied, err := ledger.MarkApplied(ctx, approval.ID, 0)
-			if err != nil {
-				return Outcome{}, err
-			}
-			return Outcome{Approval: applied}, nil
+			return Outcome{Approval: approval, Reconcile: true}, nil
 		}
-		return Outcome{}, fmt.Errorf("refinement approval %s for %s is pending in another process; retry after it finishes", approval.ID, approval.Proposal)
+		if time.Since(approval.CreatedAt) >= PendingLease {
+			// The process that claimed it died: an explicit retry takes over.
+			return Outcome{Approval: approval, Run: true}, nil
+		}
+		return Outcome{}, fmt.Errorf("refinement approval %s for %s is pending in another process; retry after %s", approval.ID, approval.Proposal, PendingLease)
 	}
 	return Outcome{}, fmt.Errorf("refinement approval %s has unknown state %q", approval.ID, approval.State)
 }
 
 // MarkApplied closes the approval once its decision is durable.
 func MarkApplied(ctx context.Context, ledger Ledger, approval domain.Approval) error {
+	return MarkAppliedAt(ctx, ledger, approval, 0)
+}
+
+// MarkAppliedAt closes the approval once its decision and task projection are
+// durable, storing the task revision the projection produced.
+func MarkAppliedAt(ctx context.Context, ledger Ledger, approval domain.Approval, taskRevision int64) error {
 	if ledger == nil || approval.ID == "" {
 		return nil
 	}
-	if _, err := ledger.MarkApplied(ctx, approval.ID, 0); err != nil {
+	if _, err := ledger.MarkApplied(ctx, approval.ID, taskRevision); err != nil {
 		return fmt.Errorf("refinement approval: mark %s applied: %w", approval.ID, err)
 	}
 	return nil

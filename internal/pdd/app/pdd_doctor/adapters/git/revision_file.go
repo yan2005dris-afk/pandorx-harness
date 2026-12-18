@@ -62,6 +62,48 @@ func UpdateRevisionFile(path string, expected *int64, status string) (revision i
 	return revision, written, err
 }
 
+// UpdateDocument rewrites one living document under the exclusive lock with
+// CAS on its Revision. mutate receives the current content and returns the new
+// content plus whether it changed anything: a no-op keeps the revision
+// unchanged, and an accepted change writes Revision = expected + 1.
+func UpdateDocument(path string, expected int64, mutate func([]byte) ([]byte, bool, error)) (revision int64, err error) {
+	err = withDocumentLock(path, func() error {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		current, err := pdddomain.DocumentRevision(content)
+		if err != nil {
+			return err
+		}
+		if expected != current {
+			slug := strings.TrimSuffix(filepath.Base(path), ".md")
+			return &pdddomain.RevisionConflictError{Slug: slug, Representation: pdddomain.RepresentationMarkdown, Expected: expected, Actual: current}
+		}
+		updated, changed, err := mutate(content)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			revision = current
+			return nil
+		}
+		revision = current + 1
+		if updated, err = pdddomain.RewriteRevision(updated, revision); err != nil {
+			return err
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to update symlink %q", path)
+		}
+		return os.WriteFile(path, updated, info.Mode().Perm())
+	})
+	return revision, err
+}
+
 // withDocumentLock serializes CAS writers of one document with an exclusive
 // sibling lock file. A stale lock fails with a timeout instead of corrupting
 // the document.

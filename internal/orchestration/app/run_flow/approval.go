@@ -44,6 +44,13 @@ func (s *Service) resolveRecordedApproval(ctx context.Context, req RunFlowReques
 	if outcome.Run {
 		return false, nil, nil
 	}
+	if outcome.Reconcile {
+		// The checkpoint already carries the decision; run_flow has no task
+		// projection here, so it only closes the ledger row.
+		if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+			return false, nil, err
+		}
+	}
 	return true, replayResult(lineage, outcome.Approval), nil
 }
 

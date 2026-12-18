@@ -94,8 +94,11 @@ func rewriteMetadataField(content []byte, key, value string) ([]byte, error) {
 		}
 	}
 	label := "Status"
-	if key == "revision" {
+	switch key {
+	case "revision":
 		label = "Revision"
+	case ApprovalMetadataKey:
+		label = "Approval"
 	}
 	if doc.HasFrontmatter {
 		label = strings.ToLower(label)
