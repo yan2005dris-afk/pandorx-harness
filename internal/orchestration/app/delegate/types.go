@@ -21,6 +21,9 @@ type Request struct {
 	RequireReviewApproval *bool
 	ReviewDecision        string
 	ReviewFeedback        string
+	// AcceptTaskDrift lets a resumed review proceed when the task changed
+	// after it was frozen. Without it the drift is a typed error.
+	AcceptTaskDrift bool
 	// ApprovalKey is the optional idempotency key of the review decision.
 	ApprovalKey    string
 	TargetID       string

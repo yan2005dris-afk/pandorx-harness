@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 )
 
 func TestResolveTicketAcceptsPDDSlugAndPathAcrossColumns(t *testing.T) {
@@ -37,29 +38,33 @@ func TestResolveTicketAcceptsPDDSlugAndPathAcrossColumns(t *testing.T) {
 			}
 
 			config := Config{WorkspaceDir: root, WorkspaceFiles: workspaceFilesOS{}}
-			ticket, policy, _, err := resolveTicket(t.Context(), config, Request{Ticket: test.reference})
+			resolved, err := resolveTicket(t.Context(), config, Request{Ticket: test.reference})
 			if err != nil {
 				t.Fatalf("resolveTicket(%q): %v", test.reference, err)
 			}
+			ticket, policy := resolved.Entry, resolved.Policy
 			if ticket == nil || !strings.Contains(ticket.Body, "S1: one living document") {
 				t.Fatalf("resolved ticket = %+v, want full PDD document", ticket)
 			}
 			if policy == nil || len(policy.DeclaredFiles) != 1 || policy.DeclaredFiles[0] != "internal/allowed" {
 				t.Errorf("PDD gate policy = %+v, want the Section 7 declaration", policy)
 			}
+			if resolved.Frozen == nil || resolved.Frozen.Representation != pdddomain.RepresentationMarkdown || resolved.Frozen.PlanHash == "" {
+				t.Errorf("frozen task = %+v, want a markdown snapshot with a plan hash", resolved.Frozen)
+			}
 		})
 	}
 }
 
 func TestResolveTicketReportsUnavailableWorkspaceFilesForPDDReference(t *testing.T) {
-	_, _, _, err := resolveTicket(t.Context(), Config{WorkspaceDir: t.TempDir()}, Request{Ticket: "pdd/plan/example.md"})
+	_, err := resolveTicket(t.Context(), Config{WorkspaceDir: t.TempDir()}, Request{Ticket: "pdd/plan/example.md"})
 	if !errors.Is(err, ErrPortUnavailable) {
 		t.Fatalf("resolveTicket() error = %v, want ErrPortUnavailable", err)
 	}
 }
 
 func TestResolveTicketReportsUnavailableWorkspaceForPDDReference(t *testing.T) {
-	_, _, _, err := resolveTicket(t.Context(), Config{WorkspaceFiles: workspaceFilesOS{}}, Request{Ticket: "pdd/plan/example.md"})
+	_, err := resolveTicket(t.Context(), Config{WorkspaceFiles: workspaceFilesOS{}}, Request{Ticket: "pdd/plan/example.md"})
 	if !errors.Is(err, ErrPortUnavailable) {
 		t.Fatalf("resolveTicket() error = %v, want ErrPortUnavailable", err)
 	}
@@ -86,8 +91,9 @@ func TestResolveTicketPrefersMarkdownOverSQLiteMirror(t *testing.T) {
 	cfg := Config{WorkspaceDir: root, WorkspaceFiles: workspaceFilesOS{}, PDDTasks: fixedPDDTaskReader{
 		task: board.Task{Slug: "dual", PlanMarkdown: "OLD body", Status: board.TaskStatusProgress},
 	}}
-	ticket, _, fromSQLite, err := resolveTicket(t.Context(), cfg, Request{Ticket: "dual"})
-	if err != nil || fromSQLite || ticket == nil || !strings.Contains(ticket.Body, "NEW body") {
-		t.Fatalf("markdown-first = %+v, fromSQLite=%v, %v; want the markdown body", ticket, fromSQLite, err)
+	resolved, err := resolveTicket(t.Context(), cfg, Request{Ticket: "dual"})
+	if err != nil || resolved.Frozen == nil || resolved.Frozen.Representation != pdddomain.RepresentationMarkdown ||
+		resolved.Entry == nil || !strings.Contains(resolved.Entry.Body, "NEW body") {
+		t.Fatalf("markdown-first = %+v, %v; want the markdown body", resolved, err)
 	}
 }

@@ -2,7 +2,10 @@ package domain
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -104,6 +107,31 @@ func NewRunID() (string, error) {
 		return "", err
 	}
 	return "run_" + hex.EncodeToString(b[:]), nil
+}
+
+// ExecutionRequestHashVersion identifies the canonical run-request encoding.
+// Any change to the fields or their meaning must bump it.
+const ExecutionRequestHashVersion = "pandorx.execution.request/v1"
+
+// CanonicalRequestHash returns the versioned SHA-256 of the frozen
+// authorization. The idempotency key and the lifecycle fields are excluded, so
+// a retry of the same authorization hashes equally and a different frozen task
+// never collides with it (ADR 0040 D4).
+func (r ExecutionRun) CanonicalRequestHash() (string, error) {
+	if strings.TrimSpace(r.Task.Slug) == "" || strings.TrimSpace(r.Task.PlanHash) == "" {
+		return "", errors.New("execution run: task slug and plan hash are required to hash the request")
+	}
+	payload, err := json.Marshal([]any{
+		ExecutionRequestHashVersion,
+		r.Task.Slug, string(r.Task.Representation), r.Task.Revision, r.Task.Status, r.Task.PlanHash,
+		string(r.Authorization.Basis), r.Authorization.ApprovalID,
+		r.Authorization.Scope, r.Authorization.Source, r.Authorization.Reason,
+	})
+	if err != nil {
+		return "", fmt.Errorf("execution run: encode request hash: %w", err)
+	}
+	sum := sha256.Sum256(payload)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
 // Validate checks the fields every persisted run must carry.

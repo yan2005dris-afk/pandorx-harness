@@ -16,6 +16,7 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
@@ -62,6 +63,11 @@ type DelegatedRunRequest struct {
 	// lineage so resumed reviews use the original policy. Nil means no PDD gate.
 	PDDGatePolicy  *orchestration.PDDGatePolicy
 	SQLitePlanSlug string
+
+	// FrozenTask and FrozenConfig are the authorization snapshot persisted
+	// with the lineage; nil keeps the pre-freeze behaviour (ADR 0040 D2).
+	FrozenTask   *pdddomain.FrozenTask
+	FrozenConfig *orchestration.FrozenConfig
 
 	// Worker is the role that does the work.
 	Worker DelegatedRole
@@ -402,6 +408,11 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 			lineage.SQLitePlanSlug = req.SQLitePlanSlug
 			lineage.InputBranch, lineage.InputBaseSHA = req.InputBranch, req.InputBaseSHA
 			lineage.ReviewWorktree = req.ReviewWorktree
+			if req.FrozenTask != nil && req.FrozenConfig != nil {
+				if err := lineage.Freeze(*req.FrozenTask, *req.FrozenConfig); err != nil {
+					return nil, fmt.Errorf("run_flow: freeze the authorization: %w", err)
+				}
+			}
 			lineage.RegisterLenses(req.Lenses)
 			lineage.RegisterResolvedCapabilities(orderedCapabilities(req.Capabilities))
 		}

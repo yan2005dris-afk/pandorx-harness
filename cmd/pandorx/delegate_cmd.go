@@ -46,6 +46,7 @@ func newDelegateCmd() *cobra.Command {
 	var priority int
 	var executionTimeout time.Duration
 	var requiredCapabilities []string
+	var acceptTaskDrift bool
 	cmd := &cobra.Command{
 		Use:   "delegate",
 		Short: "Delegate a task to a role of the catalog",
@@ -125,7 +126,7 @@ func newDelegateCmd() *cobra.Command {
 			if cmd.Flags().Changed("authorize-pr-review") {
 				groupAuthorization = &authorizePRReview
 			}
-			return runDelegate(cmd, workspace, role, task, ticket, effectiveBaseBranch, skills, events, live, effectiveApproval, background, resumeTicket, resumeLineageID, idempotencyKey, groupID, groupAuthorization)
+			return runDelegate(cmd, workspace, role, task, ticket, effectiveBaseBranch, skills, events, live, effectiveApproval, background, resumeTicket, resumeLineageID, idempotencyKey, groupID, groupAuthorization, acceptTaskDrift)
 		},
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then the current directory)")
@@ -147,6 +148,7 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "per-attempt execution timeout for a background job (0 disables; defaults to 60m when omitted)")
 	cmd.Flags().StringArrayVar(&requiredCapabilities, "require-capability", nil, "adapter capability the resolved provider must support (repeatable: live_output, session_continuity, capability_records)")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "reuse an existing background job when retrying the same request")
+	cmd.Flags().BoolVar(&acceptTaskDrift, "accept-task-drift", false, "resume a review even when the task changed after it was frozen; the accepted snapshot is recorded")
 	cmd.Flags().String("host", "", "calling host agent (claude, codex, antigravity, opencode, junie, mcode); with --background and native overflow allowed, a saturated queue returns the native subagent to spawn")
 	cmd.Flags().StringVar(&groupID, "group", "", "associate a background job with a resumable group")
 	cmd.Flags().BoolVar(&authorizePRReview, "authorize-pr-review", false, "explicitly authorize automatic PR reviews for a new group")
@@ -155,7 +157,7 @@ func newDelegateCmd() *cobra.Command {
 
 // runDelegate resolves the composition of the delegation and calls the
 // shared implementation both the tool and this command use.
-func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBranch string, skills []string, events, live, requireApproval, background, resumeTicket bool, resumeLineageID, idempotencyKey, groupID string, authorizePRReview *bool) error {
+func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBranch string, skills []string, events, live, requireApproval, background, resumeTicket bool, resumeLineageID, idempotencyKey, groupID string, authorizePRReview *bool, acceptTaskDrift bool) error {
 	ctx := cmd.Context()
 
 	resolved, err := orchdelegation.ResolveWorkspace(workspaceFlag, os.Getenv(orchdelegation.WorkspaceEnvVar))
@@ -225,6 +227,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		ExecutionTimeout:      executionTimeout,
 		RequiredCapabilities:  requiredCapabilities,
 		RequireReviewApproval: &approvalVal,
+		AcceptTaskDrift:       acceptTaskDrift,
 	})
 	if err != nil {
 		return err

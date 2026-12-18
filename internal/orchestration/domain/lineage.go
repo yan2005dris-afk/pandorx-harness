@@ -10,6 +10,7 @@ import (
 	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
@@ -113,6 +114,12 @@ type Lineage struct {
 	ReviewWorktree string `json:"review_worktree,omitempty"`
 	ReviewJobID    string `json:"review_job_id,omitempty"`
 
+	// FrozenTask, FrozenConfig and ConfigHash are the authorization snapshot
+	// persisted in the lineage payload (ADR 0040 D2).
+	FrozenTask   *pdddomain.FrozenTask `json:"frozen_task,omitempty"`
+	FrozenConfig *FrozenConfig         `json:"frozen_config,omitempty"`
+	ConfigHash   string                `json:"config_hash,omitempty"`
+
 	// PracticeRefs records the practice guidelines referenced during this run.
 	PracticeRefs []PracticeRef `json:"practice_refs,omitempty"`
 
@@ -179,6 +186,27 @@ func (l *Lineage) RecordMemoryAccessFailure(reason string) {
 		Event: "memory_access_record_failed", Reason: reason, At: time.Now().UTC(),
 	})
 	l.mu.Unlock()
+}
+
+// Freeze records the task snapshot and resolved configuration of the run.
+// It is write-once: an edited task surfaces as drift, never as a silent
+// re-freeze (ADR 0040 D2).
+func (l *Lineage) Freeze(task pdddomain.FrozenTask, config FrozenConfig) error {
+	if strings.TrimSpace(task.Slug) == "" || strings.TrimSpace(task.PlanHash) == "" {
+		return fmt.Errorf("lineage: the frozen task needs a slug and a plan hash")
+	}
+	hash, err := config.Hash()
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.FrozenTask != nil {
+		return l.FrozenTask.Drift(task)
+	}
+	frozen, cfg := task, config
+	l.FrozenTask, l.FrozenConfig, l.ConfigHash = &frozen, &cfg, hash
+	return nil
 }
 
 // CurrentStep represents an unsealed step currently in-flight.

@@ -104,6 +104,15 @@ func (r *ExecutionRunRepositorySQLite) Create(ctx context.Context, run *project.
 	if run.State == "" {
 		run.State = project.RunStateAuthorized
 	}
+	// The caller describes the frozen request; the domain derives its hash so
+	// two equivalent authorizations cannot disagree by hand (ADR 0040 D4).
+	if strings.TrimSpace(run.RequestHash) == "" {
+		requestHash, err := run.CanonicalRequestHash()
+		if err != nil {
+			return project.ExecutionRun{}, false, err
+		}
+		run.RequestHash = requestHash
+	}
 	if run.CreatedAt.IsZero() {
 		run.CreatedAt = now
 	}
