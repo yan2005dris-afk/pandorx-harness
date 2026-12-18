@@ -15,6 +15,7 @@ const (
 	R6               // refinement approval pending after its decision, or a lagging mirror
 	R7               // execution run disagrees with its approval, job or task revision
 	R8               // chat conversation is unreadable, unattributed or unsequenced
+	R9               // human checkpoint or its answer command is inconsistent
 )
 
 func (r Rule) String() string {
@@ -35,6 +36,8 @@ func (r Rule) String() string {
 		return "R7"
 	case R8:
 		return "R8"
+	case R9:
+		return "R9"
 	default:
 		return "Unknown"
 	}

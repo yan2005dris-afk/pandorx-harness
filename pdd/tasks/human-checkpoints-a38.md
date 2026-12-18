@@ -56,7 +56,7 @@ S10. Entrega documental validada; sin push, PR ni cierre de issues.
 
 - [x] T1 (WU1): una sola respuesta, ligada al checkpoint y atribuida (S1, S2, S3, S5).
 - [x] T2 (WU2): command ID e idempotencia con migración v21 (S4, S7, S8).
-- [ ] T3 (WU3): verificación de compatibilidad, informe y documentación (S6, S7, S9).
+- [x] T3 (WU3): verificación de compatibilidad, informe y documentación (S6, S7, S9).
 
 ## Log
 
@@ -65,3 +65,4 @@ S10. Entrega documental validada; sin push, PR ni cierre de issues.
   código de producción, push ni PR.
 - L2 (2026-12-18): WU1 en `feat/a38-answer-command-wu1`: una única respuesta humana ligada a `(job, step, pregunta tipada)`, actor `human/human_answer` con `answered_by` y superficie en el detalle del evento sin el texto, checkpoint obsoleto como conflicto tipado, las cuatro superficies convergen y el lote de hijos conserva `child_checkpoint`; sin DDL.
 - L3 (2026-12-18): WU2 en `feat/a38-answer-command-wu2`: `command_id` durable por respuesta (`--command-id`, `request_id` en stdio/broker, clave del servicio `delegate` o derivada del checkpoint y el digest), CAS sobre `checkpoint_id` y `answer_command_id`, replay `already_answered` frente a conflicto tipado, un solo ganador concurrente y migración aditiva v20 -> v21 con `checkpoint_id`, `answer_command_id`, `answered_by` y `answered_at`; `ResumeWithAnswer` pasa por el camino nuevo.
+- L4 (2026-12-18): WU3 en `feat/a38-checkpoint-verification-wu3`, apilada sobre WU2: prueba de compatibilidad con fixture de workspace v20 real (lectura read-only sin migrar, pausa, orden y datos conservados, identidad derivada al responder y replay sin segundo evento), R9 de solo lectura en `pdd doctor` (pausa sin identidad o con identidad inconsistente, respuesta a medias y journal con actor/comando distinto) y documentación con el mapa criterio de la épica -> prueba.
