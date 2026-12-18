@@ -839,6 +839,8 @@ type fakeConversations struct {
 	// savedTo and readFrom record the conversation of each store call.
 	savedTo  []string
 	readFrom []string
+	// saveErr, when set, fails every store write.
+	saveErr error
 }
 
 func (c *fakeConversations) SessionID(_ context.Context, scope ConversationScope) (string, error) {
@@ -863,6 +865,9 @@ func (c *fakeConversations) SetProviderSessionID(_ context.Context, _, providerS
 }
 
 func (c *fakeConversations) SaveMessage(_ context.Context, sessionID string, msg ChatMessage, turn TurnProvenance) error {
+	if c.saveErr != nil {
+		return c.saveErr
+	}
 	c.savedTo = append(c.savedTo, sessionID)
 	c.messages = append(c.messages, msg)
 	c.provenances = append(c.provenances, turn)
@@ -1887,5 +1892,208 @@ func TestPendingPlanIsRecoveredFromItsTaskConversation(t *testing.T) {
 	}
 	if len(conversations.readFrom) == 0 || conversations.readFrom[len(conversations.readFrom)-1] != "chat-task" {
 		t.Fatalf("the chat read %#v, want the task conversation", conversations.readFrom)
+	}
+}
+
+// TestTUITurnPersistsTaskIdentity pins S3: the messages the TUI stores carry
+// the identity of the active conversation instead of an empty one (ADR 0041
+// D3).
+func TestTUITurnPersistsTaskIdentity(t *testing.T) {
+	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
+		Provider: "claude", Model: "opus",
+		Response: run_flow.ProviderResponse{Output: "respuesta", SessionID: "sesion-task"},
+	}}
+	conversations := &fakeConversations{sessionID: "chat-general"}
+	m := chatWithOrchestrator(t, orchestrator, conversations)
+	m.Chat.Conversation = ConversationScope{TaskID: "REQ-1: tarea", LineageID: "lin-1"}
+
+	m.Chat.Input.SetValue("una duda")
+	up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = up.(Model)
+	up, _ = m.Update(cmd().(conversationalResponseMsg))
+	m = up.(Model)
+
+	if len(conversations.messages) != 2 {
+		t.Fatalf("the conversation stored %d messages, want the question and the answer", len(conversations.messages))
+	}
+	for i, msg := range conversations.messages {
+		if msg.TaskID != "REQ-1: tarea" || msg.LineageID != "lin-1" {
+			t.Errorf("message %d carries identity %q/%q, want REQ-1: tarea/lin-1", i, msg.TaskID, msg.LineageID)
+		}
+	}
+}
+
+// TestConversationalTurnWithoutTaskKeepsNoIdentity pins the other half of D3:
+// without a task the chat does not invent one.
+func TestConversationalTurnWithoutTaskKeepsNoIdentity(t *testing.T) {
+	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
+		Provider: "claude", Model: "opus",
+		Response: run_flow.ProviderResponse{Output: "respuesta"},
+	}}
+	conversations := &fakeConversations{sessionID: "chat-general"}
+	m := chatWithOrchestrator(t, orchestrator, conversations)
+
+	m.Chat.Input.SetValue("hola")
+	up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = up.(Model)
+	up, _ = m.Update(cmd().(conversationalResponseMsg))
+	m = up.(Model)
+
+	if len(conversations.messages) != 2 {
+		t.Fatalf("the conversation stored %d messages, want 2", len(conversations.messages))
+	}
+	for i, msg := range conversations.messages {
+		if msg.TaskID != "" || msg.LineageID != "" {
+			t.Errorf("message %d invented identity %q/%q", i, msg.TaskID, msg.LineageID)
+		}
+	}
+}
+
+// TestFormalTurnsArePersistedOnceWithIdentity pins S4: the plan, the decision
+// and the result are stored in the task conversation with their identity, and
+// each turn is stored exactly once.
+func TestFormalTurnsArePersistedOnceWithIdentity(t *testing.T) {
+	runner := &testRequirementRunner{result: RequirementResult{
+		LineageID: "lin-9", State: "awaiting_plan_approval", Plan: "el plan del planner",
+		PlanRevision: 1, AwaitingPlanApproval: true, Summary: "plan",
+	}}
+	conversations := &fakeConversations{
+		sessionID: "chat-general",
+		sessions:  map[string]string{"REQ-9: tarea": "chat-task"},
+	}
+	m := New(&pDetector{})
+	m.Screen = ScreenChat
+	m.State.Credentials = []string{"claude"}
+	m.Requirements = runner
+	m.Conversations = conversations
+
+	// The requirement produces the plan that waits for a decision.
+	m.Chat.Input.SetValue("REQ-9: tarea")
+	up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = up.(Model)
+	if cmd == nil {
+		t.Fatal("the requirement did not dispatch")
+	}
+	up, _ = m.Update(cmd().(flowCompletedMsg))
+	m = up.(Model)
+	if m.Chat.PendingPlan == nil {
+		t.Fatal("the plan did not wait for a decision")
+	}
+
+	// The decision produces the result.
+	runner.result = RequirementResult{LineageID: "lin-9", State: "approved", Summary: "implementado"}
+	m.Chat.Input.SetValue("/planner approve")
+	up, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = up.(Model)
+	if cmd == nil {
+		t.Fatal("the decision did not dispatch")
+	}
+	up, _ = m.Update(cmd().(flowCompletedMsg))
+	m = up.(Model)
+
+	want := []struct{ role, content string }{
+		{"user", "REQ-9: tarea"},
+		{"assistant", ""}, // the plan: its content is checked below
+		{"user", "/planner approve"},
+		{"assistant", "implementado"},
+	}
+	if len(conversations.messages) != len(want) {
+		t.Fatalf("the conversation stored %d messages, want %d: %+v", len(conversations.messages), len(want), conversations.messages)
+	}
+	for i, expected := range want {
+		msg := conversations.messages[i]
+		if msg.Role != expected.role {
+			t.Errorf("message %d role = %q, want %q", i, msg.Role, expected.role)
+		}
+		if expected.content != "" && msg.Content != expected.content {
+			t.Errorf("message %d content = %q, want %q", i, msg.Content, expected.content)
+		}
+	}
+	plan := conversations.messages[1]
+	if !strings.Contains(plan.Content, "el plan del planner") || plan.TaskID != "REQ-9: tarea" || plan.LineageID != "lin-9" {
+		t.Errorf("the plan was stored without its identity: %+v", plan)
+	}
+	decision := conversations.messages[2]
+	if decision.TaskID != "REQ-9: tarea" || decision.LineageID != "lin-9" {
+		t.Errorf("the decision was stored without its identity: %+v", decision)
+	}
+	for i, session := range conversations.savedTo {
+		if session != "chat-task" {
+			t.Errorf("turn %d was stored in %q, want the task conversation", i, session)
+		}
+	}
+	seen := map[string]int{}
+	for _, msg := range conversations.messages {
+		seen[msg.Role+":"+msg.Content]++
+	}
+	for turn, count := range seen {
+		if count > 1 {
+			t.Errorf("turn %q was stored %d times", turn, count)
+		}
+	}
+}
+
+// TestReopenedChatShowsTheStoredPlanWithItsLineage proves that the plan a
+// formal turn stored is the one a reopened chat shows, with its identity.
+func TestReopenedChatShowsTheStoredPlanWithItsLineage(t *testing.T) {
+	scope := ConversationScope{TaskID: "REQ-4: tarea", LineageID: "lin-4"}
+	conversations := &fakeConversations{
+		sessionID: "chat-general",
+		scopes:    []StoredConversation{{Scope: scope, SessionID: "chat-task"}},
+		stored: []ChatMessage{
+			{Role: "user", Content: "REQ-4: tarea", TaskID: "REQ-4: tarea"},
+			{Role: "assistant", Content: "Plan (lineage lin-4 · revisión 1 · tarea REQ-4: tarea)", TaskID: "REQ-4: tarea", LineageID: "lin-4"},
+		},
+	}
+	m := chatWithOrchestrator(t, &fakeOrchestrator{}, conversations)
+	m.Requirements = &testRequirementRunner{
+		pending:    &PendingPlan{LineageID: "lin-4", Revision: 1, Task: scope.TaskID},
+		pendingFor: "chat-task",
+	}
+
+	cmd := m.loadConversationCmd()
+	if cmd == nil {
+		t.Fatal("the conversation did not load")
+	}
+	up, _ := m.Update(cmd())
+	m = up.(Model)
+
+	if m.Chat.Conversation != scope {
+		t.Fatalf("the active conversation is %#v, want %#v", m.Chat.Conversation, scope)
+	}
+	if len(m.Chat.Messages) < 2 || m.Chat.Messages[1].LineageID != "lin-4" {
+		t.Fatalf("reopened messages = %#v, want the stored plan with its lineage", m.Chat.Messages)
+	}
+	if m.Chat.PendingPlan == nil || m.Chat.PendingPlan.LineageID != "lin-4" {
+		t.Fatalf("the pending plan was not recovered: %#v", m.Chat.PendingPlan)
+	}
+}
+
+// TestFormalTurnPersistFailureIsReported pins that a conversation that cannot
+// be written says so instead of losing the turn silently.
+func TestFormalTurnPersistFailureIsReported(t *testing.T) {
+	runner := &testRequirementRunner{result: RequirementResult{LineageID: "lin-5", State: "approved", Summary: "hecho"}}
+	conversations := &fakeConversations{sessionID: "chat-general", saveErr: errors.New("disco lleno")}
+	m := New(&pDetector{})
+	m.Screen = ScreenChat
+	m.State.Credentials = []string{"claude"}
+	m.Requirements = runner
+	m.Conversations = conversations
+
+	m.Chat.Input.SetValue("REQ-5: tarea")
+	up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = up.(Model)
+	if cmd == nil {
+		t.Fatal("the requirement did not dispatch")
+	}
+	msg := cmd().(flowCompletedMsg)
+	if msg.PersistErr == nil {
+		t.Fatal("the failure to store the turn was lost")
+	}
+	up, _ = m.Update(msg)
+	m = up.(Model)
+
+	if !strings.Contains(m.Chat.StatusMsg, "disco lleno") {
+		t.Errorf("the status line %q does not report the store failure", m.Chat.StatusMsg)
 	}
 }

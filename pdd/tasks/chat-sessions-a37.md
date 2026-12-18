@@ -66,7 +66,7 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
 
 - [x] T1 (WU1): identidad de conversación por `(workspace, tarea)` con hilo
       legacy intacto y sesión activa en el flujo (S1, S2).
-- [ ] T2 (WU2): registrar `task_id`/`lineage_id` y persistir turnos formales
+- [x] T2 (WU2): registrar `task_id`/`lineage_id` y persistir turnos formales
       (S3, S4).
 - [ ] T3 (WU3): secuencia monótona por sesión con migración aditiva (S5).
 - [ ] T4 (WU4): verificación de migración y compatibilidad, informe de solo
@@ -78,3 +78,4 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
   `origin/develop` `3a6ab1d`: re-auditoría post A33-A36, ADR 0041 y plan con
   cuatro WUs. Sin código de producción, push ni PR.
 - L2 (2026-12-18): WU1 en `feat/a37-conversation-identity-wu1`: identidad de conversación por tarea (payload v3) y sesión activa en el flujo; sin DDL.
+- L3 (2026-12-18): WU2 en `feat/a37-message-identity-wu2`, apilada sobre WU1: los mensajes de la TUI llevan la identidad de la conversación activa y los turnos formales (plan, decisión, resultado) se persisten por el puerto existente en una sola ruta de escritura; sin DDL.

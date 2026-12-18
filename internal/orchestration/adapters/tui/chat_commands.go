@@ -206,6 +206,7 @@ func (m Model) handlePlanDecision(trimmed string, fields []string) (Model, tea.C
 	m.decidePlanRow(decision, m.Chat.PendingPlan.Revision)
 	return m, m.runRequirementCmd(RequirementRequest{
 		Task: m.Chat.PendingPlan.Task, LineageID: m.Chat.PendingPlan.LineageID,
+		UserMessage:  trimmed,
 		PlanDecision: decision, PlanRevision: m.Chat.PendingPlan.Revision,
 		PlanFeedback: feedback,
 	})
