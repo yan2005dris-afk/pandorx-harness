@@ -199,9 +199,13 @@ type RequirementRequest struct {
 	// it from its active scope so the lineage is bound to the same
 	// conversation that opened the plan (ADR 0041 D1/D2).
 	ChatSessionID string
-	PlanDecision  string
-	PlanRevision  int
-	PlanFeedback  string
+	// UserMessage is what the person wrote to start or decide the flow. It
+	// is persisted as their turn of the conversation, so the thread keeps
+	// the question next to the answer.
+	UserMessage  string
+	PlanDecision string
+	PlanRevision int
+	PlanFeedback string
 }
 
 // RequirementResult reports either a persisted plan checkpoint or a completed flow.

@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 )
 
@@ -132,5 +134,44 @@ func TestTaskConversationIsIsolatedFromTheGeneralThread(t *testing.T) {
 		if len(messages) != 1 || messages[0].Content != want {
 			t.Fatalf("conversation %q holds %#v, want only %q", session, messages, want)
 		}
+	}
+}
+
+// TestHistoricalMessagesWithoutAttributionStayReadable keeps a message written
+// before identity existed readable from the TUI adapter: the task and the
+// lineage stay empty instead of being invented (ADR 0041 D3).
+func TestHistoricalMessagesWithoutAttributionStayReadable(t *testing.T) {
+	workspace := t.TempDir()
+	store := setupConversations{dbPath: filepath.Join(workspace, "pandorx.db"), workspace: workspace}
+	ctx := context.Background()
+	sessionID, err := store.SessionID(ctx, tui.ConversationScope{})
+	if err != nil {
+		t.Fatalf("session: %v", err)
+	}
+
+	// A v1 payload, as a build before identity wrote it.
+	sink, err := orchsqlite.Open(store.dbPath)
+	if err != nil {
+		t.Fatalf("open the store: %v", err)
+	}
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	payload := `{"schema":"pandorx.chat/v1","id":"cm_legacy","session_id":"` + sessionID + `","role":"user","content":"viejo turno","created_at":"2026-01-02T03:04:05Z"}`
+	if _, err := sink.DB().Exec(`INSERT INTO chat_messages (session_id, id, created_at, payload) VALUES (?, ?, ?, ?)`, sessionID, "cm_legacy", at, payload); err != nil {
+		_ = sink.Close()
+		t.Fatalf("insert the historical message: %v", err)
+	}
+	if err := sink.Close(); err != nil {
+		t.Fatalf("close the store: %v", err)
+	}
+
+	messages, err := store.Messages(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	if len(messages) != 1 || messages[0].Content != "viejo turno" {
+		t.Fatalf("historical messages = %#v, want the stored turn", messages)
+	}
+	if messages[0].TaskID != "" || messages[0].LineageID != "" {
+		t.Fatalf("invented identity %q/%q for a historical message", messages[0].TaskID, messages[0].LineageID)
 	}
 }

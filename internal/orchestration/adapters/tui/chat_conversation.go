@@ -153,7 +153,10 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 				}
 				session = stored
 			}
-			if err := conversations.SaveMessage(ctx, chatSessionID, ChatMessage{Role: "user", Content: input}, TurnProvenance{}); err != nil {
+			if err := conversations.SaveMessage(ctx, chatSessionID, ChatMessage{
+				Role: "user", Content: input,
+				TaskID: scope.TaskID, LineageID: scope.LineageID,
+			}, TurnProvenance{}); err != nil {
 				persistErr = fmt.Errorf("no se pudo guardar el mensaje: %w", err)
 			}
 		}
@@ -198,7 +201,10 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 					persistErr = fmt.Errorf("no se pudo guardar la sesión: %w", err)
 				}
 			}
-			if err := conversations.SaveMessage(ctx, chatSessionID, ChatMessage{Role: "assistant", Content: turn.Response.Output}, provenance); err != nil {
+			if err := conversations.SaveMessage(ctx, chatSessionID, ChatMessage{
+				Role: "assistant", Content: turn.Response.Output,
+				TaskID: scope.TaskID, LineageID: scope.LineageID,
+			}, provenance); err != nil {
 				persistErr = fmt.Errorf("no se pudo guardar la respuesta: %w", err)
 			}
 		}
@@ -304,35 +310,58 @@ func (m Model) loadConversationCmd() tea.Cmd {
 //
 // The active conversation is resolved before the flow runs, so the lineage is
 // bound to the conversation that opened the plan (ADR 0041 D2).
+//
+// This is the only writer of formal turns: the person's turn is stored before
+// the flow and the assistant's turn when it finishes, in the same conversation
+// and in order. The update handler only displays what this command stored; it
+// never writes the same turn again.
 func (m Model) runRequirementCmd(request RequirementRequest) tea.Cmd {
 	runner := m.Requirements
 	conversations := m.Conversations
 	scope := m.activeScope()
 	return func() tea.Msg {
 		if runner == nil {
-			return flowCompletedMsg{Err: fmt.Errorf("PDD flow runner is not configured")}
+			return flowCompletedMsg{Err: fmt.Errorf("PDD flow runner is not configured"), Task: request.Task, LineageID: request.LineageID}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
+
+		sessionID := ""
+		var persistErr error
 		if conversations != nil {
-			sessionID, err := conversations.SessionID(ctx, scope)
+			id, err := conversations.SessionID(ctx, scope)
 			if err != nil {
-				return flowCompletedMsg{Err: fmt.Errorf("la conversación de la tarea: %w", err)}
+				return flowCompletedMsg{Err: fmt.Errorf("la conversación de la tarea: %w", err), Task: request.Task, LineageID: request.LineageID}
 			}
-			request.ChatSessionID = sessionID
+			sessionID = id
+			request.ChatSessionID = id
+			if turn, ok := formalUserTurn(request); ok {
+				if err := saveFormalTurns(ctx, conversations, sessionID, []ChatMessage{turn}); err != nil {
+					persistErr = err
+				}
+			}
 		}
+
 		result, err := runner.RunRequirement(ctx, request)
-		if err != nil {
-			return flowCompletedMsg{Err: err}
+		lineageID := result.LineageID
+		if lineageID == "" {
+			lineageID = request.LineageID
 		}
-		return flowCompletedMsg{
-			Summary: result.Summary, LineageID: result.LineageID, State: result.State,
+		completed := flowCompletedMsg{
+			Err: err, Summary: result.Summary, LineageID: lineageID, State: result.State,
 			Plan: result.Plan, PlanRevision: result.PlanRevision,
 			AwaitingPlanApproval: result.AwaitingPlanApproval,
 			PlanReview:           result.PlanReview,
 			Task:                 request.Task,
 			PlanDecision:         request.PlanDecision,
+			PersistErr:           persistErr,
 		}
+		if conversations != nil && sessionID != "" {
+			if saveErr := saveFormalTurns(ctx, conversations, sessionID, formalTurns(completed)); saveErr != nil && completed.PersistErr == nil {
+				completed.PersistErr = saveErr
+			}
+		}
+		return completed
 	}
 }
 

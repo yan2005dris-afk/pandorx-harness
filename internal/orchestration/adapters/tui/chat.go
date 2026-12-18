@@ -195,4 +195,8 @@ type flowCompletedMsg struct {
 	TokensOut  int
 	CostUSD    float64
 	DurationMs int64
+	// PersistErr is the failure of saving the formal turn in the
+	// conversation. The result is delivered anyway: a store that cannot be
+	// written does not un-run what the flow did.
+	PersistErr error
 }

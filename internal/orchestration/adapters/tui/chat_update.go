@@ -156,10 +156,7 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.Chat.Running = false
 		if msg.Err != nil {
 			m.Chat.StatusMsg = "Fallo en la ejecución: " + msg.Err.Error()
-			m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
-				Role:    "assistant",
-				Content: "Error al ejecutar el flujo: " + msg.Err.Error(),
-			})
+			m.Chat.Messages = append(m.Chat.Messages, formalErrorTurn(msg))
 			m.failRunningStep(flowFailedDetail)
 		} else if msg.AwaitingPlanApproval {
 			m.Chat.Conversation = ConversationScope{TaskID: msg.Task, LineageID: msg.LineageID}
@@ -167,17 +164,7 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.Chat.Steps[0].Status = "awaiting"
 			m.Chat.Steps[0].Details = fmt.Sprintf("Plan revisión %d; esperando aprobación", msg.PlanRevision)
 			identity := checkpointIdentity(msg.LineageID, msg.Task, msg.PlanRevision)
-			planContent := fmt.Sprintf("Plan (%s):\n\n%s", identity, msg.Plan)
-			// S3: Render PlanReview findings alongside the plan when available.
-			if msg.PlanReview != nil {
-				planContent += renderPlanReviewFindings(msg.PlanReview)
-			}
-			planContent += "\n\nDecidí explícitamente: `/planner approve`, `/planner changes <comentarios>` o `/planner reject`."
-			m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
-				Role:      "assistant",
-				Content:   planContent,
-				LineageID: msg.LineageID,
-			})
+			m.Chat.Messages = append(m.Chat.Messages, formalPlanTurn(msg))
 			artifactStatus := m.planArtifactStatus(flowCompletedMsg{Summary: msg.Plan, Task: msg.Task})
 			m.Chat.StatusMsg = fmt.Sprintf("Esperando decisión sobre el plan · %s. %s", identity, artifactStatus)
 		} else {
@@ -186,10 +173,7 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// which keeps its own provider session.
 			m.Chat.Conversation = ConversationScope{}
 			m.Chat.ProviderSessionID = ""
-			m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
-				Role:    "assistant",
-				Content: msg.Summary,
-			})
+			m.Chat.Messages = append(m.Chat.Messages, formalResultTurn(msg))
 			if msg.State == "invalidated" {
 				m.Chat.Steps[0].Status = "completed"
 				if msg.PlanDecision != "" {
@@ -208,6 +192,9 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.Chat.StatusMsg = m.planArtifactStatus(msg)
 			}
+		}
+		if msg.PersistErr != nil {
+			m.Chat.StatusMsg += " · " + msg.PersistErr.Error()
 		}
 		m.Chat.ScrollToBottom = true
 		return m, nil
@@ -345,7 +332,7 @@ func (m Model) startRequirement(task string) (Model, tea.Cmd) {
 	m.Chat.Steps[0].Status = "running"
 	m.Chat.Steps[0].Details = "Coordinando el requerimiento..."
 
-	return m, m.runRequirementCmd(RequirementRequest{Task: task})
+	return m, m.runRequirementCmd(RequirementRequest{Task: task, UserMessage: task})
 }
 
 // renderPlanReviewFindings formats PlanReview findings for display alongside
