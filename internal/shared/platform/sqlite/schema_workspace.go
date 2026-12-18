@@ -2,8 +2,8 @@ package sqlite
 
 // workspaceSchemaDDL contains the DDL for the Workspace SQLite database.
 // Tables: lineages, step_records, receipts, delegation_jobs, delegation_attempts, project_decisions,
-// project_inspection, chat_sessions, chat_messages. Dead tables (project_state,
-// project_work_log) are excluded.
+// project_inspection, chat_sessions, chat_messages, execution_runs. Dead tables
+// (project_state, project_work_log) are excluded.
 var workspaceSchemaDDL = `
 CREATE TABLE IF NOT EXISTS lineages (
     id TEXT PRIMARY KEY,
@@ -393,5 +393,40 @@ CREATE TABLE IF NOT EXISTS refinement_approvals (
 );
 
 CREATE INDEX IF NOT EXISTS idx_refinement_approvals_task ON refinement_approvals(task_slug, created_at DESC);
+
+-- execution_runs is the authorized execution of a frozen task revision
+-- (ADR 0040). It references Job, Attempt, Lineage and Step instead of fixing a
+-- cardinality. payload reserves additive data (for example the resolved
+-- configuration) without further DDL; readers use the columns below.
+CREATE TABLE IF NOT EXISTS execution_runs (
+    id TEXT PRIMARY KEY,
+    task_slug TEXT NOT NULL,
+    task_representation TEXT NOT NULL CHECK (task_representation IN ('markdown', 'sqlite')),
+    task_revision INTEGER NOT NULL CHECK (task_revision >= 0),
+    task_status TEXT NOT NULL DEFAULT '',
+    plan_hash TEXT NOT NULL,
+    authorization_basis TEXT NOT NULL CHECK (authorization_basis IN ('approval', 'legacy_task_status')),
+    approval_id TEXT NOT NULL DEFAULT '',
+    authorization_scope TEXT NOT NULL DEFAULT '',
+    authorization_source TEXT NOT NULL DEFAULT '',
+    authorization_reason TEXT NOT NULL DEFAULT '',
+    job_id TEXT NOT NULL DEFAULT '',
+    attempt_id TEXT NOT NULL DEFAULT '',
+    lineage_id TEXT NOT NULL DEFAULT '',
+    step_id TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    state TEXT NOT NULL,
+    generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0),
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    payload TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_execution_runs_idempotency ON execution_runs(idempotency_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_execution_runs_approval ON execution_runs(approval_id) WHERE approval_id IS NOT NULL AND approval_id <> '';
+CREATE INDEX IF NOT EXISTS idx_execution_runs_task ON execution_runs(task_slug, task_revision);
+CREATE INDEX IF NOT EXISTS idx_execution_runs_job ON execution_runs(job_id);
+CREATE INDEX IF NOT EXISTS idx_execution_runs_state ON execution_runs(state, created_at);
 
 `

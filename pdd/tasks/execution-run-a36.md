@@ -63,7 +63,7 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
 
 ## Tasks
 
-- [ ] T1 (WU1): ExecutionRun, esquema v19 y repositorio con CAS e idempotencia (S1, S5, S6, S8).
+- [x] T1 (WU1): ExecutionRun, esquema v19 y repositorio con CAS e idempotencia (S1, S5, S6, S8).
 - [ ] T2 (WU2): congelar revisión de tarea y configuración resuelta, con deriva tipada (S2, S3).
 - [ ] T3 (WU3): autorizar e iniciar solo desde revisión aprobada y autorizada, idempotente (S4, S5).
 - [ ] T4 (WU4): concurrencia, fallo y recuperación desde estado durable (S6, S7).
@@ -73,3 +73,6 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
 
 - L1 (2026-12-18): unidad documental en `feat/a36-execution-run-audit`:
   auditoría A36.1, ADR 0040 y plan con cinco WUs. Sin código de producción.
+- L2 (2026-12-18): WU1 (T1) en `feat/a36-run-domain-wu1`: dominio
+  `ExecutionRun`, esquema workspace v19 y repositorio SQLite con CAS por
+  `generation` e idempotencia por clave+hash. Pruebas con `-race` en verde.
