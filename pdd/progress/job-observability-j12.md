@@ -327,3 +327,64 @@ confirmar:
 | `pandorx memory search` | No disponible en el worktree (base no inicializada); no se abrió la base principal para no mutarla |
 
 No se ejecutaron pruebas ni se modificó código de producción en esta exploración.
+
+## 14. Estado final y verificación (WU5)
+
+Estado: implementado (WU1-WU5); pendiente de revisión humana y de publicar los PRs
+apilados. #13 no se cierra desde esta serie.
+
+La sesión de GitHub no estuvo disponible al cerrar la unidad, así que este mapa contrasta los
+criterios con las specs S1-S8 capturadas en el ticket local
+(`pdd/tasks/job-observability-j12.md`), no con el cuerpo en línea de #13. Si el cuerpo de la
+issue difiere, este mapa es el punto a revisar.
+
+### 14.1 Mapa criterio → prueba
+
+| Criterio | Prueba(s) | Qué demuestra |
+|---|---|---|
+| S1 Métricas derivadas, desconocido ≠ cero | `TestJobStatsProjectsAttemptsCausesUnknownsAndStableJSON`, `TestJobStatsUnknownJobIsNotFound`, `TestJobStatsRetryBreakdownKeepsUnknowns` | Proyección desde journal, intentos, lote y step records; los no medidos salen `null` en JSON (nunca 0), el JSON es estable y no lleva prompt/output; un detalle de reintento truncado queda desconocido. |
+| S2 Identidad del intento | `TestJobStatsProjectsAttemptsCausesUnknownsAndStableJSON`, `TestJobAttemptsAndEventDetailCommands` | `attempt_id`, número y `lease_generation` estables en stats y en CLI; proveedor/modelo/worker no registrados se muestran como `unknown`. |
+| S3 Tokens/coste medidos y atribución | `TestJobStatsAttributesMeasuredUsageByAttemptAndJobTotal`, `TestJobStatsMarksOverlappingAttemptWindowsAmbiguous` | Solo se suman pasos medidos; un cero medido no es desconocido; un payload corrupto se omite; el solape de ventanas marca el intento ambiguo y no reparte ni duplica; el total del Job sale del linaje. |
+| S4 Exposición CLI sin servicio nuevo | `TestJobAttemptsAndEventDetailCommands`, `TestJobEventsCommandPaginatesJSONWithoutJobContent` | `job attempts` en texto y JSON, `detail` visible en el texto de `job events`, JSON de eventos intacto y paginado. |
+| S5 Saneamiento | `TestNormalizeSpanSanitizesAttributes`, `TestSanitizeAndTruncate` | `attributes_json` se valida como objeto y cada valor string se redacta y acota como `input_text`/`output_text`; JSON inválido o no objeto → `{}`; los secretos conocidos no sobreviven. |
+| S6 Retención manual | `TestPruneJobsDryRunApplyAndProtections`, `TestPruneJobsRacesClaimOnTwoConnections`, `TestJobPruneCommandDryRunApplyAndRequiredCutoff` | El dry-run no muta; `--apply` borra solo historia terminal anterior al corte; protege Jobs abiertos, filas de grupo, padres del ledger de lotes y grupos abiertos; conserva el ledger y los resultados sellados; es idempotente; no pierde una carrera con un claim en dos conexiones. |
+| S7 Presupuestos partidos | Sin prueba de enforcement por diseño; la medición queda cubierta por S3 | ADR 0036 §7: JOB-12 solo mide y reporta; la parada dura sobre uso desconocido es una decisión de seguimiento. |
+| S8 Compatibilidad y entrega | `go build ./...`, `go vet ./...`, `go test -race` de los paquetes tocados y `pdd pr-size` por WU | Sin migración (workspace v16); comandos existentes intactos por defecto; cada WU ≤600 líneas contra su base inmediata. |
+| Documentación (WU5) | Revisión de `docs/pandorx/cli-configuracion-estado.md` y `README.md` | `job stats` (desconocido ≠ cero y ambigüedad de uso), `job attempts`, `detail` en `job events`, `job prune` y `trace prune` (dry-run por defecto, `--apply`, `--before` obligatorio y qué se protege). |
+
+### 14.2 Tamaño por unidad (`pdd pr-size`)
+
+| WU | Base → head | Medición |
+|---|---|---|
+| WU1 | `efc68cd` → `4dd53eb` | 598/600 |
+| WU2 | `4dd53eb` → `d52f900` | 464/600 |
+| WU3 | `d52f900` → `b557a76` | 496/600 |
+| WU4 | `b557a76` → `e3b30f2` | 600/600 |
+| WU5 | `e3b30f2` → HEAD | 201/600 |
+
+### 14.3 Comandos ejecutados y resultados
+
+- `go build ./...` → OK.
+- `go vet ./...` → OK.
+- `go test -race -count=1 ./internal/project/... ./internal/shared/platform/sqlite/ ./internal/orchestration/app/trace/ ./cmd/pandorx/` → PASS (todos los paquetes `ok`; `cmd/pandorx` 323.8s, `adapters/sqlite` 104.0s).
+- Pruebas focalizadas del mapa (mismos paquetes, `-race`) → PASS (WU5).
+- `go run ./cmd/pandorx pdd validate plan pdd/progress/job-observability-j12.md` → OK (7 secciones canónicas presentes y ordenadas); `--strict` → OK.
+
+### 14.4 Decisiones tomadas
+
+- La documentación entra como addendum marcado en el inventario histórico de CLI en vez de
+  reescribir el snapshot de #14; el README gana un bloque corto dentro de Delegation.
+- Los criterios de aceptación se toman de S1-S8 del ticket local porque #13 no fue accesible; no
+  se inventa el cuerpo de la issue.
+- `job stats --by` sigue fuera de alcance (ya aplazado en WU2 y WU3).
+- Sin cambios de código de producción en WU5 salvo que la verificación encuentre un fallo real de
+  la serie.
+
+### 14.5 Pendientes conocidos
+
+- `job stats --by attempt|provider|model|state|error` sin contrato probado.
+- `lease_recovery_count` y `heartbeat_failure_count` siempre desconocidos hasta que exista una
+  fuente durable (hoy solo hay proxy por lease expirado, auditoría G4).
+- Enforcement de presupuestos de tokens/coste en una unidad de seguimiento (ADR 0036 §7).
+- `trace prune` no ofrece `--json`, a diferencia de `job prune` (asimetría menor).
+- Publicar los PRs apilados y cerrar #13 tras la revisión humana.
