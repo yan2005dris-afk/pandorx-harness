@@ -181,8 +181,8 @@ func TestCascadeCancellationFixedPointCoversConcurrentDispatch(t *testing.T) {
 		CREATE TRIGGER dispatch_late_child AFTER UPDATE OF state ON delegation_jobs
 		WHEN NEW.id = 'race-a' AND NEW.state = 'cancelled'
 		BEGIN
-			INSERT INTO delegation_jobs (id, seq, role, provider, model, task, group_id, state, created_at)
-			VALUES ('race-late', 99, 'implementer', 'mock', 'm', 'late child', 'batch-race', 'queued', CURRENT_TIMESTAMP);
+			INSERT INTO delegation_jobs (id, seq, role, provider, model, task, ticket_id, group_id, state, created_at)
+			VALUES ('race-late', 99, 'implementer', 'mock', 'm', 'late child', 'race-late', 'batch-race', 'queued', CURRENT_TIMESTAMP);
 		END`); err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +195,12 @@ func TestCascadeCancellationFixedPointCoversConcurrentDispatch(t *testing.T) {
 	}
 	if stored, err := repo.Get(ctx, "race-late"); err != nil || stored.State != string(project.DelegateJobCancelled) {
 		t.Fatalf("late child = %+v, %v", stored, err)
+	}
+	// The seal is a snapshot after the fixed point: the late child is in it,
+	// so a dispatch that raced the cascade cannot become an orphan unit.
+	ledger, err := repo.GetChildBatch(ctx, "batch-race")
+	if err != nil || ledger.Results == nil || ledger.Results.Outcome != project.ChildBatchOutcomeCancelled || len(ledger.Results.Units) != 2 {
+		t.Fatalf("sealed race ledger = %+v, %v", ledger, err)
 	}
 }
 

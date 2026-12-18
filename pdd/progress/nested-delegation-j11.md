@@ -1,7 +1,7 @@
 # Plan: [JOB-11] Gobernanza de delegaciones anidadas
 
 Slug: nested-delegation-j11
-Status: proposed (pendiente de aprobación humana)
+Status: progress
 Fecha: 2026-12-17
 Issue: [#12](https://github.com/yan2005dris-afk/pandorx-harness/issues/12)
 Base: `origin/develop` `e772652` · Worktree:
@@ -360,3 +360,46 @@ confirmar:
 | `git log origin/develop` | JOB-09 y JOB-10 integrados (#165-#179); A34.4 en `e772652` |
 
 No se ejecutaron pruebas ni se modificó código de producción en esta exploración.
+
+## 14. Estado final y verificación (WU7)
+
+WU1-WU7 implementadas en la pila de PRs; el plan queda pendiente de review humana.
+
+### Sellado en cascada y política fail closed
+
+- `RequestCascadeCancellation` sella, tras el punto fijo, los lotes aprobados abiertos de los
+  miembros cancelados: externos `cancelled` con una instantánea de sus Jobs terminales; nativos
+  `host_owned` sin unidades inventadas.
+- Un hijo en `cancelling` no es terminal: el lote queda abierto con `pending` y se sella al repetir
+  la cascada tras confirmar la parada; nunca se escribe un sello parcial.
+- La carrera sello/despacho es fail closed: el sello se escribe bajo `BEGIN IMMEDIATE` con CAS
+  `results_json IS NULL`, y `Enqueue` rechaza cualquier Job nuevo en un lote sellado dentro de su
+  propia transacción. Un despacho tardío no crea huérfanos ni reabre el lote; un sello concurrente
+  existente gana y se informa, nunca se sobrescribe.
+
+### Mapa criterio de aceptación (#12) → prueba
+
+| Criterio | Prueba |
+|---|---|
+| Árbol reconstruible | `TestDelegationTreeReportsHierarchyLedgerAndPerUnitState`, `TestCascadeCancellationTargetFirstCoversTreeAndRecoversOnRepeat` |
+| Profundidad máxima | `TestJobChildrenAppliesTreeLimits`, `TestCascadeSealsExternalAndNativeBatches` (sello a dos niveles) |
+| Herencia de restricciones | `TestJobChildrenDispatchInheritsRestrictively`, `TestJobChildrenNeverInheritsPRReviewAuthorization` |
+| Sin ciclos | `TestDelegationTreeCutsCyclesAndReadsLegacyDecisions`, `TestJobChildrenRejectsCyclicTree`, `TestCascadeCancellationCutsCycles` |
+| Recuperación del padre | `TestJobChildrenAbandonsDecisionLeftByFailedDispatch`, `TestJobChildrenResumesParentFromExistingAbandonSeal`, `TestJobChildrenNativeReportSealsOrRefuses` |
+| Sin deadlocks por slots | `TestCascadeSealsEachParentBatchWithSingleWorkerSlot` (dos padres pausados con un solo slot) |
+| Cascada consistente | `TestCascadeSealsExternalAndNativeBatches`, `TestCascadeKeepsBatchOpenUntilChildrenAreTerminal`, `TestJobCancelCascadeSealsExternalBatch`, `TestJobCancelCascadeSealsNativeBatchHostOwned` |
+| Nativo vs externo distinguible | `TestCascadeSealsExternalAndNativeBatches`, `TestJobChildrenAbandonsNativeBatchWithoutInventingStop`, `TestDelegationTreeReportsHierarchyLedgerAndPerUnitState` |
+
+### Verificación ejecutada
+
+- `go build ./...`, `go vet ./...` y `go test ./...`: OK.
+- `go test -race ./internal/project/... ./cmd/pandorx/`: OK.
+- `pandorx pdd validate plan pdd/progress/nested-delegation-j11.md`: OK;
+  `pandorx pdd pr-size --base f2e25d3 --head HEAD` queda en el PR de WU7.
+
+### Pendientes conocidos
+
+- Los presupuestos de tokens/coste siguen diferidos a #13; la profundidad efectiva sigue limitada
+  por la regla de rol hoja de A17 (#43), no por el árbol.
+- El padre lo reanuda el host o una persona (no hay coordinador, ADR 0035 §8) y los agentes nativos
+  siguen siendo del host: se informan `host_owned` y Pandorx no puede detenerlos ni confirmarlos.

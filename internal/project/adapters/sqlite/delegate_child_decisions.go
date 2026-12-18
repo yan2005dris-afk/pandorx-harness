@@ -43,15 +43,28 @@ func (r *DelegateJobRepositorySQLite) DecideChildBatch(ctx context.Context, pare
 	return nil
 }
 
+// childBatchWriter is the statement surface shared by *sql.DB and *sql.Conn,
+// so the seal CAS runs either standalone or inside an immediate transaction.
+type childBatchWriter interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // SealChildBatch stores a decided batch's bounded results and returns the
 // canonical payload. The UPDATE is the compare-and-set: a later writer either
 // matches the seal or fails.
 func (r *DelegateJobRepositorySQLite) SealChildBatch(ctx context.Context, batch string, results project.ChildBatchResults) (string, error) {
+	return sealChildBatch(ctx, r.db, batch, results)
+}
+
+// sealChildBatch is the CAS shared by the standalone seal and the cascade
+// seal, which runs it while holding SQLite's write lock.
+func sealChildBatch(ctx context.Context, q childBatchWriter, batch string, results project.ChildBatchResults) (string, error) {
 	payload, err := results.Marshal()
 	if err != nil {
 		return "", err
 	}
-	result, err := r.db.ExecContext(ctx, `
+	result, err := q.ExecContext(ctx, `
 		UPDATE delegation_child_decisions SET results_json = ?
 		WHERE batch_id = ? AND results_json IS NULL`, string(payload), batch)
 	if err != nil {
@@ -65,7 +78,7 @@ func (r *DelegateJobRepositorySQLite) SealChildBatch(ctx context.Context, batch 
 		return string(payload), nil
 	}
 	var stored sql.NullString
-	if err := r.db.QueryRowContext(ctx, "SELECT results_json FROM delegation_child_decisions WHERE batch_id = ?", batch).Scan(&stored); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT results_json FROM delegation_child_decisions WHERE batch_id = ?", batch).Scan(&stored); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", delegate_jobs.ErrChildBatchNotFound
 		}

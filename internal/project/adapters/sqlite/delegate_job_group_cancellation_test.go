@@ -14,7 +14,7 @@ import (
 func enqueueGroupJob(t *testing.T, repo *projectsqlite.DelegateJobRepositorySQLite, groupID, id string) {
 	t.Helper()
 	if err := repo.Enqueue(context.Background(), &project.DelegateJob{
-		ID: id, GroupID: groupID, Role: "implementer", Provider: "mock", Model: "m", Task: "task " + id,
+		ID: id, GroupID: groupID, Role: "implementer", Provider: "mock", Model: "m", TicketID: id, Task: "task " + id,
 	}); err != nil {
 		t.Fatalf("enqueue %s: %v", id, err)
 	}

@@ -123,6 +123,14 @@ func newJobChildrenCmd() *cobra.Command {
 				if proposal.Mode == "native" {
 					return writeJSON(cmd, map[string]any{"batch_id": batch, "parent_job_id": parent.ID, "proposal": proposal, "state": "approved_for_native_host"})
 				}
+				// A cascade may have sealed the batch between the decision and
+				// dispatch: stop here instead of creating children in a sealed
+				// batch. Enqueue repeats the check atomically for the race.
+				if ledger, err := repo.GetChildBatch(ctx, batch); err == nil && ledger.Results != nil {
+					return fmt.Errorf("child batch %s was sealed (%s) before dispatch; no child was enqueued", batch, ledger.Results.Outcome)
+				} else if err != nil && !errors.Is(err, delegate_jobs.ErrChildBatchNotFound) {
+					return err
+				}
 				cfg, closeConfig, err := commandDelegationConfig(cmd, workspace, "pandorx job children")
 				if err != nil {
 					return err

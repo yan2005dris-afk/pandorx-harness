@@ -72,7 +72,7 @@ func TestJobCancelCascadeCommand(t *testing.T) {
 	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	// Pause one child first: Claim is FIFO and it must be the only queued Job.
-	jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "child-b", GroupID: "batch-cli", Role: "implementer", Task: "b"}))
+	jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "child-b", GroupID: "batch-cli", Role: "implementer", TicketID: "child-b", Task: "b"}))
 	paused, err := repo.Claim(ctx, "worker", time.Minute)
 	jobCancelTestNoError(t, err)
 	jobCancelTestNoError(t, repo.PauseNeedsInput(ctx, delegate_jobs.Lease{JobID: paused.ID, WorkerID: paused.ClaimedBy, Generation: paused.LeaseGeneration, AttemptID: paused.AttemptID}, "question", "lineage", "step"))
@@ -81,7 +81,7 @@ func TestJobCancelCascadeCommand(t *testing.T) {
 		if id == "child-a" {
 			group = "batch-cli"
 		}
-		jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: id, GroupID: group, Role: "implementer", Task: id}))
+		jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: id, GroupID: group, Role: "implementer", TicketID: id, Task: id}))
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO delegation_child_decisions(batch_id, parent_job_id, parent_step_id, decision, decided_at)
 		VALUES ('batch-cli', 'root', 'step', 'approve', ?)`, time.Now().UTC()); err != nil {

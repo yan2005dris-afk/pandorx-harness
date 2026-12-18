@@ -253,12 +253,29 @@ type CascadeCancellationMember struct {
 	Depth int
 }
 
+// CascadeBatchSeal is the ledger state of one approved batch owned by a
+// cascade member once the cascade reached its fixed point. Sealed is false
+// when an external batch still has non-terminal children: Pending names them
+// so repeating the cascade can finish the seal. Native batches seal host_owned
+// because Pandorx cannot stop or confirm an agent the host owns.
+type CascadeBatchSeal struct {
+	BatchID string
+	Mode    project.ChildBatchMode
+	Outcome project.ChildBatchOutcome
+	Sealed  bool
+	Units   int
+	Pending []string
+}
+
 // CascadeCancellation is the aggregate outcome of one cascade cancellation.
-// Members are ordered target-first and then by depth. Repeating the call is
-// idempotent and recovers any member left pending by a partial run.
+// Members are ordered target-first and then by depth. Batches reports the
+// open child batches sealed after the fixed point (or left open with their
+// pending children). Repeating the call is idempotent and recovers any member
+// or batch left pending by a partial run.
 type CascadeCancellation struct {
 	RootID  string
 	Members []CascadeCancellationMember
+	Batches []CascadeBatchSeal
 	Changed int
 }
 
@@ -267,8 +284,11 @@ type CascadeCancellation struct {
 type CascadeCancellationRepository interface {
 	// RequestCascadeCancellation cancels the target first, then every
 	// non-terminal descendant, re-enumerating until a fixed point so a
-	// concurrent child dispatch is covered. The reason must already be
-	// sanitized; the first stored motive per Job is kept.
+	// concurrent child dispatch is covered. After the fixed point it seals
+	// every open approved batch of the cancelled members: external batches as
+	// cancelled from their terminal Job states, native ones as host_owned.
+	// The reason must already be sanitized; the first stored motive per Job is
+	// kept.
 	RequestCascadeCancellation(ctx context.Context, rootID, reason string) (CascadeCancellation, error)
 }
 
