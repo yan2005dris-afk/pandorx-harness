@@ -223,7 +223,9 @@ func workerWorkspace() (string, error) {
 }
 
 func runOnce(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
-	err := newCommandWorkerPool(cmd, cfg, jobSvc, gate, concurrency, leaseDuration).Drain(ctx)
+	writer := workerpool.NewJobWriter(jobSvc, concurrency)
+	defer func() { _ = closeJobWriter(writer) }()
+	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration).Drain(ctx)
 	if errors.Is(err, workerpool.ErrJobsFailed) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), err)
 	}
@@ -234,11 +236,26 @@ func runContinuously(ctx context.Context, cmd *cobra.Command, cfg orchdelegation
 	if shutdownGrace <= 0 {
 		return errors.New("--shutdown-grace must be positive")
 	}
-	err := newCommandWorkerPool(cmd, cfg, jobSvc, gate, concurrency, leaseDuration).ServeGracefully(ctx, shutdownGrace)
+	writer := workerpool.NewJobWriter(jobSvc, concurrency)
+	defer func() { _ = closeJobWriter(writer) }()
+	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration).ServeGracefully(ctx, shutdownGrace)
 	if errors.Is(err, workerpool.ErrDrainDeadlineExceeded) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker shutdown grace expired; active jobs were asked to stop and cleanup completed")
 	}
 	return err
+}
+
+// closeJobWriter joins the process writer after the pool finished. The
+// cleanup context keeps a canceled worker context from abandoning the join.
+func closeJobWriter(writer *workerpool.JobWriter) error {
+	ctx, cancel := cleanupContext()
+	defer cancel()
+	return writer.Close(ctx)
+}
+
+// submitJobWrite sends one Job-state mutation through the single writer.
+func submitJobWrite(ctx context.Context, writer *workerpool.JobWriter, lease delegate_jobs.Lease, kind workerpool.WriteKind, run func(workerpool.JobStateMutator) error) error {
+	return writer.Submit(ctx, workerpool.WriteOp{JobID: lease.JobID, Generation: lease.Generation, Kind: kind, Run: run})
 }
 
 type commandAdmission struct{ gate *admissionGate }
@@ -280,7 +297,7 @@ func executionDeadline(job *project.DelegateJob, now time.Time) (time.Time, bool
 	return startedAt.Add(timeout), true
 }
 
-func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) *workerpool.Pool {
+func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, writer *workerpool.JobWriter, gate *admissionGate, concurrency int, leaseDuration time.Duration) *workerpool.Pool {
 	return workerpool.New(
 		workerpool.Config{
 			Concurrency: concurrency,
@@ -290,7 +307,7 @@ func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc 
 		jobSvc,
 		commandAdmission{gate: gate},
 		workerpool.RunnerFunc(func(ctx context.Context, job *project.DelegateJob, leaseTTL time.Duration) error {
-			return executeJob(ctx, cmd, cfg, jobSvc, job, leaseTTL)
+			return executeJobWithWriter(ctx, cmd, cfg, jobSvc, writer, job, leaseTTL, workerRetryJitter)
 		}),
 		workerpool.Observer{
 			ClaimError: func(err error) { _, _ = fmt.Fprintf(cmd.ErrOrStderr(), "claim job: %v\n", err) },
@@ -318,9 +335,17 @@ func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Conf
 	return executeJobWithRetryJitter(ctx, cmd, cfg, jobSvc, job, leaseDuration, workerRetryJitter)
 }
 
+// executeJobWithRetryJitter runs one job with a writer scoped to that job. The
+// worker pool shares one writer across every job of the process instead.
+func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, job *project.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) error {
+	writer := workerpool.NewJobWriter(jobSvc, 1)
+	defer func() { _ = closeJobWriter(writer) }()
+	return executeJobWithWriter(ctx, cmd, cfg, jobSvc, writer, job, leaseDuration, jitter)
+}
+
 func scheduleWorkerRetry(
 	persistCtx context.Context,
-	jobSvc *delegate_jobs.Service,
+	writer *workerpool.JobWriter,
 	job *project.DelegateJob,
 	lease delegate_jobs.Lease,
 	finishedAt time.Time,
@@ -336,7 +361,9 @@ func scheduleWorkerRetry(
 		resultCode = "provider_start_transient"
 	}
 	nextAttemptAt := finishedAt.Add(decision.Delay)
-	persistErr := jobSvc.ScheduleRetryWithDetail(persistCtx, lease, decision, resultCode, finishedAt, nextAttemptAt, detailJSON)
+	persistErr := submitJobWrite(persistCtx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+		return m.ScheduleRetryWithDetail(persistCtx, lease, decision, resultCode, finishedAt, nextAttemptAt, detailJSON)
+	})
 	if persistErr == nil {
 		logJob(job.ID, fmt.Sprintf("job=%s state=queued retry_count=%d next_attempt_at=%s result_code=%s", job.ID, decision.NextRetryOrdinal, nextAttemptAt.Format(time.RFC3339Nano), resultCode))
 		jobEvents.Emit(run_flow.Event{JobID: job.ID, Step: "job", State: string(project.DelegateJobQueued), ResultCode: resultCode, Phase: run_flow.EventPhaseEnd})
@@ -348,7 +375,7 @@ func scheduleWorkerRetry(
 	return resultCode, persistErr, false
 }
 
-func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, job *project.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) (err error) {
+func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, writer *workerpool.JobWriter, job *project.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) (err error) {
 	// The agent and its test runs get a temp dir on disk, removed at the end.
 	if jobCtx, cleanupTemp, tmpErr := prepareJobTempDir(ctx, job.ID); tmpErr != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s %v; using the inherited temp dir\n", job.ID, tmpErr)
@@ -360,7 +387,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 	// Heartbeat while running. The heartbeat owns the lease: when it is lost
 	// (another worker claimed the job or the lease expired), it cancels the
 	// execution so no result is published by a worker that no longer owns it.
+	// Every write goes through the writer: terminal and heartbeat never overlap.
 	lease := delegate_jobs.Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration, AttemptID: job.AttemptID}
+	defer writer.Release(lease.JobID, lease.Generation)
 	execCtx, cancelExec := context.WithCancelCause(ctx)
 	defer cancelExec(nil)
 	// The budget is per Attempt and starts at the claim: queue wait, retry
@@ -371,16 +400,15 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		execCtx, cancelDeadline = context.WithDeadlineCause(execCtx, deadline, delegate_jobs.ErrExecutionTimeout)
 		defer cancelDeadline()
 	}
-	heartbeatErrs, stopHeartbeat := startHeartbeat(execCtx, jobSvc, lease, leaseDuration)
+	stopHeartbeat := startHeartbeat(execCtx, writer, lease, leaseDuration, func(hbErr error) {
+		logJob(job.ID, fmt.Sprintf("job=%s lease=lost error=%q", job.ID, hbErr.Error()))
+		cancelExec(hbErr)
+	})
 	defer stopHeartbeat()
-	go func() {
-		if hbErr, ok := <-heartbeatErrs; ok && hbErr != nil {
-			logJob(job.ID, fmt.Sprintf("job=%s lease=lost error=%q", job.ID, hbErr.Error()))
-			cancelExec(hbErr)
-		}
-	}()
 	ctx = execCtx
-	if err := jobSvc.StartAttempt(ctx, lease, time.Now().UTC()); err != nil {
+	if err := submitJobWrite(ctx, writer, lease, workerpool.WriteAttemptStart, func(m workerpool.JobStateMutator) error {
+		return m.StartAttempt(ctx, lease, time.Now().UTC())
+	}); err != nil {
 		return fmt.Errorf("start job attempt: %w", err)
 	}
 
@@ -406,13 +434,16 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 	var cleanupCancelledWorktree func()
 	providerEffects := &providerEffectTracker{}
 	defer func() {
+		// Stop renewing before the terminal write (the old LIFO order did not).
+		stopHeartbeat()
 		if err == nil {
 			return
 		}
 		finishedAt := time.Now().UTC()
 		persistCtx, cancel := cleanupContext()
 		defer cancel()
-		cancellationRequested := errors.Is(context.Cause(execCtx), delegate_jobs.ErrCancellationRequested)
+		cancellationRequested := writer.CancellationRequested(job.ID, lease.Generation) ||
+			errors.Is(context.Cause(execCtx), delegate_jobs.ErrCancellationRequested)
 		rateLimit, rateLimited := run_flow.RateLimitOf(err)
 		decision := workerRetryDecision(job, project.DelegateRecoveryCauseTransientBeforeEffect, jitter)
 		detailJSON := ""
@@ -464,14 +495,16 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 				// applies under the timeout-before-effect cause.
 				decision := workerRetryDecision(job, project.DelegateRecoveryCauseTimeoutBeforeEffect, jitter)
 				var retryScheduled bool
-				resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, jobSvc, job, lease, finishedAt, resultCode, decision, detail, jobEvents)
+				resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, writer, job, lease, finishedAt, resultCode, decision, detail, jobEvents)
 				if retryScheduled {
 					err = nil
 					return
 				}
 			}
 			if persistErr == nil {
-				persistErr = jobSvc.FailExecutionTimeout(persistCtx, lease, lineageID, stepID, partialOutput, resultCode, executionTimeoutMessage(invoked), detail, finishedAt)
+				persistErr = submitJobWrite(persistCtx, writer, lease, workerpool.WriteTimeout, func(m workerpool.JobStateMutator) error {
+					return m.FailExecutionTimeout(persistCtx, lease, lineageID, stepID, partialOutput, resultCode, executionTimeoutMessage(invoked), detail, finishedAt)
+				})
 			}
 		} else {
 			// Retry only before any effect: a typed temporary start failure or a
@@ -479,27 +512,39 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 			// ambiguous and only leaves the cooldown above.
 			retrySafe := context.Cause(execCtx) == nil && !providerEffects.started.Load() &&
 				(cliexec.RetryableBeforeEffect(err) || (rateLimited && rateLimit.BeforeEffect))
-			if retrySafe {
+			if retrySafe && !cancellationRequested {
 				var retryScheduled bool
-				resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, jobSvc, job, lease, finishedAt, resultCode, decision, detailJSON, jobEvents)
+				resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, writer, job, lease, finishedAt, resultCode, decision, detailJSON, jobEvents)
 				if retryScheduled {
 					err = nil
 					return
 				}
 			}
 			if persistErr == nil && resultCode != "" {
-				persistErr = jobSvc.FailProvider(persistCtx, lease, lineageID, resultCode, err.Error(), finishedAt)
+				persistErr = submitJobWrite(persistCtx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+					return m.FailProvider(persistCtx, lease, lineageID, resultCode, err.Error(), finishedAt)
+				})
 			} else if persistErr == nil {
-				persistErr = jobSvc.Fail(persistCtx, lease, err.Error(), finishedAt)
+				persistErr = submitJobWrite(persistCtx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+					return m.Fail(persistCtx, lease, err.Error(), finishedAt)
+				})
 			}
 		}
 		if errors.Is(persistErr, delegate_jobs.ErrLeaseLost) {
 			if !cancellationRequested {
-				cancellationRequested = errors.Is(jobSvc.Heartbeat(persistCtx, lease, time.Now().UTC().Add(leaseDuration)), delegate_jobs.ErrCancellationRequested)
+				// A lost lease publishes no terminal, but cancellation still
+				// outranks it: one probe heartbeat tells them apart.
+				probeErr := submitJobWrite(persistCtx, writer, lease, workerpool.WriteHeartbeat, func(m workerpool.JobStateMutator) error {
+					return m.Heartbeat(persistCtx, lease, time.Now().UTC().Add(leaseDuration))
+				})
+				cancellationRequested = errors.Is(probeErr, delegate_jobs.ErrCancellationRequested)
 			}
 		}
 		if cancellationRequested {
-			if confirmErr := jobSvc.ConfirmCancellation(persistCtx, lease, lineageID, stepID, partialOutput, finishedAt); confirmErr != nil {
+			confirmErr := submitJobWrite(persistCtx, writer, lease, workerpool.WriteCancellation, func(m workerpool.JobStateMutator) error {
+				return m.ConfirmCancellation(persistCtx, lease, lineageID, stepID, partialOutput, finishedAt)
+			})
+			if confirmErr != nil {
 				if cleanupCancelledWorktree != nil {
 					line := fmt.Sprintf("job=%s worktree_state=preserved reason=%q", job.ID, "cancellation not confirmed")
 					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), line)
@@ -552,7 +597,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 	// any LLM provider.
 	if ticketCompleted(ctx, cfg.Board, job.TicketID) {
 		logJob(job.ID, "job="+job.ID+" state=skipped reason=ticket_completed")
-		if err := jobSvc.Skip(ctx, lease, "ticket already completed", time.Now().UTC()); err != nil {
+		if err := submitJobWrite(ctx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+			return m.Skip(ctx, lease, "ticket already completed", time.Now().UTC())
+		}); err != nil {
 			return fmt.Errorf("skip job: %w", err)
 		}
 		emitJobCompletion(jobEvents, job, string(project.DelegateJobSkipped), "", "ticket already completed")
@@ -762,7 +809,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
 			return timeoutCause
 		}
-		if err := jobSvc.PauseAwaitingReview(ctx, lease, out.LineageID, out.StepID, output); err != nil {
+		if err := submitJobWrite(ctx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+			return m.PauseAwaitingReview(ctx, lease, out.LineageID, out.StepID, output)
+		}); err != nil {
 			return fmt.Errorf("pause awaiting review: %w", err)
 		}
 		message := fmt.Sprintf("job=%s state=awaiting_review_approval lineage=%s", job.ID, out.LineageID)
@@ -783,7 +832,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
 			return timeoutCause
 		}
-		if err := jobSvc.PauseNeedsInput(ctx, lease, q, out.LineageID, out.StepID); err != nil {
+		if err := submitJobWrite(ctx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+			return m.PauseNeedsInput(ctx, lease, q, out.LineageID, out.StepID)
+		}); err != nil {
 			return fmt.Errorf("pause needs input: %w", err)
 		}
 		logJob(job.ID, fmt.Sprintf("job=%s state=needs_input question=%q lineage=%s", job.ID, q, out.LineageID))
@@ -796,7 +847,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 	if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
 		return timeoutCause
 	}
-	if err := jobSvc.Complete(ctx, lease, out.LineageID, out.StepID, out.Output, time.Now().UTC()); err != nil {
+	if err := submitJobWrite(ctx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+		return m.Complete(ctx, lease, out.LineageID, out.StepID, out.Output, time.Now().UTC())
+	}); err != nil {
 		return fmt.Errorf("complete job: %w", err)
 	}
 	logJob(job.ID, fmt.Sprintf("job=%s state=done lineage=%s", job.ID, out.LineageID))
@@ -965,11 +1018,9 @@ func executionTimeoutCause(ctx context.Context) error {
 	return nil
 }
 
-// startHeartbeat renews the lease while the job runs. It reports a lost lease
-// on the returned channel (closed when the goroutine exits) and returns a stop
-// function that waits for the goroutine to finish.
-func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, lease delegate_jobs.Lease, leaseTTL time.Duration) (<-chan error, func()) {
-	errs := make(chan error, 1)
+// startHeartbeat renews the lease through the process writer. A failed renewal
+// is reported to onFailure; the stop function waits for the goroutine.
+func startHeartbeat(ctx context.Context, writer *workerpool.JobWriter, lease delegate_jobs.Lease, leaseTTL time.Duration, onFailure func(error)) func() {
 	done := make(chan struct{})
 	var stopOnce sync.Once
 	var wg sync.WaitGroup
@@ -983,7 +1034,6 @@ func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, lease de
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		defer close(errs)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -994,7 +1044,7 @@ func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, lease de
 				return
 			case <-ticker.C:
 				renewCtx, cancel := context.WithTimeout(ctx, interval)
-				err := renewLease(renewCtx, jobSvc, lease, leaseTTL)
+				err := renewLease(renewCtx, writer, lease, leaseTTL)
 				cancel()
 				if err == nil {
 					continue
@@ -1004,7 +1054,9 @@ func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, lease de
 				}
 				// Once renewal fails, continued execution could overlap a new
 				// owner. Stop even if SQLite is unavailable or retries ran out.
-				errs <- fmt.Errorf("heartbeat renewal failed: %w", err)
+				if onFailure != nil {
+					onFailure(fmt.Errorf("heartbeat renewal failed: %w", err))
+				}
 				return
 			}
 		}
@@ -1013,24 +1065,27 @@ func startHeartbeat(ctx context.Context, jobSvc *delegate_jobs.Service, lease de
 		stopOnce.Do(func() { close(done) })
 		wg.Wait()
 	}
-	return errs, stop
+	return stop
 }
 
 // heartbeatAttempts bounds the retries of one heartbeat renewal when SQLite is
-// busy. A lost lease is never retried.
+// busy. A lost lease or a cancellation request is never retried.
 const heartbeatAttempts = 3
 
-// renewLease renews the lease, retrying only SQLite contention. It returns
-// ErrLeaseLost as soon as the worker no longer owns the job.
-func renewLease(ctx context.Context, jobSvc *delegate_jobs.Service, lease delegate_jobs.Lease, leaseTTL time.Duration) error {
+// renewLease renews the lease through the writer, retrying only SQLite
+// contention. It returns ErrLeaseLost or ErrCancellationRequested when the
+// worker no longer owns the job.
+func renewLease(ctx context.Context, writer *workerpool.JobWriter, lease delegate_jobs.Lease, leaseTTL time.Duration) error {
 	var err error
 	backoff := 50 * time.Millisecond
 	for attempt := 0; attempt < heartbeatAttempts; attempt++ {
-		err = jobSvc.Heartbeat(ctx, lease, time.Now().UTC().Add(leaseTTL))
+		err = submitJobWrite(ctx, writer, lease, workerpool.WriteHeartbeat, func(m workerpool.JobStateMutator) error {
+			return m.Heartbeat(ctx, lease, time.Now().UTC().Add(leaseTTL))
+		})
 		if err == nil {
 			return nil
 		}
-		if errors.Is(err, delegate_jobs.ErrLeaseLost) || ctx.Err() != nil {
+		if errors.Is(err, delegate_jobs.ErrLeaseLost) || errors.Is(err, delegate_jobs.ErrCancellationRequested) || ctx.Err() != nil {
 			return err
 		}
 		if !sqliteContention(err) {

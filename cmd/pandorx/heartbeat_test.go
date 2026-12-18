@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/workerpool"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -43,7 +44,7 @@ func TestHeartbeatReportsLostLease(t *testing.T) {
 		t.Fatalf("claim after expired lease = %v, want ErrNoQueuedJob", err)
 	}
 
-	errs, stop := startHeartbeat(ctx, svc, leaseOf(claimedA), 30*time.Millisecond)
+	errs, stop := startHeartbeatForTest(t, ctx, svc, leaseOf(claimedA), 30*time.Millisecond)
 	defer stop()
 	select {
 	case err, ok := <-errs:
@@ -78,7 +79,7 @@ func TestHeartbeatReportsDatabaseFailure(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	errs, stop := startHeartbeat(context.Background(), svc, delegate_jobs.Lease{JobID: "job", WorkerID: "worker", Generation: 1}, 30*time.Millisecond)
+	errs, stop := startHeartbeatForTest(t, context.Background(), svc, delegate_jobs.Lease{JobID: "job", WorkerID: "worker", Generation: 1}, 30*time.Millisecond)
 	defer stop()
 	select {
 	case err, ok := <-errs:
@@ -94,7 +95,7 @@ func TestRenewLeaseRetriesSQLiteContentionUntilSuccess(t *testing.T) {
 	contentionErr := errors.New("database is locked")
 	service, repo, lease, before := newHeartbeatRetryFixture(t, "heartbeat-retry-success", []error{contentionErr, contentionErr})
 
-	if err := renewLease(context.Background(), service, lease, time.Hour); err != nil {
+	if err := renewLease(context.Background(), newHeartbeatWriter(t, service), lease, time.Hour); err != nil {
 		t.Fatalf("renewLease: %v", err)
 	}
 	if got := repo.attempts(); got != 3 {
@@ -113,7 +114,7 @@ func TestRenewLeaseExhaustsSQLiteContentionBudget(t *testing.T) {
 	contentionErr := errors.New("database is busy")
 	service, repo, lease, before := newHeartbeatRetryFixture(t, "heartbeat-retry-exhausted", []error{contentionErr, contentionErr, contentionErr})
 
-	err := renewLease(context.Background(), service, lease, time.Hour)
+	err := renewLease(context.Background(), newHeartbeatWriter(t, service), lease, time.Hour)
 	if !errors.Is(err, contentionErr) {
 		t.Fatalf("renewLease error = %v, want SQLite contention", err)
 	}
@@ -133,7 +134,7 @@ func TestRenewLeaseDoesNotRetryPermanentError(t *testing.T) {
 	permanentErr := errors.New("disk I/O error")
 	service, repo, lease, before := newHeartbeatRetryFixture(t, "heartbeat-permanent-error", []error{permanentErr})
 
-	err := renewLease(context.Background(), service, lease, time.Hour)
+	err := renewLease(context.Background(), newHeartbeatWriter(t, service), lease, time.Hour)
 	if !errors.Is(err, permanentErr) {
 		t.Fatalf("renewLease error = %v, want permanent error", err)
 	}
@@ -194,4 +195,26 @@ func (r *workerLeaseHeartbeatRetryRepository) Heartbeat(ctx context.Context, lea
 
 func (r *workerLeaseHeartbeatRetryRepository) attempts() int {
 	return r.calls
+}
+
+// newHeartbeatWriter starts a writer around mutator and joins it at cleanup.
+func newHeartbeatWriter(t *testing.T, mutator workerpool.JobStateMutator) *workerpool.JobWriter {
+	t.Helper()
+	writer := workerpool.NewJobWriter(mutator, 1)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := writer.Close(ctx); err != nil {
+			t.Errorf("close heartbeat writer: %v", err)
+		}
+	})
+	return writer
+}
+func startHeartbeatForTest(t *testing.T, ctx context.Context, svc *delegate_jobs.Service, lease delegate_jobs.Lease, ttl time.Duration) (<-chan error, func()) {
+	t.Helper()
+	errs := make(chan error, 1)
+	stop := startHeartbeat(ctx, newHeartbeatWriter(t, svc), lease, ttl, func(err error) {
+		errs <- err
+	})
+	return errs, stop
 }
