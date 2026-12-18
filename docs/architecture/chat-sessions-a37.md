@@ -3,6 +3,10 @@
 Observed base: `develop` at `98f4c986204b232ba739e119bf3d115dc8abdb33`
 (merge PR #166).
 
+> Historical A37.1 audit. The state after the merged A37.2 (#170) and after
+> A33-A36 is re-audited in [Re-auditoría A37](#re-auditoría-a37-base-post-a33-a36-y-a372);
+> where the two differ, the re-audit supersedes this section.
+
 Related epic: [#71 — A37 Conversaciones y sesiones de chat](https://github.com/yan2005dris-afk/pandorx-harness/issues/71).
 
 Prior decisions: [ADR 0013](decisions/0013-orchestrator-persistent-session.md) (orchestrator
@@ -260,3 +264,128 @@ conversation subsystem but larger than "wire a port":
   cannot characterize it.
 - The Plan Maestro was not available in the worktree, so the contents of downstream
   units (A38, A45, A35) are not asserted.
+
+## Re-auditoría A37 (base post A33-A36 y A37.2)
+
+Base: `origin/develop` `3a6ab1d` (2026-12-18), worktree
+`feat/a37-chat-sessions-audit`. Work item: `chat-sessions-a37`.
+
+Esta sección supersede la anterior donde difiera. La auditoría A37.1 de arriba se
+hizo en `98f4c98`; después se mergeó A37.2 en [#170](https://github.com/yan2005dris-afk/pandorx-harness/pull/170)
+(`c95140b`, "stable message identity and ordering") y las épicas A33, A34, A35 y
+A36. El objetivo es no duplicar lo entregado y acotar lo que queda de A37.2.
+
+### Lo que A37.2 ya entregó (#170)
+
+- Payload v2 con identidad opcional (`ChatMessage.TaskID`/`LineageID`,
+  `ChatSchemaV2`); v1 y los payloads sin schema se siguen leyendo
+  (`internal/chat/domain/chat.go:16-33,58-79`).
+- Orden total resuelto por SQL, `ORDER BY created_at, id` con `LIMIT`
+  (`internal/chat/adapters/sqlite/chat_repository_sqlite.go:147-193`; prueba
+  `..._test.go:193`).
+- `SaveMessage` exige una sesión existente y no la crea (`:89-100`; prueba
+  `_test.go:288`); `MessageCount` solo incrementa en inserción nueva (`:102-125`;
+  prueba `:244`); el schema se valida al leer (`:34-58`; prueba `:315`).
+- Compatibilidad de lectura de payloads legacy probada (`_test.go:129`) e
+  identidad persistida (`_test.go:348`).
+
+### Mapa vigente
+
+| Componente | Dónde vive | Identidad | Persistencia |
+|---|---|---|---|
+| Superficie de chat | TUI de `pandorx setup` (`cmd/pandorx/setup_cmd.go:205-220`); `pandorx run` no tiene chat | Pantalla de la TUI | En memoria mientras corre |
+| Sesión | `ChatSession` (`internal/chat/domain/chat.go:107-131`) | `cs_` + `sha256(workspace)[:8]` (`setup_chat.go:238-249`); `manage_session` generaría ids aleatorios (`internal/chat/app/manage_session/service.go:22-41`) pero no se compone | `chat_sessions(id, payload, updated_at)` |
+| Mensaje | `ChatMessage` v2 (`chat.go:58-103`) | `cm_` + 64 bits aleatorios (`chat.go:134-140`), PK `(session_id, id)` | `chat_messages(session_id, id, created_at, payload)` |
+| Persistencia | `ChatRepositorySQLite` (`chat_repository_sqlite.go:19-374`) | Columnas duplicadas del payload | Workspace SQLite v19 (`internal/shared/platform/sqlite/engine.go:24`; `schema_workspace.go:283-297`) |
+| Orden | `ListMessages` (`chat_repository_sqlite.go:147-193`) | `(created_at, id)`; `id` aleatorio; `created_at` lo fija el llamador o `time.Now` (`:70-76`) | Sin columna de secuencia; re-guardar un id mueve su `created_at` (`:117-122`) |
+| Identidad de trabajo | `ChatMessage.TaskID`/`LineageID` (`chat.go:64-68`) | Opcional, nunca inventada por el store | En el payload |
+| Proveedor | `ChatSession.ProviderSessionID` (`chat.go:111-114`) | Un string opaco por sesión, sin provider ni modelo | En el payload de la sesión |
+| Tarea | `tasks.chat_session_id`, `tasks.lineage_id` (`schema_workspace.go:337-351`) | Escritas solo por la proyección de A35 (`internal/pdd/app/refinement/projection.go:139-140`) | Tabla `tasks` |
+| Run | `execution_runs` (`schema_workspace.go:401-430`) | Referencias a Job/Attempt/Lineage/Step (`internal/project/domain/execution_run.go:82-101`) | Tabla `execution_runs`; sin identidad de chat |
+
+### A35 y A36: qué existe y qué no
+
+- **A35** añadió `Lineage.ChatSessionID`
+  (`internal/orchestration/domain/lineage.go:46-49`), lo llena desde
+  `RunFlowRequest.ChatSessionID`
+  (`internal/orchestration/app/run_flow/service.go:791`,
+  `initial_design.go:36`, `types.go:24-27`) y la TUI pasa el id derivado del
+  workspace (`cmd/pandorx/setup_flow.go:93`). La aprobación proyecta
+  `tasks.chat_session_id` y `tasks.lineage_id`
+  (`internal/orchestration/app/run_flow/approval.go:79`;
+  `projection.go:139-140`; `internal/pdd/adapters/sqlite/board_store_sqlite.go:101-117`).
+  El plan pendiente se filtra por conversación o tarea
+  (`setup_flow.go:153`; `internal/orchestration/adapters/tui/chat.go:112-125`,
+  ADR 0039 D6).
+- **A36** dio al `ExecutionRun` identidad propia con referencias opcionales al
+  Lineage (`execution_run.go:82-101`; `execution_runs.lineage_id` en
+  `schema_workspace.go:415`), y el lineage guarda `execution_run_id`
+  (`lineage.go:122`). La tabla del run no tiene identidad de chat. El flujo
+  formal de la TUI llama a `run_flow` sin crear un `ExecutionRun`
+  (`setup_flow.go:85-96`), así que la mayoría de los lineages del chat no tienen
+  run.
+- **Consecuencia:** la cadena tarea -> sesión de chat existe solo para tareas
+  aprobadas; run -> lineage -> chat existe solo si ambos punteros están llenos;
+  mensaje -> tarea no existe.
+
+### Brechas frente a conversación por tarea/run
+
+- **G1. Sesión única por workspace.** `ChatSession` no tiene `TaskID` ni
+  `LineageID` (`chat.go:107-117`) y el id se deriva solo del workspace
+  (`setup_chat.go:238-249`). `tasks.chat_session_id` apunta al hilo global
+  (`projection.go:139-140`), no a una conversación de la tarea.
+- **G2. Identidad de mensaje sin escritor.** El puerto la transporta
+  (`setup_chat.go:188-194`), pero los dos únicos llamadores pasan mensajes sin
+  identidad (`internal/orchestration/adapters/tui/chat_conversation.go:146,191`).
+  `send_message.Send` sí la escribiría (`send_message/service.go:231,345,355`),
+  pero no se compone.
+- **G3. Los turnos del flujo formal no se persisten.** Plan, decisión y resultado
+  viven en memoria con `LineageID`
+  (`chat_update.go:175-179,232-236,295`); al reabrir solo se rehidratan los
+  conversacionales (`chat_conversation.go:219-243`).
+- **G4. Orden total pero no monótono por inserción.** El desempate es un id
+  aleatorio, el llamador fija `created_at`, y re-guardar un mensaje lo mueve
+  (`chat_repository_sqlite.go:70-76,102-125,147-193`).
+- **G5. Migración y compatibilidad de la identidad nueva sin verificar.** No hay
+  migración de payloads de chat (solo `CREATE TABLE IF NOT EXISTS`,
+  `schema_workspace.go:283-297`) ni una prueba que abra una base previa con
+  sesiones y confirme ids estables; la lectura v1/v2 sí está probada.
+- **G6. Dos implementaciones del turno.** La TUI habla con el repositorio
+  (`model.go:339-355`); `send_message`/`manage_session` solo existen en tests.
+- **G7. Handle de proveedor sin dueño.** Un string por sesión, sin provider ni
+  modelo (`chat.go:111-114`), que se borra tras un turno fallido
+  (`chat_conversation.go:156-169`).
+- **G8. El flujo de la TUI no crea ExecutionRun** (`setup_flow.go:85-96`): los
+  mensajes pueden nombrar lineage, pero no run.
+
+### Unidades candidatas
+
+**Necesarias (extienden A37.2):**
+
+1. Identidad de conversación por `(workspace, tarea)` con el hilo legacy intacto (WU1).
+2. Identidad de mensaje desde la TUI y persistencia de turnos formales (WU2).
+3. Orden monótono por sesión, asignado por el store, con migración aditiva (WU3).
+4. Verificación de migración y compatibilidad sobre una base previa (WU4).
+
+**Diferidas, con dueño:**
+
+- Propiedad y lifecycle de la sesión del proveedor: A45.1.
+- DTO de lectura Task/Run/conversación para Studio: A46.1; mutaciones de
+  checkpoint: A46.2/A38.
+- Unificar el turno de la TUI con `send_message`/`manage_session`: cambia el
+  control, no lo exige A37.2; unidad propia.
+- Retención, redacción o borrado del contenido: unidad de privacidad aparte.
+- Concurrencia por sesión (ADR 0011): propuesta, sin unidad comprometida.
+
+**Descartadas:**
+
+- Un segundo store de conversaciones: la SQLite del workspace ya es el store.
+- Reescribir ids de sesiones existentes o mover mensajes al hilo de tarea: la
+  migración debe ser aditiva.
+- Sesión por run: fragmenta el hilo por intento; el run se resuelve por lineage.
+- Añadir provider/modelo a la clave de sesión: pertenece a A45.1.
+- La superficie Wails desktop: no está en el árbol.
+
+Los riesgos y la estimación están en `pdd/progress/chat-sessions-a37.md`. No se
+abrió una sesión real ni se llamó a un proveedor: el comportamiento se lee del
+código y de tests. A38, A45 y A46 se citan por su issue, no por una spec completa.
