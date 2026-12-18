@@ -35,6 +35,8 @@ type jobAttemptView struct {
 	Total           delegate_jobs.IntMetric `json:"total_ms"`
 	LineageID       string                  `json:"lineage_id,omitempty"`
 	StepID          string                  `json:"step_id,omitempty"`
+	Usage           delegate_jobs.Usage     `json:"usage"`
+	UsageAmbiguous  bool                    `json:"usage_ambiguous,omitempty"`
 }
 
 func newJobAttemptsCmd() *cobra.Command {
@@ -59,14 +61,19 @@ func newJobAttemptsCmd() *cobra.Command {
 			}
 			defer func() { _ = db.Close() }()
 			jobID := strings.TrimSpace(args[0])
-			attempts, err := delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB)).ListAttempts(ctx, jobID)
+			service := delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB))
+			attempts, err := service.ListAttempts(ctx, jobID)
 			if err != nil {
 				if errors.Is(err, delegate_jobs.ErrNotFound) {
 					return fmt.Errorf("job %q not found", jobID)
 				}
 				return err
 			}
-			views := projectJobAttempts(attempts)
+			stats, err := service.ReadJobStats(ctx, jobID)
+			if err != nil {
+				return err
+			}
+			views := projectJobAttempts(attempts, stats.Attempts)
 			if jsonOutput {
 				return writeJSON(cmd, views)
 			}
@@ -80,8 +87,13 @@ func newJobAttemptsCmd() *cobra.Command {
 
 // projectJobAttempts converts durable attempts into the CLI view. Provider,
 // model, worker and codes that were not recorded are "unknown"; a duration
-// without both timestamps is unknown, never zero.
-func projectJobAttempts(attempts []project.DelegateAttempt) []jobAttemptView {
+// without both timestamps is unknown, never zero. Measured usage comes from
+// the Job stats projection keyed by the durable attempt id.
+func projectJobAttempts(attempts []project.DelegateAttempt, stats []delegate_jobs.AttemptStats) []jobAttemptView {
+	byID := make(map[string]delegate_jobs.AttemptStats, len(stats))
+	for _, entry := range stats {
+		byID[entry.AttemptID] = entry
+	}
 	views := make([]jobAttemptView, 0, len(attempts))
 	for _, attempt := range attempts {
 		view := jobAttemptView{
@@ -93,6 +105,9 @@ func projectJobAttempts(attempts []project.DelegateAttempt) []jobAttemptView {
 			Execution:   spanMetric(attempt.StartedAt, attempt.FinishedAt),
 			Total:       spanMetric(&attempt.ClaimedAt, attempt.FinishedAt),
 			LineageID:   attempt.LineageID, StepID: attempt.StepID,
+		}
+		if entry, ok := byID[attempt.ID]; ok {
+			view.Usage, view.UsageAmbiguous = entry.Usage, entry.UsageAmbiguous
 		}
 		views = append(views, view)
 	}
@@ -110,12 +125,17 @@ func spanMetric(from, to *time.Time) delegate_jobs.IntMetric {
 func renderJobAttemptsText(out io.Writer, jobID string, views []jobAttemptView) error {
 	lines := []string{fmt.Sprintf("job=%s attempts=%d", jobID, len(views))}
 	for _, view := range views {
-		lines = append(lines, fmt.Sprintf("attempt %d id=%s generation=%d worker=%s provider=%s model=%s state=%s result=%s error=%s claimed=%s started=%s finished=%s wait_to_start=%s execution=%s total=%s lineage=%s step=%s",
+		line := fmt.Sprintf("attempt %d id=%s generation=%d worker=%s provider=%s model=%s state=%s result=%s error=%s claimed=%s started=%s finished=%s wait_to_start=%s execution=%s total=%s lineage=%s step=%s",
 			view.Number, view.AttemptID, view.LeaseGeneration, view.Worker, view.Provider, view.Model,
 			view.State, orUnknown(view.ResultCode), orUnknown(view.ErrorCode),
 			view.ClaimedAt.Format(time.RFC3339), formatTime(view.StartedAt), formatTime(view.FinishedAt),
 			formatDuration(view.WaitToStart), formatDuration(view.Execution), formatDuration(view.Total),
-			orUnknown(view.LineageID), orUnknown(view.StepID)))
+			orUnknown(view.LineageID), orUnknown(view.StepID))
+		line += " " + formatUsage(view.Usage)
+		if view.UsageAmbiguous {
+			line += " usage_ambiguous=true"
+		}
+		lines = append(lines, line)
 	}
 	_, err := io.WriteString(out, strings.Join(lines, "\n")+"\n")
 	return err

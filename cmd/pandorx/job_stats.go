@@ -68,6 +68,7 @@ func renderJobStatsText(out io.Writer, stats delegate_jobs.JobStats) error {
 			formatDuration(stats.TotalDuration), formatDuration(stats.HumanWait), stats.ChildJobs, stats.Corrections),
 		fmt.Sprintf("provider_errors=%s lease_recovery=%s heartbeat_failures=%s",
 			stats.ProviderErrors, stats.LeaseRecovery, stats.HeartbeatFailures),
+		"usage: " + formatUsage(stats.Usage),
 	}
 	causes := make([]string, 0, len(stats.CauseCounts))
 	for _, cause := range stats.CauseCounts {
@@ -82,6 +83,10 @@ func renderJobStatsText(out io.Writer, stats delegate_jobs.JobStats) error {
 			line += fmt.Sprintf(" retry_delay=%s retry_after=%s jitter=%s capped=%s source=%s",
 				formatDuration(retry.Delay), formatDuration(retry.RetryAfter), formatDuration(retry.Jitter), retry.Capped, orUnknown(retry.Source))
 		}
+		line += " " + formatUsage(attempt.Usage)
+		if attempt.UsageAmbiguous {
+			line += " usage_ambiguous=true"
+		}
 		lines = append(lines, line)
 	}
 	_, err := io.WriteString(out, strings.Join(lines, "\n")+"\n")
@@ -94,6 +99,15 @@ func formatDuration(metric delegate_jobs.IntMetric) string {
 		return delegate_jobs.UnknownText
 	}
 	return (time.Duration(metric.Value) * time.Millisecond).String()
+}
+
+// formatUsage renders measured token and cost usage. Unknown values print as
+// "unknown" and are never shown as zero; the measured counts say how many
+// steps contributed to each sum.
+func formatUsage(usage delegate_jobs.Usage) string {
+	return fmt.Sprintf("tokens_in=%s tokens_out=%s total_tokens=%s cost_usd=%s steps=%d measured(in/out/cost)=%d/%d/%d",
+		usage.TokensIn, usage.TokensOut, usage.TotalTokens, usage.CostUSD, usage.Count,
+		usage.TokensInMeasured, usage.TokensOutMeasured, usage.CostMeasured)
 }
 
 // orUnknown renders an empty recorded dimension honestly.

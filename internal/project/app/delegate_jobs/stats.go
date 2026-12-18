@@ -86,6 +86,118 @@ func (m BoolMetric) String() string {
 	return strconv.FormatBool(m.Value)
 }
 
+// FloatMetric is a measured float. The zero value is unknown: Known=false
+// means the value was not measured and must never be read as zero.
+type FloatMetric struct {
+	Value float64
+	Known bool
+}
+
+func KnownFloat(value float64) FloatMetric { return FloatMetric{Value: value, Known: true} }
+
+// MarshalJSON encodes an unknown metric as null, never as 0.
+func (m FloatMetric) MarshalJSON() ([]byte, error) {
+	if !m.Known {
+		return []byte("null"), nil
+	}
+	return json.Marshal(m.Value)
+}
+
+// UnmarshalJSON decodes a measured metric; null (or absent) stays unknown.
+func (m *FloatMetric) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*m = FloatMetric{}
+		return nil
+	}
+	var value float64
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*m = KnownFloat(value)
+	return nil
+}
+
+func (m FloatMetric) String() string {
+	if !m.Known {
+		return UnknownText
+	}
+	return strconv.FormatFloat(m.Value, 'f', -1, 64)
+}
+
+// Usage aggregates measured token and cost values for one scope (the Job or
+// one attempt). Field names mirror telemetry.Aggregation, but every sum is a
+// metric: when no contributing step measured it the value is unknown (null),
+// never zero. A measured count lower than Count means the sum is a lower
+// bound because some steps did not report that value.
+type Usage struct {
+	TokensIn          IntMetric   `json:"tokens_in"`
+	TokensInMeasured  int64       `json:"tokens_in_measured_count"`
+	TokensOut         IntMetric   `json:"tokens_out"`
+	TokensOutMeasured int64       `json:"tokens_out_measured_count"`
+	TotalTokens       IntMetric   `json:"total_tokens"`
+	CostUSD           FloatMetric `json:"cost_usd"`
+	CostMeasured      int64       `json:"cost_measured_count"`
+	Count             int64       `json:"count"`
+}
+
+// StepUsage is the measured usage of one sealed step. SealedAt is the durable
+// step time used to attribute it to an attempt window, and StepID is the
+// explicit link an attempt records when it closes.
+type StepUsage struct {
+	StepID            string
+	SealedAt          time.Time
+	TokensIn          int
+	TokensOut         int
+	CostUSD           float64
+	TokensInMeasured  *bool
+	TokensOutMeasured *bool
+	CostMeasured      *bool
+}
+
+// addStepUsage applies the measurement rule telemetry already uses: an
+// explicit flag wins, and a legacy nil flag counts only a non-zero value
+// because a legacy zero cannot be known to have been measured. The rule is
+// replicated instead of imported so project does not depend on telemetry.
+func addStepUsage(usage *Usage, step StepUsage) {
+	if metricMeasured(step.TokensInMeasured, step.TokensIn) {
+		usage.TokensIn = addInt(usage.TokensIn, step.TokensIn)
+		usage.TokensInMeasured++
+		usage.TotalTokens = addInt(usage.TotalTokens, step.TokensIn)
+	}
+	if metricMeasured(step.TokensOutMeasured, step.TokensOut) {
+		usage.TokensOut = addInt(usage.TokensOut, step.TokensOut)
+		usage.TokensOutMeasured++
+		usage.TotalTokens = addInt(usage.TotalTokens, step.TokensOut)
+	}
+	if metricMeasuredCost(step.CostMeasured, step.CostUSD) {
+		usage.CostUSD = addFloat(usage.CostUSD, step.CostUSD)
+		usage.CostMeasured++
+	}
+	usage.Count++
+}
+
+func metricMeasured(flag *bool, value int) bool {
+	if flag != nil {
+		return *flag
+	}
+	return value != 0
+}
+
+func metricMeasuredCost(flag *bool, value float64) bool {
+	if flag != nil {
+		return *flag
+	}
+	return value != 0
+}
+
+func addInt(metric IntMetric, value int) IntMetric {
+	return KnownInt(metric.Value + int64(value))
+}
+
+func addFloat(metric FloatMetric, value float64) FloatMetric {
+	return KnownFloat(metric.Value + value)
+}
+
 // RetryDetail is the parsed audit payload of the retry_scheduled event that
 // preceded an attempt. A field absent from the payload is unknown, never zero;
 // a truncated or invalid payload leaves every field unknown.
@@ -122,6 +234,14 @@ type AttemptStats struct {
 	// Retry is the scheduling breakdown recorded after the previous attempt.
 	// It is nil for the first attempt or when no retry was scheduled.
 	Retry *RetryDetail `json:"retry,omitempty"`
+	// Usage is the measured token and cost usage attributed to this attempt.
+	// It is unknown when no step measured it, and fully unknown when
+	// UsageAmbiguous is set.
+	Usage Usage `json:"usage"`
+	// UsageAmbiguous reports that the attempt's steps could not be attributed
+	// uniquely (overlapping or incomplete attempt windows); Usage is then
+	// unknown, never a partial sum.
+	UsageAmbiguous bool `json:"usage_ambiguous,omitempty"`
 }
 
 // JobStats is the read model of one Job: durable dimensions plus metrics
@@ -147,6 +267,11 @@ type JobStats struct {
 	LeaseRecovery     IntMetric `json:"lease_recovery_count"`
 	HeartbeatFailures IntMetric `json:"heartbeat_failure_count"`
 
+	// Usage is the Job total from its lineage set. It is independent of the
+	// per-attempt split, so it stays complete even when an attempt is
+	// ambiguous.
+	Usage Usage `json:"usage"`
+
 	CauseCounts []CauseCount   `json:"cause_counts"`
 	Attempts    []AttemptStats `json:"attempts"`
 }
@@ -155,9 +280,84 @@ type StatsInput struct {
 	Job         project.DelegateJob
 	Attempts    []project.DelegateAttempt
 	Events      []project.DelegateJobEvent
+	Steps       []StepUsage
 	ChildJobs   int64
 	Corrections IntMetric
 	AsOf        time.Time
+}
+
+// attemptWindow is the interval a step can be attributed to. An attempt that
+// never started has no window; a running attempt is bounded by asOf and is
+// incomplete, so a step inside it is ambiguous instead of attributed.
+type attemptWindow struct {
+	valid    bool
+	complete bool
+	start    time.Time
+	end      time.Time
+}
+
+// attributeUsage computes the Job total from every sealed step of its lineage
+// set and attributes each step to at most one attempt. A step named by
+// attempt.step_id is explicit and wins; otherwise it belongs to the single
+// complete window containing sealed_at. Overlapping windows, or an incomplete
+// one, mark every candidate attempt ambiguous and none receives the step:
+// usage is never split or double-counted.
+func attributeUsage(steps []StepUsage, attempts []project.DelegateAttempt, asOf time.Time) (Usage, []Usage, []bool) {
+	var job Usage
+	perAttempt := make([]Usage, len(attempts))
+	ambiguous := make([]bool, len(attempts))
+	explicit := make(map[string][]int, len(attempts))
+	windows := make([]attemptWindow, len(attempts))
+	for i := range attempts {
+		if stepID := attempts[i].StepID; stepID != "" {
+			explicit[stepID] = append(explicit[stepID], i)
+		}
+		if attempts[i].StartedAt == nil {
+			continue
+		}
+		start := *attempts[i].StartedAt
+		end := asOf
+		complete := false
+		if attempts[i].FinishedAt != nil {
+			end, complete = *attempts[i].FinishedAt, true
+		}
+		if end.Before(start) {
+			continue
+		}
+		windows[i] = attemptWindow{valid: true, complete: complete, start: start, end: end}
+	}
+	for _, step := range steps {
+		addStepUsage(&job, step)
+		if owners := explicit[step.StepID]; step.StepID != "" && len(owners) > 0 {
+			if len(owners) == 1 {
+				addStepUsage(&perAttempt[owners[0]], step)
+			} else {
+				for _, owner := range owners {
+					ambiguous[owner] = true
+				}
+			}
+			continue
+		}
+		var owners []int
+		for i := range windows {
+			if windows[i].valid && !step.SealedAt.Before(windows[i].start) && !step.SealedAt.After(windows[i].end) {
+				owners = append(owners, i)
+			}
+		}
+		if len(owners) == 1 && windows[owners[0]].complete {
+			addStepUsage(&perAttempt[owners[0]], step)
+			continue
+		}
+		for _, owner := range owners {
+			ambiguous[owner] = true
+		}
+	}
+	for i := range perAttempt {
+		if ambiguous[i] {
+			perAttempt[i] = Usage{}
+		}
+	}
+	return job, perAttempt, ambiguous
 }
 
 func ProjectJobStats(in StatsInput) JobStats {
@@ -183,6 +383,8 @@ func ProjectJobStats(in StatsInput) JobStats {
 		stats.FinishedAt = &finished
 		stats.TotalDuration = durationMetric(job.CreatedAt, finished)
 	}
+	jobUsage, attemptUsages, attemptAmbiguous := attributeUsage(in.Steps, in.Attempts, asOf)
+	stats.Usage = jobUsage
 	var queues, executions []IntMetric
 	for i := range in.Attempts {
 		attempt := in.Attempts[i]
@@ -197,6 +399,7 @@ func ProjectJobStats(in StatsInput) JobStats {
 			ClaimedAt: attempt.ClaimedAt, StartedAt: attempt.StartedAt, FinishedAt: attempt.FinishedAt,
 			QueueWait: attemptQueueWait(previous, attempt, job.CreatedAt, events),
 			Execution: attemptExecution(attempt),
+			Usage:     attemptUsages[i], UsageAmbiguous: attemptAmbiguous[i],
 		}
 		if previous != nil {
 			if retry, ok := retries[previous.LeaseGeneration]; ok {
