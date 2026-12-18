@@ -3,6 +3,7 @@ package domain
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -10,14 +11,16 @@ import (
 )
 
 // Chat payload schema identifiers. The schema is the payload version, not the
-// SQLite schema: v1 is the original message/session payload, and v2 adds the
-// optional task identity to messages. A payload without a schema was written
-// before versioning existed and is read as v1.
+// SQLite schema: v1 is the original message/session payload, v2 adds the
+// optional task identity to messages, and v3 adds the optional task identity
+// to sessions. A payload without a schema was written before versioning
+// existed and is read as v1.
 const (
 	ChatSchemaV1 = "pandorx.chat/v1"
 	ChatSchemaV2 = "pandorx.chat/v2"
+	ChatSchemaV3 = "pandorx.chat/v3"
 	// ChatSchema is the payload schema written by this build.
-	ChatSchema = ChatSchemaV2
+	ChatSchema = ChatSchemaV3
 )
 
 // SupportedChatSchema reports whether schema names a payload shape this build
@@ -25,11 +28,39 @@ const (
 // builds keep opening; writers emit ChatSchema.
 func SupportedChatSchema(schema string) bool {
 	switch schema {
-	case "", ChatSchemaV1, ChatSchemaV2:
+	case "", ChatSchemaV1, ChatSchemaV2, ChatSchemaV3:
 		return true
 	default:
 		return false
 	}
+}
+
+// taskScopePrefix marks a conversation scope that belongs to one task.
+const taskScopePrefix = "task:"
+
+// TaskScope names the conversation of one task. An empty task id is the
+// general thread of the workspace: no task is invented for a conversation
+// that does not have one.
+func TaskScope(taskID string) string {
+	if taskID == "" {
+		return ""
+	}
+	return taskScopePrefix + taskID
+}
+
+// ConversationID is the deterministic identity of the conversation of a
+// workspace scope (ADR 0041 D1). The empty scope is the general thread and
+// keeps the historical id cs_<sha256(workspace)[:8]>, so existing sessions stay
+// where they are and are never renamed (D2). Any other scope is derived from
+// workspace + "\x00" + scope, so task threads cannot collide with it or with
+// each other.
+func ConversationID(workspace, scope string) string {
+	key := workspace
+	if scope != "" {
+		key += "\x00" + scope
+	}
+	sum := sha256.Sum256([]byte(key))
+	return "cs_" + hex.EncodeToString(sum[:8])
 }
 
 // ChatRole is the speaker of a chat message. Mirrors the canonical
@@ -102,12 +133,18 @@ func (m *ChatMessage) Validate() error {
 	return nil
 }
 
-// ChatSession is the durable conversation that belongs to one workspace.
-// v0.1 keeps one session per workspace; multi-thread sessions are deferred.
+// ChatSession is the durable conversation that belongs to one workspace
+// scope: the general thread, or the thread of one task (ADR 0041).
 type ChatSession struct {
 	Schema       string `json:"schema"`
 	ID           string `json:"id"`
 	WorkspaceDir string `json:"workspace_dir"`
+	// TaskID and LineageID are the optional identity of the work item the
+	// conversation belongs to. They stay empty for the general thread and
+	// for sessions written before the identity existed: the store never
+	// invents or infers them.
+	TaskID    string `json:"task_id,omitempty"`
+	LineageID string `json:"lineage_id,omitempty"`
 	// ProviderSessionID is the provider-owned handle for this conversation.
 	// It is optional so sessions stored before provider handles existed
 	// remain readable.

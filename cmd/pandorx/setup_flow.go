@@ -82,6 +82,13 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 		projectSource,
 	)
 	approvals := pddsqlite.NewApprovalStoreSQLite(sink.DB())
+	// The lineage belongs to the conversation that opened the plan. The chat
+	// resolves it from its active scope; a caller without one (the flow used
+	// outside the chat) keeps the general thread of the workspace.
+	chatSessionID := request.ChatSessionID
+	if chatSessionID == "" {
+		chatSessionID = workspaceChatSessionID(r.workspace)
+	}
 	result, err := run_flow.NewService().
 		WithContextRetriever(retriever).
 		WithApprovalLedger(approvals).
@@ -90,7 +97,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 		}).
 		Run(ctx, run_flow.RunFlowRequest{
 			WorkspaceDir: r.workspace, FlowSpec: spec, Task: request.Task, LineageID: request.LineageID,
-			ChatSessionID: workspaceChatSessionID(r.workspace),
+			ChatSessionID: chatSessionID,
 			PlanDecision:  request.PlanDecision, PlanRevision: request.PlanRevision, PlanFeedback: request.PlanFeedback,
 			Providers: providers, CapabilityResolver: capabilities, Sink: sink, StorePath: r.dbPath,
 		})

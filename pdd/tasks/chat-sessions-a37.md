@@ -64,7 +64,7 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
 
 ## Tasks
 
-- [ ] T1 (WU1): identidad de conversación por `(workspace, tarea)` con hilo
+- [x] T1 (WU1): identidad de conversación por `(workspace, tarea)` con hilo
       legacy intacto y sesión activa en el flujo (S1, S2).
 - [ ] T2 (WU2): registrar `task_id`/`lineage_id` y persistir turnos formales
       (S3, S4).
@@ -77,3 +77,4 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
 - L1 (2026-12-18): unidad documental en `feat/a37-chat-sessions-audit` sobre
   `origin/develop` `3a6ab1d`: re-auditoría post A33-A36, ADR 0041 y plan con
   cuatro WUs. Sin código de producción, push ni PR.
+- L2 (2026-12-18): WU1 en `feat/a37-conversation-identity-wu1`: identidad de conversación por tarea (payload v3) y sesión activa en el flujo; sin DDL.

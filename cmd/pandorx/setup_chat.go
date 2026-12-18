@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 
 	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
@@ -129,26 +127,59 @@ func (o setupOrchestrator) capabilityRecords(ctx context.Context) (run_flow.Capa
 // setupConversations persists the conversation of the chat in the store of
 // the workspace.
 //
-// The session id is derived from the workspace: one workspace, one
-// conversation, and the thread is found again when the chat is reopened. The
-// store is opened per call and closed right away, like every other adapter
-// of the setup: a database held open by the setup is a database no other
-// pandorx process can open.
+// A conversation is identified by (workspace, scope): the empty scope is the
+// general thread, whose id derives from the workspace alone, and a task scope
+// derives its own id so the threads never mix (ADR 0041 D1). The task session
+// is created lazily, when a task becomes active, and the general thread is
+// never renamed or rewritten (D2). The store is opened per call and closed
+// right away, like every other adapter of the setup.
 type setupConversations struct {
 	dbPath    string
 	workspace string
 }
 
-// SessionID returns the conversation of the workspace and opens it.
-func (c setupConversations) SessionID(ctx context.Context) (string, error) {
-	id := c.sessionID()
+// SessionID returns the conversation of a scope and opens it when it does not
+// exist yet.
+func (c setupConversations) SessionID(ctx context.Context, scope tui.ConversationScope) (string, error) {
+	id := c.sessionID(scope)
 	err := c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
-		return repo.EnsureSession(ctx, &chat.ChatSession{ID: id, WorkspaceDir: c.workspace})
+		return repo.EnsureSession(ctx, &chat.ChatSession{
+			ID: id, WorkspaceDir: c.workspace,
+			TaskID: scope.TaskID, LineageID: scope.LineageID,
+		})
 	})
 	if err != nil {
 		return "", err
 	}
 	return id, nil
+}
+
+// Scopes returns the task conversations already stored for the workspace,
+// with their session ids, most recently updated first. The general thread is
+// not listed: opening the chat always resolves it, and reading a stored scope
+// must not touch its session.
+func (c setupConversations) Scopes(ctx context.Context) ([]tui.StoredConversation, error) {
+	var scopes []tui.StoredConversation
+	err := c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+		sessions, err := repo.ListSessions(ctx)
+		if err != nil {
+			return err
+		}
+		for _, session := range sessions {
+			if session.TaskID == "" {
+				continue
+			}
+			scopes = append(scopes, tui.StoredConversation{
+				Scope:     tui.ConversationScope{TaskID: session.TaskID, LineageID: session.LineageID},
+				SessionID: session.ID,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return scopes, nil
 }
 
 // ProviderSessionID returns the orchestrator session of the conversation. It
@@ -233,17 +264,26 @@ func (c setupConversations) withRepository(fn func(*chatsqlite.ChatRepositorySQL
 	return fn(chatsqlite.NewChatRepositorySQLite(sink.DB()))
 }
 
-// sessionID is the conversation of the workspace: the same workspace always
-// finds the same conversation.
-func (c setupConversations) sessionID() string {
-	return workspaceChatSessionID(c.workspace)
+// sessionID is the conversation of a scope: the same workspace and scope
+// always find the same conversation.
+func (c setupConversations) sessionID(scope tui.ConversationScope) string {
+	return chat.ConversationID(c.workspace, conversationScope(scope))
 }
 
-// workspaceChatSessionID is the conversation identity of a workspace. The
-// chat that persists messages and the flow that binds a pending proposal
-// derive it the same way, so a proposal is found by the conversation that
-// produced it.
+// conversationScope is the opaque scope key of a chat conversation. A scope
+// without a task is the general thread, even when a lineage is known: the
+// lineage alone does not open a task conversation (ADR 0041 D1).
+func conversationScope(scope tui.ConversationScope) string {
+	if scope.TaskID == "" {
+		return ""
+	}
+	return chat.TaskScope(scope.TaskID)
+}
+
+// workspaceChatSessionID is the conversation identity of the general thread of
+// a workspace. The chat that persists messages and the flow that binds a
+// pending proposal derive it the same way, so a proposal is found by the
+// conversation that produced it.
 func workspaceChatSessionID(workspace string) string {
-	sum := sha256.Sum256([]byte(workspace))
-	return "cs_" + hex.EncodeToString(sum[:8])
+	return chat.ConversationID(workspace, "")
 }

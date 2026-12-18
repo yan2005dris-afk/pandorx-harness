@@ -88,6 +88,9 @@ type ChatState struct {
 	// answers in. It is empty until a provider opens one, and it is the
 	// same one for every turn of the conversation.
 	ProviderSessionID string
+	// Conversation is the work scope the chat is writing to: the general
+	// thread, or the task conversation adopted by a flow or a waiting plan.
+	Conversation ConversationScope
 	// LastTurn is the provenance of the last conversational turn.
 	LastTurn TurnProvenance
 }

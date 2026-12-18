@@ -25,7 +25,9 @@ type testRequirementRunner struct {
 	scopes   []PendingScope
 	result   RequirementResult
 	pending  *PendingPlan
-	err      error
+	// pendingFor, when set, answers a pending plan only to that conversation.
+	pendingFor string
+	err        error
 }
 
 func (r *testRequirementRunner) RunRequirement(_ context.Context, request RequirementRequest) (RequirementResult, error) {
@@ -35,6 +37,9 @@ func (r *testRequirementRunner) RunRequirement(_ context.Context, request Requir
 
 func (r *testRequirementRunner) PendingCheckpoint(_ context.Context, scope PendingScope) (*PendingPlan, error) {
 	r.scopes = append(r.scopes, scope)
+	if r.pendingFor != "" && scope.ChatSessionID != r.pendingFor {
+		return nil, r.err
+	}
 	return r.pending, r.err
 }
 
@@ -824,9 +829,29 @@ type fakeConversations struct {
 	messages        []ChatMessage
 	stored          []ChatMessage
 	provenances     []TurnProvenance
+	// sessions maps a task id to the conversation id of that task. A scope
+	// that is not listed resolves to sessionID, the general thread.
+	sessions map[string]string
+	// scopes lists the task conversations the store knows.
+	scopes []StoredConversation
+	// asked records every scope the chat resolved, in order.
+	asked []ConversationScope
+	// savedTo and readFrom record the conversation of each store call.
+	savedTo  []string
+	readFrom []string
 }
 
-func (c *fakeConversations) SessionID(_ context.Context) (string, error) { return c.sessionID, nil }
+func (c *fakeConversations) SessionID(_ context.Context, scope ConversationScope) (string, error) {
+	c.asked = append(c.asked, scope)
+	if id, ok := c.sessions[scope.TaskID]; ok {
+		return id, nil
+	}
+	return c.sessionID, nil
+}
+
+func (c *fakeConversations) Scopes(_ context.Context) ([]StoredConversation, error) {
+	return c.scopes, nil
+}
 
 func (c *fakeConversations) ProviderSessionID(_ context.Context, _ string) (string, error) {
 	return c.providerSession, nil
@@ -837,13 +862,15 @@ func (c *fakeConversations) SetProviderSessionID(_ context.Context, _, providerS
 	return nil
 }
 
-func (c *fakeConversations) SaveMessage(_ context.Context, _ string, msg ChatMessage, turn TurnProvenance) error {
+func (c *fakeConversations) SaveMessage(_ context.Context, sessionID string, msg ChatMessage, turn TurnProvenance) error {
+	c.savedTo = append(c.savedTo, sessionID)
 	c.messages = append(c.messages, msg)
 	c.provenances = append(c.provenances, turn)
 	return nil
 }
 
-func (c *fakeConversations) Messages(_ context.Context, _ string) ([]ChatMessage, error) {
+func (c *fakeConversations) Messages(_ context.Context, sessionID string) ([]ChatMessage, error) {
+	c.readFrom = append(c.readFrom, sessionID)
 	return c.stored, nil
 }
 
@@ -1749,5 +1776,116 @@ func TestPlanCheckpointMessageCarriesItsIdentity(t *testing.T) {
 		if !strings.Contains(last.Content, want) {
 			t.Errorf("the plan message does not name %q: %q", want, last.Content)
 		}
+	}
+}
+
+// TestConversationalTurnUsesTheTaskConversation pins that a pending plan moves
+// the chat to the conversation of its task: the turn is stored there, not in
+// the general thread (ADR 0041 D1/D2).
+func TestConversationalTurnUsesTheTaskConversation(t *testing.T) {
+	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
+		Provider: "claude", Model: "opus",
+		Response: run_flow.ProviderResponse{Output: "respuesta", SessionID: "sesion-task"},
+	}}
+	conversations := &fakeConversations{
+		sessionID: "chat-general",
+		sessions:  map[string]string{"REQ-1: tarea": "chat-task"},
+	}
+	m := chatWithOrchestrator(t, orchestrator, conversations)
+	m.Chat.PendingPlan = &PendingPlan{LineageID: "lin-1", Revision: 1, Task: "REQ-1: tarea"}
+
+	m.Chat.Input.SetValue("una duda")
+	up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = up.(Model)
+	up, _ = m.Update(cmd().(conversationalResponseMsg))
+	m = up.(Model)
+
+	want := ConversationScope{TaskID: "REQ-1: tarea", LineageID: "lin-1"}
+	if len(conversations.asked) == 0 || conversations.asked[0] != want {
+		t.Fatalf("the turn asked for %#v, want the task scope %#v", conversations.asked, want)
+	}
+	if len(conversations.savedTo) == 0 || conversations.savedTo[0] != "chat-task" {
+		t.Fatalf("the turn stored to %#v, want the task conversation", conversations.savedTo)
+	}
+}
+
+// TestFormalFlowAndPlanDecisionCarryTheActiveConversation proves that the
+// lineage is bound to the active conversation, both when the flow starts and
+// when the waiting plan is decided (ADR 0041 D2).
+func TestFormalFlowAndPlanDecisionCarryTheActiveConversation(t *testing.T) {
+	runner := &testRequirementRunner{result: RequirementResult{
+		LineageID: "lin-2", State: "awaiting_plan_approval", Plan: "el plan",
+		PlanRevision: 1, AwaitingPlanApproval: true, Summary: "plan",
+	}}
+	conversations := &fakeConversations{
+		sessionID: "chat-general",
+		sessions:  map[string]string{"REQ-2: tarea": "chat-task"},
+	}
+	m := New(&pDetector{})
+	m.Screen = ScreenChat
+	m.Requirements = runner
+	m.Conversations = conversations
+
+	m.Chat.Input.SetValue("REQ-2: tarea")
+	up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = up.(Model)
+	if cmd == nil {
+		t.Fatal("the requirement did not dispatch")
+	}
+	up, _ = m.Update(cmd().(flowCompletedMsg))
+	m = up.(Model)
+	if m.Chat.PendingPlan == nil {
+		t.Fatal("the plan did not wait for a decision")
+	}
+
+	m.Chat.Input.SetValue("/planner approve")
+	up, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = up.(Model)
+	if cmd == nil {
+		t.Fatal("the decision did not dispatch")
+	}
+	cmd()
+
+	if len(runner.requests) != 2 {
+		t.Fatalf("the runner received %d requests, want 2", len(runner.requests))
+	}
+	for i, request := range runner.requests {
+		if request.ChatSessionID != "chat-task" {
+			t.Errorf("request %d carries the conversation %q, want chat-task", i, request.ChatSessionID)
+		}
+	}
+}
+
+// TestPendingPlanIsRecoveredFromItsTaskConversation proves that reopening the
+// chat finds a waiting plan stored in a task conversation, and opens that
+// conversation instead of the general thread.
+func TestPendingPlanIsRecoveredFromItsTaskConversation(t *testing.T) {
+	scope := ConversationScope{TaskID: "REQ-3: tarea", LineageID: "lin-3"}
+	conversations := &fakeConversations{
+		sessionID: "chat-general",
+		scopes:    []StoredConversation{{Scope: scope, SessionID: "chat-task"}},
+	}
+	runner := &testRequirementRunner{
+		pending:    &PendingPlan{LineageID: "lin-3", Revision: 2, Task: scope.TaskID},
+		pendingFor: "chat-task",
+	}
+	m := chatWithOrchestrator(t, &fakeOrchestrator{}, conversations)
+	m.Requirements = runner
+
+	cmd := m.loadConversationCmd()
+	if cmd == nil {
+		t.Fatal("the conversation did not load")
+	}
+	up, _ := m.Update(cmd())
+	m = up.(Model)
+
+	if m.Chat.Conversation != scope {
+		t.Fatalf("the active conversation is %#v, want %#v", m.Chat.Conversation, scope)
+	}
+	if m.Chat.PendingPlan == nil || m.Chat.PendingPlan.LineageID != "lin-3" {
+		t.Fatalf("recovered plan = %#v, want the one of the task conversation", m.Chat.PendingPlan)
+	}
+	if len(conversations.readFrom) == 0 || conversations.readFrom[len(conversations.readFrom)-1] != "chat-task" {
+		t.Fatalf("the chat read %#v, want the task conversation", conversations.readFrom)
 	}
 }
