@@ -129,6 +129,14 @@ func TestApplyProjectsExactlyOneTaskRevision(t *testing.T) {
 	if stored, err := env.ledger.GetByProposal(ctx, next.Proposal); err != nil || stored.State != pdddomain.ApprovalPending {
 		t.Fatalf("approval after crash = %+v, %v; want pending", stored, err)
 	}
+	// import-pdd reconstructs the mirror from the authoritative document, and
+	// the retry then closes the ledger without a second revision bump.
+	if result, err := board.ImportPDDMarkdown(ctx, env.mirror, env.workspace); err != nil || result.Imported != 1 {
+		t.Fatalf("import after crash = %+v, %v; want the living document imported", result, err)
+	}
+	if imported, err := env.mirror.GetTaskBySlug(ctx, "demo"); err != nil || !strings.Contains(imported.PlanMarkdown, "Approval: "+next.ID) {
+		t.Fatalf("mirror after import = %+v, %v; want the projected document", imported, err)
+	}
 	reconciled, err := env.projector(nil).Apply(ctx, next, env.proposal())
 	if err != nil || reconciled != 5 {
 		t.Fatalf("reconcile = %d, %v; want revision 5", reconciled, err)

@@ -219,3 +219,21 @@ pruebas de Go ni se modificó código de producción.
 - Auditoría sobre `origin/develop` `ae1d6ab`; no se abrieron bases del usuario ni se lanzaron jobs o proveedores.
 - Las WUs son propuestas: requieren aprobación humana y PDD aprobado antes de tocar producción; los números A35.1/A35.2 son de planificación, no de issue.
 - El Plan Maestro no está en el worktree; el contraste fue con el cuerpo de #69 y el código real. Este PR es documental y no cierra #69.
+
+## 15. Estado final de la serie y mapa criterio de aceptación → prueba
+
+A35 completa (WU1-WU5) en la pila `feat/a35-*`; sigue en `progress` hasta integrar los PRs.
+
+| Criterio de la épica #69 | Prueba / evidencia |
+|---|---|
+| Un diálogo produce una propuesta revisable | `PlanRevision` sellada y checkpoint de revisión: `TestPlanApprovalReplaysWithoutRerunning`, `TestReviewApprovalReplaysWithoutRerunning` |
+| Un comentario ordinario no aprueba ni inicia trabajo | Solo los comandos deciden (ADR 0039 D2); `refinement.NewRequest` rechaza decisiones libres |
+| Aprobación explícita guarda una revisión; el reintento no duplica | `TestConcurrentApprovalsApplyExactlyOnce`, `TestApplyProjectsExactlyOneTaskRevision`, `approval_store_sqlite_test.go` |
+| La aprobación aprobada se proyecta a la tarea | `TestPlanApprovalProjectsToTaskRevision`, `projection_test.go` (crash, import y retry) |
+| Visibilidad y reconciliación | `TestPddDoctorReportsApprovalFindings`, `TestPddApprovalsAndTaskShowExposeTheApproval` |
+| Auditoría y decisiones documentadas | `docs/architecture/versioned-refinement-a35.md`, ADR 0039 |
+| Compatibilidad y gobernanza | Migración aditiva v18; ningún código cierra issues ni abre PR |
+
+Verificación por PR: `go build ./...`, `go vet ./...`, `go test -race` de los
+paquetes de A35 (incluido `cmd/pandorx`), `pdd validate plan` y `pdd pr-size`
+contra la base inmediata (≤600).

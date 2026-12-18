@@ -22,7 +22,7 @@ func newPddCmd() *cobra.Command {
 	}
 
 	addPDDItemCommands(cmd)
-	cmd.AddCommand(newPddDoctorCmd(), newPddMoveCmd(), newPRSizeCmd())
+	cmd.AddCommand(newPddDoctorCmd(), newPddMoveCmd(), newPddApprovalsCmd(), newPRSizeCmd())
 	return cmd
 }
 
@@ -169,9 +169,10 @@ func newPddDoctorCmd() *cobra.Command {
   R3: Legacy pdd/active/ item with status: done or section 9 filled.
   R4: explicit Status field is not the canonical value for its column (plan, progress, review, done).
   R5: explicit Revision field is duplicated, not a non-negative decimal integer, or exceeds int64.
+  R6: a refinement approval is pending after its proposal was decided, or its task mirror lags (missing lineage or verdict, or no row).
 
 With --fix, applies only unambiguous actions (R2: remove active copy,
-R3: move to archive, R4: correct the Status field). R1 and R5 are read-only and require manual review.
+R3: move to archive, R4: correct the Status field). R1, R5 and R6 are read-only and require manual review.
 
 Scanning is bounded: items beyond the per-directory limit and files that
 cannot be read are listed as skipped instead of being ignored silently.
@@ -195,6 +196,11 @@ Exit code is non-zero if any findings exist.`,
 			if err != nil {
 				return fmt.Errorf("doctor check failed: %w", err)
 			}
+			approvalIssues, err := approvalFindings(cmd.Context(), rootDir)
+			if err != nil {
+				return fmt.Errorf("doctor approval check failed: %w", err)
+			}
+			findings = append(findings, approvalIssues...)
 
 			out := cmd.OutOrStdout()
 			printSkipped := func() {

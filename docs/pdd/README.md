@@ -76,6 +76,44 @@ Son dos cosas distintas y por eso son dos espacios de nombres:
   la evidencia TDD y el veredicto permanecen juntos mientras el documento
   cambia de columna. Un work item pertenece a una feature.
 
+### Aprobaciones de refinamiento y los tres contadores
+
+Un **refinamiento** es una propuesta numerada sobre un checkpoint existente:
+`<lineage>/plan@<n>` o `<lineage>/review@<n>`. Solo un comando explícito decide
+(`/planner approve|changes|reject`, `pandorx run --plan-decision --plan-revision`
+o `pandorx review approve|reject|request-changes`); un mensaje, comentario o
+frase natural no aprueba nada (ADR 0039 D2).
+
+Cada decisión se guarda como una fila durable de `refinement_approvals` en la
+base del workspace. La clave de idempotencia es única: reintentar el mismo
+comando devuelve la fila guardada sin re-ejecutar el trabajo, y la misma clave
+con otro request es un conflicto tipado. Una aprobación se aplica como máximo
+una vez; si el proceso muere a mitad queda `pending` y un reintento la
+reconcilia (ADR 0039 D3/D4).
+
+Hay tres contadores con nombres parecidos y **no se comparan entre sí**
+(ADR 0033 D3, ADR 0039 D5):
+
+| Contador | Dónde vive | Qué identifica |
+|---|---|---|
+| Revisión de propuesta | `PlanRevision.Revision`, `ReviewRevision` | La propuesta inmutable que se decide (`plan@2`) |
+| Revisión del documento | `Revision:` en `pdd/<columna>/<slug>.md` | El estado del work item en markdown (autoritativo, lock + CAS) |
+| Revisión del espejo | `tasks.revision` en SQLite | El token CAS de la fila del board (espejo reconstruible) |
+
+`refinement_approvals.task_revision` guarda la revisión **del documento** que
+produjo la aprobación, no la del espejo. Para verlas:
+
+- `pandorx task show <slug>` imprime los vínculos (`lineage`, `verdict`, `chat`)
+  y la aprobación más reciente con su decisión, clave y revisión de tarea.
+- `pandorx pdd approvals [slug] [--state pending|applied] [--json]` lista el
+  ledger completo, de la más reciente a la más antigua.
+- `pandorx pdd doctor` añade **R6**: aprobación pendiente cuya propuesta ya se
+  decidió, espejo que no refleja la aprobación aplicada y aprobación aplicada
+  sin `lineage_id`. R6 es de solo lectura y nunca migra la base.
+
+Para reconciliar: reintenta el comando que decidió (la clave idempotente lo
+hace seguro) y usa `pandorx task import-pdd` para reconstruir el espejo.
+
 ### Task Sizing & Delivery (S / M / L)
 
 La Sección 1 de cada `plan.md` declara `Tamaño estimado:` y

@@ -3,6 +3,7 @@ package run_flow_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
@@ -66,6 +68,65 @@ func TestPlanApprovalReplaysWithoutRerunning(t *testing.T) {
 	var conflict *pdddomain.ApprovalConflictError
 	if _, err := svc.Run(ctx, approve); !errors.Is(err, pdddomain.ErrApprovalConflict) || !errors.As(err, &conflict) {
 		t.Fatalf("second decision error = %v, want a typed approval conflict", err)
+	}
+}
+
+func TestPlanApprovalProjectsToTaskRevision(t *testing.T) {
+	ctx := context.Background()
+	spec, err := orchestration.ParseFlowSpec([]byte(plannerFlowYAML))
+	if err != nil {
+		t.Fatalf("parse flow: %v", err)
+	}
+	workspace := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workspace, "pdd", "progress"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	documentPath := filepath.Join(workspace, "pdd", "progress", "demo.md")
+	if err := os.WriteFile(documentPath, []byte("# Plan: Demo\n\nStatus: progress\nRevision: 3\n\n## 1. Scope\n\n- S1: demo.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	db, err := platformsqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"), platformsqlite.ScopeWorkspace)
+	if err != nil {
+		t.Fatalf("open workspace: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	mirror := pddsqlite.NewBoardStoreSQLite(db)
+	if _, err := mirror.UpsertTask(ctx, board.Task{Slug: "demo", Title: "Demo", Status: board.TaskStatusProgress}); err != nil {
+		t.Fatalf("create mirror row: %v", err)
+	}
+	ledger := pddsqlite.NewApprovalStoreSQLite(db)
+	svc := run_flow.NewService().WithApprovalLedger(ledger).
+		WithProjector(&refinement.Projector{Ledger: ledger, Mirror: mirror, WorkspaceDir: workspace})
+	providers, _ := planProviders()
+	sink := newMemorySink()
+
+	pending, err := svc.Run(ctx, run_flow.RunFlowRequest{FlowSpec: spec, Task: "feature", Providers: providers, Sink: sink})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	pending.Lineage.SQLitePlanSlug = "demo"
+	approve := run_flow.RunFlowRequest{
+		FlowSpec: spec, Task: "feature", LineageID: pending.Lineage.ID, PlanDecision: "approve", PlanRevision: 1,
+		Providers: providers, Sink: sink, ApprovalKey: "plan-projection-key",
+	}
+	if _, err := svc.Run(ctx, approve); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+
+	content, err := os.ReadFile(documentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "Revision: 4") || !strings.Contains(string(content), "- Proposal: plan@1") {
+		t.Fatalf("living document = %q, want revision 4 with the plan approval", content)
+	}
+	task, err := mirror.GetTaskBySlug(ctx, "demo")
+	if err != nil || task.LineageID != pending.Lineage.ID || task.ReviewVerdict != "approved" {
+		t.Fatalf("mirror = %+v, %v; want the approved lineage link", task, err)
+	}
+	stored, err := ledger.GetByProposal(ctx, pdddomain.ProposalRef{LineageID: pending.Lineage.ID, Kind: pdddomain.ProposalKindPlan, Revision: 1})
+	if err != nil || stored.State != pdddomain.ApprovalApplied || stored.TaskRevision != 4 {
+		t.Fatalf("stored approval = %+v, %v; want applied at task revision 4", stored, err)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
@@ -80,9 +81,13 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 		orchsqlite.NewLineageSearchSource(sink.DB()),
 		projectSource,
 	)
+	approvals := pddsqlite.NewApprovalStoreSQLite(sink.DB())
 	result, err := run_flow.NewService().
 		WithContextRetriever(retriever).
-		WithApprovalLedger(pddsqlite.NewApprovalStoreSQLite(sink.DB())).
+		WithApprovalLedger(approvals).
+		WithProjector(&refinement.Projector{
+			Ledger: approvals, Mirror: pddsqlite.NewBoardStoreSQLite(sink.DB()), WorkspaceDir: r.workspace,
+		}).
 		Run(ctx, run_flow.RunFlowRequest{
 			WorkspaceDir: r.workspace, FlowSpec: spec, Task: request.Task, LineageID: request.LineageID,
 			ChatSessionID: workspaceChatSessionID(r.workspace),
