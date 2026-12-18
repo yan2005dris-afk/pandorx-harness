@@ -33,15 +33,16 @@ every step auditable:
 `v0.1` — vertical MVP. One end-to-end flow (`orchestrator → implementer →
 4-lens reviewer`) emitting gentle-ai-compatible receipts. Providers available
 today: Claude Code (`claude`), Antigravity (`agy`), OpenCode (CLI and Zen
-API), Gemini, MiniMax and Codex. Aider is registered as a supported agent.
+API), Devin CLI (`devin`), Gemini, MiniMax and Codex. Aider is registered as a
+supported agent.
 
 ## Requirements
 
 - **Go 1.27** or newer (`go version`).
 - **git**.
 - At least one coding-agent CLI on your `PATH`, for example `claude`, `agy`,
-  `opencode`, `codex` or `aider`. `pandorx agent detect` reports which ones it
-  finds.
+  `opencode`, `devin`, `codex` or `aider`. `pandorx agent detect` reports which
+  ones it finds.
 - An API key only for the HTTP providers you plan to use (see
   [Configuration](#configuration)).
 
@@ -126,8 +127,21 @@ Providers also read these environment variables:
 | `PANDORX_HOME` | root of the machine-wide state |
 | `PANDORX_DB` | path of the capability database |
 
-CLI-based providers (`claude`, `agy`, `opencode`, `codex`) use their own
-login; authenticate them with their own tools first.
+CLI-based providers (`claude`, `agy`, `opencode`, `devin`, `codex`) use their
+own login; authenticate them with their own tools first (`devin auth login` for
+Devin).
+
+Devin CLI runs non-interactively as `devin -p -- "<prompt>"`. The adapter passes
+`--model` (the catalog id without its `devin/` prefix), `-r <session>` only for a
+session id it already holds, `--permission-mode bypass` by default (an alias of
+`dangerous`; only acceptable inside an isolated Job worktree) and
+`--respect-workspace-trust false`. The catalog lists the free SWE family
+(`devin/swe-2`, `devin/swe-2-1`, `devin/swe-2-flash`, 262K context) marked
+`(Gratis)` with $0 only while Cognition includes it in the plan; other Devin
+models are selected with `--model` and have no catalog entry. Devin's print mode
+exposes no HTTP status, so a rate limit stays an ambiguous failure and is never
+retried on a guess. The full flag reference and the capability matrix are in
+[the CLI inventory](docs/pandorx/cli-configuracion-estado.md#addendum-devin-cli-provider-devin).
 
 ### 3. Publish skills to your agents
 

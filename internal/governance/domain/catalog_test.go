@@ -1,8 +1,10 @@
 package domain
 
-import ()
-
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 // TestTheCatalogOffersTheModelsEachAgentOffers checks that the catalog is
 // grouped by the agent that offers the models, and that every entry says
@@ -10,7 +12,7 @@ import "testing"
 func TestTheCatalogOffersTheModelsEachAgentOffers(t *testing.T) {
 	offers := GroupByAgent(DefaultModelCatalog())
 
-	want := []string{AgentClaude, AgentCodex, AgentAntigravity, AgentMCode, AgentOpenCode, AgentJunie}
+	want := []string{AgentClaude, AgentCodex, AgentAntigravity, AgentMCode, AgentOpenCode, AgentJunie, AgentDevin}
 	if len(offers) != len(want) {
 		t.Fatalf("the catalog offers %d agents, want %d", len(offers), len(want))
 	}
@@ -35,6 +37,44 @@ func TestTheCatalogOffersTheModelsEachAgentOffers(t *testing.T) {
 				t.Fatalf("the model %q says it runs on %q, want %q", model.ID, model.Provider, offers[i].Provider)
 			}
 		}
+	}
+}
+
+// TestTheDevinSweFamilyIsTheCuratedFreeOffer checks the three Devin entries:
+// the prefix routes them to the Devin adapter, they declare the 262K context
+// and they carry $0 only while the SWE family is free.
+func TestTheDevinSweFamilyIsTheCuratedFreeOffer(t *testing.T) {
+	want := map[string][]string{
+		"devin/swe-2":       {"orchestrator", "implementer"},
+		"devin/swe-2-1":     {"orchestrator", "reviewer"},
+		"devin/swe-2-flash": {"implementer", "reviewer"},
+	}
+	for _, entry := range DefaultModelCatalog() {
+		roles, ok := want[entry.ID]
+		if !ok {
+			continue
+		}
+		delete(want, entry.ID)
+		if entry.Provider != ProviderDevin || entry.Agent != AgentDevin {
+			t.Errorf("the model %q runs on %q/%q, want %q/%q",
+				entry.ID, entry.Provider, entry.Agent, ProviderDevin, AgentDevin)
+		}
+		if entry.MaxContextTokens != 262000 {
+			t.Errorf("the model %q declares %d context tokens, want 262000", entry.ID, entry.MaxContextTokens)
+		}
+		if entry.InputCostPerMToken != 0 || entry.OutputCostPerMToken != 0 {
+			t.Errorf("the model %q costs %v/%v while the offer is free",
+				entry.ID, entry.InputCostPerMToken, entry.OutputCostPerMToken)
+		}
+		if !strings.Contains(entry.DisplayName, "(Gratis)") {
+			t.Errorf("the model %q is free but is not marked (Gratis): %q", entry.ID, entry.DisplayName)
+		}
+		if !slices.Equal(entry.RecommendedRoles, roles) {
+			t.Errorf("the model %q recommends %v, want %v", entry.ID, entry.RecommendedRoles, roles)
+		}
+	}
+	for id := range want {
+		t.Errorf("the catalog does not offer the Devin model %q", id)
 	}
 }
 
