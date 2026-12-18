@@ -579,7 +579,7 @@ func TestJobStdioContextCancellationClosesInput(t *testing.T) {
 }
 
 func TestJobAnswerRejectsTextAndSelectionsTogether(t *testing.T) {
-	if err := resumeJobInputCheckpoint(context.Background(), nil, "job", "answer", []string{"choice"}, project.AnswerSurfaceCLI); !errors.Is(err, errJobAnswerInvalid) {
+	if err := resumeJobInputCheckpoint(context.Background(), nil, "job", "answer", []string{"choice"}, "", project.AnswerSurfaceCLI); !errors.Is(err, errJobAnswerInvalid) {
 		t.Fatalf("answer with selections error = %v, want invalid-answer error", err)
 	}
 }
@@ -769,4 +769,47 @@ func mustJSON(t *testing.T, value any) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func TestJobStdioAnswerReplaysTheSameRequestID(t *testing.T) {
+	workspace := t.TempDir()
+	dbPath := workerDBPath(workspace)
+	t.Setenv("PANDORX_DB", dbPath)
+	seedNeedsInputJob(t, dbPath, "stdio-replay", "Choose a mode")
+	session := &jobStdioSession{
+		workspace: workspace, dbPath: dbPath, diagnostics: io.Discard,
+		subscription: &jobSubscription{jobID: "stdio-replay"},
+		ensureRunner: func(context.Context, string, string) error { return nil },
+	}
+	request := jobRPCRequest{
+		JSONRPC: "2.0", ID: json.RawMessage(`"answer-1"`), IDText: "answer-1", Method: "jobs/answer",
+		Params: mustJSON(t, map[string]any{
+			"protocol": "pandorx.job-subscription", "version": 1, "type": "answer",
+			"request_id": "answer-1", "job_id": "stdio-replay", "answer": "continue",
+		}),
+	}
+	first, rpcErr := session.handle(context.Background(), request)
+	if rpcErr != nil {
+		t.Fatalf("first answer: %#v", rpcErr)
+	}
+	second, rpcErr := session.handle(context.Background(), request)
+	if rpcErr != nil {
+		t.Fatalf("replayed answer: %#v", rpcErr)
+	}
+	if first.(map[string]any)["already_answered"] != nil || second.(map[string]any)["already_answered"] != true {
+		t.Fatalf("first = %#v, replay = %#v; want the replay marked", first, second)
+	}
+	events, err := listDurableJobEventsFromDB(context.Background(), dbPath, "stdio-replay", 0, jobStdioEventPollLimit)
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	humanAnswers := 0
+	for _, event := range events {
+		if event.CauseCode == project.JobEventCauseHumanAnswer {
+			humanAnswers++
+		}
+	}
+	if humanAnswers != 1 {
+		t.Fatalf("human answer events = %d, want one", humanAnswers)
+	}
 }

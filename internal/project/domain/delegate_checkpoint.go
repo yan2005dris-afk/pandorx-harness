@@ -51,20 +51,42 @@ func (j DelegateJob) QuestionDetailsJSON() (string, error) {
 	return string(raw), nil
 }
 
-// InputCheckpointIdentityOf derives the identity from the durable job row.
-func InputCheckpointIdentityOf(job DelegateJob) (InputCheckpointIdentity, error) {
-	raw, err := json.Marshal(job.TypedQuestion())
+// NewInputCheckpointIdentity derives the immutable key of a pause from the
+// job, the effective step and the full typed question.
+func NewInputCheckpointIdentity(jobID, stepID string, question sdomain.InputQuestion) (InputCheckpointIdentity, error) {
+	raw, err := json.Marshal(question)
 	if err != nil {
 		return InputCheckpointIdentity{}, err
 	}
 	sum := sha256.Sum256(raw)
-	return InputCheckpointIdentity{JobID: job.ID, StepID: job.StepID, QuestionHash: hex.EncodeToString(sum[:])}, nil
+	return InputCheckpointIdentity{JobID: jobID, StepID: stepID, QuestionHash: hex.EncodeToString(sum[:])}, nil
+}
+
+// InputCheckpointIdentityOf derives the identity from the durable job row.
+func InputCheckpointIdentityOf(job DelegateJob) (InputCheckpointIdentity, error) {
+	return NewInputCheckpointIdentity(job.ID, job.StepID, job.TypedQuestion())
+}
+
+// AnswerDigest is the canonical digest of one answer text.
+func AnswerDigest(answer string) string {
+	sum := sha256.Sum256([]byte(answer))
+	return hex.EncodeToString(sum[:])
+}
+
+// DeriveAnswerCommandID is the default command key of an answer: the
+// checkpoint identity plus the answer digest. A retry of the same command
+// reuses it; a different answer or checkpoint does not.
+func DeriveAnswerCommandID(identity InputCheckpointIdentity, answer string) string {
+	sum := sha256.Sum256([]byte(identity.CheckpointID() + "\x00" + AnswerDigest(answer)))
+	return hex.EncodeToString(sum[:])
 }
 
 // CheckpointAnswerDetail is the bounded audit payload of one human answer: the
-// checkpoint identity, the digest and who answered, never the answer text.
+// checkpoint identity, the command id, the digest and who answered, never the
+// answer text.
 type CheckpointAnswerDetail struct {
 	CheckpointID string        `json:"checkpoint_id"`
+	CommandID    string        `json:"command_id"`
 	AnswerDigest string        `json:"answer_digest"`
 	AnsweredBy   string        `json:"answered_by"`
 	Surface      AnswerSurface `json:"surface"`
@@ -72,11 +94,11 @@ type CheckpointAnswerDetail struct {
 }
 
 // NewCheckpointAnswerDetail digests one answer without keeping its text.
-func NewCheckpointAnswerDetail(identity InputCheckpointIdentity, answer, answeredBy string, surface AnswerSurface, at time.Time) CheckpointAnswerDetail {
-	digest := sha256.Sum256([]byte(answer))
+func NewCheckpointAnswerDetail(identity InputCheckpointIdentity, commandID, answer, answeredBy string, surface AnswerSurface, at time.Time) CheckpointAnswerDetail {
 	return CheckpointAnswerDetail{
 		CheckpointID: identity.CheckpointID(),
-		AnswerDigest: hex.EncodeToString(digest[:]),
+		CommandID:    commandID,
+		AnswerDigest: AnswerDigest(answer),
 		AnsweredBy:   answeredBy,
 		Surface:      surface,
 		AnsweredAt:   at.UTC(),

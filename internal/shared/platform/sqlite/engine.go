@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 20 // chat message sequence; v19 execution run table; v18 refinement approval ledger; v17 per-job execution timeout; v16 child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
+	workspaceSchemaVersion = 21 // checkpoint answer command identity; v20 chat message sequence; v19 execution run table; v18 refinement approval ledger; v17 per-job execution timeout; v16 child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
 )
 
 // WorkspaceSchemaVersion is the workspace schema version this binary expects.
@@ -354,6 +354,9 @@ WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersi
 			if err := migrateChatMessageSequenceTx(ctx, tx); err != nil {
 				return err
 			}
+			if err := migrateDelegationCheckpointAnswerTx(ctx, tx); err != nil {
+				return err
+			}
 		}
 		switch scope {
 		case ScopeWorkspace:
@@ -587,6 +590,32 @@ WHERE seq IS NULL;`); err != nil {
 	}
 	if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_chat_messages_session_seq ON chat_messages(session_id, seq)`); err != nil {
 		return fmt.Errorf("sqlite: index chat message sequence: %w", err)
+	}
+	return nil
+}
+
+// migrateDelegationCheckpointAnswerTx upgrades delegation_jobs to v21 (ADR
+// 0042 D2/D3): one input checkpoint identity and one answer command per pause.
+// The columns are nullable so legacy rows keep reading and a paused Job from an
+// older binary derives its identity on the first answer. Each addition is
+// guarded by its name, so a re-run or a half-migrated file is a no-op.
+func migrateDelegationCheckpointAnswerTx(ctx context.Context, tx *sql.Tx) error {
+	for _, column := range []struct{ name, ddl string }{
+		{"checkpoint_id", `ALTER TABLE delegation_jobs ADD COLUMN checkpoint_id TEXT`},
+		{"answer_command_id", `ALTER TABLE delegation_jobs ADD COLUMN answer_command_id TEXT`},
+		{"answered_by", `ALTER TABLE delegation_jobs ADD COLUMN answered_by TEXT`},
+		{"answered_at", `ALTER TABLE delegation_jobs ADD COLUMN answered_at TIMESTAMP`},
+	} {
+		var exists int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = ?`, column.name).Scan(&exists); err != nil {
+			return fmt.Errorf("sqlite: inspect delegation_jobs.%s: %w", column.name, err)
+		}
+		if exists > 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, column.ddl); err != nil {
+			return fmt.Errorf("sqlite: add delegation_jobs.%s: %w", column.name, err)
+		}
 	}
 	return nil
 }

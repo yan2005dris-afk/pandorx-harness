@@ -62,7 +62,7 @@ func TestAnswerCheckpointConvergesEverySurfaceOnOneIdentity(t *testing.T) {
 		if store.detail.CheckpointID != identity.CheckpointID() {
 			t.Fatalf("surface %s: detail checkpoint = %q, want %q", surface, store.detail.CheckpointID, identity.CheckpointID())
 		}
-		if store.detail.Surface != surface || store.detail.AnsweredBy != "tester" || store.detail.AnswerDigest == "" {
+		if store.detail.Surface != surface || store.detail.AnsweredBy != "tester" || store.detail.AnswerDigest == "" || store.detail.CommandID == "" {
 			t.Fatalf("surface %s: detail attribution = %+v", surface, store.detail)
 		}
 		if strings.Contains(store.detail.JSON(), "Postgres") {
@@ -90,5 +90,43 @@ func TestAnswerCheckpointValidatesTheTypedQuestion(t *testing.T) {
 				t.Fatalf("error = %v after %d applies, want %v", err, store.applied, tc.want)
 			}
 		})
+	}
+}
+
+func TestAnswerCheckpointDerivesAStableCommandID(t *testing.T) {
+	job := pausedQuestionJob()
+	apply := func(in delegate_jobs.AnswerInput) *recordingAnswerStore {
+		t.Helper()
+		store := &recordingAnswerStore{job: job}
+		if err := delegate_jobs.AnswerCheckpoint(t.Context(), store, in, "tester"); err != nil {
+			t.Fatalf("answer checkpoint: %v", err)
+		}
+		return store
+	}
+	first := apply(delegate_jobs.AnswerInput{JobID: job.ID, Selections: []string{"Postgres"}, Surface: project.AnswerSurfaceCLI})
+	second := apply(delegate_jobs.AnswerInput{JobID: job.ID, Selections: []string{"Postgres"}, Surface: project.AnswerSurfaceStdio})
+	if first.detail.CommandID == "" || first.detail.CommandID != second.detail.CommandID {
+		t.Fatalf("derived commands = %q and %q, want one stable non-empty key", first.detail.CommandID, second.detail.CommandID)
+	}
+	other := apply(delegate_jobs.AnswerInput{JobID: job.ID, Selections: []string{"SQLite"}, Surface: project.AnswerSurfaceCLI})
+	if other.detail.CommandID == first.detail.CommandID {
+		t.Fatalf("different answers share command %q", other.detail.CommandID)
+	}
+	explicit := apply(delegate_jobs.AnswerInput{JobID: job.ID, Selections: []string{"Postgres"}, Surface: project.AnswerSurfaceCLI, CommandID: "client-key"})
+	if explicit.detail.CommandID != "client-key" {
+		t.Fatalf("explicit command = %q, want client-key", explicit.detail.CommandID)
+	}
+}
+
+func TestAnswerCheckpointReachesTheStoreForAnAppliedCommand(t *testing.T) {
+	job := pausedQuestionJob()
+	job.State = string(project.DelegateJobQueued)
+	job.AnswerCommandID = "applied"
+	store := &recordingAnswerStore{job: job, applyErr: delegate_jobs.ErrAlreadyAnswered}
+	err := delegate_jobs.AnswerCheckpoint(t.Context(), store, delegate_jobs.AnswerInput{
+		JobID: job.ID, Selections: []string{"Postgres"}, Surface: project.AnswerSurfaceCLI, CommandID: "applied",
+	}, "tester")
+	if !errors.Is(err, delegate_jobs.ErrAlreadyAnswered) || store.applied != 1 {
+		t.Fatalf("retry = %v after %d applies, want the store replay", err, store.applied)
 	}
 }

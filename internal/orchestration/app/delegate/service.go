@@ -440,9 +440,11 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			return DelegateOutput{}, missingPort("delegate: the server has no job store configured to resume jobs")
 		}
 		targetID := strings.TrimSpace(in.TargetID)
-		if err := delegate_jobs.AnswerCheckpoint(ctx, cfg.Jobs, delegate_jobs.AnswerInput{
+		err := delegate_jobs.AnswerCheckpoint(ctx, cfg.Jobs, delegate_jobs.AnswerInput{
 			JobID: targetID, Answer: in.Answer, Selections: in.SelectedOptions, Surface: project.AnswerSurfaceTool,
-		}, delegate_jobs.OSAccount()); err != nil {
+			CommandID: strings.TrimSpace(in.IdempotencyKey),
+		}, delegate_jobs.OSAccount())
+		if err != nil && !errors.Is(err, delegate_jobs.ErrAlreadyAnswered) {
 			return DelegateOutput{}, fmt.Errorf("delegate: answer job checkpoint: %w", err)
 		}
 		job, err := cfg.Jobs.Get(ctx, targetID)

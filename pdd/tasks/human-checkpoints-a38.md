@@ -55,7 +55,7 @@ S10. Entrega documental validada; sin push, PR ni cierre de issues.
 ## Tasks
 
 - [x] T1 (WU1): una sola respuesta, ligada al checkpoint y atribuida (S1, S2, S3, S5).
-- [ ] T2 (WU2): command ID e idempotencia con migración v21 (S4, S7, S8).
+- [x] T2 (WU2): command ID e idempotencia con migración v21 (S4, S7, S8).
 - [ ] T3 (WU3): verificación de compatibilidad, informe y documentación (S6, S7, S9).
 
 ## Log
@@ -64,3 +64,4 @@ S10. Entrega documental validada; sin push, PR ni cierre de issues.
   `origin/develop` `a711ff5`: auditoría A38.1, ADR 0042 y plan con tres WUs. Sin
   código de producción, push ni PR.
 - L2 (2026-12-18): WU1 en `feat/a38-answer-command-wu1`: una única respuesta humana ligada a `(job, step, pregunta tipada)`, actor `human/human_answer` con `answered_by` y superficie en el detalle del evento sin el texto, checkpoint obsoleto como conflicto tipado, las cuatro superficies convergen y el lote de hijos conserva `child_checkpoint`; sin DDL.
+- L3 (2026-12-18): WU2 en `feat/a38-answer-command-wu2`: `command_id` durable por respuesta (`--command-id`, `request_id` en stdio/broker, clave del servicio `delegate` o derivada del checkpoint y el digest), CAS sobre `checkpoint_id` y `answer_command_id`, replay `already_answered` frente a conflicto tipado, un solo ganador concurrente y migración aditiva v20 -> v21 con `checkpoint_id`, `answer_command_id`, `answered_by` y `answered_at`; `ResumeWithAnswer` pasa por el camino nuevo.

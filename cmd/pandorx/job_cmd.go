@@ -232,7 +232,7 @@ func newJobWatchCmd() *cobra.Command {
 				}
 				if err := delegate_jobs.AnswerCheckpoint(ctx, repo, delegate_jobs.AnswerInput{
 					JobID: jobID, Answer: answer, Selections: selections, Surface: project.AnswerSurfaceCLI,
-				}, delegate_jobs.OSAccount()); err != nil {
+				}, delegate_jobs.OSAccount()); err != nil && !errors.Is(err, delegate_jobs.ErrAlreadyAnswered) {
 					return err
 				}
 				_, err = orchprocess.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)

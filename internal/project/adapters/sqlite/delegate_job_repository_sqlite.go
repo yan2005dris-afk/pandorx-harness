@@ -29,7 +29,7 @@ var _ delegate_jobs.JobRepository = (*DelegateJobRepositorySQLite)(nil)
 var _ delegate_jobs.LeaseVerifier = (*DelegateJobRepositorySQLite)(nil)
 var _ delegate_jobs.CancellationReconciler = (*DelegateJobRepositorySQLite)(nil)
 
-const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, cancel_reason, priority, required_capabilities, budget_lines, execution_timeout_ms`
+const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, cancel_reason, priority, required_capabilities, budget_lines, execution_timeout_ms, checkpoint_id, answer_command_id, answered_by, answered_at`
 
 const (
 	cancellationIndeterminateCode    = "cancellation_indeterminate"
@@ -42,8 +42,9 @@ func scanDelegateJob(row interface {
 	var job project.DelegateJob
 	var skillsRaw, details, requiredCapabilities sql.NullString
 	var ticketID, groupID, baseBranch, idempotencyKey, requestHash, question, userAnswer, lineageID, stepID, output, errMsg, claimedBy, resultCode, lastErrorCode, cancelReason sql.NullString
+	var checkpointID, answerCommandID, answeredBy sql.NullString
 	var leaseExpiresAt, finishedAt, nextAttemptAt sql.NullTime
-	var queuedAt, startedAt, heartbeatAt sql.NullTime
+	var queuedAt, startedAt, heartbeatAt, answeredAt sql.NullTime
 	var createdAt time.Time
 	err := row.Scan(
 		&job.ID, &job.Seq, &job.Role, &job.Provider, &job.Model, &job.Task, &job.Phase,
@@ -51,6 +52,7 @@ func scanDelegateJob(row interface {
 		&lineageID, &stepID, &output, &errMsg, &createdAt, &claimedBy, &leaseExpiresAt, &finishedAt, &resultCode, &details, &job.LeaseGeneration,
 		&queuedAt, &startedAt, &heartbeatAt, &requestHash, &job.MaxAttempts, &job.RetryCount, &nextAttemptAt, &lastErrorCode, &cancelReason,
 		&job.Priority, &requiredCapabilities, &job.BudgetLines, &job.ExecutionTimeoutMS,
+		&checkpointID, &answerCommandID, &answeredBy, &answeredAt,
 	)
 	if err != nil {
 		return nil, err
@@ -77,6 +79,12 @@ func scanDelegateJob(row interface {
 	job.ResultCode = resultCode.String
 	job.LastErrorCode = lastErrorCode.String
 	job.CancelReason = cancelReason.String
+	job.CheckpointID = checkpointID.String
+	job.AnswerCommandID = answerCommandID.String
+	job.AnsweredBy = answeredBy.String
+	if answeredAt.Valid {
+		job.AnsweredAt = answeredAt.Time
+	}
 	job.ClaimedBy = claimedBy.String
 	job.CreatedAt = createdAt
 	if leaseExpiresAt.Valid {
@@ -1204,6 +1212,7 @@ func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, lease
 	if err != nil {
 		return err
 	}
+	stored := sdomain.InputQuestion{Question: question}
 	var details any
 	if q != nil {
 		raw, err := json.Marshal(q)
@@ -1212,6 +1221,21 @@ func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, lease
 		}
 		details = string(raw)
 		question = q.Question
+		stored = *q
+	}
+	// The pause fixes the checkpoint identity, so the answer CAS can name it.
+	// When the worker reports no step, the row keeps its previous one.
+	effectiveStep := stepID
+	if effectiveStep == "" {
+		current, err := r.Get(ctx, lease.JobID)
+		if err != nil {
+			return fmt.Errorf("delegate_jobs: pause needs input: read current step: %w", err)
+		}
+		effectiveStep = current.StepID
+	}
+	identity, err := project.NewInputCheckpointIdentity(lease.JobID, effectiveStep, stored)
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: pause needs input identity: %w", err)
 	}
 	finishedAt := time.Now().UTC()
 	err = r.mutateWithEventAndAttempt(ctx, lease.JobID, string(project.DelegateJobRunning), project.JobEventActorWorker, project.JobEventCauseNeedsInput, delegate_jobs.ErrLeaseLost,
@@ -1219,12 +1243,13 @@ func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, lease
   UPDATE delegation_jobs
   SET state = 'needs_input', question_details=?,user_answer=NULL,
 		    question = ?,
+		    checkpoint_id = ?, answer_command_id = NULL, answered_by = NULL, answered_at = NULL,
 		    lineage_id = coalesce(nullif(?, ''), lineage_id),
 		    step_id = coalesce(nullif(?, ''), step_id),
 		    claimed_by = NULL,
 		    lease_expires_at = NULL
 		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
-		  AND state = 'running' AND lease_expires_at > ?`, details, nullString(question), lineageID, stepID,
+		  AND state = 'running' AND lease_expires_at > ?`, details, nullString(question), identity.CheckpointID(), lineageID, stepID,
 		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: pause needs input: %w", err)
@@ -1295,23 +1320,21 @@ func (r *DelegateJobRepositorySQLite) ResolveSuspendedJob(ctx context.Context, i
 	return delegate_jobs.ErrNotFound
 }
 
-// ResumeWithAnswer transitions a job paused in needs_input to queued, attaching the user answer.
+// ResumeWithAnswer is the pre-checkpoint port kept for callers of the old
+// interface. It answers through the same idempotent checkpoint path and keeps
+// the legacy not-found outcome for a checkpoint it can no longer apply.
 func (r *DelegateJobRepositorySQLite) ResumeWithAnswer(ctx context.Context, id string, answer string) error {
-	if err := project.ValidateDelegateJobTransition(project.DelegateJobNeedsInput, project.DelegateJobQueued, project.DelegateJobActorHumanAnswer); err != nil {
-		return fmt.Errorf("delegate_jobs: resume with answer transition: %w", err)
+	err := delegate_jobs.AnswerCheckpoint(ctx, r, delegate_jobs.AnswerInput{
+		JobID: id, Answer: answer, Surface: project.AnswerSurfaceCLI,
+	}, delegate_jobs.OSAccount())
+	switch {
+	case err == nil, errors.Is(err, delegate_jobs.ErrAlreadyAnswered):
+		return nil
+	case errors.Is(err, delegate_jobs.ErrCheckpointObsolete):
+		return delegate_jobs.ErrNotFound
+	default:
+		return err
 	}
-	err := r.mutateWithEvent(ctx, id, string(project.DelegateJobNeedsInput), project.JobEventActorHuman, project.JobEventCauseHumanAnswer, delegate_jobs.ErrNotFound, `
-		UPDATE delegation_jobs
-		SET state = 'queued',
-		    user_answer = ?,
-		    queued_at = ?,
-		    claimed_by = NULL,
-		    lease_expires_at = NULL
-		WHERE id = ? AND state = 'needs_input' AND instr(coalesce(question, ''), ?) != 1`, nullString(answer), time.Now().UTC(), id, project.ChildDelegationPrefix)
-	if err != nil {
-		return fmt.Errorf("delegate_jobs: resume with answer: %w", err)
-	}
-	return nil
 }
 
 // Heartbeat renews the lease on a running job.
