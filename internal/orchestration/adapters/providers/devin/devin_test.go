@@ -3,6 +3,7 @@ package devin_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/devin"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -226,6 +228,39 @@ func TestCompleteParsesLensFindings(t *testing.T) {
 	}
 	if resp.FindingsParseError != "" {
 		t.Fatalf("FindingsParseError = %q", resp.FindingsParseError)
+	}
+}
+
+func TestCompleteMaterializesCapabilities(t *testing.T) {
+	workspace := t.TempDir()
+	bin := testfake.Install(t, t.TempDir(), "devin", testfake.Spec{Stdout: "ok\n"})
+
+	_, err := devin.NewWithBinary(bin).Complete(context.Background(), run_flow.ProviderRequest{
+		Prompt:       "hello",
+		WorkspaceDir: workspace,
+		CapabilityRecords: &run_flow.CapabilityRecords{
+			Skills: []governance.Skill{{ID: "review", Description: "Review"}},
+			MCPServers: []governance.MCPServer{{
+				ID: "tools", Transport: governance.MCPTransportStdio, Command: []string{"mcp-tool"},
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+
+	root := filepath.Join(workspace, ".pandorx", "materialized", "devin")
+	for _, path := range []string{
+		filepath.Join(root, "skills", "review", "SKILL.md"),
+		filepath.Join(root, "mcp.json"),
+	} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("materialized %s: %v", path, err)
+		}
+	}
+	// The .devin projection exists only while the CLI runs.
+	if _, err := os.Stat(filepath.Join(workspace, ".devin")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf(".devin after the run: err = %v, want it removed", err)
 	}
 }
 

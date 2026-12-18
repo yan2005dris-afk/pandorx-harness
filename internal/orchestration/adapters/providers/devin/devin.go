@@ -92,7 +92,14 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 		prompt = textutil.WrapLensPrompt(req.Lens, prompt)
 	}
 
+	materialized, err := materializeCapabilities(req.WorkspaceDir, req.CapabilityRecords)
+	if err != nil {
+		return run_flow.ProviderResponse{}, err
+	}
+	defer func() { _ = materialized.Cleanup() }()
+
 	args := make([]string, 0, 9)
+	args = append(args, materialized.Args...)
 	if model := normalizeModel(req.Model); model != "" {
 		args = append(args, "--model", model)
 	}
