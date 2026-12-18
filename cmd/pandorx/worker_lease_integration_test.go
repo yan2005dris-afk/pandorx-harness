@@ -298,7 +298,7 @@ func TestRunContinuouslyDeadlineWaitsForRunnerCleanup(t *testing.T) {
 	})
 	go func() {
 		defer close(completed)
-		runDone <- runContinuously(ctx, cmd, cfg, jobSvc, newAdmissionGate(0, nil), 1, time.Minute, 100*time.Millisecond)
+		runDone <- runContinuously(ctx, context.Background(), cmd, cfg, jobSvc, newAdmissionGate(0, nil), 1, time.Minute, 100*time.Millisecond)
 	}()
 	waitWorkerLeaseSignal(t, provider.started, "worker provider start")
 	tempDir := filepath.Join(home, "tmp", jobID)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/workerpool"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
@@ -852,7 +854,7 @@ func TestRunContinuouslyDrainsActiveJobBeforeShutdown(t *testing.T) {
 
 	go func() {
 		defer close(completed)
-		runDone <- runContinuously(ctx, cmd, cfg, jobSvc, newAdmissionGate(0, nil), 1, time.Minute, time.Minute)
+		runDone <- runContinuously(ctx, context.Background(), cmd, cfg, jobSvc, newAdmissionGate(0, nil), 1, time.Minute, time.Minute)
 	}()
 	select {
 	case <-provider.started:
@@ -883,6 +885,59 @@ func TestRunContinuouslyDrainsActiveJobBeforeShutdown(t *testing.T) {
 	queued, err := jobSvc.Get(context.Background(), "job-shutdown-queued")
 	if err != nil || queued.State != string(project.DelegateJobQueued) {
 		t.Fatalf("queued job = %+v, %v; want queued after local shutdown", queued, err)
+	}
+}
+
+// TestRunContinuouslySecondSignalForcesActiveJob proves the second shutdown
+// signal cancels an active run before the grace expires and still returns a
+// joined, typed outcome after the job's terminal persistence.
+func TestRunContinuouslySecondSignalForcesActiveJob(t *testing.T) {
+	provider := &blockingProvider{started: make(chan struct{}, 1), release: make(chan struct{}), inner: mock.New()}
+	cmd, cfg, jobSvc := newWorkerTestHarness(t, provider)
+	ctx, cancel := context.WithCancel(context.Background())
+	forceCtx, force := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	completed := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseProvider := func() { releaseOnce.Do(func() { close(provider.release) }) }
+	t.Cleanup(func() {
+		cancel()
+		force()
+		releaseProvider()
+		select {
+		case <-completed:
+		case <-time.After(5 * time.Second):
+			t.Error("continuous worker did not stop during cleanup")
+		}
+	})
+	if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{ID: "job-forced-active", RequireReviewApproval: new(bool), Role: "implementer", Task: "forced"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	go func() {
+		defer close(completed)
+		runDone <- runContinuously(ctx, forceCtx, cmd, cfg, jobSvc, newAdmissionGate(0, nil), 1, time.Minute, time.Minute)
+	}()
+	select {
+	case <-provider.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("continuous worker did not start the active job")
+	}
+	cancel() // first signal: drain
+	force()  // second signal: cancel runs now
+	select {
+	case err := <-runDone:
+		if !errors.Is(err, workerpool.ErrShutdownForced) {
+			t.Fatalf("runContinuously error = %v, want ErrShutdownForced", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("runContinuously did not return after the forced shutdown")
+	}
+	job, err := jobSvc.Get(context.Background(), "job-forced-active")
+	if err != nil {
+		t.Fatalf("get forced job: %v", err)
+	}
+	if job.State != string(project.DelegateJobFailed) {
+		t.Fatalf("forced job state = %q, want failed under the existing cancellation policy", job.State)
 	}
 }
 

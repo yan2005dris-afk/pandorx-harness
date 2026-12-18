@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
@@ -45,8 +46,16 @@ func AppendJobLog(jobID, line string) error {
 	return AppendJobLogInDir(JobLogDir(), jobID, line)
 }
 
+// appendJobLogMu serializes in-process appends to the per-job logs: a worker
+// runs several Jobs and heartbeats that share this sink, and one line must stay
+// one line. O_APPEND remains the cross-process authority; this mutex only makes
+// the in-process write whole (Windows does not guarantee atomic appends).
+var appendJobLogMu sync.Mutex
+
 // AppendJobLogInDir appends one line to jobID's log inside dir.
 func AppendJobLogInDir(dir, jobID, line string) error {
+	appendJobLogMu.Lock()
+	defer appendJobLogMu.Unlock()
 	path, err := JobLogPathInDir(dir, jobID)
 	if err != nil {
 		return err

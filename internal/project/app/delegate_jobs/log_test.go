@@ -1,9 +1,11 @@
 package delegate_jobs
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -101,5 +103,49 @@ func TestAppendJobLogRoundTrip(t *testing.T) {
 	}
 	if strings.Contains(got, "entry-0") {
 		t.Errorf("tail = %q, should not contain entry-0 with 3-line tail", got)
+	}
+}
+
+// TestAppendJobLogSerializesConcurrentLines proves the shared Job log sink
+// keeps one line per append under concurrent writer and heartbeat callers:
+// no torn line and no lost append.
+func TestAppendJobLogSerializesConcurrentLines(t *testing.T) {
+	dir := t.TempDir()
+	jobID := "job-concurrent-log"
+	const writers, perWriter = 8, 25
+	payload := strings.Repeat("x", 512)
+	var wg sync.WaitGroup
+	for w := 0; w < writers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < perWriter; i++ {
+				line := fmt.Sprintf("writer=%02d line=%03d payload=%s", w, i, payload)
+				if err := AppendJobLogInDir(dir, jobID, line); err != nil {
+					t.Errorf("append: %v", err)
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+
+	content, err := os.ReadFile(filepath.Join(dir, jobID+".log"))
+	if err != nil {
+		t.Fatalf("read job log: %v", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
+	if len(lines) != writers*perWriter {
+		t.Fatalf("log lines = %d, want %d", len(lines), writers*perWriter)
+	}
+	seen := make(map[string]struct{}, len(lines))
+	for _, line := range lines {
+		if strings.Count(line, "writer=") != 1 || !strings.HasSuffix(line, "payload="+payload) {
+			t.Fatalf("torn log line %q", line)
+		}
+		seen[line] = struct{}{}
+	}
+	if len(seen) != writers*perWriter {
+		t.Fatalf("distinct log lines = %d, want %d", len(seen), writers*perWriter)
 	}
 }
