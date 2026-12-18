@@ -206,9 +206,14 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 // conversationLoadedMsg carries the conversation the chat shows when it
 // opens.
 type conversationLoadedMsg struct {
-	messages    []ChatMessage
+	messages []ChatMessage
+	// pendingPlan is the proposal of this conversation that waits for a
+	// decision.
 	pendingPlan *PendingPlan
-	err         error
+	// pendingErr reports that the pending proposal could not be recovered,
+	// for example because more than one waits in the same conversation.
+	pendingErr error
+	err        error
 }
 
 // loadConversationCmd reads the persisted conversation of the workspace, so
@@ -233,12 +238,14 @@ func (m Model) loadConversationCmd() tea.Cmd {
 			return conversationLoadedMsg{err: err}
 		}
 		var pending *PendingPlan
+		var pendingErr error
 		if m.Requirements != nil {
-			if p, err := m.Requirements.PendingCheckpoint(ctx); err == nil && p != nil {
-				pending = p
+			pending, pendingErr = m.Requirements.PendingCheckpoint(ctx, PendingScope{ChatSessionID: sessionID})
+			if pendingErr != nil {
+				pending = nil
 			}
 		}
-		return conversationLoadedMsg{messages: messages, pendingPlan: pending}
+		return conversationLoadedMsg{messages: messages, pendingPlan: pending, pendingErr: pendingErr}
 	}
 }
 

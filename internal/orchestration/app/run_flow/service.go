@@ -779,6 +779,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			return nil, fmt.Errorf("run_flow: generate lineage id: %w", idErr)
 		}
 		lineage = orchestration.NewLineage(lineageID, req.FlowSpec.Name, req.Task)
+		lineage.ChatSessionID = req.ChatSessionID
 		lineage.CorrectionBudgetLines = budget
 		if !req.DirectFulfillment {
 			lineage.RegisterLenses(req.FlowSpec.ResolvedLenses())

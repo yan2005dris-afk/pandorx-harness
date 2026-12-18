@@ -10,6 +10,11 @@ import (
 type ChatMessage struct {
 	Role    string // "user" or "assistant"
 	Content string
+	// TaskID and LineageID are the identity of the work item the message
+	// belongs to, when the chat knows it. The conversation store persists
+	// them so a message is attributable after reopening the chat.
+	TaskID    string
+	LineageID string
 }
 
 // TurnProvenance is what a conversational turn cost and who answered it.
@@ -96,6 +101,27 @@ type PendingPlan struct {
 	// compares it with the task of the lineage, and the conversation keeps
 	// going while a plan waits for a decision.
 	Task string
+}
+
+// PendingScope is the identity a pending proposal is recovered by: the
+// conversation and the task that produced it (ADR 0039 D6).
+//
+// An empty field is not a wildcard. A proposal is bound to the conversation
+// that produced it, so a legacy proposal without identity does not belong to
+// every conversation.
+type PendingScope struct {
+	ChatSessionID string
+	TaskSlug      string
+}
+
+// Matches reports whether a proposal with the given identity belongs to the
+// scope. The conversation and the task are alternative claims on the same
+// proposal: either one that the proposal carries is enough.
+func (s PendingScope) Matches(chatSessionID, taskSlug string) bool {
+	if s.ChatSessionID != "" && chatSessionID != "" && s.ChatSessionID == chatSessionID {
+		return true
+	}
+	return s.TaskSlug != "" && taskSlug != "" && s.TaskSlug == taskSlug
 }
 
 // newChatState initializes the chat screen components.

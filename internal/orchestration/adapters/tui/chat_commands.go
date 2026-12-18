@@ -144,13 +144,22 @@ func (m Model) handlePlannerCommand(input string) (Model, tea.Cmd) {
 
 	// A task for the planner. A plan that waits has to be decided first:
 	// two plans in the air are two plans nobody decided.
-	if m.Chat.PendingPlan != nil {
-		m.Chat.StatusMsg = "Hay un plan pendiente de decisión: /planner approve | /planner changes <comentarios> | /planner reject"
-		return m, nil
-	}
-
 	task := strings.TrimSpace(strings.TrimPrefix(trimmed, fields[0]))
 	return m.startRequirement(task)
+}
+
+// checkpointIdentity names the proposal a decision applies to: its lineage,
+// its task and its revision.
+//
+// The identity travels with every message of the mechanism: a decision taken
+// from another conversation must be recognizable as such, and "Plan" alone
+// does not say which plan was approved.
+func checkpointIdentity(lineageID, task string, revision int) string {
+	identity := fmt.Sprintf("lineage %s · revisión %d", lineageID, revision)
+	if task = strings.TrimSpace(task); task != "" {
+		identity += " · tarea " + task
+	}
+	return identity
 }
 
 // handlePlanDecision registers the human's decision about the pending plan.

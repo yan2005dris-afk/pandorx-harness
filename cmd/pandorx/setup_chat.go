@@ -187,6 +187,7 @@ func (c setupConversations) SaveMessage(ctx context.Context, sessionID string, m
 		}
 		return repo.SaveMessage(ctx, &chat.ChatMessage{
 			ID: id, SessionID: sessionID, Role: role, Content: msg.Content,
+			TaskID: msg.TaskID, LineageID: msg.LineageID,
 			Provider: turn.Provider, Model: turn.Model,
 			TokensIn: turn.TokensIn, TokensOut: turn.TokensOut,
 			CostUSD: turn.CostUSD, DurationMs: turn.DurationMs,
@@ -208,7 +209,10 @@ func (c setupConversations) Messages(ctx context.Context, sessionID string) ([]t
 			if msg.Role == chat.ChatRoleAssistant {
 				role = "assistant"
 			}
-			messages = append(messages, tui.ChatMessage{Role: role, Content: msg.Content})
+			messages = append(messages, tui.ChatMessage{
+				Role: role, Content: msg.Content,
+				TaskID: msg.TaskID, LineageID: msg.LineageID,
+			})
 		}
 		return nil
 	})
@@ -232,6 +236,14 @@ func (c setupConversations) withRepository(fn func(*chatsqlite.ChatRepositorySQL
 // sessionID is the conversation of the workspace: the same workspace always
 // finds the same conversation.
 func (c setupConversations) sessionID() string {
-	sum := sha256.Sum256([]byte(c.workspace))
+	return workspaceChatSessionID(c.workspace)
+}
+
+// workspaceChatSessionID is the conversation identity of a workspace. The
+// chat that persists messages and the flow that binds a pending proposal
+// derive it the same way, so a proposal is found by the conversation that
+// produced it.
+func workspaceChatSessionID(workspace string) string {
+	sum := sha256.Sum256([]byte(workspace))
 	return "cs_" + hex.EncodeToString(sum[:8])
 }

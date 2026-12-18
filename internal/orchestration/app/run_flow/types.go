@@ -21,6 +21,11 @@ type RunFlowRequest struct {
 	// Task is the user-provided natural-language description of the work.
 	Task string
 
+	// ChatSessionID is the conversation that starts the flow. It is stored
+	// on the lineage so a pending proposal is recovered by its conversation
+	// and not by the workspace (ADR 0039 D6).
+	ChatSessionID string
+
 	// IntentText carries the user message before recalled context is appended.
 	IntentText string
 

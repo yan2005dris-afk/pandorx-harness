@@ -165,18 +165,20 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.Chat.PendingPlan = &PendingPlan{LineageID: msg.LineageID, Revision: msg.PlanRevision, Task: msg.Task}
 			m.Chat.Steps[0].Status = "awaiting"
 			m.Chat.Steps[0].Details = fmt.Sprintf("Plan revisión %d; esperando aprobación", msg.PlanRevision)
-			planContent := fmt.Sprintf("Plan (revisión %d):\n\n%s", msg.PlanRevision, msg.Plan)
+			identity := checkpointIdentity(msg.LineageID, msg.Task, msg.PlanRevision)
+			planContent := fmt.Sprintf("Plan (%s):\n\n%s", identity, msg.Plan)
 			// S3: Render PlanReview findings alongside the plan when available.
 			if msg.PlanReview != nil {
 				planContent += renderPlanReviewFindings(msg.PlanReview)
 			}
 			planContent += "\n\nDecidí explícitamente: `/planner approve`, `/planner changes <comentarios>` o `/planner reject`."
 			m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
-				Role:    "assistant",
-				Content: planContent,
+				Role:      "assistant",
+				Content:   planContent,
+				LineageID: msg.LineageID,
 			})
 			artifactStatus := m.planArtifactStatus(flowCompletedMsg{Summary: msg.Plan, Task: msg.Task})
-			m.Chat.StatusMsg = fmt.Sprintf("Esperando decisión sobre el plan · lineage %s · revisión %d. %s", msg.LineageID, msg.PlanRevision, artifactStatus)
+			m.Chat.StatusMsg = fmt.Sprintf("Esperando decisión sobre el plan · %s. %s", identity, artifactStatus)
 		} else {
 			m.Chat.PendingPlan = nil
 			m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
@@ -213,6 +215,12 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(msg.messages) > 0 {
 			m.Chat.Messages = msg.messages
 		}
+		if msg.pendingErr != nil {
+			// More than one proposal can wait in the same conversation:
+			// choosing the last one would decide a plan nobody looked at.
+			m.Chat.StatusMsg = "No se pudo recuperar el plan pendiente: " + msg.pendingErr.Error()
+			return m, nil
+		}
 		if msg.pendingPlan != nil && m.Chat.PendingPlan == nil {
 			m.Chat.PendingPlan = msg.pendingPlan
 			m.Chat.Steps[0].Status = "awaiting"
@@ -220,6 +228,13 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for i := 1; i < len(m.Chat.Steps); i++ {
 				m.Chat.Steps[i].Status = "idle"
 			}
+			identity := checkpointIdentity(msg.pendingPlan.LineageID, msg.pendingPlan.Task, msg.pendingPlan.Revision)
+			m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
+				Role:      "assistant",
+				Content:   "Plan pendiente recuperado · " + identity + ". Decidí con `/planner approve`, `/planner changes <comentarios>` o `/planner reject`.",
+				LineageID: msg.pendingPlan.LineageID,
+			})
+			m.Chat.StatusMsg = "Plan pendiente · " + identity
 		}
 		return m, nil
 
@@ -268,7 +283,19 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 //
 // The request is shown, the monitor resets, and the flow runs until its
 // first gate: the plan the planner wrote waits for the human.
+//
+// A plan that waits is decided first: a second flow would leave two plans in
+// the air and nobody would know which one a decision answers.
 func (m Model) startRequirement(task string) (Model, tea.Cmd) {
+	if m.Chat.PendingPlan != nil {
+		pending := m.Chat.PendingPlan
+		message := "Hay un plan pendiente de decisión · " +
+			checkpointIdentity(pending.LineageID, pending.Task, pending.Revision) +
+			": /planner approve | /planner changes <comentarios> | /planner reject"
+		m.Chat.Messages = append(m.Chat.Messages, ChatMessage{Role: "assistant", Content: message, LineageID: pending.LineageID})
+		m.Chat.StatusMsg = message
+		return m, nil
+	}
 	m.Chat.CurrentTask = task
 	m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
 		Role:    "user",
