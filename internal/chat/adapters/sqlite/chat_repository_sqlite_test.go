@@ -3,9 +3,11 @@ package sqlite_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,6 +41,29 @@ func messageIDs(msgs []chat.ChatMessage) []string {
 		ids[i] = msg.ID
 	}
 	return ids
+}
+
+// queryInts runs a single-column integer query, used to inspect the stored
+// sequence, which is a column and not part of the message payload.
+func queryInts(t *testing.T, db *platsqlite.DB, query string) []int64 {
+	t.Helper()
+	rows, err := db.Query(query)
+	if err != nil {
+		t.Fatalf("query %q: %v", query, err)
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var value int64
+		if err := rows.Scan(&value); err != nil {
+			t.Fatalf("scan %q: %v", query, err)
+		}
+		out = append(out, value)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate %q: %v", query, err)
+	}
+	return out
 }
 
 func TestChatRepositorySQLite_SessionsAndMessages(t *testing.T) {
@@ -190,47 +215,62 @@ func TestChatRepositorySQLite_ReadsLegacyPayloads(t *testing.T) {
 	}
 }
 
-func TestChatRepositorySQLite_ListMessagesStableOrderAndLimit(t *testing.T) {
+// TestChatRepositorySQLite_SequenceOrdersEqualTimestamps proves the stored
+// sequence, not the random id or the caller's clock, defines the conversation
+// order (ADR 0041 D4).
+func TestChatRepositorySQLite_SequenceOrdersEqualTimestamps(t *testing.T) {
 	repo, _ := newTestRepo(t)
 	ctx := context.Background()
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s_order", WorkspaceDir: "/tmp/ws"}); err != nil {
 		t.Fatal(err)
 	}
 	base := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
-	for _, entry := range []struct {
-		id string
-		at time.Time
-	}{
-		{"cm_c", base},
-		{"cm_a", base},
-		{"cm_b", base},
-		{"cm_early", base.Add(-time.Hour)},
-		{"cm_late", base.Add(time.Hour)},
-	} {
+	// Every turn shares a timestamp and the ids sort against insertion order:
+	// only the sequence can preserve the conversation.
+	for _, id := range []string{"cm_c", "cm_a", "cm_b"} {
 		mustSaveMessage(t, repo, &chat.ChatMessage{
-			ID: entry.id, SessionID: "s_order", Role: chat.ChatRoleUser,
-			Content: entry.id, CreatedAt: entry.at,
+			ID: id, SessionID: "s_order", Role: chat.ChatRoleUser, Content: id, CreatedAt: base,
 		})
 	}
+	mustSaveMessage(t, repo, &chat.ChatMessage{
+		ID: "cm_early", SessionID: "s_order", Role: chat.ChatRoleUser,
+		Content: "early", CreatedAt: base.Add(-time.Hour),
+	})
+	mustSaveMessage(t, repo, &chat.ChatMessage{
+		ID: "cm_late", SessionID: "s_order", Role: chat.ChatRoleAssistant,
+		Content: "late", CreatedAt: base.Add(time.Hour),
+	})
 
+	want := []string{"cm_c", "cm_a", "cm_b", "cm_early", "cm_late"}
 	all, err := repo.ListMessages(ctx, "s_order", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := messageIDs(all), []string{"cm_early", "cm_a", "cm_b", "cm_c", "cm_late"}; !slices.Equal(got, want) {
-		t.Fatalf("order = %v, want %v", got, want)
+	if got := messageIDs(all); !slices.Equal(got, want) {
+		t.Fatalf("order = %v, want insertion order %v", got, want)
 	}
 
-	// Ties on created_at keep the same order on every call, and a limit
-	// keeps the newest messages.
-	for i := 0; i < 3; i++ {
-		limited, err := repo.ListMessages(ctx, "s_order", 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, want := messageIDs(limited), []string{"cm_c", "cm_late"}; !slices.Equal(got, want) {
-			t.Fatalf("limited order = %v, want %v", got, want)
-		}
+	// Re-saving a turn keeps its sequence even when the caller moves its
+	// timestamp: an edit never reorders the conversation.
+	resaved := all[0]
+	resaved.CreatedAt = base.Add(24 * time.Hour)
+	resaved.Content = "edited"
+	mustSaveMessage(t, repo, &resaved)
+	all, err = repo.ListMessages(ctx, "s_order", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := messageIDs(all); !slices.Equal(got, want) {
+		t.Fatalf("order after re-save = %v, want %v", got, want)
+	}
+
+	// A limit keeps the newest turns, returned oldest first.
+	limited, err := repo.ListMessages(ctx, "s_order", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := messageIDs(limited), []string{"cm_early", "cm_late"}; !slices.Equal(got, want) {
+		t.Fatalf("limited order = %v, want %v", got, want)
 	}
 	over, err := repo.ListMessages(ctx, "s_order", 99)
 	if err != nil {
@@ -238,6 +278,145 @@ func TestChatRepositorySQLite_ListMessagesStableOrderAndLimit(t *testing.T) {
 	}
 	if len(over) != 5 {
 		t.Fatalf("limit above count returned %d messages, want 5", len(over))
+	}
+}
+
+// TestChatRepositorySQLite_SequenceIsMonotonicAcrossConnections saves turns
+// through two database connections at once with one shared timestamp: the
+// sequence is assigned under SQLite's write lock, so it never repeats or skips.
+func TestChatRepositorySQLite_SequenceIsMonotonicAcrossConnections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pandorx.db")
+	open := func() (*chatsqlite.ChatRepositorySQLite, *platsqlite.DB) {
+		db, err := platsqlite.Open(path)
+		if err != nil {
+			t.Fatalf("open workspace: %v", err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		return chatsqlite.NewChatRepositorySQLite(db), db
+	}
+	first, firstDB := open()
+	second, _ := open()
+	ctx := context.Background()
+	if err := first.EnsureSession(ctx, &chat.ChatSession{ID: "s_shared", WorkspaceDir: "/tmp/ws"}); err != nil {
+		t.Fatal(err)
+	}
+
+	const turns = 12
+	repos := []*chatsqlite.ChatRepositorySQLite{first, second}
+	at := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make([]error, turns)
+	for i := 0; i < turns; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			errs[i] = repos[i%len(repos)].SaveMessage(ctx, &chat.ChatMessage{
+				ID: fmt.Sprintf("cm_%02d", i), SessionID: "s_shared",
+				Role: chat.ChatRoleUser, Content: "turn", CreatedAt: at,
+			})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("turn %d: %v", i, err)
+		}
+	}
+
+	seqs := queryInts(t, firstDB, `SELECT seq FROM chat_messages WHERE session_id = 's_shared' ORDER BY seq`)
+	if len(seqs) != turns {
+		t.Fatalf("stored sequences = %v, want %d values", seqs, turns)
+	}
+	for i, seq := range seqs {
+		if seq != int64(i+1) {
+			t.Fatalf("stored sequences = %v, want 1..%d without gaps or repeats", seqs, turns)
+		}
+	}
+}
+
+// TestChatRepositorySQLite_FallbackOrderForUnsequencedRows keeps rows written
+// by a binary older than the sequence readable: the fallback group is ordered
+// by (created_at, id) and a limited read never drops it.
+func TestChatRepositorySQLite_FallbackOrderForUnsequencedRows(t *testing.T) {
+	repo, db := newTestRepo(t)
+	ctx := context.Background()
+	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s_fallback", WorkspaceDir: "/tmp/ws"}); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	for _, row := range []struct {
+		id string
+		at time.Time
+	}{
+		{"cm_b", base},
+		{"cm_a", base},
+		{"cm_late", base.Add(time.Hour)},
+	} {
+		payload := fmt.Sprintf(`{"schema":"pandorx.chat/v2","id":%q,"session_id":"s_fallback","role":"user","content":%q,"created_at":%q}`,
+			row.id, row.id, row.at.Format(time.RFC3339))
+		if _, err := db.Exec(`INSERT INTO chat_messages (session_id, id, created_at, payload) VALUES (?, ?, ?, ?)`,
+			"s_fallback", row.id, row.at, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSaveMessage(t, repo, &chat.ChatMessage{
+		ID: "cm_new", SessionID: "s_fallback", Role: chat.ChatRoleAssistant,
+		Content: "new", CreatedAt: base.Add(2 * time.Hour),
+	})
+
+	all, err := repo.ListMessages(ctx, "s_fallback", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := messageIDs(all), []string{"cm_new", "cm_a", "cm_b", "cm_late"}; !slices.Equal(got, want) {
+		t.Fatalf("order = %v, want the sequenced turn then the fallback group %v", got, want)
+	}
+
+	limited, err := repo.ListMessages(ctx, "s_fallback", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := messageIDs(limited), []string{"cm_b", "cm_late"}; !slices.Equal(got, want) {
+		t.Fatalf("limited order = %v, want the newest fallback rows %v", got, want)
+	}
+}
+
+// TestChatRepositorySQLite_ReadsEveryPayloadVersion checks that messages
+// stored without a schema and with v1, v2 and v3 stay readable.
+func TestChatRepositorySQLite_ReadsEveryPayloadVersion(t *testing.T) {
+	repo, db := newTestRepo(t)
+	ctx := context.Background()
+	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s_versions", WorkspaceDir: "/tmp/ws"}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	versions := []string{"", chat.ChatSchemaV1, chat.ChatSchemaV2, chat.ChatSchemaV3}
+	for i, version := range versions {
+		payload := map[string]any{
+			"id": fmt.Sprintf("cm_v%d", i), "session_id": "s_versions", "role": "user",
+			"content": version, "created_at": at.Add(time.Duration(i) * time.Second),
+		}
+		if version != "" {
+			payload["schema"] = version
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO chat_messages (session_id, id, created_at, payload) VALUES (?, ?, ?, ?)`,
+			"s_versions", payload["id"], payload["created_at"], string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	msgs, err := repo.ListMessages(ctx, "s_versions", 0)
+	if err != nil {
+		t.Fatalf("list every payload version: %v", err)
+	}
+	if len(msgs) != len(versions) {
+		t.Fatalf("read %d messages, want %d", len(msgs), len(versions))
 	}
 }
 

@@ -291,10 +291,17 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     id TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL,
     payload TEXT NOT NULL,
+    -- Per-session insertion order assigned by the repository (ADR 0041 D4).
+    -- NULL means a binary older than the sequence wrote the row; readers fall
+    -- back to (created_at, id) for it. Appended last so a fresh table and an
+    -- ALTER TABLE migration have the same column order.
+    seq INTEGER,
     PRIMARY KEY (session_id, id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at);
+-- idx_chat_messages_session_seq is created by migrateChatMessageSequenceTx:
+-- a v19 chat_messages table has no seq column yet when this DDL runs.
 
 CREATE TABLE IF NOT EXISTS workspace_symbols (
     file_path TEXT NOT NULL,
