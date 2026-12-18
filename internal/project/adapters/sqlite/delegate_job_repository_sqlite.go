@@ -861,6 +861,36 @@ func (r *DelegateJobRepositorySQLite) ScheduleRetryWithDetail(ctx context.Contex
 	return nil
 }
 
+// FailExecutionTimeout closes a fired per-attempt deadline under the worker
+// lease. The terminal transition keeps the lease CAS: a Job that was already
+// reclaimed, whose lease expired, or that a human moved to cancelling is not
+// rewritten and no timeout event is appended. The detail is bounded and
+// sanitized by the event writer.
+func (r *DelegateJobRepositorySQLite) FailExecutionTimeout(ctx context.Context, lease delegate_jobs.Lease, lineageID, stepID, output, resultCode, message, detail string, finishedAt time.Time) error {
+	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobFailed, project.DelegateJobActorWorkerLease); err != nil {
+		return fmt.Errorf("delegate_jobs: execution timeout transition: %w", err)
+	}
+	if finishedAt.IsZero() {
+		finishedAt = time.Now().UTC()
+	}
+	err := r.mutateWithEventDetailAndAttempt(ctx, lease.JobID, string(project.DelegateJobRunning), project.JobEventActorWorker, project.JobEventCauseExecutionTimeout, delegate_jobs.ErrLeaseLost,
+		&delegateAttemptUpdate{lease: lease, state: project.DelegateAttemptFailed, provider: lease.Provider, model: lease.Model, resultCode: resultCode, errorCode: resultCode, lineageID: lineageID, stepID: stepID, finishedAt: finishedAt}, detail, `
+		UPDATE delegation_jobs
+		SET state = 'failed', result_code = ?, error = ?,
+		    lineage_id = coalesce(nullif(?, ''), lineage_id),
+		    step_id = coalesce(nullif(?, ''), step_id),
+		    output = coalesce(nullif(?, ''), output),
+		    finished_at = ?, claimed_by = NULL, lease_expires_at = NULL
+		WHERE id = ? AND claimed_by = ? AND lease_generation = ?
+		  AND state = 'running' AND lease_expires_at > ?`,
+		resultCode, message, lineageID, stepID, output, finishedAt,
+		lease.JobID, lease.WorkerID, lease.Generation, time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("delegate_jobs: fail execution timeout: %w", err)
+	}
+	return nil
+}
+
 // SetProviderCooldown records a durable cooldown for one provider scope. It
 // never shortens an existing cooldown and audits the decision on the Job feed.
 func (r *DelegateJobRepositorySQLite) SetProviderCooldown(ctx context.Context, cooldown delegate_jobs.ProviderCooldown) error {

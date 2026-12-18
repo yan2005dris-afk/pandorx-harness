@@ -21,6 +21,23 @@ var ErrLeaseLost = errors.New("delegation job lease lost")
 // ErrCancellationRequested is returned to the current worker after an accepted cancellation request.
 var ErrCancellationRequested = errors.New("delegation job cancellation requested")
 
+// ErrExecutionTimeout is the typed cause of a per-attempt execution deadline.
+// It cancels the attempt like a cancellation does, but it is classified by the
+// worker instead of being a human request.
+var ErrExecutionTimeout = errors.New("delegation job execution timeout")
+
+// Execution timeout result codes. The indeterminate code is stored when the
+// provider was invoked (or that cannot be proven): the external outcome may be
+// unknown, so the Job is never retried automatically.
+const (
+	ExecutionTimeoutResultCode              = "execution_timeout"
+	ExecutionTimeoutIndeterminateResultCode = "execution_timeout_indeterminate"
+)
+
+// ErrExecutionTimeoutUnavailable is returned when a repository cannot persist
+// the outcome of a fired execution deadline.
+var ErrExecutionTimeoutUnavailable = errors.New("delegation job execution timeout finalization unavailable")
+
 // ErrNotCancelable is returned when a job is not in a cancellable state.
 var ErrNotCancelable = errors.New("delegation job is not cancellable")
 
@@ -92,6 +109,14 @@ type RetrySchedulerRepository interface {
 // DetailedRetrySchedulerRepository also records the sanitized decision detail.
 type DetailedRetrySchedulerRepository interface {
 	ScheduleRetryWithDetail(ctx context.Context, lease Lease, decision project.DelegateRecoveryDecision, errorCode string, failedAt, nextAttemptAt time.Time, detail string) error
+}
+
+// ExecutionTimeoutRepository is the optional job-store capability that closes a
+// fired per-attempt deadline under the worker lease. The lease CAS is the only
+// authority to write: a lost lease or a pending human cancellation wins and the
+// timeout event is not written.
+type ExecutionTimeoutRepository interface {
+	FailExecutionTimeout(ctx context.Context, lease Lease, lineageID, stepID, output, resultCode, message, detail string, finishedAt time.Time) error
 }
 
 // ProviderCooldown is the durable shared wait of one provider scope (its name),

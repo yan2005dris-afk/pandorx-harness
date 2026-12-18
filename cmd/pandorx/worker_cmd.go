@@ -265,6 +265,21 @@ func workerRetryJitter(max time.Duration) time.Duration {
 	return time.Duration(rand.Int64N(int64(max) + 1))
 }
 
+// executionDeadline is the per-attempt deadline derived from the claim time.
+// The budget is configured per Job but restarts at every claim, so queue wait,
+// retry backoff and human pauses do not consume it. A zero timeout disables it.
+func executionDeadline(job *project.DelegateJob, now time.Time) (time.Time, bool) {
+	timeout := job.ExecutionTimeout()
+	if timeout <= 0 {
+		return time.Time{}, false
+	}
+	startedAt := job.StartedAt
+	if startedAt.IsZero() {
+		startedAt = now
+	}
+	return startedAt.Add(timeout), true
+}
+
 func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) *workerpool.Pool {
 	return workerpool.New(
 		workerpool.Config{
@@ -348,6 +363,14 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 	lease := delegate_jobs.Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration, AttemptID: job.AttemptID}
 	execCtx, cancelExec := context.WithCancelCause(ctx)
 	defer cancelExec(nil)
+	// The budget is per Attempt and starts at the claim: queue wait, retry
+	// backoff and human pauses happen between claims and do not consume it.
+	// A zero timeout keeps the historical unbounded execution.
+	if deadline, bounded := executionDeadline(job, time.Now().UTC()); bounded {
+		var cancelDeadline context.CancelFunc
+		execCtx, cancelDeadline = context.WithDeadlineCause(execCtx, deadline, delegate_jobs.ErrExecutionTimeout)
+		defer cancelDeadline()
+	}
 	heartbeatErrs, stopHeartbeat := startHeartbeat(execCtx, jobSvc, lease, leaseDuration)
 	defer stopHeartbeat()
 	go func() {
@@ -415,23 +438,52 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 			}
 		}
 		var persistErr error
-		// Retry only before any effect: a typed temporary start failure or a
-		// rate limit the adapter proved pre-effect. A post-start rate limit is
-		// ambiguous and only leaves the cooldown above.
-		retrySafe := context.Cause(execCtx) == nil && !providerEffects.started.Load() &&
-			(cliexec.RetryableBeforeEffect(err) || (rateLimited && rateLimit.BeforeEffect))
-		if retrySafe {
-			var retryScheduled bool
-			resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, jobSvc, job, lease, finishedAt, resultCode, decision, detailJSON, jobEvents)
-			if retryScheduled {
-				err = nil
-				return
+		if errors.Is(context.Cause(execCtx), delegate_jobs.ErrExecutionTimeout) {
+			// The attempt deadline fired. The invocation marker is set before
+			// the first provider call, so only a provider that was provably
+			// never invoked is retried; an invoked or unprovable one is
+			// terminal and indeterminate. The lease CAS still decides whether
+			// the outcome is written, and a pending human cancellation wins.
+			invoked := providerEffects.invoked.Load()
+			timeout := job.ExecutionTimeout()
+			elapsed := finishedAt.Sub(job.StartedAt)
+			if job.StartedAt.IsZero() || elapsed < 0 {
+				elapsed = 0
 			}
-		}
-		if persistErr == nil && resultCode != "" {
-			persistErr = jobSvc.FailProvider(persistCtx, lease, lineageID, resultCode, err.Error(), finishedAt)
-		} else if persistErr == nil {
-			persistErr = jobSvc.Fail(persistCtx, lease, err.Error(), finishedAt)
+			detail := executionTimeoutDetail(job, timeout, elapsed)
+			resultCode = delegate_jobs.ExecutionTimeoutResultCode
+			if invoked {
+				resultCode = delegate_jobs.ExecutionTimeoutIndeterminateResultCode
+			} else {
+				var retryScheduled bool
+				resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, jobSvc, job, lease, finishedAt, resultCode, decision, detail, jobEvents)
+				if retryScheduled {
+					err = nil
+					return
+				}
+			}
+			if persistErr == nil {
+				persistErr = jobSvc.FailExecutionTimeout(persistCtx, lease, lineageID, stepID, partialOutput, resultCode, executionTimeoutMessage(invoked), detail, finishedAt)
+			}
+		} else {
+			// Retry only before any effect: a typed temporary start failure or a
+			// rate limit the adapter proved pre-effect. A post-start rate limit is
+			// ambiguous and only leaves the cooldown above.
+			retrySafe := context.Cause(execCtx) == nil && !providerEffects.started.Load() &&
+				(cliexec.RetryableBeforeEffect(err) || (rateLimited && rateLimit.BeforeEffect))
+			if retrySafe {
+				var retryScheduled bool
+				resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, jobSvc, job, lease, finishedAt, resultCode, decision, detailJSON, jobEvents)
+				if retryScheduled {
+					err = nil
+					return
+				}
+			}
+			if persistErr == nil && resultCode != "" {
+				persistErr = jobSvc.FailProvider(persistCtx, lease, lineageID, resultCode, err.Error(), finishedAt)
+			} else if persistErr == nil {
+				persistErr = jobSvc.Fail(persistCtx, lease, err.Error(), finishedAt)
+			}
 		}
 		if errors.Is(persistErr, delegate_jobs.ErrLeaseLost) {
 			if !cancellationRequested {
@@ -647,6 +699,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 	if cancellationCause := context.Cause(ctx); errors.Is(cancellationCause, delegate_jobs.ErrCancellationRequested) {
 		return cancellationCause
 	}
+	if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
+		return timeoutCause
+	}
 	if err != nil {
 		return err
 	}
@@ -695,6 +750,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		if out.ReviewPauseReason != "" {
 			output = out.ReviewPauseReason + "\n\n" + output
 		}
+		if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
+			return timeoutCause
+		}
 		if err := jobSvc.PauseAwaitingReview(ctx, lease, out.LineageID, out.StepID, output); err != nil {
 			return fmt.Errorf("pause awaiting review: %w", err)
 		}
@@ -713,6 +771,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		if q == "" {
 			q = out.Question
 		}
+		if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
+			return timeoutCause
+		}
 		if err := jobSvc.PauseNeedsInput(ctx, lease, q, out.LineageID, out.StepID); err != nil {
 			return fmt.Errorf("pause needs input: %w", err)
 		}
@@ -723,6 +784,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 
 	// S9: escalated terminal state still seals the lineage; the job is done.
 	// Fail only on errors, not on escalated/approved.
+	if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
+		return timeoutCause
+	}
 	if err := jobSvc.Complete(ctx, lease, out.LineageID, out.StepID, out.Output, time.Now().UTC()); err != nil {
 		return fmt.Errorf("complete job: %w", err)
 	}
@@ -731,7 +795,15 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 	return nil
 }
 
-type providerEffectTracker struct{ started atomic.Bool }
+type providerEffectTracker struct {
+	// started records that a provider call returned in a way that may have
+	// had an external effect. It is the existing retry-safety signal.
+	started atomic.Bool
+	// invoked is set before the first provider call, so a call that never
+	// returns (a hang cut by the deadline) still proves it was invoked. It is
+	// pessimistic on purpose: it is never cleared.
+	invoked atomic.Bool
+}
 
 type effectTrackingProvider struct {
 	run_flow.Provider
@@ -739,6 +811,7 @@ type effectTrackingProvider struct {
 }
 
 func (p *effectTrackingProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+	p.tracker.invoked.Store(true)
 	response, err := p.Provider.Complete(ctx, req)
 	// Only a rate limit proven pre-effect leaves no provider work started;
 	// every other failure (including an ambiguous limit) may have.
@@ -762,6 +835,22 @@ func trackProviderEffects(providers map[string]run_flow.Provider, tracker *provi
 		tracked[name] = &effectTrackingProvider{Provider: provider, tracker: tracker}
 	}
 	return tracked
+}
+
+// executionTimeoutDetail is the bounded audit payload of a fired deadline. It
+// carries no prompt, provider output or secret, and reports usage as unknown
+// because the attempt schema does not account for tokens or cost.
+func executionTimeoutDetail(job *project.DelegateJob, timeout, elapsed time.Duration) string {
+	return fmt.Sprintf(`{"timeout_ms":%d,"elapsed_ms":%d,"attempt":%d,"provider":%q,"model":%q,"usage":"unknown"}`,
+		timeout.Milliseconds(), elapsed.Milliseconds(), job.LeaseGeneration, job.Provider, job.Model)
+}
+
+// executionTimeoutMessage is the Job error of a fired deadline.
+func executionTimeoutMessage(invoked bool) string {
+	if invoked {
+		return "execution deadline exceeded after the provider may have started work; the outcome is indeterminate"
+	}
+	return "execution deadline exceeded before the provider was invoked"
 }
 
 // logJob appends one line to the per-job log read back by task_status as
@@ -837,6 +926,16 @@ const worktreeCleanupTimeout = 30 * time.Second
 // still removes or persists its worktree.
 func cleanupContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), worktreeCleanupTimeout)
+}
+
+// executionTimeoutCause reports the typed cause once the attempt deadline has
+// fired. It gates every write that could close the Job after the deadline: a
+// pause or a completion must never hide a timeout.
+func executionTimeoutCause(ctx context.Context) error {
+	if cause := context.Cause(ctx); errors.Is(cause, delegate_jobs.ErrExecutionTimeout) {
+		return cause
+	}
+	return nil
 }
 
 // startHeartbeat renews the lease while the job runs. It reports a lost lease

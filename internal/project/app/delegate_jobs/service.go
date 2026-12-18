@@ -228,6 +228,17 @@ func (s *Service) SetProviderCooldown(ctx context.Context, cooldown ProviderCool
 	return repository.SetProviderCooldown(ctx, cooldown)
 }
 
+// FailExecutionTimeout closes a fired per-attempt deadline with its typed
+// result under the worker lease. The repository decides whether the lease (or
+// a pending cancellation) still allows the write.
+func (s *Service) FailExecutionTimeout(ctx context.Context, lease Lease, lineageID, stepID, output, resultCode, message, detail string, finishedAt time.Time) error {
+	repository, ok := s.repository.(ExecutionTimeoutRepository)
+	if !ok {
+		return ErrExecutionTimeoutUnavailable
+	}
+	return repository.FailExecutionTimeout(ctx, lease, lineageID, stepID, output, resultCode, message, detail, finishedAt)
+}
+
 // Expire marks a stale queued job as expired and records the reason and finished_at.
 func (s *Service) Expire(ctx context.Context, id string, reason string, finishedAt time.Time) error {
 	return s.repository.Expire(ctx, id, reason, finishedAt)
