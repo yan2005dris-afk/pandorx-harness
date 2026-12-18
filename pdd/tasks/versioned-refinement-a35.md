@@ -45,3 +45,12 @@ S8. Preservar compatibilidad y gobernanza: sin código de producción, sin cerra
 - Auditoría: `docs/architecture/versioned-refinement-a35.md`
 - ADR: `docs/decisions/0039-versioned-refinement-approvals.md`
 - Plan y evidencia: `pdd/progress/versioned-refinement-a35.md`
+
+## Tasks
+
+- [x] T1 (WU1): ledger `refinement_approvals` (esquema v18), dominio y repositorio SQLite (S1, S3, S8).
+
+## Log
+
+- L1 (2026-12-18): WU1 completada en `feat/a35-approval-ledger-wu1`: migración aditiva v17→v18 con `refinement_approvals` (UNIQUE por clave de idempotencia y por revisión de propuesta), dominio con hash canónico del request y clave determinista, y repositorio SQLite con `Claim` idempotente, `GetByProposal`, `List` y `MarkApplied` CAS; sin integración con checkpoints (WU2).
+
