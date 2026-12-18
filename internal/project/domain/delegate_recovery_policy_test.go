@@ -12,6 +12,7 @@ func TestClassifyDelegateRecoveryCause(t *testing.T) {
 		class DelegateRecoveryClass
 	}{
 		{name: "verified transient before effect", cause: DelegateRecoveryCauseTransientBeforeEffect, class: DelegateRecoveryClassRetryableBeforeEffect},
+		{name: "timeout proven before effect", cause: DelegateRecoveryCauseTimeoutBeforeEffect, class: DelegateRecoveryClassRetryableBeforeEffect},
 		{name: "authorization failure", cause: DelegateRecoveryCauseAuthorization, class: DelegateRecoveryClassPermanent},
 		{name: "authentication failure", cause: DelegateRecoveryCauseAuthentication, class: DelegateRecoveryClassPermanent},
 		{name: "project trust failure", cause: DelegateRecoveryCauseProjectTrust, class: DelegateRecoveryClassPermanent},
@@ -49,6 +50,8 @@ func TestEvaluateDelegateRecoveryPolicy(t *testing.T) {
 		{name: "third retry", cause: DelegateRecoveryCauseTransientBeforeEffect, retriesUsed: 2, wantClass: DelegateRecoveryClassRetryableBeforeEffect, wantRetry: true, wantNextOrdinal: 3, wantDelay: 4 * time.Second},
 		{name: "retry budget exhausted", cause: DelegateRecoveryCauseTransientBeforeEffect, retriesUsed: 3, wantClass: DelegateRecoveryClassRetryableBeforeEffect, wantExhausted: true},
 		{name: "retry budget remains exhausted", cause: DelegateRecoveryCauseTransientBeforeEffect, retriesUsed: 4, wantClass: DelegateRecoveryClassRetryableBeforeEffect, wantExhausted: true},
+		{name: "timeout before effect is retryable", cause: DelegateRecoveryCauseTimeoutBeforeEffect, retriesUsed: 0, wantClass: DelegateRecoveryClassRetryableBeforeEffect, wantRetry: true, wantNextOrdinal: 1, wantDelay: time.Second},
+		{name: "indeterminate timeout is not retryable", cause: DelegateRecoveryCauseTimeoutIndeterminate, retriesUsed: 0, wantClass: DelegateRecoveryClassIndeterminate},
 		{name: "permanent cause", cause: DelegateRecoveryCauseAuthentication, retriesUsed: 0, wantClass: DelegateRecoveryClassPermanent},
 		{name: "indeterminate cause", cause: DelegateRecoveryCauseEffectStarted, retriesUsed: 0, wantClass: DelegateRecoveryClassIndeterminate},
 		{name: "unknown cause", cause: DelegateRecoveryCauseUnknown, retriesUsed: 0, wantClass: DelegateRecoveryClassUnknown},

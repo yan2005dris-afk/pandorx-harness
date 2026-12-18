@@ -258,3 +258,18 @@ ticket vecino, no un bloqueo: su ámbito es la expiración administrativa de col
 - [ ] El evento registra timeout, duración real y consumo disponible o `unknown`.
 - [ ] `go build ./...`, `go vet ./...` y `go test -race` de los paquetes afectados en verde;
   `pandorx pdd pr-size` ≤600 por PR.
+
+## 11. Estado de ejecución
+
+- WU1 (S1, S2): implementada en `feat/job-timeout-field-wu1` (commit `5b7941b`), esquema v17.
+- WU2 (S3, S4, S5): implementada en `feat/job-timeout-enforce-wu2` (commit `bf107d4`), deadline por
+  intento, marcador `invoked`, finalización tipada y gates.
+- WU3 (S6, S7): implementada en `feat/job-timeout-exposure-wu3`, apilada sobre WU2. Incluye la
+  causa `DelegateRecoveryCauseTimeoutBeforeEffect` (solo con `invoked == false`), el detalle del
+  timeout con consumo medido o `usage=unknown`, la exposición de `execution_timeout_ms` y
+  `execution_deadline` en `task_status`, `wait_task`, `status` y `job wait`, y las pruebas de
+  precedencia timeout/cancelación/lease vencido a nivel repositorio. Sin DDL nuevo.
+- Gates de WU3: `go build ./...`, `go vet` de los paquetes tocados y `go test -race` de
+  `cmd/pandorx`, `internal/project/adapters/sqlite`, `internal/project/domain` e
+  `internal/orchestration/adapters/delegation` en verde; `pdd pr-size` de WU3 contra `bf107d4`
+  dentro del límite de 600 líneas.

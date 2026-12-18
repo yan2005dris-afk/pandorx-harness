@@ -74,7 +74,10 @@ func newJobStatusCmd() *cobra.Command {
 				return writeJSON(cmd, status)
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", status.Status, status.Summary)
-			return err
+			if err != nil {
+				return err
+			}
+			return writeExecutionBudgetText(cmd.OutOrStdout(), status.ExecutionTimeoutMS, status.ExecutionDeadline)
 		},
 	}
 	cmd.Flags().StringVar(&workspaceFlag, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then the current directory)")
@@ -310,6 +313,31 @@ func isTerminalJobState(state string) bool {
 	}
 }
 
+// formatExecutionTimeout renders a per-attempt budget for humans: zero is an
+// explicit "disabled", never an unknown value.
+func formatExecutionTimeout(ms int64) string {
+	if ms <= 0 {
+		return "disabled"
+	}
+	return (time.Duration(ms) * time.Millisecond).String()
+}
+
+// writeExecutionBudgetText prints the execution budget when it is known. The
+// pointers are nil for a source that has no job (a lineage) or no deadline.
+func writeExecutionBudgetText(out io.Writer, timeoutMS *int64, deadline *time.Time) error {
+	if timeoutMS != nil {
+		if _, err := fmt.Fprintf(out, "execution_timeout: %s\n", formatExecutionTimeout(*timeoutMS)); err != nil {
+			return err
+		}
+	}
+	if deadline != nil {
+		if _, err := fmt.Fprintf(out, "execution_deadline: %s\n", deadline.Format(time.RFC3339)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // newJobWaitCmd returns `pandorx job wait <job_id>`.
 func newJobWaitCmd() *cobra.Command {
 	var timeout time.Duration
@@ -437,8 +465,9 @@ func newJobWaitCmd() *cobra.Command {
 			}
 
 			// Output result
+			waited := orchdelegation.JobWaitResult(job)
 			if jsonOutput {
-				if err := writeJSON(cmd, orchdelegation.JobWaitResult(job)); err != nil {
+				if err := writeJSON(cmd, waited); err != nil {
 					return err
 				}
 				switch job.State {
@@ -447,6 +476,9 @@ func newJobWaitCmd() *cobra.Command {
 				}
 			} else {
 				_, _ = fmt.Fprintf(out, "job=%s state=%s lineage=%s\n", job.ID, job.State, job.LineageID)
+				if err := writeExecutionBudgetText(out, waited.ExecutionTimeoutMS, waited.ExecutionDeadline); err != nil {
+					return err
+				}
 				if job.CancelReason != "" {
 					_, _ = fmt.Fprintf(out, "cancel_reason: %s\n", job.CancelReason)
 				}

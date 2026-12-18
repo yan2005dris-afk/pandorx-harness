@@ -150,6 +150,12 @@ func renderTaskStatus(s orchdelegation.TaskStatusOutput, now time.Time) string {
 			fmt.Fprintf(&b, "  latido: sin latido desde %s (¿worker caído?)\n", hb.LeaseExpiresAt.Local().Format("15:04:05"))
 		}
 	}
+	if s.ExecutionTimeoutMS != nil {
+		fmt.Fprintf(&b, "  timeout de ejecución: %s\n", formatExecutionTimeout(*s.ExecutionTimeoutMS))
+	}
+	if s.ExecutionDeadline != nil {
+		fmt.Fprintf(&b, "  deadline del intento: %s\n", s.ExecutionDeadline.Local().Format("2006-01-02 15:04:05"))
+	}
 	if s.LastActivity != "" {
 		age := ""
 		if s.LastActivityAt != nil {

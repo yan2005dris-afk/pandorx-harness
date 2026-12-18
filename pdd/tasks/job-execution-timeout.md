@@ -68,7 +68,7 @@ Decisión: `docs/decisions/0037-job-execution-timeout.md`. Plan: `pdd/progress/j
 
 - [x] T1 (WU1): campo durable, migración, huella, CLI y herencia (S1, S2).
 - [x] T2 (WU2): deadline del intento, terminación y clasificación terminal (S3, S4, S5).
-- [ ] T3 (WU3): reintento pre-efecto, eventos y observabilidad, precedencia y pruebas de carrera (S6, S7).
+- [x] T3 (WU3): reintento pre-efecto, eventos y observabilidad, precedencia y pruebas de carrera (S6, S7).
 - [ ] T4: ejecutar gates (`go build ./...`, `go vet ./...`, `go test -race` de los paquetes tocados),
   medir el diff por PR y registrar evidencia.
 
@@ -90,3 +90,10 @@ Decisión: `docs/decisions/0037-job-execution-timeout.md`. Plan: `pdd/progress/j
   Queda para WU3: causa específica `DelegateRecoveryCauseTimeoutBeforeEffect` (WU2 reutiliza la
   transitoria pre-efecto), exposición del timeout/deadline en `status`/`wait`, detalle de consumo
   y pruebas de precedencia timeout/cancelación/lease.
+- L4 (2026-12-17): WU3 implementada en `feat/job-timeout-exposure-wu3` (stack sobre WU2): causa
+  `DelegateRecoveryCauseTimeoutBeforeEffect` clasificada retryable-before-effect y usada solo con
+  `invoked == false`; detalle del timeout con consumo medido cuando existe o `usage=unknown`;
+  `execution_timeout_ms` y `execution_deadline` expuestos en `task_status`, `wait_task`, `status`
+  y `job wait` (texto y JSON, con `nil` cuando el valor es desconocido); pruebas de precedencia
+  timeout vs cancelación pendiente y timeout vs lease vencido, más la carrera entre ambos con dos
+  conexiones. Sin DDL nuevo.
