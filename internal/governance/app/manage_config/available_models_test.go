@@ -38,7 +38,8 @@ func isSessionOrFreeProvider(provider string) bool {
 	return provider == governance.ProviderAntigravity ||
 		provider == governance.ProviderCodex ||
 		provider == governance.ProviderOpenCode ||
-		provider == governance.ProviderJunie
+		provider == governance.ProviderJunie ||
+		provider == governance.ProviderDevin
 }
 
 func TestGetAvailableModelsOffersOnlyTheProvidersWithACredential(t *testing.T) {

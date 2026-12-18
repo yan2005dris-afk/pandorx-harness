@@ -33,7 +33,7 @@ tipado) y #161 (timeout por intento).
 - [x] T2: WU1: adaptador mínimo, registro y config del binario
 - [x] T3: WU2: materializer de skills y MCP
 - [x] T4: WU3: sesión, salida viva y rate limit demostrable
-- [ ] T5: WU4: catálogo de modelos gratuitos, documentación y verificación final
+- [x] T5: WU4: catálogo de modelos gratuitos, documentación y verificación final
 
 ## Log
 
@@ -41,3 +41,4 @@ tipado) y #161 (timeout por intento).
 - L2: WU1 completada: adaptador `devin` mínimo (S1, S2, S5), constante y registro del proveedor (S7) y pruebas fakebin con `-race` (S9).
 - L3: WU2 completada: skills y MCP materializados en `.pandorx/materialized/devin` (0700/0600, allowlist, solo referencias de entorno) y proyectados de forma efímera a `.devin` para que el CLI los cargue (S3).
 - L4: WU3 completada: reanudación con `-r <id>` propagando el id propio de la sesión sin inventarlo (S4), salida viva verificada sobre el demuxer existente y rate limit no tipado al no ser demostrable desde `-p` (S8).
+- L5: WU4 completada: catálogo `devin/swe-2`, `devin/swe-2-1` y `devin/swe-2-flash` con 262K y "(Gratis)" condicional a la oferta del plan (S6), guía de uso y matriz de capacidades en docs/README (S10), y verificación final criterio → prueba con build, vet, `-race` y `pdd pr-size`.

@@ -130,3 +130,57 @@ Orden WU1 → WU2 → WU3 → WU4 en PRs apilados: WU2 depende del paquete de WU
 - Fuentes externas: https://docs.devin.ai/cli (quickstart, essential commands, commands & flags, models), https://devin.ai/cli, https://github.com/CognitionAI/devin-cli, https://providers.dev/providers/devin/.
 - Código: `internal/orchestration/app/run_flow/port.go:97-164`, `internal/orchestration/adapters/providers/claude/{capabilities,claude,session,materializer}.go`, `internal/orchestration/adapters/cli/cli_run.go:408`, `internal/governance/domain/catalog.go:604-644`, `internal/orchestration/adapters/providers/cliexec/`.
 - Ausencia verificada: `grep -ri "devin"` sin coincidencias en el código del repositorio.
+
+## 14. Estado final y verificación (WU4)
+
+Estado: WU1-WU4 implementadas en la pila de PRs; pendiente de revisión humana y
+de mergear la pila. La issue #204 no se cierra desde esta serie.
+
+### 14.1 Mapa criterio de aceptación (#204) → prueba
+
+| Criterio | Prueba(s) | Qué demuestra |
+|---|---|---|
+| `pandorx run --provider=devin` ejecuta un turno y devuelve la respuesta | `TestBuildProvidersSupportsDevinAndItsAliases`, `TestCompleteInvokesPrintModeWithFlags`, `TestCompleteCommandError`, `TestCompleteTimeout` | El registro resuelve `devin` y sus alias; el fakebin recibe `-p -- <prompt>` y el stdout vuelve como `ProviderResponse`; el fallo y el timeout se clasifican. |
+| Skills y servidores MCP materializados y cargados | `TestCompleteMaterializesCapabilities`, `TestMaterializeCapabilities`, `TestMaterializePermissions`, `TestMaterializeCarriesToolAllowlist`, `TestMaterializeKeepsExistingProjectConfig`, `TestMaterializeSkipsUnsafeSkillIDs` | Bundle en `.pandorx/materialized/devin` con 0700/0600, proyección efímera a `.devin`, allowlist propagada, config previa respetada y ids inseguros omitidos. |
+| Sesión reanudada con el id propio | `TestCompleteResumesTheSessionItWasGiven`, `TestCompleteFirstTurnReportsNoSession`, `TestCompleteIgnoresBlankSession` | `-r <id>` solo con un id que el llamante ya tiene; el primer turno no inventa sesión y un id en blanco no produce flag. |
+| El catálogo resuelve roles a los `devin/*` gratuitos sin romper lo existente | `TestTheDevinSweFamilyIsTheCuratedFreeOffer`, `TestTheCatalogOffersTheModelsEachAgentOffers`, `TestTheCatalogHasNoModelTwice`, `TestTheDefaultModelsOfTheRolesExistInTheCatalog`, `TestTheRuntimesThatCarryTheirOwnSessionNeedNoCredential` | Las tres entradas declaran `ProviderDevin`, prefijo `devin/`, 262K, $0 y "(Gratis)" bajo la oferta; el agrupado por agente sigue ordenado y sin duplicados. |
+| Pruebas con fakebin y `-race`; documentación y matriz de capacidades | Suite `-race` de §14.3, `TestProviderCapabilities`, addendum de docs y README | Capacidades declaradas (LiveOutput/SessionContinuity/CapabilityRecords/WorkspaceReader) y guía de uso publicada. |
+| Windows soportado con el árbol de procesos de `cliexec` | `GOOS=windows go build` de `devin` y `cliexec`; sin pierna de CI en #172 | El adaptador y el árbol de procesos compilan para Windows; la prueba de ejecución en Windows queda pendiente de CI. |
+| Rate limit (S8) | `TestCompleteDoesNotTypeRateLimitFromText` | Un 429 en texto libre no se convierte en `ProviderRateLimit`: el fallo queda ambiguo y no se reintenta por conjetura. |
+
+### 14.2 Tamaño por unidad (`pdd pr-size`)
+
+| WU | Base → head | Medición |
+|---|---|---|
+| WU4 | `e915dc1` → HEAD | 282/600 |
+
+WU1-WU3 se midieron en sus propios PRs apilados; esta unidad es la última de la
+pila y su base es el HEAD de WU3 (`e915dc1`).
+
+### 14.3 Comandos ejecutados y resultados
+
+- `go build ./...` → OK.
+- `go vet ./...` → OK.
+- `go test -race -count=1 ./internal/governance/domain/ ./internal/orchestration/adapters/providers/devin/ ./internal/orchestration/adapters/cli/ ./internal/orchestration/app/run_flow/` → PASS (domain 1.05s, devin 12.45s, cli 3.38s, run_flow 3.13s).
+- `go test -race -count=1 ./cmd/pandorx/` → PASS (218.71s).
+- `GOOS=windows GOARCH=amd64 go build ./internal/orchestration/adapters/providers/devin/ ./internal/orchestration/adapters/providers/cliexec/` → OK.
+- `go run ./cmd/pandorx pdd validate plan pdd/progress/devin-provider.md` → OK.
+- `go run ./cmd/pandorx pdd pr-size --base e915dc1 --head HEAD` → ver §14.2.
+
+### 14.4 Decisiones tomadas
+
+- `AgentDevin` se declara en el catálogo de gobernanza (constante de string propia del contexto), no en el registro de `internal/agents`: el catálogo ya no depende de ese contexto por diseño y WU4 no necesita tocar la mitad de detección/instalación.
+- 262K se registra como 262000 tokens, el valor conservador de la ventana.
+- Roles recomendados: `swe-2` orquestador/implementador, `swe-2-1` orquestador/revisor, `swe-2-flash` implementador/revisor, de modo que la familia cubra los tres roles.
+- Los $0 y "(Gratis)" son condicionales a la oferta del plan y así se documentan; cuando Cognition cobre por token, la entrada debe llevar el precio real y perder la marca. Los modelos frontera fuera de la familia se pasan por `--model` sin entrada.
+- La documentación entra como addendum marcado en el inventario histórico (precedente de JOB-12); el README actualiza estado, requisitos, autenticación y apunta a la matriz.
+- La matriz de capacidades se limita a los adaptadores CLI locales; `minimax` aparece como transporte API con rate limit tipado y `gemini` se anota fuera por ser transporte HTTP.
+- Devin no tiene fuente en `modelcatalog.Lister`: el catálogo curado es su fallback y la pantalla dice que la consulta no respondió.
+
+### 14.5 Pendientes conocidos
+
+- Parseo del export ATIF (`--export`): tokens y coste quedan desconocidos (no cero).
+- Pierna de CI en Windows (#172) para ejecutar, no solo compilar, el árbol de procesos.
+- Precios reales de la familia SWE si termina la oferta gratuita.
+- Fuente viva de modelos de Devin si el CLI llega a exponer una.
+- Cerrar #204 tras mergear la pila y la revisión humana.

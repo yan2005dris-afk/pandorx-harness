@@ -39,6 +39,8 @@ const (
 	AgentOpenCode = "opencode"
 	// AgentJunie is JetBrains Junie, the `junie` CLI.
 	AgentJunie = "junie"
+	// AgentDevin is Cognition's Devin CLI, the `devin` CLI.
+	AgentDevin = "devin"
 	// AgentOllama is Ollama, the local agent.
 	AgentOllama = "ollama"
 )
@@ -47,7 +49,7 @@ const (
 //
 // The order is the order of the registry, and not the alphabetical one: the
 // person reads the list the same way every time.
-var agentOrder = []string{AgentClaude, AgentCodex, AgentAntigravity, AgentMCode, AgentOpenCode, AgentJunie, AgentOllama}
+var agentOrder = []string{AgentClaude, AgentCodex, AgentAntigravity, AgentMCode, AgentOpenCode, AgentJunie, AgentDevin, AgentOllama}
 
 // agentNames are the names the person reads for each agent.
 var agentNames = map[string]string{
@@ -57,6 +59,7 @@ var agentNames = map[string]string{
 	AgentMCode:       "MiniMax Code",
 	AgentOpenCode:    "OpenCode",
 	AgentJunie:       "JetBrains Junie",
+	AgentDevin:       "Devin CLI",
 	AgentOllama:      "Ollama (Local)",
 }
 
@@ -693,6 +696,45 @@ func DefaultModelCatalog() []ModelCatalogEntry {
 			OutputCostPerMToken: 0.00,
 			RecommendedRoles:    []string{"implementer", "reviewer"},
 			MaxContextTokens:    128000,
+		},
+		// Devin CLI: models prefixed with devin/ so role resolution routes
+		// through the Devin adapter, aligned with opencode/ and junie/.
+		//
+		// The $0 prices and the "(Gratis)" mark hold only while Cognition
+		// includes the SWE family in the plan at no extra cost: SWE-2 Flash
+		// on the Free plan, and SWE-2, SWE-2.1 and SWE-2 Flash on Pro, Max
+		// and Teams. When the family stops being free, these entries must
+		// carry the real price and lose the mark. Frontier models outside
+		// the family are passed with --model and get no entry until needed.
+		{
+			ID:                  "devin/swe-2",
+			Provider:            ProviderDevin,
+			Agent:               AgentDevin,
+			DisplayName:         "Devin SWE-2 (Gratis)",
+			InputCostPerMToken:  0.00,
+			OutputCostPerMToken: 0.00,
+			RecommendedRoles:    []string{"orchestrator", "implementer"},
+			MaxContextTokens:    262000,
+		},
+		{
+			ID:                  "devin/swe-2-1",
+			Provider:            ProviderDevin,
+			Agent:               AgentDevin,
+			DisplayName:         "Devin SWE-2.1 (Gratis)",
+			InputCostPerMToken:  0.00,
+			OutputCostPerMToken: 0.00,
+			RecommendedRoles:    []string{"orchestrator", "reviewer"},
+			MaxContextTokens:    262000,
+		},
+		{
+			ID:                  "devin/swe-2-flash",
+			Provider:            ProviderDevin,
+			Agent:               AgentDevin,
+			DisplayName:         "Devin SWE-2 Flash (Gratis)",
+			InputCostPerMToken:  0.00,
+			OutputCostPerMToken: 0.00,
+			RecommendedRoles:    []string{"implementer", "reviewer"},
+			MaxContextTokens:    262000,
 		},
 	}
 }

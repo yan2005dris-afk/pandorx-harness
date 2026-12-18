@@ -632,3 +632,112 @@ token/cost budget: a hard stop on unknown usage is a policy decision left to a
 follow-up unit, and a budget must never block because the usage is unknown.
 `budget_lines` is the correction budget and is a different budget; it is not
 affected.
+
+## Addendum: Devin CLI provider (DEVIN)
+
+This addendum postdates the historical snapshot above and describes the
+`devin` provider as it is wired today. It is not part of the #14 inventory.
+
+Devin CLI (Cognition) is a local terminal agent: the binary is `devin`, the
+non-interactive mode is `devin -p -- "<prompt>"`, and it carries its own
+session (`devin auth login`). pandorx does not manage Devin credentials.
+
+### Running a flow
+
+```bash
+pandorx run --provider=devin --flow=examples/claude-flow/plan.yaml --task="..."
+pandorx run --provider=devin:reviewer,planner --flow=... --task="..."
+```
+
+`--provider=devin` registers the adapter and `devin:<alias>` registers one
+adapter per flow alias, like the other providers.
+
+The adapter (`internal/orchestration/adapters/providers/devin`) invokes:
+
+```text
+devin [--model <model>] [-r <session>] --permission-mode <mode> --respect-workspace-trust false -p -- <prompt>
+```
+
+- `--model` receives the catalog id without its `devin/` prefix
+  (`devin/swe-2` runs `--model swe-2`). An empty model lets Devin use its
+  default.
+- `--permission-mode` defaults to `bypass` for unattended runs. Devin accepts
+  `normal` (alias `auto`), `accept-edits`, `smart`, `dangerous` (aliases `yolo`
+  and `bypass`) and `autonomous`, which requires `--sandbox`. `bypass` is only
+  acceptable because a Job runs inside an isolated worktree; `autonomous`
+  with `--sandbox` is the hardened alternative.
+- `--respect-workspace-trust false` skips the workspace-trust prompt, which
+  print mode cannot show.
+- The prompt travels after `--`, so a prompt that starts with `-` is never read
+  as a flag.
+- `-r <id>` resumes a session. Devin names its sessions itself (for example
+  `brisk-otter`) and print mode does not document returning the id, so the
+  adapter only resumes an id the caller already holds: a first turn reports no
+  session instead of inventing one.
+
+### Models
+
+`DefaultModelCatalog()` lists three SWE models, prefixed `devin/` so role
+resolution routes through the Devin adapter, aligned with `opencode/` and
+`junie/`:
+
+| Model id | Recommended roles | Context |
+|---|---|---|
+| `devin/swe-2` | orchestrator, implementer | 262K |
+| `devin/swe-2-1` | orchestrator, reviewer | 262K |
+| `devin/swe-2-flash` | implementer, reviewer | 262K |
+
+The `(Gratis)` mark and the $0/$0 prices hold **only while Cognition includes
+the SWE family in the plan at no extra cost**: SWE-2 Flash on the Free plan,
+and SWE-2, SWE-2.1 and SWE-2 Flash on Pro, Max and Teams. When the family stops
+being free, the entries must carry the real price and lose the mark. Frontier
+models outside the family are selected with `--model` and have no catalog entry
+until they are needed.
+
+The Devin CLI exposes no model-list source in `modelcatalog.Lister`: the
+curated catalog is the fallback for Devin, and the screen says the query did
+not answer instead of showing an empty list as the truth.
+
+### Failures and rate limits
+
+Devin's print mode reports failures as free text plus an exit status, with no
+HTTP code and no structured error. A 429 therefore cannot be proven from the
+output: the failure stays an **ambiguous provider error** (`devin: ...`), no
+typed `ProviderRateLimit` is raised, and the harness never retries it on a
+guess. Timeouts and cancellations keep their own classification.
+
+### Capabilities
+
+The adapter materializes the skills and MCP servers of the role under
+`.pandorx/materialized/devin` (0700 directories, 0600 files, command
+allowlist, env references never resolved) and projects them ephemerally to
+`.devin/skills/<id>/SKILL.md` and `.devin/mcp_config.local.json`, which are
+removed after the run. Projection is best effort: a `.devin` that cannot be
+written does not break the run. `AGENTS.md` is read natively by Devin and is
+never rewritten.
+
+| Provider | Binary | LiveOutput | SessionContinuity | CapabilityRecords | WorkspaceReader | Typed rate limit |
+|---|---|---|---|---|---|---|
+| `devin` | `devin` | yes | yes | yes | yes | no |
+| `claude` | `claude` | yes | yes | yes | yes | no |
+| `antigravity` | `agy` | yes | no | yes | yes | no |
+| `mcode` | `mcode` | yes | yes | yes | yes | no |
+| `codex` | `codex` | yes | yes | yes | yes | no |
+| `opencode` | `opencode` | yes | yes | yes | yes | no |
+| `junie` | `junie` | yes | yes | yes | yes | no |
+| `ollama` | `ollama` | yes | no | yes | yes (via aider) | no |
+| `minimax` | API | no | no | yes | no | yes (HTTP 429) |
+
+`gemini` is an HTTP transport of the Gemini API and is not part of this
+matrix; it declares `CapabilityRecords` only.
+
+### Known limits
+
+- Tokens and cost are **unknown**, not zero: `-p` documents no structured
+  usage and the ATIF export (`--export`) is not parsed yet.
+- Live output is the demuxer over the CLI stream; output is also the full
+  stdout when the run ends.
+- Windows is supported through the `cliexec` process tree, but the CI has no
+  Windows leg yet (#172).
+- Devin Cloud (`--cloud`, `/handoff`, SSH), Devin Desktop and Fusion are out of
+  scope: the worker is local and runs in an isolated worktree.
