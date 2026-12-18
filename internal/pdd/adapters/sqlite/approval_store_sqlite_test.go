@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
@@ -77,6 +80,30 @@ func TestApprovalStoreRejectsSecondDecisionForRevision(t *testing.T) {
 		if !errors.Is(err, pdddomain.ErrApprovalConflict) || !errors.As(err, &conflict) {
 			t.Fatalf("%s error = %v, want a typed approval conflict", name, err)
 		}
+	}
+}
+
+func TestApprovalPendingLeaseAndReconcile(t *testing.T) {
+	db := openApprovalTestDB(t)
+	repo := NewApprovalStoreSQLite(db)
+	ctx := context.Background()
+	approval, _, err := repo.Claim(ctx, approvalTestRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := refinement.Claim(ctx, repo, approvalTestRequest(), false); err == nil || !strings.Contains(err.Error(), "pending in another process") {
+		t.Fatalf("fresh pending retry error = %v, want the pending-process guard", err)
+	}
+	stale := time.Now().UTC().Add(-refinement.PendingLease - time.Minute)
+	if _, err := db.ExecContext(ctx, `UPDATE refinement_approvals SET created_at = ? WHERE id = ?`, stale, approval.ID); err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := refinement.Claim(ctx, repo, approvalTestRequest(), false); err != nil || !outcome.Run || outcome.Approval.ID != approval.ID {
+		t.Fatalf("retry after lease = %+v, %v; want the retry to own the work", outcome, err)
+	}
+	// A decided checkpoint reconciles instead of re-running.
+	if reconcile, err := refinement.Claim(ctx, repo, approvalTestRequest(), true); err != nil || !reconcile.Reconcile || reconcile.Run {
+		t.Fatalf("decided pending = %+v, %v; want reconciliation", reconcile, err)
 	}
 }
 

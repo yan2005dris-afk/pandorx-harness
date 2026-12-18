@@ -286,6 +286,13 @@ func ExportPDDMarkdown(ctx context.Context, repo Repository, workspaceDir, slug 
 	return res, nil
 }
 
+// FindLivingDocument locates the single living document of a slug in the four
+// canonical columns. It is the read side the refinement projection uses to
+// find the authoritative markdown before a locked CAS write.
+func FindLivingDocument(workspaceDir, slug string) (path string, content []byte, found bool, err error) {
+	return findPDDDocument(workspaceDir, slug)
+}
+
 // findPDDDocument locates the single living document of a slug.
 func findPDDDocument(workspaceDir, slug string) (string, []byte, bool, error) {
 	var foundPath string

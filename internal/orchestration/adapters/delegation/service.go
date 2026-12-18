@@ -25,6 +25,7 @@ func DelegationService(cfg Config) *delegate.Service {
 		Catalog:          cfg.Catalog,
 		Sink:             cfg.Sink,
 		Approvals:        cfg.Approvals,
+		Projector:        cfg.Projector,
 		WorkspaceDir:     cfg.WorkspaceDir,
 		Authorization:    cfg.Authorization,
 		Board:            cfg.Board,
