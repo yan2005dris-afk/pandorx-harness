@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 19 // execution run table; v18 refinement approval ledger; v17 per-job execution timeout; v16 child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
+	workspaceSchemaVersion = 20 // chat message sequence; v19 execution run table; v18 refinement approval ledger; v17 per-job execution timeout; v16 child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
 )
 
 // WorkspaceSchemaVersion is the workspace schema version this binary expects.
@@ -351,6 +351,9 @@ WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersi
 			if err := migrateTaskRevisionTx(ctx, tx); err != nil {
 				return err
 			}
+			if err := migrateChatMessageSequenceTx(ctx, tx); err != nil {
+				return err
+			}
 		}
 		switch scope {
 		case ScopeWorkspace:
@@ -543,6 +546,47 @@ SELECT COUNT(*) FROM (
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("sqlite: index PDD board: %w", err)
 		}
+	}
+	return nil
+}
+
+// migrateChatMessageSequenceTx upgrades chat persistence to v20 (ADR 0041 D4):
+// chat_messages gains a per-session sequence and an index for ordered reads.
+// Existing rows are backfilled from the order readers used before the sequence
+// existed, (created_at, id); ids, payloads and sessions are untouched. The
+// add-column, the backfill and the index run in the workspace migration
+// transaction, so a failure rolls all three back and a second run is a no-op.
+func migrateChatMessageSequenceTx(ctx context.Context, tx *sql.Tx) error {
+	hasTable, err := tableExistsTx(ctx, tx, "chat_messages")
+	if err != nil || !hasTable {
+		return err
+	}
+	var hasSeq int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('chat_messages') WHERE name = 'seq'`).Scan(&hasSeq); err != nil {
+		return fmt.Errorf("sqlite: inspect chat message sequence: %w", err)
+	}
+	if hasSeq == 0 {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE chat_messages ADD COLUMN seq INTEGER`); err != nil {
+			return fmt.Errorf("sqlite: add chat_messages.seq: %w", err)
+		}
+	}
+	// Rows that already have a sequence keep it and rank before the rest, so a
+	// re-run never rewrites an assigned sequence.
+	if _, err := tx.ExecContext(ctx, `
+WITH ranked AS (
+    SELECT session_id, id, ROW_NUMBER() OVER (
+        PARTITION BY session_id
+        ORDER BY CASE WHEN seq IS NULL THEN 1 ELSE 0 END, seq, created_at, id
+    ) AS rn
+    FROM chat_messages
+)
+UPDATE chat_messages
+SET seq = (SELECT rn FROM ranked WHERE ranked.session_id = chat_messages.session_id AND ranked.id = chat_messages.id)
+WHERE seq IS NULL;`); err != nil {
+		return fmt.Errorf("sqlite: backfill chat_messages.seq: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_chat_messages_session_seq ON chat_messages(session_id, seq)`); err != nil {
+		return fmt.Errorf("sqlite: index chat message sequence: %w", err)
 	}
 	return nil
 }

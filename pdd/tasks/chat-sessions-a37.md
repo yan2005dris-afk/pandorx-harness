@@ -68,7 +68,7 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
       legacy intacto y sesión activa en el flujo (S1, S2).
 - [x] T2 (WU2): registrar `task_id`/`lineage_id` y persistir turnos formales
       (S3, S4).
-- [ ] T3 (WU3): secuencia monótona por sesión con migración aditiva (S5).
+- [x] T3 (WU3): secuencia monótona por sesión con migración aditiva (S5).
 - [ ] T4 (WU4): verificación de migración y compatibilidad, informe de solo
       lectura y documentación (S6, S7, S9).
 
@@ -79,3 +79,4 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
   cuatro WUs. Sin código de producción, push ni PR.
 - L2 (2026-12-18): WU1 en `feat/a37-conversation-identity-wu1`: identidad de conversación por tarea (payload v3) y sesión activa en el flujo; sin DDL.
 - L3 (2026-12-18): WU2 en `feat/a37-message-identity-wu2`, apilada sobre WU1: los mensajes de la TUI llevan la identidad de la conversación activa y los turnos formales (plan, decisión, resultado) se persisten por el puerto existente en una sola ruta de escritura; sin DDL.
+- L4 (2026-12-18): WU3 en `feat/a37-message-sequence-wu3`, apilada sobre WU2: `chat_messages.seq` por sesión, asignada por el store en la misma transacción, lectura por secuencia con fallback `(created_at, id)`, migración aditiva v19 -> v20 con backfill e índice; pruebas de empates, re-guardado, dos conexiones, esquema fresco vs migrado, rollback y payloads v1-v3.

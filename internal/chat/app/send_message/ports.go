@@ -23,8 +23,10 @@ type ChatRepository interface {
 	SaveMessage(ctx context.Context, msg *chat.ChatMessage) error
 
 	// ListMessages returns up to limit messages from the given session in a
-	// stable ascending order. If limit <= 0, all messages are returned;
-	// otherwise the newest limit messages are returned, oldest first.
+	// stable ascending conversation order (the per-session sequence assigned
+	// by SaveMessage, with a (created_at, id) fallback for rows stored by an
+	// older binary). If limit <= 0, all messages are returned; otherwise the
+	// newest limit messages are returned, oldest first.
 	ListMessages(ctx context.Context, sessionID string, limit int) ([]chat.ChatMessage, error)
 
 	// GetSession returns the ChatSession with the given ID, or (nil, nil)

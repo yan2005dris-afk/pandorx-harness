@@ -60,9 +60,12 @@ func decodeSession(raw string) (*chat.ChatSession, error) {
 // SaveMessage persists a chat message and updates the owning session
 // atomically.
 //
-// The session must already exist: a message carries no workspace, so the
-// repository cannot create a valid session for it. Callers ensure the session
-// first (EnsureSession) and the repository never stores an empty workspace.
+// A new message receives the next sequence of its session; re-saving an
+// existing message keeps the assigned sequence, so an edit never reorders the
+// conversation (ADR 0041 D4). The session must already exist: a message
+// carries no workspace, so the repository cannot create a valid session for
+// it. Callers ensure the session first (EnsureSession) and the repository
+// never stores an empty workspace.
 func (r *ChatRepositorySQLite) SaveMessage(ctx context.Context, msg *chat.ChatMessage) error {
 	if msg == nil {
 		return fmt.Errorf("chat repository: message is nil")
@@ -87,9 +90,28 @@ func (r *ChatRepositorySQLite) SaveMessage(ctx context.Context, msg *chat.ChatMe
 	}
 
 	return r.db.WithTx(ctx, func(tx *sql.Tx) error {
+		// The insert is the first statement of the transaction on purpose: it
+		// takes SQLite's single write lock before reading MAX(seq), so two
+		// connections saving into the same session serialize and never read
+		// the same last sequence. A read before the write would pin an older
+		// snapshot and the second writer would fail instead of waiting.
+		res, err := tx.ExecContext(ctx, `
+INSERT INTO chat_messages (session_id, id, created_at, seq, payload)
+VALUES (?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM chat_messages WHERE session_id = ?), ?)
+ON CONFLICT(session_id, id) DO NOTHING;`,
+			msg.SessionID, msg.ID, msg.CreatedAt, msg.SessionID, string(payload))
+		if err != nil {
+			return fmt.Errorf("chat repository: put message: %w", err)
+		}
+		inserted, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("chat repository: count message insert: %w", err)
+		}
+
 		var raw string
-		err := tx.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", msg.SessionID).Scan(&raw)
+		err = tx.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", msg.SessionID).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
+			// The insert above is rolled back with the transaction.
 			return fmt.Errorf("chat repository: session %q does not exist; ensure it before saving messages", msg.SessionID)
 		} else if err != nil {
 			return fmt.Errorf("chat repository: get session: %w", err)
@@ -99,21 +121,10 @@ func (r *ChatRepositorySQLite) SaveMessage(ctx context.Context, msg *chat.ChatMe
 			return err
 		}
 
-		res, err := tx.ExecContext(ctx, `
-INSERT INTO chat_messages (session_id, id, created_at, payload)
-VALUES (?, ?, ?, ?)
-ON CONFLICT(session_id, id) DO NOTHING;`,
-			msg.SessionID, msg.ID, msg.CreatedAt, string(payload))
-		if err != nil {
-			return fmt.Errorf("chat repository: put message: %w", err)
-		}
-		inserted, err := res.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("chat repository: count message insert: %w", err)
-		}
 		if inserted == 0 {
 			// Re-saving an existing message replaces its content and
-			// identity, but it is not a new turn: the count stays.
+			// identity, but it is not a new turn: the count stays and the
+			// assigned sequence is kept, so the message never moves.
 			if _, err := tx.ExecContext(ctx, `
 UPDATE chat_messages SET created_at = ?, payload = ?
 WHERE session_id = ? AND id = ?;`,
@@ -137,26 +148,33 @@ WHERE session_id = ? AND id = ?;`,
 	})
 }
 
-// ListMessages returns up to limit messages from sessionID ordered by
-// (created_at, id) ascending. limit <= 0 returns every message.
+// ListMessages returns up to limit messages from sessionID in conversation
+// order. limit <= 0 returns every message.
+//
+// The order is the per-session sequence assigned by SaveMessage (ADR 0041 D4),
+// never the random id; created_at stays as provenance. A row without a
+// sequence was written by a binary older than the sequence: it forms a fallback
+// group ordered by (created_at, id), read after the sequenced group and treated
+// as the newest by a limited read because only an old binary can write one
+// after the migration filled the history.
 //
 // The order and the limit are resolved by SQLite, so a limited read never
-// loads the whole conversation. Ties on created_at are broken by id: the order
-// is total and stable across calls, and a limit always keeps the newest
-// messages.
+// loads the whole conversation.
 func (r *ChatRepositorySQLite) ListMessages(ctx context.Context, sessionID string, limit int) ([]chat.ChatMessage, error) {
 	if sessionID == "" {
 		return nil, fmt.Errorf("chat repository: sessionID is required")
 	}
 
-	order := "ASC"
-	if limit > 0 {
-		order = "DESC"
-	}
-	query := "SELECT payload FROM chat_messages WHERE session_id = ? ORDER BY created_at " + order + ", id " + order
+	query := `SELECT payload FROM chat_messages WHERE session_id = ?
+ORDER BY seq IS NULL, seq, created_at, id`
 	args := []any{sessionID}
 	if limit > 0 {
-		query += " LIMIT ?"
+		// Read the newest page first, then restore conversation order.
+		query = `SELECT payload FROM (
+	SELECT payload, seq, created_at, id FROM chat_messages WHERE session_id = ?
+	ORDER BY seq IS NULL DESC, seq DESC, created_at DESC, id DESC
+	LIMIT ?
+) ORDER BY seq IS NULL, seq, created_at, id`
 		args = append(args, limit)
 	}
 
@@ -180,14 +198,6 @@ func (r *ChatRepositorySQLite) ListMessages(ctx context.Context, sessionID strin
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-
-	if limit > 0 {
-		// The query read the newest first; the conversation is returned
-		// oldest first.
-		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-			out[i], out[j] = out[j], out[i]
-		}
 	}
 	return out, nil
 }
