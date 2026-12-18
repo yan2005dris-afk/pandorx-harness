@@ -20,6 +20,12 @@ var (
 	ErrCheckpointChildBatch = errors.New("delegate_jobs: checkpoint is a child batch")
 	// ErrInvalidCheckpointAnswer means the answer does not match the typed question.
 	ErrInvalidCheckpointAnswer = errors.New("delegate_jobs: invalid checkpoint answer")
+	// ErrAlreadyAnswered means the same command already answered this
+	// checkpoint; a retry returns it instead of resuming twice.
+	ErrAlreadyAnswered = errors.New("delegate_jobs: answer command already applied")
+	// ErrAnswerCommandConflict means one command id was reused with a
+	// different answer.
+	ErrAnswerCommandConflict = errors.New("delegate_jobs: answer command id reused with a different answer")
 )
 
 // CheckpointAnswerStore is the durable surface one human answer needs.
@@ -34,6 +40,9 @@ type AnswerInput struct {
 	Answer     string
 	Selections []string
 	Surface    project.AnswerSurface
+	// CommandID is the durable idempotency key of the command. Empty derives
+	// it from the checkpoint identity and the answer digest.
+	CommandID string
 }
 
 // OSAccount names the operating-system account this process runs as: the
@@ -52,9 +61,6 @@ func AnswerCheckpoint(ctx context.Context, store CheckpointAnswerStore, in Answe
 	job, err := store.Get(ctx, in.JobID)
 	if err != nil {
 		return err
-	}
-	if job.State != string(project.DelegateJobNeedsInput) {
-		return fmt.Errorf("%w: job %s is %s; expected needs_input", ErrCheckpointObsolete, job.ID, job.State)
 	}
 	if strings.HasPrefix(job.Question, project.ChildDelegationPrefix) {
 		return fmt.Errorf("%w: job %s requested an approved child batch; use pandorx job children", ErrCheckpointChildBatch, job.ID)
@@ -79,6 +85,15 @@ func AnswerCheckpoint(ctx context.Context, store CheckpointAnswerStore, in Answe
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: checkpoint identity: %w", err)
 	}
-	detail := project.NewCheckpointAnswerDetail(identity, answer, answeredBy, in.Surface, time.Now())
+	commandID := strings.TrimSpace(in.CommandID)
+	if commandID == "" {
+		commandID = project.DeriveAnswerCommandID(identity, answer)
+	}
+	// A pause that already left needs_input is only re-entered by the same
+	// command, so a retry can reach the store and be told it was applied.
+	if job.State != string(project.DelegateJobNeedsInput) && job.AnswerCommandID != commandID {
+		return fmt.Errorf("%w: job %s is %s; expected needs_input", ErrCheckpointObsolete, job.ID, job.State)
+	}
+	detail := project.NewCheckpointAnswerDetail(identity, commandID, answer, answeredBy, in.Surface, time.Now())
 	return store.AnswerInputCheckpoint(ctx, job, answer, detail)
 }

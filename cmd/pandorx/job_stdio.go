@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
@@ -314,7 +315,11 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 				return nil, rpcError(-32000, "job unavailable", "internal_error")
 			}
 			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-			err = resumeJobInputCheckpoint(ctx, repo, params.JobID, params.Answer, params.Selections, s.surface)
+			err = resumeJobInputCheckpoint(ctx, repo, params.JobID, params.Answer, params.Selections, params.RequestID, s.surface)
+			alreadyAnswered := errors.Is(err, delegate_jobs.ErrAlreadyAnswered)
+			if alreadyAnswered {
+				err = nil
+			}
 			closeDatabase := db.Close
 			if s.closeDatabase != nil {
 				closeDatabase = func() error { return s.closeDatabase(db.Close) }
@@ -340,11 +345,15 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 					return err
 				}
 			}
+			accepted := map[string]any{"protocol": params.Protocol, "version": 1, "type": "answer_accepted", "request_id": params.RequestID, "job_id": params.JobID}
+			if alreadyAnswered {
+				accepted["already_answered"] = true
+			}
 			if err := ensureRunner(ctx, s.workspace, s.dbPath); err != nil {
 				_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: runner start failed for job %s; answer accepted and job remains queued for a runner: %v\n", params.JobID, err)
-				return map[string]any{"protocol": params.Protocol, "version": 1, "type": "answer_accepted", "request_id": params.RequestID, "job_id": params.JobID, "job_state": "queued", "runner_status": "unavailable"}, nil
+				accepted["job_state"], accepted["runner_status"] = "queued", "unavailable"
 			}
-			return map[string]any{"protocol": params.Protocol, "version": 1, "type": "answer_accepted", "request_id": params.RequestID, "job_id": params.JobID}, nil
+			return accepted, nil
 		default:
 			s.subscription = nil
 			return map[string]any{"protocol": params.Protocol, "version": 1, "type": "closed", "request_id": params.RequestID, "job_id": params.JobID}, nil

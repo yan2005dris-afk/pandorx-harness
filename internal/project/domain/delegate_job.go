@@ -128,6 +128,19 @@ type DelegateJob struct {
 	// UserAnswer is the human response supplied to resume a job paused in needs_input.
 	UserAnswer string `db:"user_answer" jsonschema:"the user response provided to answer the question"`
 
+	// CheckpointID is the immutable identity of the current input pause
+	// (job, step and canonical question hash). A new pause replaces it.
+	CheckpointID string `db:"checkpoint_id" json:"checkpoint_id,omitempty"`
+
+	// AnswerCommandID is the command that answered the pause. It makes a
+	// retry return the recorded outcome instead of resuming twice.
+	AnswerCommandID string `db:"answer_command_id" json:"answer_command_id,omitempty"`
+
+	// AnsweredBy and AnsweredAt attribute the applied answer command to the
+	// OS account and surface that ran it.
+	AnsweredBy string    `db:"answered_by" json:"answered_by,omitempty"`
+	AnsweredAt time.Time `db:"answered_at" json:"answered_at,omitempty"`
+
 	// LineageID is the identifier of the lineage this job was executed in (when executed).
 	LineageID string `db:"lineage_id" jsonschema:"the identifier of the lineage this job was executed in"`
 

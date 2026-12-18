@@ -1149,8 +1149,10 @@ func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
 			for range 2 {
 				go func() { _, err := service.Execute(ctx, req); results <- err }()
 			}
-			if (<-results == nil) == (<-results == nil) {
-				t.Fatal("expected exactly one accepted answer")
+			// Both calls carry the same derived command id: one applies it and
+			// the other replays it, so both are accepted exactly once.
+			if first, second := <-results, <-results; first != nil || second != nil {
+				t.Fatalf("idempotent answers = %v, %v; want both accepted", first, second)
 			}
 		}
 		jobs := delegate_jobs.NewService(cfg.Jobs)
