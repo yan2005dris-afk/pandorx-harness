@@ -58,7 +58,7 @@ lotes y la carrera de sellado.
 - [x] T3: WU3 - consulta del árbol y comando `job tree`; inspección por unidad.
 - [x] T4: WU4 - aplicación de límites en el despacho y preflight de admisión.
 - [x] T5: WU5 - herencia restrictiva de permisos y presupuesto.
-- [ ] T6: WU6 - reparación, abandono y reconciliación de reservas nativas.
+- [x] T6: WU6 - reparación, abandono y reconciliación de reservas nativas.
 - [ ] T7: WU7 - sellado del ledger en cascada y verificación final.
 - [ ] T8: Verificar con `go test ./...`, `-race`, bases SQLite temporales y el plan validado.
 
@@ -81,3 +81,6 @@ lotes y la carrera de sellado.
   review nunca heredada) y `Request.BudgetLines` aplica `min(ticket, padre)` en `execute`,
   persistido en `delegation_jobs.budget_lines`. Sin DDL. Diff: 214 líneas; `go build ./...`,
   `go vet` y `go test -race` de `internal/orchestration/app/delegate` y `cmd/pandorx` en verde.
+- L7 (2026-12-17): T6 completado. Recuperación por comandos idempotentes
+  (`job children --abandon|--status`, `native-fallback status|reconcile`) con
+  sellos `abandoned`/`host_owned` y evidencia; sin DDL. Diff: 593 líneas contadas (580 añadidas, 13 eliminadas); pruebas en verde.

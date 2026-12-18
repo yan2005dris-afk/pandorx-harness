@@ -23,6 +23,12 @@ func (m *memStore) Finish(context.Context, string, string, string, string, []str
 func (m *memStore) Get(context.Context, string, string) (orchestration.NativeFallbackRecord, error) {
 	return orchestration.NativeFallbackRecord{}, nil
 }
+func (m *memStore) ListActive(context.Context) ([]orchestration.NativeFallbackRecord, error) {
+	return nil, nil
+}
+func (m *memStore) Reconcile(context.Context, string, string, string, string) (orchestration.NativeFallbackRecord, error) {
+	return orchestration.NativeFallbackRecord{}, nil
+}
 
 type policy bool
 

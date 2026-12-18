@@ -9,6 +9,7 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
@@ -69,6 +70,9 @@ func writeDelegationTree(cmd *cobra.Command, tree delegate_jobs.DelegationTree) 
 		}
 		for _, batch := range batches[node.JobID] {
 			seal := "open"
+			if batch.Mode == project.ChildBatchModeNative && !batch.Sealed {
+				seal = "open host_owned"
+			}
 			if batch.Sealed {
 				seal = string(batch.Outcome)
 			}
