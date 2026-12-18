@@ -193,11 +193,15 @@ type ModelLister interface {
 
 // RequirementRequest is an explicit formal-flow command or plan decision.
 type RequirementRequest struct {
-	Task         string
-	LineageID    string
-	PlanDecision string
-	PlanRevision int
-	PlanFeedback string
+	Task      string
+	LineageID string
+	// ChatSessionID is the conversation the flow belongs to. The chat fills
+	// it from its active scope so the lineage is bound to the same
+	// conversation that opened the plan (ADR 0041 D1/D2).
+	ChatSessionID string
+	PlanDecision  string
+	PlanRevision  int
+	PlanFeedback  string
 }
 
 // RequirementResult reports either a persisted plan checkpoint or a completed flow.
@@ -331,15 +335,33 @@ type OrchestratorTurn struct {
 	Workspace bool
 }
 
+// ConversationScope is the work identity of a conversation (ADR 0041 D1).
+// The zero value is the general thread of the workspace, which is never
+// rewritten; a scope with a task id names that task's conversation. The
+// lineage is optional and travels with it as caller-owned identity.
+type ConversationScope struct {
+	TaskID    string
+	LineageID string
+}
+
+// StoredConversation is a task conversation already written in the store.
+type StoredConversation struct {
+	Scope     ConversationScope
+	SessionID string
+}
+
 // Conversations persists the conversation of the chat: its messages and the
 // session the orchestrator answers in.
 //
 // It is a port and not the service: the chat asks where the thread is kept,
 // and a test decides where it goes.
 type Conversations interface {
-	// SessionID returns the conversation of the workspace, and opens it
-	// when it does not exist yet.
-	SessionID(ctx context.Context) (string, error)
+	// SessionID returns the conversation of a scope, opening it when it does
+	// not exist. The zero scope is the general thread of the workspace.
+	SessionID(ctx context.Context, scope ConversationScope) (string, error)
+	// Scopes returns the task conversations already stored for the
+	// workspace, most recently updated first.
+	Scopes(ctx context.Context) ([]StoredConversation, error)
 	// ProviderSessionID returns the orchestrator session of a
 	// conversation. It is empty when there is none yet.
 	ProviderSessionID(ctx context.Context, sessionID string) (string, error)

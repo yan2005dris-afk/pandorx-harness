@@ -1,7 +1,9 @@
 package domain
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -205,5 +207,82 @@ func TestNewChatMessageAndSessionID(t *testing.T) {
 	}
 	if !strings.HasPrefix(sa, "cs_") {
 		t.Fatalf("session id missing prefix: %q", sa)
+	}
+}
+
+// TestConversationIDIsStableAndScoped pins the identity contract of ADR 0041
+// D1: the general thread keeps the historical workspace id, and a task
+// conversation is deterministic and distinct.
+func TestConversationIDIsStableAndScoped(t *testing.T) {
+	const workspace = "/tmp/pandorx-project"
+
+	general := ConversationID(workspace, "")
+	legacy := "cs_" + fmt.Sprintf("%x", sha256.Sum256([]byte(workspace)))[:16]
+	if general != legacy {
+		t.Fatalf("the general thread is %q, want the historical %q: existing sessions would be orphaned", general, legacy)
+	}
+	if again := ConversationID(workspace, ""); again != general {
+		t.Fatalf("the general thread is not deterministic: %q then %q", general, again)
+	}
+
+	first := ConversationID(workspace, TaskScope("task-1"))
+	if first == general {
+		t.Fatal("the task conversation collides with the general thread")
+	}
+	if again := ConversationID(workspace, TaskScope("task-1")); again != first {
+		t.Fatalf("the task conversation is not deterministic: %q then %q", first, again)
+	}
+	if second := ConversationID(workspace, TaskScope("task-2")); second == first || second == general {
+		t.Fatalf("task-2 collides: %q", second)
+	}
+	if other := ConversationID("/tmp/other", TaskScope("task-1")); other == first {
+		t.Fatalf("the same task in another workspace collides: %q", other)
+	}
+
+	if got := TaskScope(""); got != "" {
+		t.Fatalf("an empty task id is %q, want the general scope", got)
+	}
+	if got := TaskScope("task-1"); got != "task:task-1" {
+		t.Fatalf("TaskScope = %q, want task:task-1", got)
+	}
+}
+
+// TestChatSchemaVersionsAreReadable pins the payload compatibility of ADR
+// 0041 D6: this build writes v3 and keeps reading v1 and v2.
+func TestChatSchemaVersionsAreReadable(t *testing.T) {
+	for _, schema := range []string{"", ChatSchemaV1, ChatSchemaV2, ChatSchemaV3} {
+		if !SupportedChatSchema(schema) {
+			t.Errorf("schema %q is not readable", schema)
+		}
+	}
+	if SupportedChatSchema("pandorx.chat/v99") {
+		t.Error("an unknown schema is read")
+	}
+	if ChatSchema != ChatSchemaV3 {
+		t.Errorf("this build writes %q, want v3", ChatSchema)
+	}
+}
+
+// TestChatSessionTaskIdentityIsOptional pins that the identity of a session
+// is written only when the caller knows it.
+func TestChatSessionTaskIdentityIsOptional(t *testing.T) {
+	general := ChatSession{ID: "cs_general", WorkspaceDir: "/tmp/work"}
+	payload, _ := json.Marshal(general)
+	if strings.Contains(string(payload), `"task_id"`) || strings.Contains(string(payload), `"lineage_id"`) {
+		t.Errorf("the general session carries identity: %s", payload)
+	}
+
+	scoped := ChatSession{ID: "cs_task", WorkspaceDir: "/tmp/work", TaskID: "task-1", LineageID: "lin-1"}
+	if err := scoped.Validate(); err != nil {
+		t.Fatalf("a scoped session is invalid: %v", err)
+	}
+	payload, err := json.Marshal(scoped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"task_id":"task-1"`, `"lineage_id":"lin-1"`} {
+		if !strings.Contains(string(payload), want) {
+			t.Errorf("the scoped session does not carry %s: %s", want, payload)
+		}
 	}
 }

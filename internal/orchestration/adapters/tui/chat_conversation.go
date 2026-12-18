@@ -112,6 +112,15 @@ func orchestratorStatus(turn TurnProvenance, sessionID string, truncated bool) s
 	return status
 }
 
+// activeScope is the conversation of the work the chat is in: a waiting plan
+// or a running flow names its task; without one, the general thread is used.
+func (m Model) activeScope() ConversationScope {
+	if plan := m.Chat.PendingPlan; plan != nil && plan.Task != "" {
+		return ConversationScope{TaskID: plan.Task, LineageID: plan.LineageID}
+	}
+	return m.Chat.Conversation
+}
+
 // runConversationalChatCmd asks the orchestrator to answer the person, in the
 // session the conversation shares, and persists what the turn produced.
 //
@@ -120,6 +129,7 @@ func orchestratorStatus(turn TurnProvenance, sessionID string, truncated bool) s
 func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, truncated bool) tea.Cmd {
 	orchestrator := m.Orchestrator
 	conversations := m.Conversations
+	scope := m.activeScope()
 	session := m.Chat.ProviderSessionID
 	return func() tea.Msg {
 		if orchestrator == nil {
@@ -131,7 +141,7 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 		var persistErr error
 		chatSessionID := ""
 		if conversations != nil {
-			id, err := conversations.SessionID(ctx)
+			id, err := conversations.SessionID(ctx, scope)
 			if err != nil {
 				return conversationalResponseMsg{Err: fmt.Errorf("la conversación del workspace: %w", err)}
 			}
@@ -207,6 +217,8 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 // opens.
 type conversationLoadedMsg struct {
 	messages []ChatMessage
+	// scope is the conversation the messages belong to.
+	scope ConversationScope
 	// pendingPlan is the proposal of this conversation that waits for a
 	// decision.
 	pendingPlan *PendingPlan
@@ -216,49 +228,99 @@ type conversationLoadedMsg struct {
 	err        error
 }
 
-// loadConversationCmd reads the persisted conversation of the workspace, so
-// a chat that was closed and reopened shows the thread it left.
+// loadConversationCmd reads the persisted conversation the chat opens, so a
+// chat that was closed and reopened shows the thread it left.
 //
-// A chat that is already talking keeps what it has: the load happens once,
-// when the screen opens.
+// The general thread is the entry point and is never rewritten: its proposal
+// is recovered first. Otherwise the task conversations are asked for a
+// waiting plan, most recently updated first, and the one that has it becomes
+// active.
 func (m Model) loadConversationCmd() tea.Cmd {
 	conversations := m.Conversations
 	if conversations == nil || len(m.Chat.Messages) > 0 {
 		return nil
 	}
+	requirements := m.Requirements
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		sessionID, err := conversations.SessionID(ctx)
-		if err != nil {
-			return conversationLoadedMsg{err: err}
+
+		scopes := []StoredConversation{{}}
+		if requirements != nil {
+			stored, err := conversations.Scopes(ctx)
+			if err != nil {
+				return conversationLoadedMsg{err: err}
+			}
+			scopes = append(scopes, stored...)
 		}
+
+		active := ConversationScope{}
+		sessionID := ""
+		var pending *PendingPlan
+		var pendingErr error
+		for _, stored := range scopes {
+			scope := stored.Scope
+			id := stored.SessionID
+			if id == "" {
+				resolved, err := conversations.SessionID(ctx, scope)
+				if err != nil {
+					return conversationLoadedMsg{err: err}
+				}
+				id = resolved
+			}
+			if sessionID == "" {
+				active, sessionID = scope, id
+			}
+			if requirements == nil {
+				continue
+			}
+			plan, err := requirements.PendingCheckpoint(ctx, PendingScope{ChatSessionID: id})
+			if err != nil {
+				if pendingErr == nil {
+					pendingErr = err
+					active, sessionID = scope, id
+				}
+				continue
+			}
+			if plan != nil {
+				pending, active, sessionID = plan, scope, id
+				break
+			}
+		}
+		if pending != nil {
+			pendingErr = nil
+		}
+
 		messages, err := conversations.Messages(ctx, sessionID)
 		if err != nil {
 			return conversationLoadedMsg{err: err}
 		}
-		var pending *PendingPlan
-		var pendingErr error
-		if m.Requirements != nil {
-			pending, pendingErr = m.Requirements.PendingCheckpoint(ctx, PendingScope{ChatSessionID: sessionID})
-			if pendingErr != nil {
-				pending = nil
-			}
-		}
-		return conversationLoadedMsg{messages: messages, pendingPlan: pending, pendingErr: pendingErr}
+		return conversationLoadedMsg{messages: messages, scope: active, pendingPlan: pending, pendingErr: pendingErr}
 	}
 }
 
 // runRequirementCmd delegates formal requirements and plan decisions to the
 // configured PDD flow runner. It never fabricates a successful execution.
+//
+// The active conversation is resolved before the flow runs, so the lineage is
+// bound to the conversation that opened the plan (ADR 0041 D2).
 func (m Model) runRequirementCmd(request RequirementRequest) tea.Cmd {
 	runner := m.Requirements
+	conversations := m.Conversations
+	scope := m.activeScope()
 	return func() tea.Msg {
 		if runner == nil {
 			return flowCompletedMsg{Err: fmt.Errorf("PDD flow runner is not configured")}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
+		if conversations != nil {
+			sessionID, err := conversations.SessionID(ctx, scope)
+			if err != nil {
+				return flowCompletedMsg{Err: fmt.Errorf("la conversación de la tarea: %w", err)}
+			}
+			request.ChatSessionID = sessionID
+		}
 		result, err := runner.RunRequirement(ctx, request)
 		if err != nil {
 			return flowCompletedMsg{Err: err}

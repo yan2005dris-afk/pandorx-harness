@@ -162,6 +162,7 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 			m.failRunningStep(flowFailedDetail)
 		} else if msg.AwaitingPlanApproval {
+			m.Chat.Conversation = ConversationScope{TaskID: msg.Task, LineageID: msg.LineageID}
 			m.Chat.PendingPlan = &PendingPlan{LineageID: msg.LineageID, Revision: msg.PlanRevision, Task: msg.Task}
 			m.Chat.Steps[0].Status = "awaiting"
 			m.Chat.Steps[0].Details = fmt.Sprintf("Plan revisión %d; esperando aprobación", msg.PlanRevision)
@@ -181,6 +182,10 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.Chat.StatusMsg = fmt.Sprintf("Esperando decisión sobre el plan · %s. %s", identity, artifactStatus)
 		} else {
 			m.Chat.PendingPlan = nil
+			// The task is done: the chat returns to the general thread,
+			// which keeps its own provider session.
+			m.Chat.Conversation = ConversationScope{}
+			m.Chat.ProviderSessionID = ""
 			m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
 				Role:    "assistant",
 				Content: msg.Summary,
@@ -211,6 +216,12 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.Chat.StatusMsg = "No se pudo leer la conversación guardada: " + msg.err.Error()
 			return m, nil
+		}
+		m.Chat.Conversation = msg.scope
+		if msg.scope.TaskID != "" {
+			// The provider session of another conversation must not leak
+			// into the task thread: it is read from its own store.
+			m.Chat.ProviderSessionID = ""
 		}
 		if len(msg.messages) > 0 {
 			m.Chat.Messages = msg.messages
@@ -297,6 +308,8 @@ func (m Model) startRequirement(task string) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.Chat.CurrentTask = task
+	m.Chat.Conversation = ConversationScope{TaskID: task}
+	m.Chat.ProviderSessionID = ""
 	m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
 		Role:    "user",
 		Content: task,
