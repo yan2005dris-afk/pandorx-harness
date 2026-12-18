@@ -75,9 +75,14 @@ func renderJobStatsText(out io.Writer, stats delegate_jobs.JobStats) error {
 	}
 	lines = append(lines, "causes: "+strings.Join(causes, " "))
 	for _, attempt := range stats.Attempts {
-		lines = append(lines, fmt.Sprintf("attempt %d id=%s generation=%d provider=%s model=%s state=%s error=%s queue_wait=%s execution=%s",
-			attempt.Number, attempt.AttemptID, attempt.LeaseGeneration, attempt.Provider, attempt.Model,
-			attempt.State, attempt.ErrorCode, formatDuration(attempt.QueueWait), formatDuration(attempt.Execution)))
+		line := fmt.Sprintf("attempt %d id=%s generation=%d worker=%s provider=%s model=%s state=%s error=%s queue_wait=%s execution=%s",
+			attempt.Number, attempt.AttemptID, attempt.LeaseGeneration, attempt.Worker, attempt.Provider, attempt.Model,
+			attempt.State, orUnknown(attempt.ErrorCode), formatDuration(attempt.QueueWait), formatDuration(attempt.Execution))
+		if retry := attempt.Retry; retry != nil {
+			line += fmt.Sprintf(" retry_delay=%s retry_after=%s jitter=%s capped=%s source=%s",
+				formatDuration(retry.Delay), formatDuration(retry.RetryAfter), formatDuration(retry.Jitter), retry.Capped, orUnknown(retry.Source))
+		}
+		lines = append(lines, line)
 	}
 	_, err := io.WriteString(out, strings.Join(lines, "\n")+"\n")
 	return err
@@ -89,4 +94,12 @@ func formatDuration(metric delegate_jobs.IntMetric) string {
 		return delegate_jobs.UnknownText
 	}
 	return (time.Duration(metric.Value) * time.Millisecond).String()
+}
+
+// orUnknown renders an empty recorded dimension honestly.
+func orUnknown(value string) string {
+	if value == "" {
+		return delegate_jobs.UnknownText
+	}
+	return value
 }

@@ -129,3 +129,75 @@ func TestJobStatsUnknownJobIsNotFound(t *testing.T) {
 		t.Fatalf("ReadJobStats missing job = %v, want ErrNotFound", err)
 	}
 }
+
+func TestJobStatsRetryBreakdownKeepsUnknowns(t *testing.T) {
+	db, repo := openStatsRepo(t)
+	ctx := context.Background()
+	if err := repo.Enqueue(ctx, &project.DelegateJob{ID: "job-retry-stats", Role: "implementer", Provider: "mock", Model: "m", Task: "private prompt", MaxAttempts: 4}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := repo.Claim(ctx, "worker-a", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.StartAttempt(ctx, leaseOf(first), time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	failedAt := time.Now().UTC()
+	decision := project.EvaluateDelegateRecovery(project.DelegateRecoveryCauseTransientBeforeEffect, 0)
+	detail := project.RetryAfterDetail{Known: true, RetryAfter: 2 * time.Minute, Delay: 90 * time.Second, Jitter: 5 * time.Second, Capped: true}.EventDetail("retry_after")
+	if err := repo.ScheduleRetryWithDetail(ctx, leaseOf(first), decision, "transient_before_effect", failedAt, failedAt.Add(decision.Delay), detail); err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().UTC().Add(-time.Second)
+	if _, err := db.ExecContext(ctx, `UPDATE delegation_jobs SET next_attempt_at = ?, queued_at = ? WHERE id = ?`, due, due, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := repo.Claim(ctx, "worker-b", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.StartAttempt(ctx, leaseOf(second), time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Complete(ctx, leaseOf(second), "lineage-2", "step-2", "private output", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+
+	stats, err := repo.ReadJobStats(ctx, "job-retry-stats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats.Attempts) != 2 || stats.Attempts[0].Retry != nil {
+		t.Fatalf("attempts = %+v, want two rows and no retry before the first", stats.Attempts)
+	}
+	retry := stats.Attempts[1].Retry
+	if retry == nil {
+		t.Fatal("second attempt lost the retry breakdown")
+	}
+	if !retry.Delay.Known || retry.Delay.Value != 90000 ||
+		!retry.RetryAfter.Known || retry.RetryAfter.Value != 120000 ||
+		!retry.Jitter.Known || retry.Jitter.Value != 5000 ||
+		!retry.Capped.Known || !retry.Capped.Value || retry.Source != "retry_after" {
+		t.Fatalf("retry breakdown = %+v", retry)
+	}
+	raw, err := json.Marshal(stats.Attempts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"retry_after_ms":120000`) || !strings.Contains(string(raw), `"capped":true`) {
+		t.Fatalf("retry JSON = %s", raw)
+	}
+
+	// A truncated payload is unknown, never zero.
+	if _, err := db.ExecContext(ctx, `UPDATE delegation_group_events SET detail = ? WHERE job_id = ? AND cause_code = ?`, `{"delay_ms":90`, first.ID, project.JobEventCauseRetryScheduled); err != nil {
+		t.Fatal(err)
+	}
+	if stats, err = repo.ReadJobStats(ctx, "job-retry-stats"); err != nil {
+		t.Fatal(err)
+	}
+	truncated := stats.Attempts[1].Retry
+	if truncated == nil || truncated.Delay.Known || truncated.RetryAfter.Known || truncated.Jitter.Known || truncated.Capped.Known {
+		t.Fatalf("truncated retry detail = %+v, want all unknown", truncated)
+	}
+}
