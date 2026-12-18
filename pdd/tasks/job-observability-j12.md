@@ -57,7 +57,7 @@ intactos por defecto; cada Work Unit ≤600 líneas contra su base inmediata y c
 ## Tasks
 
 - [x] T1: WU1 - modelo de lectura por Job e intento y `pandorx job stats`.
-- [ ] T2: WU2 - `pandorx job attempts` y `detail` en `job events`.
+- [x] T2: WU2 - `pandorx job attempts` y `detail` en `job events`.
 - [ ] T3: WU3 - tokens y coste por Job e intento desde step records.
 - [ ] T4: WU4 - saneamiento de atributos de span y poda manual con dry-run.
 - [ ] T5: WU5 - documentación de usuario y verificación final (`go test ./...`, `-race`, validación PDD).
@@ -68,3 +68,8 @@ intactos por defecto; cada Work Unit ≤600 líneas contra su base inmediata y c
   tocar código de producción.
 - L2: WU1 implementada: `job stats` proyecta intentos, esperas, duraciones y conteos por causa con
   desconocido ≠ cero; sin migración (v16).
+- L3: WU2 implementada: `job attempts` (texto y `--json`) sobre `ListAttempts` con proveedor/modelo
+  efectivos o `unknown`, `detail` visible en el texto de `job events` y desglose de
+  `retry_scheduled` (delay/retry_after/jitter/capped) por intento en `job stats`; el desglose se
+  marca desconocido si el detalle falta o está truncado. `job stats --by` sigue pendiente para WU3
+  por presupuesto de PR. Sin migración (v16).

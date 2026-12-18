@@ -29,11 +29,72 @@ func (m IntMetric) MarshalJSON() ([]byte, error) {
 	return json.Marshal(m.Value)
 }
 
+// UnmarshalJSON decodes a measured metric; null (or absent) stays unknown.
+func (m *IntMetric) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*m = IntMetric{}
+		return nil
+	}
+	var value int64
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*m = KnownInt(value)
+	return nil
+}
+
 func (m IntMetric) String() string {
 	if !m.Known {
 		return UnknownText
 	}
 	return strconv.FormatInt(m.Value, 10)
+}
+
+// BoolMetric is a measured flag. The zero value is unknown: Known=false means
+// the flag was not recorded and must never be read as false.
+type BoolMetric struct {
+	Value bool
+	Known bool
+}
+
+// MarshalJSON encodes an unknown flag as null, never as false.
+func (m BoolMetric) MarshalJSON() ([]byte, error) {
+	if !m.Known {
+		return []byte("null"), nil
+	}
+	return json.Marshal(m.Value)
+}
+
+// UnmarshalJSON decodes a measured flag; null (or absent) stays unknown.
+func (m *BoolMetric) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*m = BoolMetric{}
+		return nil
+	}
+	var value bool
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*m = BoolMetric{Value: value, Known: true}
+	return nil
+}
+
+func (m BoolMetric) String() string {
+	if !m.Known {
+		return UnknownText
+	}
+	return strconv.FormatBool(m.Value)
+}
+
+// RetryDetail is the parsed audit payload of the retry_scheduled event that
+// preceded an attempt. A field absent from the payload is unknown, never zero;
+// a truncated or invalid payload leaves every field unknown.
+type RetryDetail struct {
+	Source     string     `json:"source,omitempty"`
+	Delay      IntMetric  `json:"delay_ms"`
+	RetryAfter IntMetric  `json:"retry_after_ms"`
+	Jitter     IntMetric  `json:"jitter_ms"`
+	Capped     BoolMetric `json:"capped"`
 }
 
 type CauseCount struct {
@@ -48,6 +109,7 @@ type AttemptStats struct {
 	AttemptID       string     `json:"attempt_id"`
 	Number          int64      `json:"number"`
 	LeaseGeneration int64      `json:"lease_generation"`
+	Worker          string     `json:"worker"`
 	Provider        string     `json:"provider"`
 	Model           string     `json:"model"`
 	State           string     `json:"state"`
@@ -57,6 +119,9 @@ type AttemptStats struct {
 	FinishedAt      *time.Time `json:"finished_at,omitempty"`
 	QueueWait       IntMetric  `json:"queue_wait_ms"`
 	Execution       IntMetric  `json:"execution_ms"`
+	// Retry is the scheduling breakdown recorded after the previous attempt.
+	// It is nil for the first attempt or when no retry was scheduled.
+	Retry *RetryDetail `json:"retry,omitempty"`
 }
 
 // JobStats is the read model of one Job: durable dimensions plus metrics
@@ -103,6 +168,7 @@ func ProjectJobStats(in StatsInput) JobStats {
 	job := in.Job
 	events := append([]project.DelegateJobEvent(nil), in.Events...)
 	sort.Slice(events, func(i, j int) bool { return events[i].Cursor < events[j].Cursor })
+	retries := retryDetails(events)
 	stats := JobStats{
 		JobID: job.ID, Role: job.Role, State: job.State,
 		CreatedAt: job.CreatedAt, AsOf: asOf,
@@ -126,17 +192,25 @@ func ProjectJobStats(in StatsInput) JobStats {
 		}
 		entry := AttemptStats{
 			AttemptID: attempt.ID, Number: attempt.Number, LeaseGeneration: attempt.LeaseGeneration,
-			Provider: attempt.Provider, Model: attempt.Model,
+			Worker: attempt.ClaimedBy, Provider: attempt.Provider, Model: attempt.Model,
 			State: string(attempt.State), ErrorCode: attempt.ErrorCode,
 			ClaimedAt: attempt.ClaimedAt, StartedAt: attempt.StartedAt, FinishedAt: attempt.FinishedAt,
 			QueueWait: attemptQueueWait(previous, attempt, job.CreatedAt, events),
 			Execution: attemptExecution(attempt),
+		}
+		if previous != nil {
+			if retry, ok := retries[previous.LeaseGeneration]; ok {
+				entry.Retry = &retry
+			}
 		}
 		if entry.Provider == "" {
 			entry.Provider = UnknownText
 		}
 		if entry.Model == "" {
 			entry.Model = UnknownText
+		}
+		if entry.Worker == "" {
+			entry.Worker = UnknownText
 		}
 		if attempt.ErrorCode != "" {
 			stats.ProviderErrors.Value++
@@ -224,6 +298,47 @@ func lastResumeBefore(events []project.DelegateJobEvent, limit time.Time) (time.
 		}
 	}
 	return latest, found
+}
+
+// retryDetails parses the retry_scheduled audit payload per lease generation.
+// The last event wins, and a payload that does not decode (for example one
+// truncated at the 512-byte bound) stays fully unknown instead of zero.
+func retryDetails(events []project.DelegateJobEvent) map[int64]RetryDetail {
+	details := map[int64]RetryDetail{}
+	for _, event := range events {
+		if event.CauseCode != project.JobEventCauseRetryScheduled {
+			continue
+		}
+		details[event.LeaseGeneration] = parseRetryDetail(event.Detail)
+	}
+	return details
+}
+
+func parseRetryDetail(detail string) RetryDetail {
+	var raw struct {
+		DelayMS      *int64 `json:"delay_ms"`
+		RetryAfterMS *int64 `json:"retry_after_ms"`
+		JitterMS     *int64 `json:"jitter_ms"`
+		Capped       *bool  `json:"capped"`
+		Source       string `json:"source"`
+	}
+	if detail == "" || json.Unmarshal([]byte(detail), &raw) != nil {
+		return RetryDetail{}
+	}
+	parsed := RetryDetail{Source: raw.Source}
+	if raw.DelayMS != nil {
+		parsed.Delay = KnownInt(*raw.DelayMS)
+	}
+	if raw.RetryAfterMS != nil {
+		parsed.RetryAfter = KnownInt(*raw.RetryAfterMS)
+	}
+	if raw.JitterMS != nil {
+		parsed.Jitter = KnownInt(*raw.JitterMS)
+	}
+	if raw.Capped != nil {
+		parsed.Capped = BoolMetric{Value: *raw.Capped, Known: true}
+	}
+	return parsed
 }
 
 func countCauses(events []project.DelegateJobEvent) []CauseCount {

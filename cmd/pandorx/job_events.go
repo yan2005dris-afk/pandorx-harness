@@ -30,7 +30,11 @@ func newJobEventsCmd() *cobra.Command {
 				return writeJSON(cmd, events)
 			}
 			for _, event := range events {
-				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%d %s %s -> %s actor=%s cause=%s generation=%d\n", event.Cursor, event.JobID, event.FromState, event.State, event.Actor, event.CauseCode, event.LeaseGeneration); err != nil {
+				line := fmt.Sprintf("%d %s %s -> %s actor=%s cause=%s generation=%d", event.Cursor, event.JobID, event.FromState, event.State, event.Actor, event.CauseCode, event.LeaseGeneration)
+				if event.Detail != "" {
+					line += " detail=" + event.Detail
+				}
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), line); err != nil {
 					return err
 				}
 			}
