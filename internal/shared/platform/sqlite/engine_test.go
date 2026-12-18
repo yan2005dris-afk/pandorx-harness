@@ -175,6 +175,60 @@ func TestWorkspaceV10MigratesSchedulerCapacityIndex(t *testing.T) {
 	}
 }
 
+// TestWorkspaceV16MigratesExecutionTimeoutWithoutBackfill is S1: the v17
+// workspace adds the per-job execution timeout column with its 0 default and
+// invents no timeout for jobs queued before the upgrade.
+func TestWorkspaceV16MigratesExecutionTimeoutWithoutBackfill(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "workspace-v16.sqlite")
+	db, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open fresh workspace: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO delegation_jobs (id, seq, role, provider, model, task, created_at, execution_timeout_ms)
+		VALUES ('legacy-job', 1, 'implementer', 'mock', 'm', 'task', CURRENT_TIMESTAMP, 900000)`); err != nil {
+		t.Fatalf("seed v16 job: %v", err)
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE delegation_jobs DROP COLUMN execution_timeout_ms`,
+		`UPDATE schema_migrations SET version = 16 WHERE scope = 'workspace'`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v16 workspace: %v", err)
+	}
+
+	migrated, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("migrate workspace v16 to v17: %v", err)
+	}
+	defer migrated.Close()
+	var version int
+	if err := migrated.QueryRow(`SELECT version FROM schema_migrations WHERE scope = 'workspace'`).Scan(&version); err != nil {
+		t.Fatalf("read workspace schema version: %v", err)
+	}
+	if version != sqlite.WorkspaceSchemaVersion() {
+		t.Fatalf("workspace schema version = %d, want %d", version, sqlite.WorkspaceSchemaVersion())
+	}
+	var typ, dflt string
+	var notNull int
+	if err := migrated.QueryRow(`SELECT type, "notnull", COALESCE(dflt_value, '') FROM pragma_table_info('delegation_jobs') WHERE name = 'execution_timeout_ms'`).Scan(&typ, &notNull, &dflt); err != nil {
+		t.Fatalf("read execution_timeout_ms shape: %v", err)
+	}
+	if typ != "INTEGER" || notNull != 1 || dflt != "0" {
+		t.Fatalf("execution_timeout_ms = %s notnull=%d default=%q, want INTEGER NOT NULL DEFAULT 0", typ, notNull, dflt)
+	}
+	var timeout int64
+	if err := migrated.QueryRow(`SELECT execution_timeout_ms FROM delegation_jobs WHERE id = 'legacy-job'`).Scan(&timeout); err != nil {
+		t.Fatalf("read preserved job: %v", err)
+	}
+	if timeout != 0 {
+		t.Fatalf("migrated execution timeout = %d, want the disabled default without backfill", timeout)
+	}
+}
+
 func TestWorkspaceV7MigratesAttemptMetadataWithoutInferringHistory(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "workspace-v7.sqlite")
 	db, err := sqlite.Open(dbPath)

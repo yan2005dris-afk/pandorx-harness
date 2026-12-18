@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
@@ -133,6 +134,7 @@ func TestInheritChildRequestNeverGivesMoreThanTheParent(t *testing.T) {
 		RequiredCapabilities:  []string{"live_output"},
 		Priority:              7,
 		MaxAttempts:           4,
+		ExecutionTimeoutMS:    int64(30 * time.Minute / time.Millisecond),
 		RequireReviewApproval: &requireReview,
 		AuthorizePRReview:     &authorizePRReview,
 	}
@@ -155,6 +157,9 @@ func TestInheritChildRequestNeverGivesMoreThanTheParent(t *testing.T) {
 	}
 	if effectiveMaxAttempts(child.MaxAttempts) > effectiveMaxAttempts(parent.MaxAttempts) {
 		t.Errorf("child attempts %d exceed the parent effective %d", child.MaxAttempts, parent.MaxAttempts)
+	}
+	if child.ExecutionTimeout == nil || *child.ExecutionTimeout > parent.ExecutionTimeout() {
+		t.Errorf("child execution timeout %v exceeds the parent %s", child.ExecutionTimeout, parent.ExecutionTimeout())
 	}
 	if child.RequireReviewApproval == nil || !*child.RequireReviewApproval {
 		t.Errorf("child downgraded the parent review approval: %v", child.RequireReviewApproval)
@@ -183,6 +188,22 @@ func TestInheritChildRequestKeepsTheParentReviewLevel(t *testing.T) {
 	}
 	if negative := InheritChildRequest(nil, project.ChildDelegationUnit{Role: "implementer", Ticket: "wu5"}, -3); negative.BudgetLines != 0 || negative.AuthorizePRReview == nil || *negative.AuthorizePRReview {
 		t.Fatalf("nil parent request = %+v, want no budget, no PR review and the safe defaults", negative)
+	}
+}
+
+func TestInheritChildExecutionTimeoutNeverExceedsTheParent(t *testing.T) {
+	child := InheritChildRequest(&project.DelegateJob{ID: "parent", ExecutionTimeoutMS: 90_000}, project.ChildDelegationUnit{Role: "implementer", Ticket: "wu5"}, 0)
+	if child.ExecutionTimeout == nil || *child.ExecutionTimeout != 90*time.Second {
+		t.Fatalf("child execution timeout = %v, want the parent's 90s", child.ExecutionTimeout)
+	}
+	// A parent with 0 (disabled) imposes no cap: the child resolves its own
+	// default instead of inheriting "no timeout".
+	disabled := InheritChildRequest(&project.DelegateJob{ID: "parent"}, project.ChildDelegationUnit{Role: "implementer", Ticket: "wu5"}, 0)
+	if disabled.ExecutionTimeout != nil {
+		t.Fatalf("a parent without timeout imposed %v on the child", disabled.ExecutionTimeout)
+	}
+	if inheritedExecutionTimeout(-1) != nil {
+		t.Fatal("a negative parent timeout must impose no cap")
 	}
 }
 

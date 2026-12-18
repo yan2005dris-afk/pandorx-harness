@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
@@ -403,7 +404,7 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	}
 	delegateTestCatalog(t)
 
-	args := []string{"delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--priority", "7", "--idempotency-key", "request-123"}
+	args := []string{"delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--priority", "7", "--execution-timeout", "90m", "--idempotency-key", "request-123"}
 	var first, second struct {
 		JobID string `json:"job_id"`
 		State string `json:"state"`
@@ -433,6 +434,9 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	if _, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--priority", "8", "--idempotency-key", "request-123"); err == nil {
 		t.Fatal("reusing the key with a different priority should be rejected")
 	}
+	if _, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--execution-timeout", "30m", "--idempotency-key", "request-123"); err == nil {
+		t.Fatal("reusing the key with a different execution timeout should be rejected")
+	}
 
 	db, err := platsqlite.Open(delegateDBPath(work), platsqlite.ScopeWorkspace)
 	if err != nil {
@@ -446,6 +450,9 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	}
 	if len(stored) != 1 || stored[0].ID != first.JobID || stored[0].MaxAttempts != 2 || stored[0].Priority != 7 {
 		t.Fatalf("idempotent retries created duplicate jobs: %+v", stored)
+	}
+	if stored[0].ExecutionTimeoutMS != int64(90*time.Minute/time.Millisecond) {
+		t.Fatalf("stored execution timeout = %d, want 90m", stored[0].ExecutionTimeoutMS)
 	}
 }
 
@@ -476,6 +483,25 @@ func TestDelegateMaxAttemptsRequiresBackgroundAndRespectsA14(t *testing.T) {
 	}{
 		{name: "background required", args: []string{"--max-attempts", "2"}, want: "--max-attempts requires --background"},
 		{name: "A14 cap", args: []string{"--background", "--max-attempts", "5"}, want: "--max-attempts must be between 1 and 4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"delegate", "--role", "implementer", "--task", "fixture"}, tc.args...)
+			if _, err := executeCapability(t, args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestDelegateExecutionTimeoutRequiresBackgroundAndRespectsRange(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "background required", args: []string{"--execution-timeout", "30m"}, want: "--execution-timeout requires --background"},
+		{name: "negative", args: []string{"--background", "--execution-timeout", "-1m"}, want: "--execution-timeout must be between 0 and"},
+		{name: "over max", args: []string{"--background", "--execution-timeout", "169h"}, want: "--execution-timeout must be between 0 and"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"delegate", "--role", "implementer", "--task", "fixture"}, tc.args...)

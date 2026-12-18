@@ -29,7 +29,7 @@ var _ delegate_jobs.JobRepository = (*DelegateJobRepositorySQLite)(nil)
 var _ delegate_jobs.LeaseVerifier = (*DelegateJobRepositorySQLite)(nil)
 var _ delegate_jobs.CancellationReconciler = (*DelegateJobRepositorySQLite)(nil)
 
-const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, cancel_reason, priority, required_capabilities, budget_lines`
+const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, cancel_reason, priority, required_capabilities, budget_lines, execution_timeout_ms`
 
 const (
 	cancellationIndeterminateCode    = "cancellation_indeterminate"
@@ -50,7 +50,7 @@ func scanDelegateJob(row interface {
 		&ticketID, &groupID, &baseBranch, &job.Resume, &skillsRaw, &idempotencyKey, &job.State, &question, &userAnswer, &job.RequireReviewApproval,
 		&lineageID, &stepID, &output, &errMsg, &createdAt, &claimedBy, &leaseExpiresAt, &finishedAt, &resultCode, &details, &job.LeaseGeneration,
 		&queuedAt, &startedAt, &heartbeatAt, &requestHash, &job.MaxAttempts, &job.RetryCount, &nextAttemptAt, &lastErrorCode, &cancelReason,
-		&job.Priority, &requiredCapabilities, &job.BudgetLines,
+		&job.Priority, &requiredCapabilities, &job.BudgetLines, &job.ExecutionTimeoutMS,
 	)
 	if err != nil {
 		return nil, err
@@ -196,6 +196,9 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 	if err := project.ValidateDelegateJobPriority(job.Priority); err != nil {
 		return fmt.Errorf("delegate_jobs: %w", err)
 	}
+	if err := project.ValidateExecutionTimeout(job.ExecutionTimeoutMS); err != nil {
+		return fmt.Errorf("delegate_jobs: %w", err)
+	}
 	if err := project.ValidateDelegateJobTransition("", project.DelegateJobState(job.State), project.DelegateJobActorEnqueue); err != nil {
 		return fmt.Errorf("delegate_jobs: enqueue transition: %w", err)
 	}
@@ -273,10 +276,10 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 		INSERT INTO delegation_jobs (
 			id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, state,
 			question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by,
-			lease_expires_at, queued_at, started_at, heartbeat_at, finished_at, priority, required_capabilities, budget_lines
+			lease_expires_at, queued_at, started_at, heartbeat_at, finished_at, priority, required_capabilities, budget_lines, execution_timeout_ms
 		)
 		SELECT ?, COALESCE(NULLIF(?, 0), (SELECT COALESCE(MAX(seq), 0) + 1 FROM delegation_jobs)),
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE ? = '' OR NOT EXISTS (SELECT 1 FROM delegation_jobs WHERE idempotency_key = ?)`,
 		job.ID, job.Seq, job.Role, job.Provider, job.Model, job.Task, job.Phase,
 		nullString(job.TicketID), nullString(job.GroupID), nullString(job.BaseBranch), job.Resume, skillsJSON, nullString(job.IdempotencyKey), job.RequestHash,
@@ -284,7 +287,7 @@ func (r *DelegateJobRepositorySQLite) Enqueue(ctx context.Context, job *project.
 		nullString(job.Question), nullString(job.UserAnswer), job.RequireReviewApproval,
 		nullString(job.LineageID), nullString(job.StepID), nullString(job.Output), nullString(job.Error),
 		createdAt, nullString(job.ClaimedBy), nullTime(job.LeaseExpiresAt),
-		nullTime(job.QueuedAt), nullTime(job.StartedAt), nullTime(job.HeartbeatAt), nullTime(job.FinishedAt), job.Priority, capabilitiesJSON, job.BudgetLines,
+		nullTime(job.QueuedAt), nullTime(job.StartedAt), nullTime(job.HeartbeatAt), nullTime(job.FinishedAt), job.Priority, capabilitiesJSON, job.BudgetLines, job.ExecutionTimeoutMS,
 		job.IdempotencyKey, job.IdempotencyKey,
 	)
 	if err != nil {

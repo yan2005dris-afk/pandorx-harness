@@ -47,6 +47,7 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 		"ALTER TABLE delegation_jobs DROP COLUMN queued_at",
 		"ALTER TABLE delegation_jobs DROP COLUMN started_at",
 		"ALTER TABLE delegation_jobs DROP COLUMN heartbeat_at",
+		"ALTER TABLE delegation_jobs DROP COLUMN execution_timeout_ms",
 		"DROP TABLE delegation_attempts",
 		"DROP TABLE delegation_child_decisions",
 		`CREATE TABLE delegation_child_decisions (batch_id TEXT PRIMARY KEY, parent_job_id TEXT NOT NULL, parent_step_id TEXT NOT NULL, decision TEXT NOT NULL, decided_at TIMESTAMP NOT NULL, UNIQUE (parent_job_id, parent_step_id))`,

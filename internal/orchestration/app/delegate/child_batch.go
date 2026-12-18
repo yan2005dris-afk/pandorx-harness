@@ -3,6 +3,7 @@ package delegate
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
@@ -132,9 +133,22 @@ func InheritChildRequest(parent *project.DelegateJob, unit project.ChildDelegati
 	request.RequiredCapabilities = slices.Clone(parent.RequiredCapabilities)
 	request.Priority = parent.Priority
 	request.MaxAttempts = parent.MaxAttempts
+	request.ExecutionTimeout = inheritedExecutionTimeout(parent.ExecutionTimeoutMS)
 	reviewApproval := parent.ReviewApprovalRequired()
 	request.RequireReviewApproval = &reviewApproval
 	return request
+}
+
+// inheritedExecutionTimeout gives a child its parent's effective budget: the
+// child is never more lax than the parent. A parent with 0 (disabled) imposes
+// no cap, so the child resolves its own default instead of inheriting "no
+// timeout".
+func inheritedExecutionTimeout(parentMS int64) *time.Duration {
+	if parentMS <= 0 {
+		return nil
+	}
+	timeout := time.Duration(parentMS) * time.Millisecond
+	return &timeout
 }
 
 // effectiveBudgetLines takes the tightest correction-budget cap; 0 (and any

@@ -32,21 +32,22 @@ func TestRequestHashIsDeterministicAndDiscriminating(t *testing.T) {
 	}
 
 	variants := map[string]func(*project.DelegateJob){
-		"role":            func(j *project.DelegateJob) { j.Role = "reviewer" },
-		"provider":        func(j *project.DelegateJob) { j.Provider = "gemini" },
-		"model":           func(j *project.DelegateJob) { j.Model = "flash" },
-		"task":            func(j *project.DelegateJob) { j.Task = "build feature B" },
-		"phase":           func(j *project.DelegateJob) { j.Phase = "planning" },
-		"ticket":          func(j *project.DelegateJob) { j.TicketID = "issue-2" },
-		"group":           func(j *project.DelegateJob) { j.GroupID = "group-1" },
-		"base branch":     func(j *project.DelegateJob) { j.BaseBranch = "main" },
-		"resume":          func(j *project.DelegateJob) { j.Resume = true },
-		"skills":          func(j *project.DelegateJob) { j.Skills = []string{"sqlite", "go"} },
-		"review approval": func(j *project.DelegateJob) { no := false; j.RequireReviewApproval = &no },
-		"max attempts":    func(j *project.DelegateJob) { j.MaxAttempts = 2 },
-		"priority":        func(j *project.DelegateJob) { j.Priority = 5 },
-		"capabilities":    func(j *project.DelegateJob) { j.RequiredCapabilities = []string{"live_output"} },
-		"budget lines":    func(j *project.DelegateJob) { j.BudgetLines = 42 },
+		"role":              func(j *project.DelegateJob) { j.Role = "reviewer" },
+		"provider":          func(j *project.DelegateJob) { j.Provider = "gemini" },
+		"model":             func(j *project.DelegateJob) { j.Model = "flash" },
+		"task":              func(j *project.DelegateJob) { j.Task = "build feature B" },
+		"phase":             func(j *project.DelegateJob) { j.Phase = "planning" },
+		"ticket":            func(j *project.DelegateJob) { j.TicketID = "issue-2" },
+		"group":             func(j *project.DelegateJob) { j.GroupID = "group-1" },
+		"base branch":       func(j *project.DelegateJob) { j.BaseBranch = "main" },
+		"resume":            func(j *project.DelegateJob) { j.Resume = true },
+		"skills":            func(j *project.DelegateJob) { j.Skills = []string{"sqlite", "go"} },
+		"review approval":   func(j *project.DelegateJob) { no := false; j.RequireReviewApproval = &no },
+		"max attempts":      func(j *project.DelegateJob) { j.MaxAttempts = 2 },
+		"priority":          func(j *project.DelegateJob) { j.Priority = 5 },
+		"capabilities":      func(j *project.DelegateJob) { j.RequiredCapabilities = []string{"live_output"} },
+		"budget lines":      func(j *project.DelegateJob) { j.BudgetLines = 42 },
+		"execution timeout": func(j *project.DelegateJob) { j.ExecutionTimeoutMS = 90_000 },
 	}
 	for name, mutate := range variants {
 		changed := *base

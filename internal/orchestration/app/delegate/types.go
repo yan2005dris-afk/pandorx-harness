@@ -1,6 +1,9 @@
 package delegate
 
-import sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+import (
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"time"
+)
 
 // Request describes work to delegate or a paused delegation to resume.
 type Request struct {
@@ -22,6 +25,9 @@ type Request struct {
 	IdempotencyKey        string
 	MaxAttempts           int
 	Priority              int // orders background jobs at claim time: higher runs first
+	// ExecutionTimeout is the per-attempt execution budget: nil keeps the
+	// conservative default, 0 disables it and a positive value caps it.
+	ExecutionTimeout *time.Duration
 	// BudgetLines is the inherited cap of the correction budget, in changed
 	// lines (0 = no additional cap). The ticket's own cap is applied on top:
 	// the effective budget is the tightest of both.

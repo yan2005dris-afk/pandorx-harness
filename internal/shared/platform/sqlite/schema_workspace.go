@@ -176,7 +176,8 @@ CREATE TABLE IF NOT EXISTS delegation_jobs (
     started_at TIMESTAMP,
     heartbeat_at TIMESTAMP,
     finished_at TIMESTAMP,
-    budget_lines INTEGER NOT NULL DEFAULT 0
+    budget_lines INTEGER NOT NULL DEFAULT 0,
+    execution_timeout_ms INTEGER NOT NULL DEFAULT 0
 );
 
 DROP INDEX IF EXISTS idx_delegation_jobs_state_seq;
