@@ -67,7 +67,7 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
 - [x] T2 (WU2): congelar revisión de tarea y configuración resuelta, con deriva tipada (S2, S3).
 - [x] T3 (WU3): autorizar e iniciar solo desde revisión aprobada y autorizada, idempotente (S4, S5).
 - [x] T4 (WU4): concurrencia, fallo y recuperación desde estado durable (S6, S7).
-- [ ] T5 (WU5): visibilidad, doctor, manifiesto de contexto y documentación (S9).
+- [x] T5 (WU5): visibilidad, doctor, manifiesto de contexto y documentación (S9).
 
 ## Log
 
@@ -85,3 +85,6 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
 - L5 (2026-12-18): WU4 (T4) en `feat/a36-run-recovery-wu4`: `Service.Reconcile` enlaza el Job
   ya encolado, proyecta Job/intentos sobre el run con CAS por generación y marca
   `indeterminate` un intento perdido; crash inyectado en cada punto con dos conexiones SQLite.
+- L6 (2026-12-18): WU5 (T5) en `feat/a36-run-visibility-wu5`: `run show|list` en solo lectura,
+  R7 en `pdd doctor`, `execution_run_id` opaco en el manifiesto y mapa criterio -> prueba en el plan.
+  Pruebas con `-race` en verde.

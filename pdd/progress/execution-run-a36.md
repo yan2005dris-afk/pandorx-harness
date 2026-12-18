@@ -276,3 +276,18 @@ Lecturas y comprobaciones en `feat/a36-execution-run-audit` sobre
 | Alcance del worktree | Sí | `git status --short --branch` | 4 archivos previstos |
 | CI | No | Ninguno; no se inicia | not_run |
 | Reviewer automático | No | Ninguno; no se inicia | not_run |
+
+## 15. Mapa criterio de aceptación de la épica → prueba
+
+Cada criterio de [#70](https://github.com/yan2005dris-afk/pandorx-harness/issues/70)
+y del ADR 0040 se mide con una prueba ejecutable o una evidencia documental
+concreta.
+
+| Criterio | Prueba / evidencia | WU |
+|---|---|---|
+| A36.1: el contrato distingue tarea, revisión congelada, Job, intento y linaje sin asumir cardinalidades | Auditoría §1-2 y ADR 0040 D1; `TestExecutionRunCreateIsIdempotent` | A36.1/WU1 |
+| A36.2: editar la tarea activa no cambia la revisión ni la configuración del run; lectura y recuperación probadas | `TestFrozenTaskDriftNamesTheCause`, `TestResolvePlanTicketFreezesMarkdownAndReportsDrift`, `TestReconcileRecoversCrashPoints` | WU2/WU4 |
+| A36.3: solo una revisión aprobada y autorizada inicia; la solicitud idempotente no duplica run ni Job | `TestAuthorizeRunRequiresAnApprovedRevision`, `TestAuthorizeRunIsIdempotent`, `TestAuthorizeRunTwoConnectionsDispatchOnce` | WU3 |
+| A36.3: concurrencia, fallo y recuperación sin prometer exactly-once | `TestExecutionRunTransitionCAS`, `TestReconcileTwoConnectionsObserveOnce`, `TestReconcileProjectsClaimAndLostAttempt`, `TestReconcileBoundJobVanished` | WU1/WU4 |
+| Épica: auditar y documentar con ADR, resolver unidades con evidencias y preservar compatibilidad sin cerrar issues | Auditoría y ADR 0040; §9 y esta tabla; `TestWorkspaceV18MigratesExecutionRuns`; #70 sigue abierta | A36.1-WU5 |
+| S9: visibilidad, doctor y `execution_run_id` opaco en el manifiesto | `TestRunShowAndListDoNotMigrate`, `TestPddDoctorReportsRunFindings`; `Lineage.ExecutionRunID` (ADR 0034 §9) | WU5 |

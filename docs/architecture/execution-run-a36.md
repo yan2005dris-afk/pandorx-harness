@@ -192,6 +192,25 @@ en la base: A36.3 la consume, no la reimplementa.
   eventos y el escritor único del estado del Job. El run observa; no escribe por
   fuera del writer.
 
+## 5. Visibilidad y gobernanza (WU5)
+
+La ejecución no se opera a ciegas ni se corrige sola:
+
+- **Lectura.** `pandorx run show <run-id>` y `pandorx run list [--task <slug>]`
+  leen `execution_runs` en texto o `--json` con una conexión de solo lectura:
+  nunca migran la base del workspace ni inician trabajo. `pandorx task show`
+  imprime el run más reciente de la tarea.
+- **Doctor R7.** `pandorx pdd doctor` comprueba, también en solo lectura, que la
+  aprobación aplicada tenga su run, que un run despachado nombre un Job
+  existente, que la revisión congelada no contradiga la viva y que un run
+  terminal no deje un Job vivo. Nunca es auto-corregible.
+- **Manifiesto.** El manifiesto de ADR 0034 §9 referencia `execution_run_id`
+  como valor opaco; ya viaja en el payload del lineage
+  (`Lineage.ExecutionRunID`) y WU5 no acopla la composición del prompt.
+- **Límite de efectos.** La CLI y el doctor muestran hechos confirmados
+  (`state`, `generation`, referencias); un intento perdido aparece
+  `indeterminate` y nada promete exactly-once externo (ADR 0040 D8).
+
 ## Fuentes
 
 - `internal/shared/platform/sqlite/schema_workspace.go`; `internal/project/{domain,app/delegate_jobs,adapters/sqlite}`; `internal/orchestration/{domain,app/run_flow,app/delegate,adapters/{sqlite,cli,tui}}`; `internal/pdd/{domain,app/refinement,adapters/sqlite}`; `internal/governance/{domain,adapters/fs}`; `cmd/pandorx/{delegate_cmd.go,worker_cmd.go,pdd_items.go,setup_flow.go}`

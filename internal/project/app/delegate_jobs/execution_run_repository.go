@@ -35,6 +35,9 @@ type RunRepository interface {
 	// ListByTask returns the runs of a task, newest first.
 	ListByTask(ctx context.Context, taskSlug string) ([]project.ExecutionRun, error)
 
+	// ListAll returns every run, newest first.
+	ListAll(ctx context.Context) ([]project.ExecutionRun, error)
+
 	// AttachJob binds the dispatched Job to an authorized run with a CAS on
 	// (state, generation). Replaying the same Job on the dispatched run
 	// returns it instead of conflicting; another Job is a conflict.

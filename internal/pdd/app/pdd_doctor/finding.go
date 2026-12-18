@@ -13,6 +13,7 @@ const (
 	R4               // Status value does not match the canonical column
 	R5               // Revision field invalid, duplicated or out of int64 range
 	R6               // refinement approval pending after its decision, or a lagging mirror
+	R7               // execution run disagrees with its approval, job or task revision
 )
 
 func (r Rule) String() string {
@@ -29,6 +30,8 @@ func (r Rule) String() string {
 		return "R5"
 	case R6:
 		return "R6"
+	case R7:
+		return "R7"
 	default:
 		return "Unknown"
 	}

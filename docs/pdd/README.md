@@ -114,6 +114,23 @@ produjo la aprobación, no la del espejo. Para verlas:
 Para reconciliar: reintenta el comando que decidió (la clave idempotente lo
 hace seguro) y usa `pandorx task import-pdd` para reconstruir el espejo.
 
+### Ejecuciones autorizadas (ExecutionRun)
+
+Un **ExecutionRun** es la ejecución autorizada de una revisión de tarea
+congelada (ADR 0040): referencia Job, intento y lineage como valores opacos y
+sobrevive a sus reintentos. Se consulta en solo lectura, sin migrar la base:
+
+- `pandorx run show <run-id> [--json]` muestra un run; `pandorx run list
+  [--task <slug>] [--json]` los lista, el más reciente primero; `pandorx task
+  show <slug>` imprime el último run de la tarea.
+- `pandorx pdd doctor` añade **R7**: aprobación aplicada sin run, run despachado
+  sin Job, run con revisión congelada distinta de la actual y run terminal con
+  Job vivo. R7 es de solo lectura, nunca migra la base y no se corrige con
+  `--fix`.
+
+Un run no promete exactamente-una-vez para efectos externos: lo incierto queda
+`indeterminate` y se reconcilia leyendo el estado durable.
+
 ### Task Sizing & Delivery (S / M / L)
 
 La Sección 1 de cada `plan.md` declara `Tamaño estimado:` y
