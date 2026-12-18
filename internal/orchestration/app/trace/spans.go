@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -67,6 +68,20 @@ type SpanStore interface {
 	ListSpansByTrace(ctx context.Context, traceID string) ([]AgentSpan, error)
 }
 
+// PruneReport counts the spans a prune removed, or would remove in a dry run.
+type PruneReport struct {
+	Before  time.Time `json:"before"`
+	Applied bool      `json:"applied"`
+	Spans   int64     `json:"spans"`
+}
+
+// SpanPruner deletes recorded span history older than an explicit cutoff. It
+// is a separate capability so reading spans does not imply being able to
+// delete them.
+type SpanPruner interface {
+	PruneSpans(ctx context.Context, before time.Time, apply bool) (PruneReport, error)
+}
+
 // TraceEnv returns KEY=VALUE environment entries for subprocess trace correlation.
 func TraceEnv(traceID, parentSpanID, taskID, subtaskID string) []string {
 	out := make([]string, 0, 4)
@@ -119,6 +134,55 @@ func SanitizeAndTruncate(raw string, maxBytes int) (text, hash string, truncated
 	return sanitized, hash, false
 }
 
+// sanitizeAttributes validates attributes as a JSON object and sanitizes every
+// string leaf like input_text/output_text. Keys and non-string values are
+// preserved; invalid JSON or a non-object becomes "{}".
+func sanitizeAttributes(raw string, maxBytes int) (string, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return "{}", false
+	}
+	if !json.Valid([]byte(raw)) {
+		return "{}", false
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber() // keep numbers exactly as written
+	var object map[string]any
+	if err := decoder.Decode(&object); err != nil || object == nil {
+		return "{}", false
+	}
+	truncated := sanitizeAttributeObject(object, maxBytes)
+	encoded, err := json.Marshal(object)
+	if err != nil {
+		return "{}", false
+	}
+	return string(encoded), truncated
+}
+
+func sanitizeAttributeObject(object map[string]any, maxBytes int) bool {
+	truncated := false
+	for key, value := range object {
+		object[key], truncated = sanitizeAttributeValue(value, maxBytes, truncated)
+	}
+	return truncated
+}
+
+func sanitizeAttributeValue(value any, maxBytes int, truncated bool) (any, bool) {
+	switch typed := value.(type) {
+	case string:
+		text, _, cut := SanitizeAndTruncate(typed, maxBytes)
+		return text, truncated || cut
+	case map[string]any:
+		return typed, sanitizeAttributeObject(typed, maxBytes) || truncated
+	case []any:
+		for index, item := range typed {
+			typed[index], truncated = sanitizeAttributeValue(item, maxBytes, truncated)
+		}
+		return typed, truncated
+	default:
+		return value, truncated
+	}
+}
+
 // NormalizeSpan validates required fields, applies defaults, and sanitizes/truncates payloads.
 func NormalizeSpan(s AgentSpan) (AgentSpan, error) {
 	s.TraceID = strings.TrimSpace(s.TraceID)
@@ -140,18 +204,17 @@ func NormalizeSpan(s AgentSpan) (AgentSpan, error) {
 	if s.Status == "" {
 		s.Status = SpanStatusUnset
 	}
-	if s.AttributesJSON == "" {
-		s.AttributesJSON = "{}"
-	}
 	if s.StartedAt.IsZero() {
 		s.StartedAt = time.Now().UTC()
 	}
+	attributes, attrsTrunc := sanitizeAttributes(s.AttributesJSON, DefaultMaxSpanPayloadBytes)
+	s.AttributesJSON = attributes
 	inText, inHash, inTrunc := SanitizeAndTruncate(s.InputText, DefaultMaxSpanPayloadBytes)
 	outText, outHash, outTrunc := SanitizeAndTruncate(s.OutputText, DefaultMaxSpanPayloadBytes)
 	s.InputText = inText
 	s.InputHash = inHash
 	s.OutputText = outText
 	s.OutputHash = outHash
-	s.Truncated = s.Truncated || inTrunc || outTrunc
+	s.Truncated = s.Truncated || inTrunc || outTrunc || attrsTrunc
 	return s, nil
 }

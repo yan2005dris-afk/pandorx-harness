@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
@@ -16,7 +17,7 @@ func traceCommand() *cobra.Command {
 		Use:   "trace",
 		Short: "Record and inspect Phoenix-style agent execution spans",
 	}
-	cmd.AddCommand(traceSpanCommand(), traceShowCommand())
+	cmd.AddCommand(traceSpanCommand(), traceShowCommand(), tracePruneCommand())
 	return cmd
 }
 
@@ -142,5 +143,42 @@ func traceShowCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit trace spans as JSON")
+	return cmd
+}
+
+func tracePruneCommand() *cobra.Command {
+	var workspace, before string
+	var apply bool
+	cmd := &cobra.Command{
+		Use:   "prune",
+		Short: "Delete recorded spans older than an explicit cutoff",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cutoff, err := time.Parse(time.RFC3339, strings.TrimSpace(before))
+			if err != nil {
+				return fmt.Errorf("trace prune: --before must be an RFC3339 time: %w", err)
+			}
+			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			if err != nil {
+				return err
+			}
+			db, err := openRecordProject(ws.Dir)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+			report, err := orchsqlite.NewSpanStoreSQLite(db).PruneSpans(cmd.Context(), cutoff, apply)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "before=%s applied=%t spans=%d\n",
+				report.Before.Format(time.RFC3339), report.Applied, report.Spans)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
+	cmd.Flags().StringVar(&before, "before", "", "cutoff; only spans started before this RFC3339 time are pruned (required)")
+	cmd.Flags().BoolVar(&apply, "apply", false, "delete the matching spans (default is a dry run)")
+	_ = cmd.MarkFlagRequired("before")
 	return cmd
 }
