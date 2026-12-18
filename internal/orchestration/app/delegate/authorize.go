@@ -231,14 +231,16 @@ func runTaskDrift(run project.ExecutionRun, current pdddomain.FrozenTask) error 
 	}.Drift(current)
 }
 
-// ExecutionRunIDForJob returns the run bound to a claimed Job, or "" when the
-// Job predates runs. It confirms the binding in the run row, not the key alone.
+// ExecutionRunIDForJob returns the run named by a claimed Job, or "" when the
+// Job predates runs. The Job key names the run; the run row must exist and must
+// not be bound to another Job. An authorized run still unbound is returned so
+// reconciliation can bind it after a crash between enqueue and the CAS.
 func ExecutionRunIDForJob(ctx context.Context, runs delegate_jobs.RunRepository, job *project.DelegateJob) string {
 	if runs == nil || job == nil || !strings.HasPrefix(job.IdempotencyKey, "run:") {
 		return ""
 	}
 	run, err := runs.Get(ctx, strings.TrimPrefix(job.IdempotencyKey, "run:"))
-	if err != nil || run.References.JobID != job.ID {
+	if err != nil || (run.References.JobID != "" && run.References.JobID != job.ID) {
 		return ""
 	}
 	return run.ID

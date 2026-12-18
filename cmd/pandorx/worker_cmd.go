@@ -407,6 +407,24 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	// Every write goes through the writer: terminal and heartbeat never overlap.
 	lease := delegate_jobs.Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration, AttemptID: job.AttemptID}
 	defer writer.Release(lease.JobID, lease.Generation)
+	// The run this Job executes, if any. A crash between enqueue and the
+	// AttachJob CAS leaves it unbound; the Job key still names it, so
+	// reconciliation binds it instead of losing the run.
+	runID := orchdelegate.ExecutionRunIDForJob(ctx, cfg.Runs, job)
+	reconcileRun := func() {
+		if runID == "" {
+			return
+		}
+		runCtx, cancel := cleanupContext()
+		defer cancel()
+		if _, reconcileErr := orchdelegation.DelegationService(cfg).Reconcile(runCtx, runID); reconcileErr != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "run=%s reconcile=failed error=%q\n", runID, reconcileErr)
+			logJob(job.ID, fmt.Sprintf("run=%s reconcile=failed error=%q", runID, reconcileErr))
+		}
+	}
+	// Registered before the terminal write defer, so it observes the Job once
+	// the terminal (or retry) write is durable.
+	defer reconcileRun()
 	execCtx, cancelExec := context.WithCancelCause(ctx)
 	defer cancelExec(nil)
 	// The budget is per Attempt and starts at the claim: queue wait, retry
@@ -428,6 +446,9 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	}); err != nil {
 		return fmt.Errorf("start job attempt: %w", err)
 	}
+	// The claim is confirmed: project the attempt and the running state onto
+	// the run before the provider is invoked.
+	reconcileRun()
 
 	logJob(job.ID, fmt.Sprintf("job=%s state=running role=%s task=%q claimed_by=%s", job.ID, job.Role, job.Task, job.ClaimedBy))
 
@@ -762,7 +783,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 		Background:            false,
 		RequiredCapabilities:  job.RequiredCapabilities,
 		RequireReviewApproval: job.RequireReviewApproval,
-		ExecutionRunID:        orchdelegate.ExecutionRunIDForJob(ctx, cfg.Runs, job),
+		ExecutionRunID:        runID,
 	})
 	providerResult = out
 	lease.Provider = out.Provider

@@ -45,4 +45,10 @@ type RunRepository interface {
 	// that verifies the generation without incrementing. A loser gets
 	// ErrRunGenerationConflict and can observe the winner with Get.
 	Transition(ctx context.Context, id string, from project.RunState, generation int64, to project.RunState, at time.Time) (project.ExecutionRun, error)
+
+	// Record stores one reconciliation observation (state and confirmed
+	// references) under a CAS on (state, generation) and increments
+	// generation. A loser gets ErrRunGenerationConflict and observes the
+	// winner with Get; repeating a recorded observation is a no-op.
+	Record(ctx context.Context, id string, from project.RunState, generation int64, to project.RunState, refs project.RunReferences, at time.Time) (project.ExecutionRun, error)
 }
