@@ -1,7 +1,7 @@
 # Task: Pipeline de concurrencia del worker (WORKER-CONCURRENCY)
 
 Slug: worker-concurrency-pipeline
-Status: proposed
+Status: review
 Date: 2026-12-17
 
 ## Context
@@ -53,7 +53,7 @@ sin fugas de goroutines ni canales sin cerrar, y comparación de contención de 
 - [x] T3 (WU2): pipeline reclamador único → cola acotada → N ejecutores con token de admisión.
 - [x] T4 (WU3): ciclo de vida con `errgroup.WithContext` conservando la semántica de Drain.
 - [x] T5 (WU4): cierre ordenado, señales y serialización de sinks compartidos.
-- [ ] T6 (WU5): verificación de carreras, fugas y contención; actualizar la documentación.
+- [x] T6 (WU5): verificación de carreras, fugas y contención; actualizar la documentación.
 
 ## Log
 
@@ -76,3 +76,9 @@ sin fugas de goroutines ni canales sin cerrar, y comparación de contención de 
   cleanup y resultado tipado `ErrShutdownForced`); `--once` documenta que no instala la política
   (ADR 0038); `EventWriter` y el append del log del Job quedan serializados, con pruebas de
   intercalado concurrente bajo `-race`; sin DDL.
+- L6 (2026-12-18): WU5 completado: carreras con dos conexiones SQLite para
+  heartbeat/terminal, cancelación/timeout y timeout/lease perdido sobre el escritor único; fugas
+  de goroutines verificadas en drenaje, error estructural, segunda señal y gracia vencida;
+  contención de Claim repetida frente a A30 (p95 a concurrency 8: 4,24 ms frente a 23,34 ms, sin
+  errores busy). Mapa criterio → prueba en el plan §13; `go build`, `go vet` y `go test -race` de
+  workerpool, `cmd/pandorx` y `internal/project/...` en verde; sin DDL.

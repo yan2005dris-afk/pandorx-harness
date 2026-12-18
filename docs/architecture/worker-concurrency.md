@@ -143,3 +143,62 @@ Límites: no se cambió código de producción; no se repitieron las mediciones 
 local, descriptiva) ni las de A11 (dos procesos); no se ejecutó el worker en Windows; el timeout de
 #161 se leyó de sus ramas, no de `develop`. Las conclusiones sobre carreras vienen de lectura de
 código y de las pruebas `-race` existentes, no de una reproducción nueva de cada riesgo.
+
+## 9. Verificación final (WU5)
+
+Base: `origin/develop` tras WU1–WU4 (`c76f340`). Sin cambios de producción ni DDL en esta unidad:
+solo pruebas y documentación.
+
+### Carreras con dos conexiones
+
+`internal/orchestration/app/workerpool/race_test.go` abre dos conexiones SQLite al mismo fichero
+temporal: A es el mutador del `JobWriter` y B un escritor independiente (como otro proceso).
+
+| Prueba | Interleaving forzado | Invariante |
+|---|---|---|
+| `TestJobWriterHeartbeatTerminalRaceAcrossConnections` | El heartbeat espera dentro del escritor mientras B completa el Job; después se envía un terminal tardío | Heartbeat y terminal tardío reciben `ErrLeaseLost`; un solo terminal `done` y un solo intento `succeeded` |
+| `TestJobWriterCancellationOutranksTimeoutAcrossConnections` | B pide cancelación; el heartbeat la observa; se envía un timeout | El timeout no llega a la base; la confirmación deja `cancelled` |
+| `TestJobWriterTimeoutDoesNotPublishAfterLeaseLoss` | B vence el lease y finaliza el Job como indeterminado; se envía un timeout | El timeout recibe `ErrLeaseLost`; el estado sigue `failed/lease_expired_indeterminate` con la misma generación |
+| `TestJobWriterCloseRacesSubmissionsWithoutLeak` | 32 envíos concurrentes contra `Close` | Toda operación aceptada se completa y la goroutine del escritor se une |
+
+### Fugas de goroutines
+
+Helper `requireNoGoroutineLeak` (`runtime.NumGoroutine` con reintento acotado; no hay dependencia
+`goleak`). Caminos cubiertos:
+
+| Camino | Prueba |
+|---|---|
+| Drenaje normal | `TestDrainJoinsEveryGoroutine` |
+| Serve con drenaje normal | `TestServeGracefullyJoinsEveryGoroutine` |
+| Error estructural del claim | `TestServeJoinsEveryGoroutineOnStructuralError` |
+| Segunda señal (cierre forzado) | `TestServeGracefullyJoinsEveryGoroutineOnSecondSignal` |
+| Gracia vencida | `TestServeGracefullyJoinsEveryGoroutineOnGraceExpiry` |
+| Cierre de cola vs envío | `TestJobWriterCloseRacesSubmissionsWithoutLeak` |
+
+### Contención de Claim frente a A30
+
+Se repitió `TestSQLiteWorkerContentionByConcurrency` (32 Jobs, concurrencias 1/2/4/8) sobre el
+pipeline con reclamador único. Una ejecución local en Linux (no es un benchmark estable y no hay
+umbral):
+
+| Concurrency | Claim p50 | Claim p95 | Claims vacíos | Busy/locked |
+|---:|---:|---:|---:|---:|
+| 1 | 0,464 ms | 0,601 ms | 4 | 0 |
+| 2 | 0,467 ms | 1,893 ms | 4 | 0 |
+| 4 | 1,179 ms | 4,565 ms | 3 | 0 |
+| 8 | 1,013 ms | 4,238 ms | 3 | 0 |
+
+En tres repeticiones adicionales el p95 a concurrency 8 quedó en 4,37–5,05 ms. A30 midió 23,34 ms
+de p95 a concurrency 8 con el pool anterior (N reclamadores). El p50 ahora es algo mayor en
+concurrencias bajas (0,6–1,9 ms frente a 0,37–0,67 ms). La comparación es descriptiva: máquina y
+carga sintética, una sola ejecución de A30, y el pipeline no reduce la serialización de escritura
+de SQLite; el reclamador único sí elimina la contención entre claims. Cero errores busy/locked
+devueltos en ambos casos.
+
+### Límites
+
+- La prueba de contención no mezcla heartbeats, lineage ni otros procesos; A30 tampoco.
+- Las carreras se fuerzan con barreras deterministas, no con temporización aleatoria.
+- No se repitió la medición multiproceso A11 ni se ejecutó el worker en Windows.
+- El helper de fugas detecta goroutines que sobreviven a la prueba; no detecta canales abiertos
+  que nadie usa (sus cierres se prueban por comportamiento).
