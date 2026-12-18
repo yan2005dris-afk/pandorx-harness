@@ -9,6 +9,7 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
@@ -120,6 +121,9 @@ type Config struct {
 	Sink          run_flow.LineageSink
 	WorkspaceDir  string
 	Authorization DelegationAuthorizer
+	// Approvals is the refinement approval ledger of the workspace. Nil
+	// keeps the pre-ledger review behaviour.
+	Approvals refinement.Ledger
 	// NativeOverflow diverts background work to a host-native subagent when the
 	// external workers are saturated; nil disables overflow.
 	NativeOverflow     NativeOverflow

@@ -7,6 +7,8 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
+	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
@@ -39,7 +41,15 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 		lineage.InputBranch, lineage.InputBaseSHA, lineage.ReviewWorktree = worktree.Branch, worktree.BaseSHA(), worktree.Dir
 		lineage.RegisterResolvedCapabilities(resolved.ordered)
 	} else {
-		if lineage.State != sdomain.StateAwaitingPlanApproval || req.PlanDecision == "" {
+		if req.PlanDecision == "" {
+			return nil, fmt.Errorf("initial design requires a decision on its pending revision")
+		}
+		if lineage.State != sdomain.StateAwaitingPlanApproval {
+			if replay, result, err := s.resolveRecordedPlanApproval(ctx, req, lineage); err != nil {
+				return nil, err
+			} else if replay {
+				return result, nil
+			}
 			return nil, fmt.Errorf("initial design requires a decision on its pending revision")
 		}
 		worktree, err = manager.ReopenInput(ctx, lineage.ID, lineage.ReviewWorktree, lineage.InputBranch, lineage.InputBaseSHA)
@@ -60,7 +70,17 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 		if req.PlanDecision == "request_changes" && strings.TrimSpace(req.PlanFeedback) == "" {
 			return nil, fmt.Errorf("initial design revision requires feedback")
 		}
+		outcome, err := s.claimApproval(ctx, req, lineage, pdddomain.ProposalKindPlan, req.PlanRevision, req.PlanDecision, req.PlanFeedback)
+		if err != nil {
+			return nil, err
+		}
+		if !outcome.Run {
+			return replayResult(lineage, outcome.Approval), nil
+		}
 		if err := lineage.DecidePlan(req.PlanRevision, req.PlanDecision, req.PlanFeedback); err != nil {
+			return nil, err
+		}
+		if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
 			return nil, err
 		}
 		if req.PlanDecision != "request_changes" {

@@ -17,6 +17,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
+	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
@@ -773,9 +775,40 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 		}
 	}
 
-	// S1: Validate the lineage is in awaiting_review_approval state.
+	// The decision is an idempotent approval: a retry returns the stored
+	// result without running the lenses or the correction again, and a second
+	// decision for the same review revision is a typed conflict
+	// (ADR 0039 D3/D4).
+	request, err := refinement.NewRequest(lineage.ID, pdddomain.ProposalKindReview, lineage.EnsureReviewRevision(),
+		lineage.SQLitePlanSlug, decision, in.ReviewFeedback, in.ApprovalKey)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
 	if lineage.State != sdomain.StateAwaitingReviewApproval {
-		return DelegateOutput{}, fmt.Errorf("delegate: lineage %q is in state %q, not awaiting_review_approval", targetID, lineage.State)
+		if cfg.Approvals == nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: lineage %q is in state %q, not awaiting_review_approval", targetID, lineage.State)
+		}
+		if _, err := cfg.Approvals.GetByProposal(ctx, request.Proposal); err != nil {
+			if errors.Is(err, pdddomain.ErrApprovalNotFound) {
+				return DelegateOutput{}, fmt.Errorf("delegate: lineage %q is in state %q, not awaiting_review_approval", targetID, lineage.State)
+			}
+			return DelegateOutput{}, err
+		}
+	}
+	outcome, err := refinement.Claim(ctx, cfg.Approvals, request, lineage.State != sdomain.StateAwaitingReviewApproval)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
+	if !outcome.Run {
+		stepID, output := delegatedWorkStep(lineage, in.Role)
+		return DelegateOutput{LineageID: lineage.ID, StepID: stepID, Role: in.Role, Output: output, State: string(lineage.State)}, nil
+	}
+	lineage.RecordReviewFeedback(in.ReviewFeedback)
+	if err := cfg.Sink.Save(ctx, lineage); err != nil {
+		return DelegateOutput{}, fmt.Errorf("delegate: persist the review decision: %w", err)
+	}
+	if err := refinement.MarkApplied(ctx, cfg.Approvals, outcome.Approval); err != nil {
+		return DelegateOutput{}, err
 	}
 
 	// S4: Reject repeated decisions on terminal states (already covered by
@@ -790,15 +823,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 	}
 
 	// Find the work step output from the sealed steps.
-	var workStepID string
-	var workOutput string
-	for _, step := range slices.Backward(lineage.StepsList()) {
-		if step.Kind == orchdomain.StepKind(in.Role) || step.Kind == orchdomain.StepKindCorrection {
-			workStepID = step.StepID
-			workOutput = step.Output
-			break
-		}
-	}
+	workStepID, workOutput := delegatedWorkStep(lineage, in.Role)
 	if workStepID == "" {
 		return DelegateOutput{}, fmt.Errorf("delegate: lineage %q has no implementer step to resume", targetID)
 	}
@@ -950,6 +975,16 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 		BudgetLines:            result.BudgetLines,
 		EscalationReason:       result.EscalationReason,
 	}, nil
+}
+
+// delegatedWorkStep returns the last sealed work step of a delegated lineage.
+func delegatedWorkStep(lineage *orchdomain.Lineage, role string) (string, string) {
+	for _, step := range slices.Backward(lineage.StepsList()) {
+		if step.Kind == orchdomain.StepKind(role) || step.Kind == orchdomain.StepKindCorrection {
+			return step.StepID, step.Output
+		}
+	}
+	return "", ""
 }
 
 func updateRecoveryJob(ctx context.Context, jobs JobStore, lineage *orchdomain.Lineage, stepID, output string) error {

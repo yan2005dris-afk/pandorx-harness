@@ -25,16 +25,18 @@ func newReviewCmdWithApproval() *cobra.Command {
 
 func newReviewApproveCmd() *cobra.Command {
 	var events bool
+	var approvalKey string
 	cmd := &cobra.Command{
 		Use:   "approve <lineage_id>",
 		Short: "Approve implementer work at review checkpoint and trigger reviewer lenses",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			lineageID := strings.TrimSpace(args[0])
-			return resumeDelegatedReviewDecision(cmd, lineageID, "approve", "", events)
+			return resumeDelegatedReviewDecision(cmd, lineageID, "approve", "", approvalKey, events)
 		},
 	}
 	cmd.Flags().BoolVar(&events, "events", false, "stream progress events as steps are sealed")
+	cmd.Flags().StringVar(&approvalKey, "approval-key", "", "idempotency key of the decision (default: derived from the proposal and decision)")
 	return cmd
 }
 
@@ -45,7 +47,7 @@ func newReviewRejectCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			lineageID := strings.TrimSpace(args[0])
-			return resumeDelegatedReviewDecision(cmd, lineageID, "reject", "", false)
+			return resumeDelegatedReviewDecision(cmd, lineageID, "reject", "", "", false)
 		},
 	}
 	return cmd
@@ -62,14 +64,14 @@ func newReviewChangesCmd() *cobra.Command {
 			if strings.TrimSpace(feedback) == "" {
 				return fmt.Errorf("--feedback is required when requesting changes")
 			}
-			return resumeDelegatedReviewDecision(cmd, lineageID, "request_changes", feedback, false)
+			return resumeDelegatedReviewDecision(cmd, lineageID, "request_changes", feedback, "", false)
 		},
 	}
 	cmd.Flags().StringVar(&feedback, "feedback", "", "feedback for the implementer")
 	return cmd
 }
 
-func resumeDelegatedReviewDecision(cmd *cobra.Command, lineageID, decision, feedback string, events bool) error {
+func resumeDelegatedReviewDecision(cmd *cobra.Command, lineageID, decision, feedback, approvalKey string, events bool) error {
 	if err := requireParentOrchestrator("review"); err != nil {
 		return err
 	}
@@ -122,6 +124,7 @@ func resumeDelegatedReviewDecision(cmd *cobra.Command, lineageID, decision, feed
 		TargetID:       lineageID,
 		ReviewDecision: decision,
 		ReviewFeedback: feedback,
+		ApprovalKey:    approvalKey,
 	})
 	if err != nil {
 		return err

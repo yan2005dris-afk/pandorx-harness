@@ -6,6 +6,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -61,6 +62,10 @@ type Config struct {
 	// Sink persists the lineage of every delegation. A lineage belongs to one
 	// workspace, so this is the workspace sink.
 	Sink run_flow.LineageSink
+
+	// Approvals is the refinement approval ledger of the workspace. Optional:
+	// without it a review decision keeps its pre-ledger behaviour.
+	Approvals refinement.Ledger
 
 	// WorkspaceDir is the directory the delegated agent works in.
 	WorkspaceDir string

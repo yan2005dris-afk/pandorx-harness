@@ -49,8 +49,10 @@ S8. Preservar compatibilidad y gobernanza: sin código de producción, sin cerra
 ## Tasks
 
 - [x] T1 (WU1): ledger `refinement_approvals` (esquema v18), dominio y repositorio SQLite (S1, S3, S8).
+- [x] T2 (WU2): integrar el ledger con los checkpoints de plan y revisión, replay sin re-ejecución y `--approval-key` (S1, S2, S4).
 
 ## Log
 
 - L1 (2026-12-18): WU1 completada en `feat/a35-approval-ledger-wu1`: migración aditiva v17→v18 con `refinement_approvals` (UNIQUE por clave de idempotencia y por revisión de propuesta), dominio con hash canónico del request y clave determinista, y repositorio SQLite con `Claim` idempotente, `GetByProposal`, `List` y `MarkApplied` CAS; sin integración con checkpoints (WU2).
+- L2 (2026-12-18): WU2 completada en `feat/a35-approval-integration-wu2`: puerto `refinement.Ledger` con `Claim`/`MarkApplied`; `run --plan-decision` y `review approve|reject|request-changes` escriben el ledger de forma idempotente (`--approval-key`), el checkpoint de revisión numera revisiones monotónicas y persiste feedback, un replay devuelve la aprobación guardada sin invocar proveedores ni anexar pasos, una segunda decisión distinta da `ApprovalConflictError` y la concurrencia se probó con dos conexiones SQLite.
 

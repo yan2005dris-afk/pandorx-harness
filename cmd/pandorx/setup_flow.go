@@ -15,6 +15,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
@@ -81,6 +82,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 	)
 	result, err := run_flow.NewService().
 		WithContextRetriever(retriever).
+		WithApprovalLedger(pddsqlite.NewApprovalStoreSQLite(sink.DB())).
 		Run(ctx, run_flow.RunFlowRequest{
 			WorkspaceDir: r.workspace, FlowSpec: spec, Task: request.Task, LineageID: request.LineageID,
 			PlanDecision: request.PlanDecision, PlanRevision: request.PlanRevision, PlanFeedback: request.PlanFeedback,

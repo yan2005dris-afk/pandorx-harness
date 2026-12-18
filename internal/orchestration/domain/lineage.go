@@ -97,10 +97,16 @@ type Lineage struct {
 
 	// ReviewPauseReason records why a delegated review needs another attempt.
 	ReviewPauseReason string `json:"review_pause_reason,omitempty"`
-	InputBaseSHA      string `json:"input_base_sha,omitempty"`
-	InputBranch       string `json:"input_branch,omitempty"`
-	ReviewWorktree    string `json:"review_worktree,omitempty"`
-	ReviewJobID       string `json:"review_job_id,omitempty"`
+
+	// ReviewRevision numbers the review checkpoints of this lineage; one
+	// explicit approval decides each one (ADR 0039 D1).
+	ReviewRevision int    `json:"review_revision,omitempty"`
+	ReviewFeedback string `json:"review_feedback,omitempty"`
+
+	InputBaseSHA   string `json:"input_base_sha,omitempty"`
+	InputBranch    string `json:"input_branch,omitempty"`
+	ReviewWorktree string `json:"review_worktree,omitempty"`
+	ReviewJobID    string `json:"review_job_id,omitempty"`
 
 	// PracticeRefs records the practice guidelines referenced during this run.
 	PracticeRefs []PracticeRef `json:"practice_refs,omitempty"`
@@ -244,6 +250,40 @@ func (l *Lineage) DecidePlan(revision int, decision, feedback string) error {
 	checkpoint.Feedback = feedback
 	checkpoint.DecidedAt = time.Now().UTC()
 	return nil
+}
+
+// BeginReviewCheckpoint opens the next review revision and returns it.
+func (l *Lineage) BeginReviewCheckpoint() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ReviewRevision++
+	if l.ReviewRevision < 1 {
+		l.ReviewRevision = 1
+	}
+	l.ReviewFeedback = ""
+	return l.ReviewRevision
+}
+
+// EnsureReviewRevision returns the current review revision, numbering a
+// legacy lineage as revision 1.
+func (l *Lineage) EnsureReviewRevision() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ReviewRevision < 1 {
+		l.ReviewRevision = 1
+	}
+	return l.ReviewRevision
+}
+
+// RecordReviewFeedback persists the human feedback of the current review
+// decision for a resumed correction.
+func (l *Lineage) RecordReviewFeedback(feedback string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ReviewRevision < 1 {
+		l.ReviewRevision = 1
+	}
+	l.ReviewFeedback = strings.TrimSpace(feedback)
 }
 
 // NewLineage constructs an empty Lineage in sdomain.StatePlanning. The caller
