@@ -115,6 +115,23 @@ func ticketBaseBranch(in DelegateInput) string {
 	return strings.TrimSpace(in.BaseBranch)
 }
 
+// frozenDispatchConfig captures the resolved configuration of a dispatch as
+// the canonical snapshot consumed by the run and persisted in the lineage (ADR 0040 D2).
+func frozenDispatchConfig(profile governance.AgentProfile, required []string, budget int, executionTimeout int64,
+	policy *orchdomain.PDDGatePolicy, requireApproval bool, baseBranch string) orchdomain.FrozenConfig {
+	lenses := make([]string, 0, len(orchdomain.NativeLenses()))
+	for _, lens := range orchdomain.NativeLenses() {
+		lenses = append(lenses, string(lens))
+	}
+	return orchdomain.FrozenConfig{
+		Role: profile.ID, Provider: profile.Provider, Model: profile.Model,
+		Skills: profile.SkillIDs, RequiredCapabilities: required,
+		BudgetLines: budget, ExecutionTimeoutMS: executionTimeout,
+		Lenses: lenses, BaseBranch: baseBranch,
+		PDDGatePolicy: policy, RequireReviewApproval: requireApproval,
+	}
+}
+
 // Delegate runs the work of a role and seals the step that proves it.
 //
 // The work passes through pandorx on purpose. An orchestrator that called the
@@ -365,13 +382,29 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			CreatedAt:             now,
 		}
 
-		if err := cfg.Jobs.Enqueue(ctx, job); err != nil {
+		// A ticket-backed dispatch is a run: it consumes the approved revision
+		// and keys its Job by the run, so a retry duplicates neither (ADR 0040 D3/D4).
+		runID := ""
+		if resolvedTicket.Frozen != nil && cfg.Runs != nil {
+			reviewApproval := in.RequireReviewApproval == nil || *in.RequireReviewApproval
+			runConfig := frozenDispatchConfig(profile, required, budget, executionTimeout,
+				resolvedTicket.Policy, reviewApproval, ticketBaseBranch(in))
+			run, dispatched, err := AuthorizeRun(ctx, cfg, RunAuthorization{
+				Frozen: *resolvedTicket.Frozen, Config: runConfig, Job: job,
+				IdempotencyKey: in.IdempotencyKey, AcceptTaskDrift: in.AcceptTaskDrift,
+			})
+			if err != nil {
+				return DelegateOutput{}, err
+			}
+			job, runID = dispatched, run.ID
+		} else if err := cfg.Jobs.Enqueue(ctx, job); err != nil {
 			return DelegateOutput{}, fmt.Errorf("delegate: enqueue job: %w", err)
 		}
 		out, err := reconcileDelegateJob(in, job)
 		if err != nil {
 			return DelegateOutput{}, err
 		}
+		out.RunID = runID
 		// S8 & S3: truth about the runner and autostart.
 		// If no runner is alive, or if queued jobs are waiting beyond a single
 		// task while spare capacity exists, ensure a runner is spawned.
@@ -539,6 +572,19 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	if err != nil {
 		return DelegateOutput{}, err
 	}
+	// A run-backed execution never follows a task that drifted from the
+	// revision it authorized (ADR 0040 D2); the flag accepts the snapshot.
+	if in.ExecutionRunID != "" && cfg.Runs != nil {
+		run, err := cfg.Runs.Get(ctx, in.ExecutionRunID)
+		if err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: read the run %s: %w", in.ExecutionRunID, err)
+		}
+		if ticketResolution.Frozen != nil {
+			if err := runTaskDrift(run, *ticketResolution.Frozen); err != nil && !in.AcceptTaskDrift {
+				return DelegateOutput{}, fmt.Errorf("delegate: %w", err)
+			}
+		}
+	}
 	ticket, pddGatePolicy := ticketResolution.Entry, ticketResolution.Policy
 	sqlitePlan := ticketResolution.Frozen != nil && ticketResolution.Frozen.Representation == pdddomain.RepresentationSQLite
 	if ticket != nil && ticketBaseBranch(in) != "" && cfg.InputBaseSHA == "" {
@@ -641,17 +687,8 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	}
 	// The resolved configuration travels with the frozen task, so a resumed
 	// review reads it from the lineage payload (ADR 0040 D2).
-	lenses := make([]string, 0, len(orchdomain.NativeLenses()))
-	for _, lens := range orchdomain.NativeLenses() {
-		lenses = append(lenses, string(lens))
-	}
-	frozenConfig := orchdomain.FrozenConfig{
-		Role: profile.ID, Provider: profile.Provider, Model: profile.Model,
-		Skills: profile.SkillIDs, RequiredCapabilities: required,
-		BudgetLines: budget, ExecutionTimeoutMS: executionTimeout,
-		Lenses: lenses, BaseBranch: ticketBaseBranch(in),
-		PDDGatePolicy: pddGatePolicy, RequireReviewApproval: effectiveApproval,
-	}
+	frozenConfig := frozenDispatchConfig(profile, required, budget, executionTimeout,
+		pddGatePolicy, effectiveApproval, ticketBaseBranch(in))
 	result, err := flowSvc.RunDelegated(ctx, run_flow.DelegatedRunRequest{
 		ResumeLineage:            resume,
 		ResumeLineageID:          strings.TrimSpace(in.ResumeLineageID),
@@ -669,6 +706,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		SQLitePlanSlug:           planSlug,
 		FrozenTask:               ticketResolution.Frozen,
 		FrozenConfig:             &frozenConfig,
+		ExecutionRunID:           in.ExecutionRunID,
 		WorkerProvider:           cfg.Providers[profile.Provider],
 		ReviewerProvider:         cfg.Providers[reviewer.Provider],
 		Sink:                     cfg.Sink,

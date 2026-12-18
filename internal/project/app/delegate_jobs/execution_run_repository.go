@@ -28,8 +28,17 @@ type RunRepository interface {
 	// Get returns the run by id, or ErrRunNotFound.
 	Get(ctx context.Context, id string) (project.ExecutionRun, error)
 
+	// GetByApproval returns the run that consumed the approval, or
+	// ErrRunNotFound. UNIQUE(approval_id) makes it at most one.
+	GetByApproval(ctx context.Context, approvalID string) (project.ExecutionRun, error)
+
 	// ListByTask returns the runs of a task, newest first.
 	ListByTask(ctx context.Context, taskSlug string) ([]project.ExecutionRun, error)
+
+	// AttachJob binds the dispatched Job to an authorized run with a CAS on
+	// (state, generation). Replaying the same Job on the dispatched run
+	// returns it instead of conflicting; another Job is a conflict.
+	AttachJob(ctx context.Context, id, jobID string, generation int64) (project.ExecutionRun, error)
 
 	// Transition applies a CAS on (state, generation) and increments
 	// generation. A request whose target equals the expected state is a no-op

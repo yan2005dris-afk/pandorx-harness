@@ -762,6 +762,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 		Background:            false,
 		RequiredCapabilities:  job.RequiredCapabilities,
 		RequireReviewApproval: job.RequireReviewApproval,
+		ExecutionRunID:        orchdelegate.ExecutionRunIDForJob(ctx, cfg.Runs, job),
 	})
 	providerResult = out
 	lease.Provider = out.Provider

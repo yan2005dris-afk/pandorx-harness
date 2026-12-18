@@ -10,6 +10,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
@@ -121,6 +122,9 @@ type Config struct {
 	Sink          run_flow.LineageSink
 	WorkspaceDir  string
 	Authorization DelegationAuthorizer
+	// Runs is the durable execution-run store. Nil keeps the pre-run
+	// dispatch behaviour: the short-circuit of a retry is then the Job key.
+	Runs delegate_jobs.RunRepository
 	// Approvals is the refinement approval ledger of the workspace. Nil
 	// keeps the pre-ledger review behaviour.
 	Approvals refinement.Ledger
