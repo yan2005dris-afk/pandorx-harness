@@ -20,5 +20,5 @@
     "typescript": "5.2.2",
     "vite": "8.2.4"
   },
-  "packageManager": "pnpm@12.26.0"
+  "packageManager": "bun@1.4.5"
 }
