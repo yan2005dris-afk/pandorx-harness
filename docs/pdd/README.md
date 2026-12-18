@@ -131,6 +131,21 @@ sobrevive a sus reintentos. Se consulta en solo lectura, sin migrar la base:
 Un run no promete exactamente-una-vez para efectos externos: lo incierto queda
 `indeterminate` y se reconcilia leyendo el estado durable.
 
+### Conversaciones de chat
+
+Cada conversación se identifica por `(workspace, alcance)`: el hilo general del
+workspace o el de una tarea (`ADR 0041`). Los mensajes llevan identidad de tarea
+y lineage opcionales y una secuencia por sesión asignada por el store; la
+identidad ausente es un estado legítimo, no un error.
+
+- `pandorx pdd doctor` añade **R8**: sesión con payload de schema no soportado,
+  mensaje de una conversación de tarea sin identidad de tarea, tarea cuyo
+  `chat_session_id` no existe, handle de proveedor sin mensaje persistido y
+  mensaje sin secuencia en un workspace v20. R8 es de solo lectura, nunca migra
+  la base y no se corrige con `--fix`.
+- El lifecycle del handle del proveedor pertenece a A45.1 y la retención o
+  redacción del contenido del chat no se resuelve en A37.
+
 ### Task Sizing & Delivery (S / M / L)
 
 La Sección 1 de cada `plan.md` declara `Tamaño estimado:` y
