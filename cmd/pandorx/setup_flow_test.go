@@ -1,8 +1,15 @@
 package main
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
 // TestTheFlowGivesEachRoleItsOwnModel proves that one provider can run a
@@ -85,5 +92,73 @@ func TestPDDFlowSpecIncludesProjectProfileInPlannerPrompt(t *testing.T) {
 	want := "Project context: {{project_profile}}"
 	if !strings.Contains(planStep.prompt, want) {
 		t.Fatalf("planner prompt template does not contain %q:\n%s", want, planStep.prompt)
+	}
+}
+
+// savePendingLineage stores an awaiting-plan lineage bound to a conversation
+// and a task, the way the flow leaves it before the human decides.
+func savePendingLineage(t *testing.T, dbPath, id, chatSessionID, taskSlug string) {
+	t.Helper()
+	sink, err := orchsqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer sink.Close()
+	lineage := orchdomain.NewLineage(id, "pdd", "REQ-"+id+": pending request")
+	lineage.ChatSessionID = chatSessionID
+	lineage.SQLitePlanSlug = taskSlug
+	lineage.State = sdomain.StateAwaitingPlanApproval
+	lineage.PlanRevisions = []orchdomain.PlanRevision{{Revision: 1, StepID: "step-" + id, OutputHash: "hash-" + id}}
+	if err := sink.Save(context.Background(), lineage); err != nil {
+		t.Fatalf("save lineage %s: %v", id, err)
+	}
+}
+
+// TestPendingCheckpointIsScopedToItsConversation proves that a pending plan is
+// recovered by the conversation (or task) that produced it and not by being
+// the latest one of the workspace.
+func TestPendingCheckpointIsScopedToItsConversation(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "pandorx.db")
+	savePendingLineage(t, dbPath, "lin-a", "conv-a", "")
+	savePendingLineage(t, dbPath, "lin-b", "conv-b", "task-b")
+	savePendingLineage(t, dbPath, "lin-unbound", "", "")
+	runner := setupFlowRunner{dbPath: dbPath}
+	ctx := context.Background()
+
+	got, err := runner.PendingCheckpoint(ctx, tui.PendingScope{ChatSessionID: "conv-a"})
+	if err != nil || got == nil || got.LineageID != "lin-a" {
+		t.Fatalf("conversation a recovered %#v, err %v; want lin-a", got, err)
+	}
+	got, err = runner.PendingCheckpoint(ctx, tui.PendingScope{ChatSessionID: "conv-b"})
+	if err != nil || got == nil || got.LineageID != "lin-b" {
+		t.Fatalf("conversation b recovered %#v, err %v; want lin-b", got, err)
+	}
+	got, err = runner.PendingCheckpoint(ctx, tui.PendingScope{TaskSlug: "task-b"})
+	if err != nil || got == nil || got.LineageID != "lin-b" {
+		t.Fatalf("task b recovered %#v, err %v; want lin-b", got, err)
+	}
+	got, err = runner.PendingCheckpoint(ctx, tui.PendingScope{ChatSessionID: "conv-c"})
+	if err != nil || got != nil {
+		t.Fatalf("an unrelated conversation recovered %#v, err %v; want nothing", got, err)
+	}
+}
+
+// TestPendingCheckpointRefusesTwoProposalsForOneConversation pins that the
+// pending lookup fails explicitly instead of deciding which of two plans the
+// person meant.
+func TestPendingCheckpointRefusesTwoProposalsForOneConversation(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "pandorx.db")
+	savePendingLineage(t, dbPath, "lin-1", "conv-a", "")
+	savePendingLineage(t, dbPath, "lin-2", "conv-a", "")
+	runner := setupFlowRunner{dbPath: dbPath}
+
+	got, err := runner.PendingCheckpoint(context.Background(), tui.PendingScope{ChatSessionID: "conv-a"})
+	if err == nil {
+		t.Fatalf("two pending proposals returned %#v, want an explicit error", got)
+	}
+	for _, id := range []string{"lin-1", "lin-2"} {
+		if !strings.Contains(err.Error(), id) {
+			t.Errorf("the error does not name %s: %v", id, err)
+		}
 	}
 }

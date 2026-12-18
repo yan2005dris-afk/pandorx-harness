@@ -33,6 +33,7 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 			return nil, err
 		}
 		lineage = orchestration.NewLineage(id, req.FlowSpec.Name, req.Task)
+		lineage.ChatSessionID = req.ChatSessionID
 		worktree, err = manager.CreateWithOptions(ctx, WorktreeOptions{JobID: id, Task: "plan initial design"})
 		if err != nil {
 			return nil, fmt.Errorf("create isolated design worktree: %w", err)

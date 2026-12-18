@@ -22,6 +22,7 @@ type pReports struct {
 
 type testRequirementRunner struct {
 	requests []RequirementRequest
+	scopes   []PendingScope
 	result   RequirementResult
 	pending  *PendingPlan
 	err      error
@@ -32,7 +33,8 @@ func (r *testRequirementRunner) RunRequirement(_ context.Context, request Requir
 	return r.result, r.err
 }
 
-func (r *testRequirementRunner) PendingCheckpoint(_ context.Context) (*PendingPlan, error) {
+func (r *testRequirementRunner) PendingCheckpoint(_ context.Context, scope PendingScope) (*PendingPlan, error) {
+	r.scopes = append(r.scopes, scope)
 	return r.pending, r.err
 }
 
@@ -1623,5 +1625,129 @@ func TestChatToggleSidePanelWithTab(t *testing.T) {
 	m = up.(Model)
 	if m.Chat.SideTab != SidePanelKanban {
 		t.Fatalf("side tab after second Tab = %v, want SidePanelKanban", m.Chat.SideTab)
+	}
+}
+
+// TestPendingProposalIsAskedByConversation proves that the chat recovers the
+// pending plan of its own conversation, not the latest one of the workspace
+// (ADR 0039 D6).
+func TestPendingProposalIsAskedByConversation(t *testing.T) {
+	for _, session := range []string{"chat-a", "chat-b"} {
+		t.Run(session, func(t *testing.T) {
+			conversations := &fakeConversations{sessionID: session}
+			runner := &testRequirementRunner{pending: &PendingPlan{
+				LineageID: "lin-" + session, Revision: 1, Task: "REQ " + session,
+			}}
+			m := chatWithOrchestrator(t, &fakeOrchestrator{}, conversations)
+			m.Requirements = runner
+
+			cmd := m.loadConversationCmd()
+			if cmd == nil {
+				t.Fatal("the conversation did not load")
+			}
+			up, _ := m.Update(cmd())
+			m = up.(Model)
+
+			if len(runner.scopes) != 1 || runner.scopes[0].ChatSessionID != session {
+				t.Fatalf("the pending lookup asked for %#v, want %s", runner.scopes, session)
+			}
+			if m.Chat.PendingPlan == nil || m.Chat.PendingPlan.LineageID != "lin-"+session {
+				t.Fatalf("recovered plan = %#v, want the one of %s", m.Chat.PendingPlan, session)
+			}
+		})
+	}
+}
+
+// TestRecoveredPendingPlanCarriesItsIdentity pins that a plan recovered in a
+// conversation is recognizable: lineage, revision and task travel with it, so
+// an approval taken elsewhere is not indistinguishable.
+func TestRecoveredPendingPlanCarriesItsIdentity(t *testing.T) {
+	conversations := &fakeConversations{sessionID: "chat-1"}
+	runner := &testRequirementRunner{pending: &PendingPlan{
+		LineageID: "lineage-77", Revision: 3, Task: "REQ-77: endpoint de ping",
+	}}
+	m := chatWithOrchestrator(t, &fakeOrchestrator{}, conversations)
+	m.Requirements = runner
+
+	up, _ := m.Update(m.loadConversationCmd()())
+	m = up.(Model)
+
+	if len(m.Chat.Messages) == 0 {
+		t.Fatal("the recovered plan left no message")
+	}
+	last := m.Chat.Messages[len(m.Chat.Messages)-1]
+	for _, want := range []string{"lineage-77", "revisión 3", "REQ-77: endpoint de ping"} {
+		if !strings.Contains(last.Content, want) {
+			t.Errorf("the recovered message does not name %q: %q", want, last.Content)
+		}
+	}
+	if last.LineageID != "lineage-77" {
+		t.Errorf("the recovered message carries lineage %q, want lineage-77", last.LineageID)
+	}
+	if !strings.Contains(m.Chat.StatusMsg, "lineage-77") {
+		t.Errorf("the status line does not name the pending lineage: %q", m.Chat.StatusMsg)
+	}
+}
+
+// TestRecoveredPendingPlanErrorIsShown pins that an ambiguous pending lookup
+// is reported instead of silently recovering nothing.
+func TestRecoveredPendingPlanErrorIsShown(t *testing.T) {
+	conversations := &fakeConversations{sessionID: "chat-1"}
+	runner := &testRequirementRunner{err: errors.New("2 proposals await a decision")}
+	m := chatWithOrchestrator(t, &fakeOrchestrator{}, conversations)
+	m.Requirements = runner
+
+	up, _ := m.Update(m.loadConversationCmd()())
+	m = up.(Model)
+
+	if m.Chat.PendingPlan != nil {
+		t.Fatalf("an ambiguous lookup installed a plan: %#v", m.Chat.PendingPlan)
+	}
+	if !strings.Contains(m.Chat.StatusMsg, "No se pudo recuperar el plan pendiente") {
+		t.Errorf("the status line hides the failure: %q", m.Chat.StatusMsg)
+	}
+}
+
+// TestRequirementIsRefusedWhileAPlanWaits pins that REQ-XX does not open a
+// second flow while one plan is pending: the pending one is decided first.
+func TestRequirementIsRefusedWhileAPlanWaits(t *testing.T) {
+	runner := &testRequirementRunner{}
+	m := New(&pDetector{})
+	m.Screen = ScreenChat
+	m.Requirements = runner
+	m.Chat.PendingPlan = &PendingPlan{LineageID: "lineage-3", Revision: 2, Task: "REQ-3: first"}
+
+	m.Chat.Input.SetValue("REQ-4: second")
+	up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = up.(Model)
+
+	if cmd != nil {
+		t.Fatal("REQ-XX started a second flow while a plan was waiting")
+	}
+	if len(runner.requests) != 0 {
+		t.Fatalf("the runner received %d requests, want 0", len(runner.requests))
+	}
+	if !strings.Contains(m.Chat.StatusMsg, "pendiente de decisión") || !strings.Contains(m.Chat.StatusMsg, "lineage-3") {
+		t.Errorf("the refusal does not name the pending plan: %q", m.Chat.StatusMsg)
+	}
+}
+
+// TestPlanCheckpointMessageCarriesItsIdentity pins that the plan message says
+// which proposal it is, not only that a plan exists.
+func TestPlanCheckpointMessageCarriesItsIdentity(t *testing.T) {
+	m := New(&pDetector{})
+	m.Screen = ScreenChat
+
+	up, _ := m.Update(flowCompletedMsg{
+		LineageID: "lineage-5", PlanRevision: 2, Plan: "el plan", Task: "REQ-5: ping",
+		AwaitingPlanApproval: true,
+	})
+	m = up.(Model)
+
+	last := m.Chat.Messages[len(m.Chat.Messages)-1]
+	for _, want := range []string{"lineage-5", "revisión 2", "REQ-5: ping"} {
+		if !strings.Contains(last.Content, want) {
+			t.Errorf("the plan message does not name %q: %q", want, last.Content)
+		}
 	}
 }

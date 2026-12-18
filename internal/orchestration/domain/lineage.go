@@ -42,6 +42,11 @@ type Lineage struct {
 	StartedAt   time.Time     `json:"started_at"`
 	CompletedAt time.Time     `json:"completed_at,omitempty"`
 
+	// ChatSessionID is the conversation that produced this lineage. It binds
+	// a pending proposal to its chat instead of to the whole workspace
+	// (ADR 0039 D6). It stays empty for lineages created before the binding.
+	ChatSessionID string `json:"chat_session_id,omitempty"`
+
 	// PlanRevisions make the human approval checkpoint durable and auditable.
 	PlanRevisions []PlanRevision `json:"plan_revisions,omitempty"`
 

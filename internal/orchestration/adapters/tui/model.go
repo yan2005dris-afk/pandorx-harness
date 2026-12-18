@@ -215,8 +215,9 @@ type RequirementResult struct {
 // RequirementRunner executes the governed flow used by the formal REQ path.
 type RequirementRunner interface {
 	RunRequirement(context.Context, RequirementRequest) (RequirementResult, error)
-	// PendingCheckpoint inspects the workspace store for an unapproved plan checkpoint.
-	PendingCheckpoint(context.Context) (*PendingPlan, error)
+	// PendingCheckpoint inspects the workspace store for an unapproved plan
+	// checkpoint bound to the given conversation or task.
+	PendingCheckpoint(context.Context, PendingScope) (*PendingPlan, error)
 }
 
 // Roles is the catalog of the roles.

@@ -85,7 +85,8 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 		WithApprovalLedger(pddsqlite.NewApprovalStoreSQLite(sink.DB())).
 		Run(ctx, run_flow.RunFlowRequest{
 			WorkspaceDir: r.workspace, FlowSpec: spec, Task: request.Task, LineageID: request.LineageID,
-			PlanDecision: request.PlanDecision, PlanRevision: request.PlanRevision, PlanFeedback: request.PlanFeedback,
+			ChatSessionID: workspaceChatSessionID(r.workspace),
+			PlanDecision:  request.PlanDecision, PlanRevision: request.PlanRevision, PlanFeedback: request.PlanFeedback,
 			Providers: providers, CapabilityResolver: capabilities, Sink: sink, StorePath: r.dbPath,
 		})
 	if err != nil {
@@ -120,7 +121,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 	return response, nil
 }
 
-func (r setupFlowRunner) PendingCheckpoint(ctx context.Context) (*tui.PendingPlan, error) {
+func (r setupFlowRunner) PendingCheckpoint(ctx context.Context, scope tui.PendingScope) (*tui.PendingPlan, error) {
 	sink, err := orchsqlite.Open(r.dbPath)
 	if err != nil {
 		return nil, err
@@ -131,24 +132,40 @@ func (r setupFlowRunner) PendingCheckpoint(ctx context.Context) (*tui.PendingPla
 	if err != nil {
 		return nil, err
 	}
-	// Walk recent lineages backwards to find the latest awaiting approval
-	for i := len(ids) - 1; i >= 0; i-- {
-		l, err := sink.Load(ctx, ids[i])
+	// A pending proposal is recovered by its conversation and task, never
+	// by being the latest one of the workspace: a plan from one dialogue
+	// must not be approved in another (ADR 0039 D6).
+	matches := make([]*tui.PendingPlan, 0, 1)
+	for _, id := range ids {
+		l, err := sink.Load(ctx, id)
 		if err != nil || l == nil {
 			continue
 		}
-		if l.State == sdomain.StateAwaitingPlanApproval && len(l.PlanRevisions) > 0 {
-			rev := l.PlanRevisions[len(l.PlanRevisions)-1]
-			if rev.Decision == "" {
-				return &tui.PendingPlan{
-					LineageID: l.ID,
-					Revision:  rev.Revision,
-					Task:      l.Task,
-				}, nil
-			}
+		if l.State != sdomain.StateAwaitingPlanApproval || len(l.PlanRevisions) == 0 {
+			continue
 		}
+		rev := l.PlanRevisions[len(l.PlanRevisions)-1]
+		if rev.Decision != "" || !scope.Matches(l.ChatSessionID, l.SQLitePlanSlug) {
+			continue
+		}
+		matches = append(matches, &tui.PendingPlan{
+			LineageID: l.ID,
+			Revision:  rev.Revision,
+			Task:      l.Task,
+		})
 	}
-	return nil, nil
+	switch len(matches) {
+	case 0:
+		return nil, nil
+	case 1:
+		return matches[0], nil
+	default:
+		ids := make([]string, 0, len(matches))
+		for _, match := range matches {
+			ids = append(ids, match.LineageID)
+		}
+		return nil, fmt.Errorf("pending checkpoint: %d proposals await a decision (%s); decide one before starting another", len(matches), strings.Join(ids, ", "))
+	}
 }
 
 func pddFlowSpec(roles []struct{ role, model string }, providerByRole map[string]string) *orchdomain.FlowSpec {
