@@ -163,6 +163,19 @@ func taskShowCommand() *cobra.Command {
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s [%s] %s (revision %d)\n", task.Slug, task.Status, task.Title, task.Revision); err != nil {
 				return err
 			}
+			if task.LineageID != "" || task.ChatSessionID != "" || task.ReviewVerdict != "" {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  lineage: %s  chat: %s  verdict: %s\n", task.LineageID, task.ChatSessionID, task.ReviewVerdict); err != nil {
+					return err
+				}
+			}
+			if approval, ok, err := latestApproval(cmd.Context(), pddsqlite.NewApprovalStoreSQLite(db), task.Slug); err != nil {
+				return err
+			} else if ok {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  approval: %s [%s] %s %s task-revision=%d key=%s\n",
+					approval.ID, approval.State, approval.Decision, approval.Proposal, approval.TaskRevision, approval.IdempotencyKey); err != nil {
+					return err
+				}
+			}
 			for _, sub := range task.Subtasks {
 				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  %d. [%s] %s (%s)\n", sub.Seq, sub.Status, sub.Title, sub.Role); err != nil {
 					return err

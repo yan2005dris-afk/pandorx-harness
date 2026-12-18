@@ -68,6 +68,24 @@ func (s *Service) resolveRecordedReviewApproval(ctx context.Context, req RunFlow
 	return s.resolveRecordedApproval(ctx, req, lineage, pdddomain.ProposalKindReview, revision, req.ReviewDecision, req.ReviewFeedback, decided)
 }
 
+// applyApproval projects one approved checkpoint revision onto its task and
+// closes the ledger row with the task revision it produced. Without a
+// projector the approval closes with no task revision, as before the
+// projection existed (ADR 0039 D5).
+func (s *Service) applyApproval(ctx context.Context, lineage *orchestration.Lineage, approval pdddomain.Approval) error {
+	taskRevision := int64(0)
+	if s.projector != nil && approval.ID != "" {
+		revision, err := s.projector.Apply(ctx, approval, refinement.Projection{
+			TaskSlug: approval.TaskSlug, LineageID: lineage.ID, ChatSessionID: lineage.ChatSessionID,
+		})
+		if err != nil {
+			return err
+		}
+		taskRevision = revision
+	}
+	return refinement.MarkAppliedAt(ctx, s.approvals, approval, taskRevision)
+}
+
 // replayResult is the stored outcome of an already recorded decision.
 func replayResult(lineage *orchestration.Lineage, approval pdddomain.Approval) *RunFlowResult {
 	result := &RunFlowResult{

@@ -38,6 +38,7 @@ type Service struct {
 	retriever        ContextRetriever
 	decisionRecorder DecisionRecorder
 	approvals        refinement.Ledger
+	projector        *refinement.Projector
 }
 
 // ErrPlanIncoherente is returned by runImplementer / runCorrection when the
@@ -294,6 +295,14 @@ func (s *Service) WithDecisionRecorder(recorder DecisionRecorder) *Service {
 // in the lineage and a replay is refused by the state machine.
 func (s *Service) WithApprovalLedger(ledger refinement.Ledger) *Service {
 	s.approvals = ledger
+	return s
+}
+
+// WithProjector wires the task-revision projection of an applied approval.
+// Without it the approval is closed in the ledger with no task revision, as
+// before the projection existed (ADR 0039 D5).
+func (s *Service) WithProjector(projector *refinement.Projector) *Service {
+	s.projector = projector
 	return s
 }
 
@@ -815,12 +824,12 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				if err != nil {
 					return nil, err
 				}
-				if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+				if err := s.applyApproval(ctx, lineage, outcome.Approval); err != nil {
 					return nil, err
 				}
 				return result, nil
 			}
-			if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+			if err := s.applyApproval(ctx, lineage, outcome.Approval); err != nil {
 				return nil, err
 			}
 		}
@@ -841,12 +850,12 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				if err != nil {
 					return nil, err
 				}
-				if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+				if err := s.applyApproval(ctx, lineage, outcome.Approval); err != nil {
 					return nil, err
 				}
 				return result, nil
 			}
-			if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+			if err := s.applyApproval(ctx, lineage, outcome.Approval); err != nil {
 				return nil, err
 			}
 		}

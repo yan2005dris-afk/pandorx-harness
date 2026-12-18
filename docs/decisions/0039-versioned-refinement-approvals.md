@@ -143,6 +143,19 @@ mirror is repaired by import. `pandorx task show`/`pdd` expose the approval and
 the revision it produced; `pdd doctor` reports a `pending` approval whose
 proposal is already decided, or a mirror that lags the document.
 
+## Implementation notes (WU5)
+
+- **R6 is advisory and read-only.** It reports a pending approval whose proposal
+  is already decided or already marked in the living document, and an applied
+  approval whose mirror row is missing, has no `lineage_id` or points at another
+  lineage or verdict. It is never auto-fixed and never migrates the database.
+- **R6 compares the projection, not the counters.** The revision clocks of
+  ADR 0033 D3 are independent: R6 reads the document's approval marker, the
+  ledger and the mirror's link fields, never `Revision:` vs `tasks.revision`.
+- **The read surface is `pandorx pdd approvals`.** `task show` prints the newest
+  approval in text and keeps its JSON shape. Plan and review approvals share one
+  projector (D5).
+
 ## Sources
 
 - `docs/architecture/versioned-refinement-a35.md` and the audits it cites; ADR 0033, ADR 0030, ADR 0016, ADR 0013.

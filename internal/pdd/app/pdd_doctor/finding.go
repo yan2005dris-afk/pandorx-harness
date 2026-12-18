@@ -12,6 +12,7 @@ const (
 	R3               // item in active with status: done or section 9 filled
 	R4               // Status value does not match the canonical column
 	R5               // Revision field invalid, duplicated or out of int64 range
+	R6               // refinement approval pending after its decision, or a lagging mirror
 )
 
 func (r Rule) String() string {
@@ -26,6 +27,8 @@ func (r Rule) String() string {
 		return "R4"
 	case R5:
 		return "R5"
+	case R6:
+		return "R6"
 	default:
 		return "Unknown"
 	}
@@ -40,6 +43,7 @@ const (
 	SuggestionRemoveFromActive
 	SuggestionReviewManually
 	SuggestionUpdateStatus
+	SuggestionReconcileApproval
 )
 
 func (s Suggestion) String() string {
@@ -52,6 +56,8 @@ func (s Suggestion) String() string {
 		return "review manually"
 	case SuggestionUpdateStatus:
 		return "update Status to match the PDD column"
+	case SuggestionReconcileApproval:
+		return "retry the approval or run import-pdd to reconcile"
 	default:
 		return "unknown"
 	}
