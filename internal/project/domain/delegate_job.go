@@ -55,6 +55,12 @@ type DelegateJob struct {
 	// cap). It is durable and part of the request fingerprint.
 	BudgetLines int `db:"budget_lines" json:"budget_lines,omitempty"`
 
+	// ExecutionTimeoutMS is the per-attempt execution budget in milliseconds
+	// resolved at enqueue (0 = no timeout). It is durable and part of the
+	// request fingerprint; queue wait, backoff and human pauses do not consume
+	// it.
+	ExecutionTimeoutMS int64 `db:"execution_timeout_ms" json:"execution_timeout_ms,omitempty"`
+
 	// GroupID associates this job with a resumable group wait.
 	GroupID string `db:"group_id" json:"group_id,omitempty"`
 
@@ -185,4 +191,26 @@ func ValidateDelegateJobPriority(priority int) error {
 // ReviewApprovalRequired applies the MCP default to jobs written before this option existed.
 func (j DelegateJob) ReviewApprovalRequired() bool {
 	return j.RequireReviewApproval == nil || *j.RequireReviewApproval
+}
+
+// Execution timeout bounds. The default is a conservative policy value: it
+// leaves headroom over the lease and the longest observed job while still
+// bounding a true hang. Zero disables the timeout.
+const (
+	DefaultExecutionTimeout = 60 * time.Minute
+	MaxExecutionTimeout     = 7 * 24 * time.Hour
+)
+
+// ExecutionTimeout returns the durable per-attempt budget as a duration.
+func (j DelegateJob) ExecutionTimeout() time.Duration {
+	return time.Duration(j.ExecutionTimeoutMS) * time.Millisecond
+}
+
+// ValidateExecutionTimeout rejects negative or over-maximum budgets in
+// milliseconds. Zero is valid and means the timeout is disabled.
+func ValidateExecutionTimeout(ms int64) error {
+	if ms < 0 || time.Duration(ms)*time.Millisecond > MaxExecutionTimeout {
+		return fmt.Errorf("delegate job execution timeout %dms is outside [0, %s]", ms, MaxExecutionTimeout)
+	}
+	return nil
 }

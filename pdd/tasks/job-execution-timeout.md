@@ -66,7 +66,7 @@ Decisión: `docs/decisions/0037-job-execution-timeout.md`. Plan: `pdd/progress/j
 
 ## Tasks
 
-- [ ] T1 (WU1): campo durable, migración, huella, CLI y herencia (S1, S2).
+- [x] T1 (WU1): campo durable, migración, huella, CLI y herencia (S1, S2).
 - [ ] T2 (WU2): deadline del intento, terminación y clasificación terminal (S3, S4, S5).
 - [ ] T3 (WU3): reintento pre-efecto, eventos y observabilidad, precedencia y pruebas de carrera (S6, S7).
 - [ ] T4: ejecutar gates (`go build ./...`, `go vet ./...`, `go test -race` de los paquetes tocados),
@@ -78,3 +78,7 @@ Decisión: `docs/decisions/0037-job-execution-timeout.md`. Plan: `pdd/progress/j
   `origin/develop` `e7807ad`: no existe `execution_timeout`; el lease no detecta ejecución colgada;
   `Expire` solo aplica a `queued`; la causa `TimeoutIndeterminate` no se usa en producción. Se decide
   mantener `job-expire-governance` separado y crear este ticket con ADR 0037.
+- L2 (2026-12-17): WU1 implementada en `feat/job-timeout-field-wu1` (stack sobre
+  `feat/job-timeout-audit`): columna durable `execution_timeout_ms` con migración v17, validación
+  0..7d, default 60m, huella de request v6, flag `--execution-timeout` y herencia restrictiva a
+  hijos. La ejecución efectiva del deadline queda para WU2.

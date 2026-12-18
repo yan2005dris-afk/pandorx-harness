@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 16 // child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
+	workspaceSchemaVersion = 17 // per-job execution timeout; v16 child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
 )
 
 // WorkspaceSchemaVersion is the workspace schema version this binary expects.
@@ -776,6 +776,7 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 	hasPriority := false
 	hasRequiredCapabilities := false
 	hasBudgetLines := false
+	hasExecutionTimeout := false
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -831,6 +832,8 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			hasRequiredCapabilities = true
 		case "budget_lines":
 			hasBudgetLines = true
+		case "execution_timeout_ms":
+			hasExecutionTimeout = true
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -1016,6 +1019,17 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			// Another process may have migrated the workspace after the schema read.
 			var count int
 			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'budget_lines'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	if !hasExecutionTimeout {
+		// Existing jobs keep 0: no timeout is invented for work already queued.
+		if _, err := db.ExecContext(ctx, "ALTER TABLE delegation_jobs ADD COLUMN execution_timeout_ms INTEGER NOT NULL DEFAULT 0;"); err != nil {
+			// Another process may have migrated the workspace after the schema read.
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'execution_timeout_ms'").Scan(&count)
 			if checkErr != nil || count == 0 {
 				return err
 			}

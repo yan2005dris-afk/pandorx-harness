@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -43,6 +44,7 @@ func newDelegateCmd() *cobra.Command {
 	var authorizePRReview bool
 	var maxAttempts int
 	var priority int
+	var executionTimeout time.Duration
 	var requiredCapabilities []string
 	cmd := &cobra.Command{
 		Use:   "delegate",
@@ -76,6 +78,12 @@ func newDelegateCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("priority") && !background {
 				return fmt.Errorf("--priority requires --background")
+			}
+			if executionTimeout < 0 || executionTimeout > project.MaxExecutionTimeout {
+				return fmt.Errorf("--execution-timeout must be between 0 and %s", project.MaxExecutionTimeout)
+			}
+			if cmd.Flags().Changed("execution-timeout") && !background {
+				return fmt.Errorf("--execution-timeout requires --background")
 			}
 			if strings.TrimSpace(ticket) == "" && strings.TrimSpace(task) == "" {
 				return fmt.Errorf("--task is required")
@@ -136,6 +144,7 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&background, "background", false, "enqueue the delegation as a job and return immediately")
 	cmd.Flags().IntVar(&maxAttempts, "max-attempts", int(project.DelegateRecoveryDefaultMaxAttempts), "maximum total executions for a background job (1 disables retries; A14 caps this at 4)")
 	cmd.Flags().IntVar(&priority, "priority", 0, "claim priority for a background job (-100..100, higher runs first)")
+	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "per-attempt execution timeout for a background job (0 disables; defaults to 60m when omitted)")
 	cmd.Flags().StringArrayVar(&requiredCapabilities, "require-capability", nil, "adapter capability the resolved provider must support (repeatable: live_output, session_continuity, capability_records)")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "reuse an existing background job when retrying the same request")
 	cmd.Flags().String("host", "", "calling host agent (claude, codex, antigravity, opencode, junie, mcode); with --background and native overflow allowed, a saturated queue returns the native subagent to spawn")
@@ -184,6 +193,13 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 	phase, _ := cmd.Flags().GetString("phase")
 	maxAttempts, _ := cmd.Flags().GetInt("max-attempts")
 	priority, _ := cmd.Flags().GetInt("priority")
+	// An omitted flag keeps the service default; an explicit 0 disables the
+	// timeout, so the pointer carries the difference.
+	var executionTimeout *time.Duration
+	if cmd.Flags().Changed("execution-timeout") {
+		requested, _ := cmd.Flags().GetDuration("execution-timeout")
+		executionTimeout = &requested
+	}
 	if role == "orchestrator" && ticket == "" {
 		cfg.Runner = orchprocess.NewWorkerSpawnerExec(workspace, cfg.DBPath)
 	}
@@ -206,6 +222,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		IdempotencyKey:        idempotencyKey,
 		MaxAttempts:           maxAttempts,
 		Priority:              priority,
+		ExecutionTimeout:      executionTimeout,
 		RequiredCapabilities:  requiredCapabilities,
 		RequireReviewApproval: &approvalVal,
 	})

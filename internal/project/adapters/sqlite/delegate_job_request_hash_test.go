@@ -128,3 +128,39 @@ func TestBudgetLinesAreDurableAndPartOfTheFingerprint(t *testing.T) {
 		t.Fatalf("dedup by budget = %q/%d, %q/%d; want a new job then the original", other.ID, other.BudgetLines, same.ID, same.BudgetLines)
 	}
 }
+
+// TestExecutionTimeoutIsDurableAndPartOfTheFingerprint is S1/S2: the budget
+// survives a round trip, a request that differs only in it is a different job,
+// and an out-of-range value is rejected by the store.
+func TestExecutionTimeoutIsDurableAndPartOfTheFingerprint(t *testing.T) {
+	db, err := platsqlite.Open(newTestDBPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	ctx := context.Background()
+	ninety := int64(90 * time.Minute / time.Millisecond)
+	request := func(id string, ms int64) *project.DelegateJob {
+		return &project.DelegateJob{ID: id, Role: "implementer", Provider: "claude", Model: "sonnet", Task: "same task", TicketID: "issue-1", ExecutionTimeoutMS: ms}
+	}
+	other, same := request("job-timeout-other", int64(time.Minute/time.Millisecond)), request("job-timeout-repeat", ninety)
+	for _, job := range []*project.DelegateJob{request("job-timeout", ninety), other, same} {
+		if err := repo.Enqueue(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if other.ID != "job-timeout-other" || same.ID != "job-timeout" || same.ExecutionTimeoutMS != ninety {
+		t.Fatalf("dedup by execution timeout = %q/%d, %q/%d; want a new job then the original", other.ID, other.ExecutionTimeoutMS, same.ID, same.ExecutionTimeoutMS)
+	}
+	stored, err := repo.Get(ctx, "job-timeout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.ExecutionTimeoutMS != ninety {
+		t.Fatalf("stored execution timeout = %d, want %d", stored.ExecutionTimeoutMS, ninety)
+	}
+	if err := repo.Enqueue(ctx, request("job-timeout-invalid", -1)); err == nil {
+		t.Fatal("a negative execution timeout was accepted")
+	}
+}

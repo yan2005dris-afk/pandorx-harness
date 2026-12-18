@@ -13,7 +13,7 @@ import (
 
 // requestFingerprintVersion identifies the canonical encoding. Any change to
 // the fields or their meaning must bump it.
-const requestFingerprintVersion = "pandorx.delegation.request/v5"
+const requestFingerprintVersion = "pandorx.delegation.request/v6"
 
 // requestFingerprint is the canonical form of a delegation request. It is a
 // struct, not a map, so encoding/json always serializes the fields in this
@@ -38,6 +38,7 @@ type requestFingerprint struct {
 	Priority              int      `json:"priority"`
 	RequiredCapabilities  []string `json:"required_capabilities"`
 	BudgetLines           int      `json:"budget_lines"`
+	ExecutionTimeoutMS    int64    `json:"execution_timeout_ms"`
 }
 
 // RequestHash returns the SHA-256 of the canonical encoding of the effective
@@ -77,6 +78,7 @@ func RequestHash(job *project.DelegateJob) (string, error) {
 		Priority:              job.Priority,
 		RequiredCapabilities:  capabilities,
 		BudgetLines:           job.BudgetLines,
+		ExecutionTimeoutMS:    job.ExecutionTimeoutMS,
 	})
 	if err != nil {
 		return "", fmt.Errorf("delegate_jobs: encode request fingerprint: %w", err)

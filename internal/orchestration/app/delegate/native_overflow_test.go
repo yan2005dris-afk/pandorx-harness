@@ -12,9 +12,10 @@ import (
 
 type capacityJobs struct {
 	JobStore
-	running, queued int
-	enqueued        int
-	maxAttempts     int
+	running, queued  int
+	enqueued         int
+	maxAttempts      int
+	executionTimeout int64
 }
 
 func (c *capacityJobs) List(_ context.Context, states ...string) ([]project.DelegateJob, error) {
@@ -35,6 +36,7 @@ func (c *capacityJobs) FindByIdempotencyKey(context.Context, string) (*project.D
 func (c *capacityJobs) Enqueue(_ context.Context, job *project.DelegateJob) error {
 	c.enqueued++
 	c.maxAttempts = job.MaxAttempts
+	c.executionTimeout = job.ExecutionTimeoutMS
 	return nil
 }
 

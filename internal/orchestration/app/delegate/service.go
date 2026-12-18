@@ -69,12 +69,16 @@ func delegatePDDGateFailure(result *run_flow.DelegatedRunResult, err error, prof
 func reconcileDelegateJob(in DelegateInput, job *project.DelegateJob) (DelegateOutput, error) {
 	reviewApproval := in.RequireReviewApproval == nil || *in.RequireReviewApproval
 	maxAttempts := effectiveMaxAttempts(in.MaxAttempts)
+	executionTimeout, err := effectiveExecutionTimeout(in.ExecutionTimeout)
+	if err != nil {
+		return DelegateOutput{}, err
+	}
 	model := strings.TrimSpace(in.Model)
 	if job.Role != in.Role || job.Task != in.Task || job.Phase != in.Phase || job.ReviewApprovalRequired() != reviewApproval ||
 		job.TicketID != strings.TrimSpace(in.Ticket) ||
 		job.GroupID != strings.TrimSpace(in.GroupID) ||
 		job.BaseBranch != ticketBaseBranch(in) || job.Resume != in.Resume || job.MaxAttempts != maxAttempts ||
-		job.Priority != in.Priority ||
+		job.Priority != in.Priority || job.ExecutionTimeoutMS != executionTimeout ||
 		(job.IdempotencyKey != "" && model != "" && model != job.Model && model != job.Provider+"/"+job.Model) ||
 		(job.IdempotencyKey != "" && !slices.Equal(job.Skills, in.Skills)) {
 		return DelegateOutput{}, fmt.Errorf("delegate: idempotency key belongs to another request")
@@ -90,6 +94,19 @@ func effectiveMaxAttempts(maxAttempts int) int {
 		return int(project.DelegateRecoveryDefaultMaxAttempts)
 	}
 	return maxAttempts
+}
+
+// effectiveExecutionTimeout resolves the per-attempt budget in milliseconds:
+// nil keeps the conservative default, 0 disables it and a positive value is
+// validated against the durable range.
+func effectiveExecutionTimeout(requested *time.Duration) (int64, error) {
+	if requested == nil {
+		return int64(project.DefaultExecutionTimeout / time.Millisecond), nil
+	}
+	if *requested < 0 || *requested > project.MaxExecutionTimeout {
+		return 0, fmt.Errorf("delegate: execution timeout must be between 0 and %s", project.MaxExecutionTimeout)
+	}
+	return requested.Milliseconds(), nil
 }
 
 func ticketBaseBranch(in DelegateInput) string {
@@ -178,6 +195,13 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	}
 	if err := project.ValidateDelegateJobPriority(in.Priority); err != nil {
 		return DelegateOutput{}, fmt.Errorf("delegate: %w", err)
+	}
+	if in.ExecutionTimeout != nil && !in.Background {
+		return DelegateOutput{}, fmt.Errorf("delegate: execution timeout requires background mode")
+	}
+	executionTimeout, err := effectiveExecutionTimeout(in.ExecutionTimeout)
+	if err != nil {
+		return DelegateOutput{}, err
 	}
 
 	// Background mode: enqueue the job and return immediately.
@@ -331,6 +355,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			RequireReviewApproval: in.RequireReviewApproval,
 			MaxAttempts:           in.MaxAttempts,
 			Priority:              in.Priority,
+			ExecutionTimeoutMS:    executionTimeout,
 			BudgetLines:           budget,
 			RequiredCapabilities:  required,
 			State:                 string(project.DelegateJobQueued),

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
@@ -246,6 +247,56 @@ func TestServiceExecuteEnforcesMaxQueuedLimit(t *testing.T) {
 			if test.wantEnqueued > 0 && jobs.maxAttempts != int(project.DelegateRecoveryDefaultMaxAttempts) {
 				t.Fatalf("enqueued max attempts = %d, want default %d", jobs.maxAttempts, project.DelegateRecoveryDefaultMaxAttempts)
 			}
+			if test.wantEnqueued > 0 && jobs.executionTimeout != int64(project.DefaultExecutionTimeout/time.Millisecond) {
+				t.Fatalf("enqueued execution timeout = %d, want default %d", jobs.executionTimeout, project.DefaultExecutionTimeout/time.Millisecond)
+			}
 		})
+	}
+}
+
+func TestServiceExecuteResolvesExecutionTimeout(t *testing.T) {
+	requested := func(d time.Duration) *time.Duration { return &d }
+	for _, test := range []struct {
+		name    string
+		timeout *time.Duration
+		want    int64
+	}{
+		{name: "omitted keeps the default", want: int64(project.DefaultExecutionTimeout / time.Millisecond)},
+		{name: "zero disables", timeout: requested(0), want: 0},
+		{name: "positive caps", timeout: requested(90 * time.Minute), want: int64(90 * time.Minute / time.Millisecond)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			jobs := &capacityJobs{}
+			service := NewService(Config{
+				Authorization: allowedAuthorization{},
+				Catalog:       queuedLimitCatalog{},
+				Jobs:          jobs,
+				Providers:     map[string]run_flow.Provider{"fake": queuedLimitProvider{}},
+			})
+			if _, err := service.Execute(context.Background(), Request{Role: "implementer", Task: "resolve timeout", Background: true, ExecutionTimeout: test.timeout}); err != nil {
+				t.Fatalf("Execute() error = %v", err)
+			}
+			if jobs.executionTimeout != test.want {
+				t.Fatalf("enqueued execution timeout = %d, want %d", jobs.executionTimeout, test.want)
+			}
+		})
+	}
+
+	invalid := -time.Second
+	jobs := &capacityJobs{}
+	service := NewService(Config{
+		Authorization: allowedAuthorization{},
+		Catalog:       queuedLimitCatalog{},
+		Jobs:          jobs,
+		Providers:     map[string]run_flow.Provider{"fake": queuedLimitProvider{}},
+	})
+	if _, err := service.Execute(context.Background(), Request{Role: "implementer", Task: "invalid", Background: true, ExecutionTimeout: &invalid}); err == nil || !strings.Contains(err.Error(), "execution timeout") {
+		t.Fatalf("negative execution timeout error = %v, want rejection", err)
+	}
+	if jobs.enqueued != 0 {
+		t.Fatal("an invalid execution timeout was enqueued")
+	}
+	if _, err := service.Execute(context.Background(), Request{Role: "implementer", Task: "foreground", ExecutionTimeout: requested(time.Minute)}); err == nil || !strings.Contains(err.Error(), "requires background") {
+		t.Fatalf("foreground execution timeout error = %v, want rejection", err)
 	}
 }
