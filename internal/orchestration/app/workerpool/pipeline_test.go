@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -264,4 +265,198 @@ func TestPipelineCapacitySaturationWaitsWithoutBusyLoop(t *testing.T) {
 	if claims := claimer.count(); claims < 2 || claims > 12 {
 		t.Fatalf("claims in 60ms at a 10ms wait = %d, want 2..12 (retried, not spun)", claims)
 	}
+}
+
+// TestPipelineClosesWriterAfterExecutors proves the writer is the last worker
+// resource: no executor (and therefore no heartbeat) is running when it closes.
+func TestPipelineClosesWriterAfterExecutors(t *testing.T) {
+	var mu sync.Mutex
+	var order []string
+	active := 0
+	pool := New(
+		Config{
+			Concurrency: 2,
+			LeaseTTL:    time.Minute,
+			CloseWriter: func() {
+				mu.Lock()
+				defer mu.Unlock()
+				if active != 0 {
+					t.Errorf("writer closed with %d executors running", active)
+				}
+				order = append(order, "writer")
+			},
+		},
+		&testClaimer{jobs: testJobs(4)}, &testAdmission{},
+		RunnerFunc(func(context.Context, *project.DelegateJob, time.Duration) error {
+			mu.Lock()
+			active++
+			mu.Unlock()
+			time.Sleep(time.Millisecond)
+			mu.Lock()
+			active--
+			order = append(order, "runner")
+			mu.Unlock()
+			return nil
+		}),
+		Observer{},
+	)
+	if err := pool.Drain(context.Background()); err != nil {
+		t.Fatalf("Drain: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) != 5 || order[len(order)-1] != "writer" {
+		t.Fatalf("close order = %v, want four runners then the writer", order)
+	}
+}
+
+// TestDrainRunnerErrorDoesNotCancelSibling proves a runner failure is recorded
+// (ErrJobsFailed) without canceling the context of a sibling Job.
+func TestDrainRunnerErrorDoesNotCancelSibling(t *testing.T) {
+	claimer := &testClaimer{jobs: []*project.DelegateJob{{ID: "job-fails"}, {ID: "job-slow"}}}
+	failed := make(chan struct{})
+	slowCtx := make(chan context.Context, 1)
+	release := make(chan struct{})
+	pool := New(Config{Concurrency: 2, LeaseTTL: time.Minute}, claimer, &testAdmission{},
+		RunnerFunc(func(ctx context.Context, job *project.DelegateJob, _ time.Duration) error {
+			if job.ID == "job-fails" {
+				close(failed)
+				return errors.New("runner failed")
+			}
+			slowCtx <- ctx
+			<-release
+			return nil
+		}), Observer{})
+	done := make(chan error, 1)
+	go func() { done <- pool.Drain(context.Background()) }()
+	<-failed
+	ctx := <-slowCtx
+	select {
+	case <-ctx.Done():
+		t.Fatalf("runner error canceled a sibling: %v", ctx.Err())
+	default:
+	}
+	close(release)
+	if err := <-done; !errors.Is(err, ErrJobsFailed) {
+		t.Fatalf("Drain error = %v, want ErrJobsFailed", err)
+	}
+}
+
+// TestServeStopsOnStructuralClaimError proves a claim infrastructure error is
+// fatal in Serve: the errgroup stops the claimer and Serve reports it instead
+// of retrying forever.
+func TestServeStopsOnStructuralClaimError(t *testing.T) {
+	claimErr := errors.New("database unavailable")
+	claimer := &testClaimer{errOnce: claimErr}
+	admission := &testAdmission{}
+	pool := New(Config{Concurrency: 2, PollInterval: time.Hour}, claimer, admission,
+		RunnerFunc(func(context.Context, *project.DelegateJob, time.Duration) error {
+			t.Error("runner called without a claimed job")
+			return nil
+		}), Observer{})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	err := pool.Serve(ctx)
+	if !errors.Is(err, claimErr) {
+		t.Fatalf("Serve error = %v, want the structural claim error", err)
+	}
+	if claims := claimer.claimCount(); claims != 1 {
+		t.Fatalf("claims after structural error = %d, want 1", claims)
+	}
+	if running, _ := admission.counts(); running != 0 {
+		t.Fatalf("admission reservations left after structural error = %d", running)
+	}
+}
+
+// TestServeGracefullyReportsStructuralClaimError proves the graceful path
+// propagates a pipeline that ended before a shutdown was requested.
+func TestServeGracefullyReportsStructuralClaimError(t *testing.T) {
+	claimErr := errors.New("database unavailable")
+	pool := New(Config{Concurrency: 1, PollInterval: time.Hour}, &testClaimer{errOnce: claimErr}, &testAdmission{},
+		RunnerFunc(func(context.Context, *project.DelegateJob, time.Duration) error {
+			t.Error("runner called without a claimed job")
+			return nil
+		}), Observer{})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := pool.ServeGracefully(ctx, time.Second); !errors.Is(err, claimErr) {
+		t.Fatalf("ServeGracefully error = %v, want the structural claim error", err)
+	}
+}
+
+// requireNoGoroutineLeak waits for the goroutine count to return to its
+// starting point and dumps every stack if it does not. The repository has no
+// goleak dependency, so this is the bounded-retry helper the plan allows.
+func requireNoGoroutineLeak(t *testing.T, before int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		after := runtime.NumGoroutine()
+		if after <= before {
+			return
+		}
+		if time.Now().After(deadline) {
+			buf := make([]byte, 1<<20)
+			n := runtime.Stack(buf, true)
+			t.Fatalf("goroutines leaked: before=%d after=%d\n%s", before, after, buf[:n])
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestDrainJoinsEveryGoroutine proves the errgroup joins the claimer and every
+// executor before Drain returns.
+func TestDrainJoinsEveryGoroutine(t *testing.T) {
+	before := runtime.NumGoroutine()
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	pool := New(Config{Concurrency: 3, LeaseTTL: time.Minute, CloseWriter: func() {}},
+		&testClaimer{jobs: testJobs(5)}, &testAdmission{},
+		RunnerFunc(func(ctx context.Context, _ *project.DelegateJob, _ time.Duration) error {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return nil
+		}), Observer{})
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		releaseOnce.Do(func() { close(release) })
+	}()
+	if err := pool.Drain(context.Background()); err != nil {
+		t.Fatalf("Drain: %v", err)
+	}
+	requireNoGoroutineLeak(t, before)
+}
+
+// TestServeGracefullyJoinsEveryGoroutine proves the serve goroutine, the
+// claimer, the executors and the writer are joined before ServeGracefully
+// returns.
+func TestServeGracefullyJoinsEveryGoroutine(t *testing.T) {
+	before := runtime.NumGoroutine()
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	pool := New(Config{Concurrency: 2, LeaseTTL: time.Minute, PollInterval: time.Millisecond, CloseWriter: func() {}},
+		&testClaimer{jobs: testJobs(2)}, &testAdmission{},
+		RunnerFunc(func(ctx context.Context, _ *project.DelegateJob, _ time.Duration) error {
+			started <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return nil
+		}), Observer{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- pool.ServeGracefully(ctx, time.Second) }()
+	<-started
+	cancel()
+	releaseOnce.Do(func() { close(release) })
+	if err := <-done; err != nil {
+		t.Fatalf("ServeGracefully: %v", err)
+	}
+	requireNoGoroutineLeak(t, before)
 }
