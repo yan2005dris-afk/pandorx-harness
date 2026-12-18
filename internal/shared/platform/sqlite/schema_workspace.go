@@ -373,4 +373,25 @@ CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id, seq);
 -- existing workspace with duplicate rows fails with an actionable error
 -- instead of a raw DDL constraint error.
 
+CREATE TABLE IF NOT EXISTS refinement_approvals (
+    id TEXT PRIMARY KEY,
+    lineage_id TEXT NOT NULL,
+    proposal_kind TEXT NOT NULL CHECK (proposal_kind IN ('plan', 'review')),
+    proposal_revision INTEGER NOT NULL CHECK (proposal_revision > 0),
+    task_slug TEXT NOT NULL DEFAULT '',
+    decision TEXT NOT NULL CHECK (decision IN ('approve', 'reject', 'request_changes')),
+    feedback TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'applied')),
+    task_revision INTEGER NOT NULL DEFAULT 0 CHECK (task_revision >= 0),
+    created_at TIMESTAMP NOT NULL,
+    applied_at TIMESTAMP,
+    CHECK ((state = 'pending' AND applied_at IS NULL) OR (state = 'applied' AND applied_at IS NOT NULL)),
+    UNIQUE (idempotency_key),
+    UNIQUE (lineage_id, proposal_kind, proposal_revision)
+);
+
+CREATE INDEX IF NOT EXISTS idx_refinement_approvals_task ON refinement_approvals(task_slug, created_at DESC);
+
 `
