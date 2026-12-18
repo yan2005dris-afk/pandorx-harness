@@ -246,7 +246,7 @@ type commandAdmission struct{ gate *admissionGate }
 func (a commandAdmission) Acquire(ctx context.Context) error { return a.gate.acquire(ctx) }
 func (a commandAdmission) Release()                          { a.gate.release() }
 
-func workerRetryDecision(job *project.DelegateJob, jitter func(time.Duration) time.Duration) project.DelegateRecoveryDecision {
+func workerRetryDecision(job *project.DelegateJob, cause project.DelegateRecoveryCause, jitter func(time.Duration) time.Duration) project.DelegateRecoveryDecision {
 	retriesUsed := uint(0)
 	if job.RetryCount > 0 {
 		retriesUsed = uint(job.RetryCount)
@@ -255,7 +255,7 @@ func workerRetryDecision(job *project.DelegateJob, jitter func(time.Duration) ti
 	if job.MaxAttempts > 0 {
 		maxAttempts = uint(job.MaxAttempts)
 	}
-	return project.EvaluateDelegateRecoveryWithPolicy(project.DelegateRecoveryCauseTransientBeforeEffect, retriesUsed, maxAttempts, jitter)
+	return project.EvaluateDelegateRecoveryWithPolicy(cause, retriesUsed, maxAttempts, jitter)
 }
 
 func workerRetryJitter(max time.Duration) time.Duration {
@@ -396,6 +396,9 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 	var lineageID string
 	var resultCode string
 	var stepID, partialOutput string
+	// providerResult is the delegation result, kept for the timeout detail: it
+	// carries measured usage only when the provider returned before the deadline.
+	var providerResult orchdelegate.Result
 	// cleanupCancelledWorktree is set by the worktree defer when a cancelled
 	// job must be cleaned. The outer defer owns the confirmation of the
 	// cancellation, so it also owns the cleanup: a worktree is removed only
@@ -411,7 +414,7 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		defer cancel()
 		cancellationRequested := errors.Is(context.Cause(execCtx), delegate_jobs.ErrCancellationRequested)
 		rateLimit, rateLimited := run_flow.RateLimitOf(err)
-		decision := workerRetryDecision(job, jitter)
+		decision := workerRetryDecision(job, project.DelegateRecoveryCauseTransientBeforeEffect, jitter)
 		detailJSON := ""
 		if rateLimited {
 			resultCode = run_flow.ProviderRateLimited
@@ -450,11 +453,16 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 			if job.StartedAt.IsZero() || elapsed < 0 {
 				elapsed = 0
 			}
-			detail := executionTimeoutDetail(job, timeout, elapsed)
+			detail := executionTimeoutDetail(job, timeout, elapsed, executionUsage{
+				TokensIn: providerResult.TokensIn, TokensOut: providerResult.TokensOut, CostUSD: providerResult.CostUSD,
+			})
 			resultCode = delegate_jobs.ExecutionTimeoutResultCode
 			if invoked {
 				resultCode = delegate_jobs.ExecutionTimeoutIndeterminateResultCode
 			} else {
+				// The provider was provably never invoked, so the retry policy
+				// applies under the timeout-before-effect cause.
+				decision := workerRetryDecision(job, project.DelegateRecoveryCauseTimeoutBeforeEffect, jitter)
 				var retryScheduled bool
 				resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, jobSvc, job, lease, finishedAt, resultCode, decision, detail, jobEvents)
 				if retryScheduled {
@@ -691,6 +699,7 @@ func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orch
 		RequiredCapabilities:  job.RequiredCapabilities,
 		RequireReviewApproval: job.RequireReviewApproval,
 	})
+	providerResult = out
 	lease.Provider = out.Provider
 	lease.Model = out.Model
 	lineageID = out.LineageID
@@ -837,12 +846,30 @@ func trackProviderEffects(providers map[string]run_flow.Provider, tracker *provi
 	return tracked
 }
 
+// executionUsage is the provider consumption known at the deadline. A zero
+// value means unknown: the attempt schema does not account for tokens or cost,
+// so only a late provider result with non-zero counters can prove usage.
+type executionUsage struct {
+	TokensIn  int
+	TokensOut int
+	CostUSD   float64
+}
+
+// jsonValue renders measured usage as an object and everything else as the
+// literal "unknown", so a consumer can distinguish zero from unmeasured.
+func (u executionUsage) jsonValue() string {
+	if u.TokensIn <= 0 && u.TokensOut <= 0 && u.CostUSD <= 0 {
+		return `"unknown"`
+	}
+	return fmt.Sprintf(`{"tokens_in":%d,"tokens_out":%d,"cost_usd":%g}`, u.TokensIn, u.TokensOut, u.CostUSD)
+}
+
 // executionTimeoutDetail is the bounded audit payload of a fired deadline. It
-// carries no prompt, provider output or secret, and reports usage as unknown
-// because the attempt schema does not account for tokens or cost.
-func executionTimeoutDetail(job *project.DelegateJob, timeout, elapsed time.Duration) string {
-	return fmt.Sprintf(`{"timeout_ms":%d,"elapsed_ms":%d,"attempt":%d,"provider":%q,"model":%q,"usage":"unknown"}`,
-		timeout.Milliseconds(), elapsed.Milliseconds(), job.LeaseGeneration, job.Provider, job.Model)
+// carries no prompt, provider output or secret, and reports usage only when it
+// was measured.
+func executionTimeoutDetail(job *project.DelegateJob, timeout, elapsed time.Duration, usage executionUsage) string {
+	return fmt.Sprintf(`{"timeout_ms":%d,"elapsed_ms":%d,"attempt":%d,"provider":%q,"model":%q,"usage":%s}`,
+		timeout.Milliseconds(), elapsed.Milliseconds(), job.LeaseGeneration, job.Provider, job.Model, usage.jsonValue())
 }
 
 // executionTimeoutMessage is the Job error of a fired deadline.

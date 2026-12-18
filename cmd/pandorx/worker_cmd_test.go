@@ -100,7 +100,7 @@ func TestWorkerEnqueueClaimCycle(t *testing.T) {
 func TestWorkerRetryDecisionUsesInjectedJitter(t *testing.T) {
 	job := &project.DelegateJob{MaxAttempts: 4, RetryCount: 1}
 	called := false
-	decision := workerRetryDecision(job, func(delay time.Duration) time.Duration {
+	decision := workerRetryDecision(job, project.DelegateRecoveryCauseTransientBeforeEffect, func(delay time.Duration) time.Duration {
 		called = true
 		return delay / 2
 	})

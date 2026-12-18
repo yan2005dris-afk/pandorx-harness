@@ -43,6 +43,23 @@ type WaitTaskOutput struct {
 	Error        string                   `json:"error,omitempty" jsonschema:"the error message, when the job failed"`
 	LineageID    string                   `json:"lineage_id,omitempty" jsonschema:"the lineage identifier, when executed"`
 	StepID       string                   `json:"step_id,omitempty" jsonschema:"the step identifier, when executed"`
+	// ExecutionTimeoutMS is the per-attempt budget (0 disables it). It is a
+	// pointer so an unknown value is omitted instead of reported as zero.
+	ExecutionTimeoutMS *int64     `json:"execution_timeout_ms,omitempty" jsonschema:"the per-attempt execution budget in milliseconds (0 disables it)"`
+	ExecutionDeadline  *time.Time `json:"execution_deadline,omitempty" jsonschema:"when the current attempt's budget expires; absent when unbounded or unknown"`
+}
+
+// jobExecutionBudget returns the durable per-attempt budget and, when the
+// attempt is bounded and has started, its deadline. Pointers keep "unknown"
+// (nil) distinct from "disabled" (0).
+func jobExecutionBudget(job *project.DelegateJob) (timeoutMS *int64, deadline *time.Time) {
+	ms := job.ExecutionTimeoutMS
+	timeoutMS = &ms
+	if ms <= 0 || job.StartedAt.IsZero() {
+		return timeoutMS, nil
+	}
+	expires := job.StartedAt.Add(job.ExecutionTimeout())
+	return timeoutMS, &expires
 }
 
 // isTerminalJobState reports whether the job state is terminal.
@@ -110,6 +127,7 @@ func WaitTask(ctx context.Context, cfg Config, in WaitTaskInput) (WaitTaskOutput
 
 // JobWaitResult maps a DelegateJob to the wait_task output.
 func JobWaitResult(job *project.DelegateJob) WaitTaskOutput {
+	timeoutMS, deadline := jobExecutionBudget(job)
 	return WaitTaskOutput{
 		JobID: job.ID, Question: job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
 		State:        job.State,
@@ -123,5 +141,8 @@ func JobWaitResult(job *project.DelegateJob) WaitTaskOutput {
 		ResultCode:   job.ResultCode,
 		CancelReason: job.CancelReason,
 		StepID:       job.StepID,
+
+		ExecutionTimeoutMS: timeoutMS,
+		ExecutionDeadline:  deadline,
 	}
 }

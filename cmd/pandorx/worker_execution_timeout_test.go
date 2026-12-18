@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +19,48 @@ import (
 )
 
 func zeroJitter(time.Duration) time.Duration { return 0 }
+
+// TestWorkerRetryDecisionUsesTimeoutCauseOnlyBeforeEffect is S5/S6: the
+// timeout-before-effect cause is retryable, and an indeterminate timeout is
+// never retried.
+func TestWorkerRetryDecisionUsesTimeoutCauseOnlyBeforeEffect(t *testing.T) {
+	job := &project.DelegateJob{MaxAttempts: 4}
+	before := workerRetryDecision(job, project.DelegateRecoveryCauseTimeoutBeforeEffect, zeroJitter)
+	if !before.Retry || before.Class != project.DelegateRecoveryClassRetryableBeforeEffect {
+		t.Fatalf("timeout-before-effect decision = %+v, want a retryable-before-effect retry", before)
+	}
+	after := workerRetryDecision(job, project.DelegateRecoveryCauseTimeoutIndeterminate, zeroJitter)
+	if after.Retry || after.Class != project.DelegateRecoveryClassIndeterminate {
+		t.Fatalf("indeterminate timeout decision = %+v, want no retry", after)
+	}
+}
+
+// TestExecutionTimeoutDetailReportsOnlyMeasuredUsage is S7: the bounded detail
+// says "unknown" instead of inventing zero consumption, and reports real
+// counters as valid JSON when a late provider result measured them.
+func TestExecutionTimeoutDetailReportsOnlyMeasuredUsage(t *testing.T) {
+	job := &project.DelegateJob{Provider: "mock", Model: "m", LeaseGeneration: 2}
+	unknown := executionTimeoutDetail(job, time.Minute, 90*time.Second, executionUsage{})
+	for _, want := range []string{`"timeout_ms":60000`, `"elapsed_ms":90000`, `"attempt":2`, `"usage":"unknown"`} {
+		if !strings.Contains(unknown, want) {
+			t.Fatalf("unknown-usage detail = %s, want %s", unknown, want)
+		}
+	}
+	measured := executionTimeoutDetail(job, time.Minute, 90*time.Second, executionUsage{TokensIn: 10, TokensOut: 5, CostUSD: 0.25})
+	var decoded struct {
+		Usage struct {
+			TokensIn  int     `json:"tokens_in"`
+			TokensOut int     `json:"tokens_out"`
+			CostUSD   float64 `json:"cost_usd"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal([]byte(measured), &decoded); err != nil {
+		t.Fatalf("detail is not valid JSON: %v (%s)", err, measured)
+	}
+	if decoded.Usage.TokensIn != 10 || decoded.Usage.TokensOut != 5 || decoded.Usage.CostUSD != 0.25 {
+		t.Fatalf("measured usage = %+v, want 10/5/0.25", decoded.Usage)
+	}
+}
 
 // enqueueAndClaimTimeoutJob creates a Job with an execution budget and claims
 // it, so started_at (the claim) is the start of the per-attempt budget.

@@ -78,6 +78,11 @@ type TaskStatusOutput struct {
 	LastActivityAt *time.Time    `json:"last_activity_at,omitempty" jsonschema:"when the job log was last written: how fresh last_activity is"`
 	Heartbeat      *JobHeartbeat `json:"heartbeat,omitempty" jsonschema:"the worker lease of a running job: alive while the worker keeps renewing it"`
 	Review         string        `json:"review,omitempty" jsonschema:"the review verdict of the job's lineage (e.g. approved, escalated), once there is one"`
+	// ExecutionTimeoutMS and ExecutionDeadline are set for source=job: the
+	// per-attempt budget (0 disables it) and its deadline. Both are pointers so
+	// an unknown value is omitted instead of reported as zero.
+	ExecutionTimeoutMS *int64     `json:"execution_timeout_ms,omitempty" jsonschema:"the per-attempt execution budget in milliseconds (0 disables it)"`
+	ExecutionDeadline  *time.Time `json:"execution_deadline,omitempty" jsonschema:"when the current attempt's budget expires; absent when unbounded or unknown"`
 }
 
 // JobHeartbeat is the lease a worker renews while it runs a job.
@@ -184,6 +189,7 @@ func taskStatusFromJob(ctx context.Context, jobs JobStore, sink run_flow.Lineage
 		Question:     job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
 		UserAnswer: job.UserAnswer,
 	}
+	out.ExecutionTimeoutMS, out.ExecutionDeadline = jobExecutionBudget(job)
 
 	if job.LineageID != "" && sink != nil {
 		if lin, err := sink.Load(ctx, job.LineageID); err == nil && lin != nil {

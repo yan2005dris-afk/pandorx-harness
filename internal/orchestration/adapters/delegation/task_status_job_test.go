@@ -253,6 +253,38 @@ func TestTaskStatusJobMeasuresTheJobStateInEveryState(t *testing.T) {
 	}
 }
 
+// TestTaskStatusJobExposesExecutionBudget is S7: a job reports its per-attempt
+// budget even when disabled, and a deadline only when it is bounded and the
+// attempt has started. Unknown values stay nil instead of becoming zero.
+func TestTaskStatusJobExposesExecutionBudget(t *testing.T) {
+	started := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	job := project.DelegateJob{
+		ID: "j-budget", Role: "implementer", State: string(project.DelegateJobRunning),
+		ExecutionTimeoutMS: 90_000, StartedAt: started,
+	}
+	cfg := Config{Addr: "127.0.0.1:0", Token: probeToken, Jobs: newMemJobStore(job)}
+	out, err := taskStatus(context.Background(), cfg, TaskStatusInput{Source: "job", TaskID: job.ID})
+	if err != nil {
+		t.Fatalf("taskStatus job: %v", err)
+	}
+	if out.ExecutionTimeoutMS == nil || *out.ExecutionTimeoutMS != 90_000 {
+		t.Fatalf("execution_timeout_ms = %v, want 90000", out.ExecutionTimeoutMS)
+	}
+	if out.ExecutionDeadline == nil || !out.ExecutionDeadline.Equal(started.Add(90*time.Second)) {
+		t.Fatalf("execution_deadline = %v, want the claim plus 90s", out.ExecutionDeadline)
+	}
+
+	queued := project.DelegateJob{ID: "j-budget-queued", State: string(project.DelegateJobQueued)}
+	cfg.Jobs = newMemJobStore(queued)
+	out, err = taskStatus(context.Background(), cfg, TaskStatusInput{Source: "job", TaskID: queued.ID})
+	if err != nil {
+		t.Fatalf("taskStatus queued job: %v", err)
+	}
+	if out.ExecutionTimeoutMS == nil || *out.ExecutionTimeoutMS != 0 || out.ExecutionDeadline != nil {
+		t.Fatalf("queued budget = %v/%v, want a known 0 and no deadline", out.ExecutionTimeoutMS, out.ExecutionDeadline)
+	}
+}
+
 func TestTaskStatusJobWithLineagePopulatesCurrentStepAndSteps(t *testing.T) {
 	sink := newMemorySink()
 	lin := &orchdomain.Lineage{

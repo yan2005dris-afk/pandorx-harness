@@ -332,6 +332,42 @@ func TestWaitTask(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "execution budget and deadline are exposed",
+			input: WaitTaskInput{
+				JobID: "job-7",
+			},
+			setup: func(m *mutableJobStore) {
+				started := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+				m.jobs["job-7"] = project.DelegateJob{
+					ID: "job-7", State: "failed",
+					ExecutionTimeoutMS: int64(time.Hour / time.Millisecond), StartedAt: started,
+				}
+			},
+			want: func(t *testing.T, out WaitTaskOutput) {
+				if out.ExecutionTimeoutMS == nil || *out.ExecutionTimeoutMS != int64(time.Hour/time.Millisecond) {
+					t.Fatalf("execution_timeout_ms = %v, want %d", out.ExecutionTimeoutMS, int64(time.Hour/time.Millisecond))
+				}
+				want := time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC)
+				if out.ExecutionDeadline == nil || !out.ExecutionDeadline.Equal(want) {
+					t.Fatalf("execution_deadline = %v, want the claim plus one hour", out.ExecutionDeadline)
+				}
+			},
+		},
+		{
+			name: "job without a claim exposes a zero budget but no deadline",
+			input: WaitTaskInput{
+				JobID: "job-8",
+			},
+			setup: func(m *mutableJobStore) {
+				m.jobs["job-8"] = project.DelegateJob{ID: "job-8", State: "expired"}
+			},
+			want: func(t *testing.T, out WaitTaskOutput) {
+				if out.ExecutionTimeoutMS == nil || *out.ExecutionTimeoutMS != 0 || out.ExecutionDeadline != nil {
+					t.Fatalf("queued job budget = %v/%v, want a known 0 and no deadline", out.ExecutionTimeoutMS, out.ExecutionDeadline)
+				}
+			},
+		},
 	}
 
 	for _, tc := range tests {

@@ -30,6 +30,9 @@ const (
 	DelegateRecoveryCauseTimeoutIndeterminate
 	DelegateRecoveryCauseCancellationIndeterminate
 	DelegateRecoveryCauseLeaseLost
+	// DelegateRecoveryCauseTimeoutBeforeEffect must only be used when the
+	// execution deadline fired and the provider was provably never invoked.
+	DelegateRecoveryCauseTimeoutBeforeEffect
 )
 
 // DelegateRecoveryClass describes the retry safety of a recovery cause.
@@ -58,7 +61,7 @@ type DelegateRecoveryDecision struct {
 // closed as unknown.
 func ClassifyDelegateRecoveryCause(cause DelegateRecoveryCause) DelegateRecoveryClass {
 	switch cause {
-	case DelegateRecoveryCauseTransientBeforeEffect:
+	case DelegateRecoveryCauseTransientBeforeEffect, DelegateRecoveryCauseTimeoutBeforeEffect:
 		return DelegateRecoveryClassRetryableBeforeEffect
 	case DelegateRecoveryCauseAuthorization,
 		DelegateRecoveryCauseAuthentication,
