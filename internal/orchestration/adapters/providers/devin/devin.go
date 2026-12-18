@@ -3,13 +3,22 @@
 //
 // Invocation shape:
 //
-//	devin [--model <model>] --permission-mode <mode> --respect-workspace-trust false -p -- <prompt>
+//	devin [--model <model>] [-r <session>] --permission-mode <mode> --respect-workspace-trust false -p -- <prompt>
 //
 // Print mode (-p) makes the CLI non-interactive: it answers on stdout and
 // exits. The prompt travels as the positional argument after `--`, so a
 // prompt that starts with "-" is never read as a flag. The workspace trust
 // check is skipped because print mode cannot show its prompt; the flag is for
 // scripted runs only (plan D4).
+//
+// A later turn of the same conversation resumes the session with -r <id>. The
+// adapter never invents that id: Devin assigns its own and print mode does not
+// document printing it, so a first turn reports no session instead of a fake
+// one (see session.go).
+//
+// Rate limits are not typed. Print mode exposes no HTTP status and no
+// structured error, so a 429 cannot be proven from its output; the failure
+// stays an ambiguous provider error and is never retried on a guess (S8).
 //
 // The adapter runs the CLI through cliexec: the private process tree, the
 // job temporary directory and the timeout apply on Unix and on Windows alike.
@@ -98,11 +107,14 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 	}
 	defer func() { _ = materialized.Cleanup() }()
 
-	args := make([]string, 0, 9)
+	sessionID := strings.TrimSpace(req.SessionID)
+
+	args := make([]string, 0, 11)
 	args = append(args, materialized.Args...)
 	if model := normalizeModel(req.Model); model != "" {
 		args = append(args, "--model", model)
 	}
+	args = append(args, sessionArgs(sessionID)...)
 	args = append(args,
 		"--permission-mode", p.permissionMode(),
 		"--respect-workspace-trust", "false",
@@ -125,6 +137,10 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 			if runErr.Kind == cliexec.KindCanceled {
 				return run_flow.ProviderResponse{}, fmt.Errorf("devin: execution canceled: %w", runErr.Err)
 			}
+			// A rate limit is never raised from here: the CLI reports
+			// failures as free text plus an exit status, with no HTTP
+			// code to prove a 429. The error stays ambiguous and the
+			// harness does not retry it on a guess (S8).
 			return run_flow.ProviderResponse{}, fmt.Errorf("devin: %w (stderr=%q, stdout=%q)",
 				runErr.Err, strings.TrimSpace(runErr.Stderr), strings.TrimSpace(runErr.Stdout))
 		}
@@ -136,7 +152,7 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 	}
 
 	findings, findingsParseError := parseFindings(req, res.Stdout)
-	return run_flow.ProviderResponse{
+	resp := run_flow.ProviderResponse{
 		Output:             res.Stdout,
 		TokensIn:           0,
 		TokensOut:          0,
@@ -147,7 +163,9 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 		Findings:           findings,
 		FindingsParseError: findingsParseError,
 		DurationMs:         res.Duration.Milliseconds(),
-	}, nil
+	}
+	resp.SessionID, resp.SessionResumed = sessionOf(sessionID)
+	return resp, nil
 }
 
 // CountChangedLines satisfies run_flow.Provider.
