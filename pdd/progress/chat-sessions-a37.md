@@ -250,6 +250,11 @@ En `feat/a37-chat-sessions-audit` sobre `origin/develop` `3a6ab1d`:
 |---|---|---|
 | A37.1: mapa de `manage_session`, mensajes, persistencia, proveedor y lagunas | Re-auditoría con citas en `docs/architecture/chat-sessions-a37.md`; no repite #170 | Documental |
 | A37.2: mensajes con identidad y orden definidos | `TestConversationIDIsStableAndScoped`, `TestTUITurnPersistsTaskIdentity`, `TestListMessagesUsesMonotonicSequence` | WU1-WU3 |
-| A37.2: migración y compatibilidad de sesiones existentes verificadas | `TestChatMigrationV19ToV20KeepsLegacySessions`, `TestPddDoctorReportsChatFindings` | WU3/WU4 |
+| A37.2: migración y compatibilidad de sesiones existentes verificadas | `TestV19WorkspaceChatCompatibility` (fixture de workspace v19 real con sesión, mensajes v1/v2/sin schema y tarea vinculada), `TestWorkspaceV19MigratesChatMessageSequence` | WU3/WU4 |
+| A37.2: informe de solo lectura de lo no atribuible | `TestPddDoctorReportsChatFindings` (con hash de la base sin cambios), `TestPddDoctorChatCleanWorkspace`; R8 no es auto-corregible | WU4 |
 | A37.2: mediante puertos existentes, sin segundo store | `ChatRepositorySQLite` sigue implementando ambos puertos; no hay tabla ni servicio nuevos | WU1/WU3 |
 | Épica: auditar, documentar con ADR, resolver unidades y preservar compatibilidad sin cerrar issues | Auditoría, ADR 0041, §8 y esta tabla; #71 sigue abierta | Documental |
+
+WU4 se mide contra WU3 con `go run ./cmd/pandorx pdd pr-size --base 54943a5 --head HEAD`
+(≤600 líneas) y se verifica con `go build ./...`, `go vet ./...` y
+`go test -race ./internal/chat/... ./internal/shared/platform/sqlite/... ./internal/orchestration/adapters/tui/... ./internal/pdd/app/pdd_doctor/... ./cmd/pandorx/...`.
