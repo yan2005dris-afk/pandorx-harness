@@ -65,7 +65,7 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
 
 - [x] T1 (WU1): ExecutionRun, esquema v19 y repositorio con CAS e idempotencia (S1, S5, S6, S8).
 - [x] T2 (WU2): congelar revisión de tarea y configuración resuelta, con deriva tipada (S2, S3).
-- [ ] T3 (WU3): autorizar e iniciar solo desde revisión aprobada y autorizada, idempotente (S4, S5).
+- [x] T3 (WU3): autorizar e iniciar solo desde revisión aprobada y autorizada, idempotente (S4, S5).
 - [ ] T4 (WU4): concurrencia, fallo y recuperación desde estado durable (S6, S7).
 - [ ] T5 (WU5): visibilidad, doctor, manifiesto de contexto y documentación (S9).
 
@@ -80,3 +80,5 @@ S10. Entrega documental validada, sin push, PR ni cierre de issues.
   hash versionado y deriva tipada, `FrozenConfig` canónico en el payload del
   lineage y `RequestHash` del run derivado en el dominio. Pruebas con `-race`
   en verde.
+- L4 (2026-12-18): WU3 (T3) en `feat/a36-run-authorization-wu3`: `AuthorizeRun` consume la
+  aprobación aplicada (o la ventana legacy) y A40.2; run+Job idempotentes con `AttachJob` por CAS.

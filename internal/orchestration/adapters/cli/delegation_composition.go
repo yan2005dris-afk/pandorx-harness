@@ -159,6 +159,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		ProjectWorkspace: workspaceDir,
 		PDDTasks:         pddsqlite.NewBoardStoreSQLite(workspaceSink.DB()),
 		Approvals:        approvals,
+		Runs:             projectsqlite.NewExecutionRunRepositorySQLite(workspaceSink.DB().DB),
 		Projector: &refinement.Projector{
 			Ledger:       approvals,
 			Mirror:       pddsqlite.NewBoardStoreSQLite(workspaceSink.DB()),

@@ -68,6 +68,14 @@ func (r *ExecutionRunRepositorySQLite) Get(ctx context.Context, id string) (proj
 	return r.getBy(ctx, "id = ?", id)
 }
 
+// GetByApproval returns the run that consumed the approval, or ErrRunNotFound.
+func (r *ExecutionRunRepositorySQLite) GetByApproval(ctx context.Context, approvalID string) (project.ExecutionRun, error) {
+	if strings.TrimSpace(approvalID) == "" {
+		return project.ExecutionRun{}, delegate_jobs.ErrRunNotFound
+	}
+	return r.getBy(ctx, "approval_id = ?", approvalID)
+}
+
 // ListByTask returns the runs of a task, newest first.
 func (r *ExecutionRunRepositorySQLite) ListByTask(ctx context.Context, taskSlug string) ([]project.ExecutionRun, error) {
 	rows, err := r.db.QueryContext(ctx,
@@ -205,4 +213,38 @@ func (r *ExecutionRunRepositorySQLite) Transition(ctx context.Context, id string
 		SET state = ?, generation = generation + 1, updated_at = ?
 		WHERE id = ? AND state = ? AND generation = ?`,
 		string(to), at, id, string(from), generation)
+}
+
+// AttachJob binds the dispatched Job to an authorized run. The CAS is on
+// (authorized, generation); a replay of the same Job on the dispatched run is
+// the same fact and returns it, while another Job is a conflict.
+func (r *ExecutionRunRepositorySQLite) AttachJob(ctx context.Context, id, jobID string, generation int64) (project.ExecutionRun, error) {
+	if strings.TrimSpace(jobID) == "" {
+		return project.ExecutionRun{}, fmt.Errorf("execution runs: job id is required to attach it to %s", id)
+	}
+	res, err := r.db.ExecContext(ctx, `UPDATE execution_runs
+		SET job_id = ?, state = ?, generation = generation + 1, updated_at = ?
+		WHERE id = ? AND state = ? AND generation = ?`,
+		jobID, string(project.RunStateDispatched), time.Now().UTC(),
+		id, string(project.RunStateAuthorized), generation)
+	if err != nil {
+		return project.ExecutionRun{}, fmt.Errorf("execution runs: attach job to %s: %w", id, err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return project.ExecutionRun{}, err
+	}
+	current, err := r.Get(ctx, id)
+	if err != nil {
+		return project.ExecutionRun{}, err
+	}
+	if affected == 1 {
+		return current, nil
+	}
+	if current.References.JobID == jobID && current.State != project.RunStateAuthorized {
+		// A concurrent dispatch of the same Job already confirmed the fact.
+		return current, nil
+	}
+	return current, fmt.Errorf("%w: run %s is %s at generation %d bound to job %q, not job %q",
+		delegate_jobs.ErrRunGenerationConflict, id, current.State, current.Generation, current.References.JobID, jobID)
 }

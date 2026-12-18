@@ -147,7 +147,7 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().IntVar(&priority, "priority", 0, "claim priority for a background job (-100..100, higher runs first)")
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "per-attempt execution timeout for a background job (0 disables; defaults to 60m when omitted)")
 	cmd.Flags().StringArrayVar(&requiredCapabilities, "require-capability", nil, "adapter capability the resolved provider must support (repeatable: live_output, session_continuity, capability_records)")
-	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "reuse an existing background job when retrying the same request")
+	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "reuse the run of a retried request (and its background job)")
 	cmd.Flags().BoolVar(&acceptTaskDrift, "accept-task-drift", false, "resume a review even when the task changed after it was frozen; the accepted snapshot is recorded")
 	cmd.Flags().String("host", "", "calling host agent (claude, codex, antigravity, opencode, junie, mcode); with --background and native overflow allowed, a saturated queue returns the native subagent to spawn")
 	cmd.Flags().StringVar(&groupID, "group", "", "associate a background job with a resumable group")

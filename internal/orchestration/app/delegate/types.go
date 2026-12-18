@@ -28,6 +28,9 @@ type Request struct {
 	ApprovalKey    string
 	TargetID       string
 	IdempotencyKey string
+	// ExecutionRunID is the run this execution belongs to; the lineage
+	// persists it as an opaque reference.
+	ExecutionRunID string
 	MaxAttempts    int
 	Priority       int // orders background jobs at claim time: higher runs first
 	// ExecutionTimeout is the per-attempt execution budget: nil keeps the
@@ -76,6 +79,7 @@ type Result struct {
 	BudgetLines            int                       `json:"budget_lines,omitempty"`
 	EscalationReason       string                    `json:"escalation_reason,omitempty"`
 	JobID                  string                    `json:"job_id,omitempty"`
+	RunID                  string                    `json:"run_id,omitempty"`
 	TicketID               string                    `json:"ticket_id,omitempty"`
 	GroupID                string                    `json:"group_id,omitempty"`
 	Priority               int                       `json:"priority,omitempty"`

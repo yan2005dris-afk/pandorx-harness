@@ -68,6 +68,8 @@ type DelegatedRunRequest struct {
 	// with the lineage; nil keeps the pre-freeze behaviour (ADR 0040 D2).
 	FrozenTask   *pdddomain.FrozenTask
 	FrozenConfig *orchestration.FrozenConfig
+	// ExecutionRunID is the opaque run that authorized this execution.
+	ExecutionRunID string
 
 	// Worker is the role that does the work.
 	Worker DelegatedRole
@@ -408,6 +410,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 			lineage.SQLitePlanSlug = req.SQLitePlanSlug
 			lineage.InputBranch, lineage.InputBaseSHA = req.InputBranch, req.InputBaseSHA
 			lineage.ReviewWorktree = req.ReviewWorktree
+			lineage.ExecutionRunID = req.ExecutionRunID
 			if req.FrozenTask != nil && req.FrozenConfig != nil {
 				if err := lineage.Freeze(*req.FrozenTask, *req.FrozenConfig); err != nil {
 					return nil, fmt.Errorf("run_flow: freeze the authorization: %w", err)

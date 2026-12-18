@@ -116,9 +116,10 @@ type Lineage struct {
 
 	// FrozenTask, FrozenConfig and ConfigHash are the authorization snapshot
 	// persisted in the lineage payload (ADR 0040 D2).
-	FrozenTask   *pdddomain.FrozenTask `json:"frozen_task,omitempty"`
-	FrozenConfig *FrozenConfig         `json:"frozen_config,omitempty"`
-	ConfigHash   string                `json:"config_hash,omitempty"`
+	FrozenTask     *pdddomain.FrozenTask `json:"frozen_task,omitempty"`
+	FrozenConfig   *FrozenConfig         `json:"frozen_config,omitempty"`
+	ConfigHash     string                `json:"config_hash,omitempty"`
+	ExecutionRunID string                `json:"execution_run_id,omitempty"`
 
 	// PracticeRefs records the practice guidelines referenced during this run.
 	PracticeRefs []PracticeRef `json:"practice_refs,omitempty"`
