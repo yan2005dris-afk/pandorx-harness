@@ -7,10 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
@@ -98,81 +96,7 @@ func New(config Config, jobs Claimer, admission Admission, runner Runner, observ
 // Drain claims and executes work until the queue is empty and all pool workers
 // are idle. A runner failure is reported after the queue has been drained.
 func (p *Pool) Drain(ctx context.Context) error {
-	var mu sync.Mutex
-	var failed bool
-	var activeWorkers int
-	var wg sync.WaitGroup
-	startedAt := time.Now()
-
-	for i := 0; i < p.config.Concurrency; i++ {
-		wg.Add(1)
-		go func(index int) {
-			defer wg.Done()
-			workerID := p.config.WorkerID(index)
-			for {
-				if ctx.Err() != nil {
-					return
-				}
-				if p.admission.Acquire(ctx) != nil {
-					return
-				}
-
-				// Count the claim in flight so a sibling that sees an empty queue
-				// does not end the drain before this claim resolves.
-				mu.Lock()
-				activeWorkers++
-				mu.Unlock()
-				job, err := p.jobs.Claim(ctx, workerID, p.config.LeaseTTL)
-				if err != nil || job == nil {
-					p.admission.Release()
-					mu.Lock()
-					activeWorkers--
-					active := activeWorkers
-					mu.Unlock()
-					// Capacity saturation is backpressure, not an empty queue:
-					// the work is there and this worker waits for a slot.
-					if errors.Is(err, delegate_jobs.ErrCapacitySaturated) {
-						if !wait(ctx, p.config.OnceRetry) {
-							return
-						}
-						continue
-					}
-					if err != nil && !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
-						p.notifyClaimError(err)
-						return
-					}
-					if active > 0 || time.Since(startedAt) < p.config.OnceStartupGrace {
-						if !wait(ctx, p.config.OnceRetry) {
-							return
-						}
-						continue
-					}
-					return
-				}
-
-				p.notifyStarted(job)
-				runErr := p.runner.Run(ctx, job, p.config.LeaseTTL)
-				p.admission.Release()
-				mu.Lock()
-				activeWorkers--
-				if runErr != nil {
-					failed = true
-				}
-				mu.Unlock()
-				if runErr != nil {
-					p.notifyFailed(job, runErr)
-				}
-			}
-		}(i)
-	}
-
-	wg.Wait()
-	mu.Lock()
-	defer mu.Unlock()
-	if failed {
-		return ErrJobsFailed
-	}
-	return nil
+	return newJobPipeline(p, drainPipeline, ctx, ctx).run()
 }
 
 // Serve continuously claims and executes jobs until ctx is cancelled. Claim
@@ -227,49 +151,13 @@ func (p *Pool) startServe(claimCtx, runCtx context.Context) <-chan struct{} {
 		p.observer.PoolStart()
 	}
 
-	var wg sync.WaitGroup
-	for i := 0; i < p.config.Concurrency; i++ {
-		wg.Add(1)
-		go func(index int) {
-			defer wg.Done()
-			workerID := p.config.WorkerID(index)
-			for {
-				if claimCtx.Err() != nil {
-					return
-				}
-				if p.admission.Acquire(claimCtx) != nil {
-					return
-				}
-				job, err := p.jobs.Claim(claimCtx, workerID, p.config.LeaseTTL)
-				if err != nil || job == nil {
-					p.admission.Release()
-					if err != nil && !errors.Is(err, delegate_jobs.ErrNoQueuedJob) &&
-						!errors.Is(err, delegate_jobs.ErrCapacitySaturated) &&
-						!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-						p.notifyClaimError(err)
-					}
-					if !wait(claimCtx, p.config.PollInterval) {
-						return
-					}
-					continue
-				}
-				p.notifyStarted(job)
-				err = p.runner.Run(runCtx, job, p.config.LeaseTTL)
-				p.admission.Release()
-				if err != nil {
-					p.notifyFailed(job, err)
-				}
-			}
-		}(i)
-	}
-
 	done := make(chan struct{})
 	go func() {
-		wg.Wait()
+		defer close(done)
+		_ = newJobPipeline(p, servePipeline, claimCtx, runCtx).run()
 		if p.observer.PoolStop != nil {
 			p.observer.PoolStop()
 		}
-		close(done)
 	}()
 	return done
 }

@@ -50,7 +50,7 @@ sin fugas de goroutines ni canales sin cerrar, y comparación de contención de 
 - [x] T1: Auditar el worker, sus goroutines, canales, locks y escritores; documentar en
   `docs/architecture/worker-concurrency.md` y proponer el ADR 0037.
 - [x] T2 (WU1): escritor único del estado del Job y tabla de precedencia.
-- [ ] T3 (WU2): pipeline reclamador único → cola acotada → N ejecutores con token de admisión.
+- [x] T3 (WU2): pipeline reclamador único → cola acotada → N ejecutores con token de admisión.
 - [ ] T4 (WU3): ciclo de vida con `errgroup.WithContext` conservando la semántica de Drain.
 - [ ] T5 (WU4): cierre ordenado, señales y serialización de sinks compartidos.
 - [ ] T6 (WU5): verificación de carreras, fugas y contención; actualizar la documentación.
@@ -63,3 +63,7 @@ sin fugas de goroutines ni canales sin cerrar, y comparación de contención de 
 - L2 (2026-12-18): WU1 completado: `JobWriter` único por proceso (cola `4×concurrency`),
   precedencia cancelación > timeout > lease perdido > resultado, latch terminal y fin del
   solape LIFO con `stopHeartbeat`; sin DDL.
+- L3 (2026-12-18): WU2 completado: un reclamador único alimenta una cola acotada de capacidad
+  `concurrency` consumida por N ejecutores; el token de admisión (slot + gate de memoria) se
+  adquiere antes del claim y lo libera el ejecutor; backpressure explícita, housekeeping del
+  claim serializado en el reclamador y cierre ordenado que ejecuta el claim en vuelo; sin DDL.
