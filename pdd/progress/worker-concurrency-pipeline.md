@@ -226,6 +226,7 @@ se implementa aquí.
 ### WU5 - Verificación de carreras, fugas y contención (S8)
 
 - **Base:** WU4.
+- **Estado:** completado; la evidencia por criterio está en §13.
 - **Alcance:** evidencia final.
 - **Diseño:**
   - Carreras con dos conexiones: heartbeat vs terminal, cancelación vs terminal, timeout (cuando
@@ -270,10 +271,27 @@ runner; segunda señal cancela runs sin matar el proceso.
 
 Criterios (#14):
 
-- [ ] Diseño del pipeline documentado (reclamador, ejecutores, escritor, cierre ordenado) - cumplido
+- [x] Diseño del pipeline documentado (reclamador, ejecutores, escritor, cierre ordenado) - cumplido
   por esta auditoría, el ADR y este plan.
-- [ ] Sin fugas de goroutines ni canales sin cerrar en las pruebas.
-- [ ] La contienda `SQLITE_BUSY` intra-proceso se reduce o se justifica que no cambia.
-- [ ] El comportamiento observable del worker se conserva (pruebas existentes en verde).
-- [ ] `go test -race ./cmd/pandorx/... ./internal/project/...` en verde.
-- [ ] El hardening P0 no se mezcla en este trabajo (ya está integrado como dependencia).
+- [x] Sin fugas de goroutines ni canales sin cerrar en las pruebas.
+- [x] La contienda `SQLITE_BUSY` intra-proceso se reduce o se justifica que no cambia.
+- [x] El comportamiento observable del worker se conserva (pruebas existentes en verde).
+- [x] `go test -race ./cmd/pandorx/... ./internal/project/...` en verde.
+- [x] El hardening P0 no se mezcla en este trabajo (ya está integrado como dependencia).
+
+Evidencia por criterio en §13; el dictamen final de #14 sigue siendo humano.
+
+## 13. Verificación final (WU5): criterio → prueba
+
+| Criterio (#14 / §12) | Prueba o evidencia |
+|---|---|
+| Diseño del pipeline documentado | `docs/architecture/worker-concurrency.md` §1–§9, ADR 0037 y este plan |
+| Sin fugas de goroutines ni canales sin cerrar | `TestDrainJoinsEveryGoroutine`, `TestServeGracefullyJoinsEveryGoroutine`, `TestServeJoinsEveryGoroutineOnStructuralError`, `TestServeGracefullyJoinsEveryGoroutineOnSecondSignal`, `TestServeGracefullyJoinsEveryGoroutineOnGraceExpiry` y `TestJobWriterCloseRacesSubmissionsWithoutLeak` |
+| Contención `SQLITE_BUSY` reducida o justificada | `TestSQLiteWorkerContentionByConcurrency` repetido (auditoría §9): p95 a concurrency 8 de 4,24 ms frente a 23,34 ms de A30, sin errores busy devueltos; el reclamador único serializa el housekeeping, la escritura sigue serializada por SQLite |
+| Comportamiento observable conservado | `go test -race ./cmd/pandorx ./internal/project/...` en verde; pruebas del pool existentes intactas |
+| `go test -race ./cmd/pandorx/... ./internal/project/...` | Mismo comando ejecutado en WU5: pasa |
+| Hardening P0 fuera de este trabajo | Sin código de producción ni DDL en el diff de WU5; P0 ya integrado como dependencia |
+| Carreras heartbeat/terminal, cancelación/timeout y timeout/lease perdido | `TestJobWriterHeartbeatTerminalRaceAcrossConnections`, `TestJobWriterCancellationOutranksTimeoutAcrossConnections` y `TestJobWriterTimeoutDoesNotPublishAfterLeaseLoss`, con dos conexiones SQLite |
+
+Sin cambios de producción ni DDL en WU5. No hay guía de usuario nueva que actualizar: la política
+de señales ya se documentó en WU4 (`pandorx worker --help`, ADR 0037).
