@@ -62,6 +62,10 @@ type Config struct {
 	OnceRetry        time.Duration
 	OnceStartupGrace time.Duration
 	PollInterval     time.Duration
+	// CloseWriter, when set, runs after every executor and heartbeat has been
+	// joined and before the pool returns. The worker uses it to close the
+	// process Job-state writer so the database is closed last.
+	CloseWriter func()
 }
 
 // Pool runs claimed jobs through a shared runner contract at any concurrency.
@@ -99,12 +103,14 @@ func (p *Pool) Drain(ctx context.Context) error {
 	return newJobPipeline(p, drainPipeline, ctx, ctx).run()
 }
 
-// Serve continuously claims and executes jobs until ctx is cancelled. Claim
-// and runner failures are observed but do not stop the polling workers.
+// Serve continuously claims and executes jobs until ctx is cancelled. A
+// runner failure is observed without stopping the polling workers; a
+// structural pipeline error ends the group and is returned.
 func (p *Pool) Serve(ctx context.Context) error {
-	done := p.startServe(ctx, ctx)
-	<-ctx.Done()
-	<-done
+	err := <-p.startServe(ctx, ctx)
+	if err != nil {
+		return err
+	}
 	return ctx.Err()
 }
 
@@ -124,14 +130,20 @@ func (p *Pool) ServeGracefully(ctx context.Context, grace time.Duration) error {
 	defer cancelClaims()
 
 	done := p.startServe(claimCtx, runCtx)
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case err := <-done:
+		// The pipeline ended before shutdown was requested: there is no drain
+		// to grace, and a structural error must not be hidden.
+		return err
+	}
 	cancelClaims()
 
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	select {
-	case <-done:
-		return nil
+	case err := <-done:
+		return err
 	case <-timer.C:
 		// Prefer a drain that completed at the deadline over canceling a runner
 		// whose completion notification is already available.
@@ -146,18 +158,18 @@ func (p *Pool) ServeGracefully(ctx context.Context, grace time.Duration) error {
 	}
 }
 
-func (p *Pool) startServe(claimCtx, runCtx context.Context) <-chan struct{} {
+func (p *Pool) startServe(claimCtx, runCtx context.Context) <-chan error {
 	if p.observer.PoolStart != nil {
 		p.observer.PoolStart()
 	}
 
-	done := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		defer close(done)
-		_ = newJobPipeline(p, servePipeline, claimCtx, runCtx).run()
+		err := newJobPipeline(p, servePipeline, claimCtx, runCtx).run()
 		if p.observer.PoolStop != nil {
 			p.observer.PoolStop()
 		}
+		done <- err
 	}()
 	return done
 }

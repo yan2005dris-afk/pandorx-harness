@@ -100,6 +100,8 @@ func newWorkerCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The sink owns the workspace database: deferring it first makes it
+			// close last, after the pool and its Job writer (LIFO).
 			defer closeSink()
 
 			cfg.WorktreeRetention = retention
@@ -224,7 +226,6 @@ func workerWorkspace() (string, error) {
 
 func runOnce(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
 	writer := workerpool.NewJobWriter(jobSvc, concurrency)
-	defer func() { _ = closeJobWriter(writer) }()
 	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration).Drain(ctx)
 	if errors.Is(err, workerpool.ErrJobsFailed) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), err)
@@ -237,7 +238,6 @@ func runContinuously(ctx context.Context, cmd *cobra.Command, cfg orchdelegation
 		return errors.New("--shutdown-grace must be positive")
 	}
 	writer := workerpool.NewJobWriter(jobSvc, concurrency)
-	defer func() { _ = closeJobWriter(writer) }()
 	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration).ServeGracefully(ctx, shutdownGrace)
 	if errors.Is(err, workerpool.ErrDrainDeadlineExceeded) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker shutdown grace expired; active jobs were asked to stop and cleanup completed")
@@ -303,6 +303,9 @@ func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc 
 			Concurrency: concurrency,
 			LeaseTTL:    leaseDuration,
 			WorkerID:    workerID,
+			// The pool closes the process writer after joining every executor
+			// and heartbeat; the workspace database closes after the pool.
+			CloseWriter: func() { _ = closeJobWriter(writer) },
 		},
 		jobSvc,
 		commandAdmission{gate: gate},
