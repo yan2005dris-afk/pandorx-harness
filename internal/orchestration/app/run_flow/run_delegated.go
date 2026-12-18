@@ -448,6 +448,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 				return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 			}
 			lineage.ReviewWorktree, lineage.ReviewJobID = req.ReviewWorktree, req.ReviewJobID
+			lineage.BeginReviewCheckpoint()
 			if err := lineage.Transition(sdomain.StateAwaitingReviewApproval); err != nil {
 				return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 			}
@@ -490,6 +491,9 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 	correctFirst := req.ReviewDecision == "request_changes"
 	for {
 		feedback := req.ReviewFeedback
+		if feedback == "" {
+			feedback = lineage.ReviewFeedback
+		}
 		if !correctFirst {
 			if err := verifyDelegatedPDDGates(ctx, req.WorkspaceDir, lineage.InputBaseSHA, lineage.PDDGatePolicy); err != nil {
 				return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
@@ -509,6 +513,10 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 			if err != nil {
 				var unavailable *reviewProviderUnavailable
 				if errors.As(err, &unavailable) {
+					// The review could not run: reopen the checkpoint as a
+					// new revision so the human decides the retry instead of
+					// reusing a spent approval.
+					lineage.BeginReviewCheckpoint()
 					if pauseErr := lineage.Transition(sdomain.StateAwaitingReviewApproval); pauseErr != nil {
 						return s.failDelegated(ctx, runReq, lineage, stepsExecuted, pauseErr, req.Events)
 					}

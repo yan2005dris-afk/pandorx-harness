@@ -17,6 +17,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
@@ -36,6 +37,7 @@ type Service struct {
 	workLog          WorkLogRecorder
 	retriever        ContextRetriever
 	decisionRecorder DecisionRecorder
+	approvals        refinement.Ledger
 }
 
 // ErrPlanIncoherente is returned by runImplementer / runCorrection when the
@@ -212,6 +214,7 @@ func (s *Service) resumeReviewCheckpoint(ctx context.Context, req RunFlowRequest
 	if req.ReviewDecision == "" {
 		return nil // no resume decision, continue normally
 	}
+	lineage.RecordReviewFeedback(req.ReviewFeedback)
 	switch req.ReviewDecision {
 	case "approve":
 		// Transition from awaiting_review_approval to reviewing
@@ -283,6 +286,14 @@ func (s *Service) WithContextRetriever(retriever ContextRetriever) *Service {
 // enrichment, not a condition of the flow.
 func (s *Service) WithDecisionRecorder(recorder DecisionRecorder) *Service {
 	s.decisionRecorder = recorder
+	return s
+}
+
+// WithApprovalLedger wires the durable refinement approval ledger. Without
+// it the checkpoints keep their pre-ledger behaviour: a decision is persisted
+// in the lineage and a replay is refused by the state machine.
+func (s *Service) WithApprovalLedger(ledger refinement.Ledger) *Service {
+	s.approvals = ledger
 	return s
 }
 
@@ -732,6 +743,11 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			return s.runInitialDesign(ctx, req, lineage, "", providerIndex, resolved)
 		}
 		if req.PlanDecision != "" {
+			if replay, result, err := s.resolveRecordedPlanApproval(ctx, req, lineage); err != nil {
+				return nil, err
+			} else if replay {
+				return result, nil
+			}
 			if lineage.State != sdomain.StateAwaitingPlanApproval {
 				return nil, fmt.Errorf("run_flow: lineage %q is not awaiting plan approval", req.LineageID)
 			}
@@ -745,6 +761,11 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				return nil, fmt.Errorf("run_flow: checkpoint flow has no Planner step")
 			}
 		} else if req.ReviewDecision != "" {
+			if replay, result, err := s.resolveRecordedReviewApproval(ctx, req, lineage); err != nil {
+				return nil, err
+			} else if replay {
+				return result, nil
+			}
 			if lineage.State != sdomain.StateAwaitingReviewApproval {
 				return nil, fmt.Errorf("run_flow: lineage %q is not awaiting review approval", req.LineageID)
 			}
@@ -778,20 +799,54 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 
 	if resuming {
 		if req.PlanDecision != "" {
+			outcome, err := s.claimApproval(ctx, req, lineage, pdddomain.ProposalKindPlan, req.PlanRevision, req.PlanDecision, req.PlanFeedback)
+			if err != nil {
+				return nil, err
+			}
+			if !outcome.Run {
+				return replayResult(lineage, outcome.Approval), nil
+			}
 			if err := resumePlanDecision(ctx, req, lineage); err != nil {
 				return nil, err
 			}
 			if req.PlanDecision == "reject" {
-				return finalizeLineage(ctx, req, lineage, len(lineage.StepsList()))
+				result, err := finalizeLineage(ctx, req, lineage, len(lineage.StepsList()))
+				if err != nil {
+					return nil, err
+				}
+				if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+					return nil, err
+				}
+				return result, nil
+			}
+			if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+				return nil, err
 			}
 		}
 		// Resume review checkpoint if ReviewDecision is provided
 		if req.ReviewDecision != "" {
+			outcome, err := s.claimApproval(ctx, req, lineage, pdddomain.ProposalKindReview, lineage.EnsureReviewRevision(), req.ReviewDecision, req.ReviewFeedback)
+			if err != nil {
+				return nil, err
+			}
+			if !outcome.Run {
+				return replayResult(lineage, outcome.Approval), nil
+			}
 			if err := s.resumeReviewCheckpoint(ctx, req, lineage); err != nil {
 				return nil, err
 			}
 			if req.ReviewDecision == "reject" {
-				return finalizeLineage(ctx, req, lineage, len(lineage.StepsList()))
+				result, err := finalizeLineage(ctx, req, lineage, len(lineage.StepsList()))
+				if err != nil {
+					return nil, err
+				}
+				if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+					return nil, err
+				}
+				return result, nil
+			}
+			if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+				return nil, err
 			}
 		}
 		if req.PlanDecision == "request_changes" {
@@ -982,6 +1037,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			// Human review checkpoint: if RequireReviewApproval is true, pause after
 			// the implementer and wait for a human decision before proceeding to reviewer lenses.
 			if req.RequireReviewApproval {
+				lineage.BeginReviewCheckpoint()
 				if err := lineage.Transition(sdomain.StateAwaitingReviewApproval); err != nil {
 					return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 				}

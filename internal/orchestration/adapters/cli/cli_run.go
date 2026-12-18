@@ -35,6 +35,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/report"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
@@ -57,6 +58,7 @@ func NewRunCmd(
 		planDecision string
 		planRevision int
 		planFeedback string
+		approvalKey  string
 		live         bool
 	)
 	cmd := &cobra.Command{
@@ -112,7 +114,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 				return err
 			}
 
-			svc := run_flow.NewService()
+			svc := run_flow.NewService().WithApprovalLedger(pddsqlite.NewApprovalStoreSQLite(sink.DB()))
 			if newProjectContext != nil {
 				svc = svc.WithProjectContext(newProjectContext(sink.DB()))
 			}
@@ -141,6 +143,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 				PlanDecision:          planDecision,
 				PlanRevision:          planRevision,
 				PlanFeedback:          planFeedback,
+				ApprovalKey:           approvalKey,
 				Providers:             providers,
 				CapabilityResolver:    capabilities,
 				Sink:                  sink,
@@ -157,6 +160,12 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 			}
 			if res.PlanningReason != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "Fase de planificación: %s. Diseño para aprobación en %s.\n", res.PlanningReason, res.Lineage.ReviewWorktree)
+			}
+			if res.Replayed {
+				fmt.Printf("lineage_id: %s\n", res.Lineage.ID)
+				fmt.Printf("approval_id: %s\n", res.ApprovalID)
+				fmt.Println("The decision was already recorded; no work was re-executed.")
+				return nil
 			}
 			fmt.Printf("lineage_id: %s\n", res.Lineage.ID)
 			fmt.Printf("steps_executed: %d\n", res.StepsExecuted)
@@ -207,6 +216,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 	cmd.Flags().StringVar(&planDecision, "plan-decision", "", `human plan decision: "approve", "reject", or "request_changes"`)
 	cmd.Flags().IntVar(&planRevision, "plan-revision", 0, "revision number of the plan being decided")
 	cmd.Flags().StringVar(&planFeedback, "plan-feedback", "", "feedback for the planner when requesting changes")
+	cmd.Flags().StringVar(&approvalKey, "approval-key", "", "idempotency key of the plan decision (default: derived from the proposal and decision)")
 	cmd.Flags().BoolVar(&live, "live", false, "stream real-time process stdout/stderr from agent subprocess (zero extra LLM calls or token overhead)")
 	return cmd
 }

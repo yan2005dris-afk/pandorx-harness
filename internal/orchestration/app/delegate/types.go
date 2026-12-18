@@ -21,10 +21,12 @@ type Request struct {
 	RequireReviewApproval *bool
 	ReviewDecision        string
 	ReviewFeedback        string
-	TargetID              string
-	IdempotencyKey        string
-	MaxAttempts           int
-	Priority              int // orders background jobs at claim time: higher runs first
+	// ApprovalKey is the optional idempotency key of the review decision.
+	ApprovalKey    string
+	TargetID       string
+	IdempotencyKey string
+	MaxAttempts    int
+	Priority       int // orders background jobs at claim time: higher runs first
 	// ExecutionTimeout is the per-attempt execution budget: nil keeps the
 	// conservative default, 0 disables it and a positive value caps it.
 	ExecutionTimeout *time.Duration

@@ -36,6 +36,11 @@ type RunFlowRequest struct {
 	PlanRevision int
 	PlanFeedback string
 
+	// ApprovalKey is the optional client-supplied idempotency key of the
+	// decision. Empty derives it deterministically from the proposal
+	// identity and the decision (ADR 0039 D3).
+	ApprovalKey string
+
 	// Providers is the registry the Service resolves ProviderRef entries
 	// against. The Service fails fast at Run() if a FlowSpec references a
 	// provider name not present here.
@@ -126,6 +131,12 @@ type RunFlowResult struct {
 	// PlanReview holds the early review findings when review_plan is enabled.
 	PlanReview             *orchestration.PlanReviewResult `json:"plan_review,omitempty"`
 	AwaitingReviewApproval bool
+
+	// ApprovalID is the refinement approval that decided this checkpoint.
+	// Replayed reports that the decision was already recorded and no work
+	// ran again (ADR 0039 D4).
+	ApprovalID string
+	Replayed   bool
 }
 
 // renderContext is the template substitution map built per step.

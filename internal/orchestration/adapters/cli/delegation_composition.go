@@ -156,6 +156,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		DBPath:           dbPath,
 		ProjectWorkspace: workspaceDir,
 		PDDTasks:         pddsqlite.NewBoardStoreSQLite(workspaceSink.DB()),
+		Approvals:        pddsqlite.NewApprovalStoreSQLite(workspaceSink.DB()),
 		Authorization:    govfs.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),
 		ClaimHandoff:     projectRepo.ClaimHandoff,
 		Board:            worklog.NewService(projectRepo),
