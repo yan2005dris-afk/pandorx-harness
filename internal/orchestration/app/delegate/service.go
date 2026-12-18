@@ -304,12 +304,14 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			return DelegateOutput{}, err
 		}
 		ticketID := ""
-		budget := 0
+		ticketBudget := 0
 		if ticket != nil {
 			ticketID = ticket.ID
 			// The cap travels with the fingerprint: a later ticket edit is a different request.
-			budget = ticket.CorrectionBudgetLines
+			ticketBudget = ticket.CorrectionBudgetLines
 		}
+		// An inherited cap from the parent batch can only tighten the ticket's.
+		budget := effectiveBudgetLines(ticketBudget, in.BudgetLines)
 
 		// Create the delegation job.
 		job := &project.DelegateJob{
@@ -540,11 +542,12 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	}
 
 	// The budget travels with the work: the cap the ticket declares is the
-	// cap the delegation corrects itself under.
-	budget := 0
+	// cap the delegation corrects itself under, tightened by an inherited one.
+	ticketBudget := 0
 	if ticket != nil {
-		budget = ticket.CorrectionBudgetLines
+		ticketBudget = ticket.CorrectionBudgetLines
 	}
+	budget := effectiveBudgetLines(ticketBudget, in.BudgetLines)
 
 	learningsSlug := profile.ID
 	if ticket != nil && ticket.ID != "" {

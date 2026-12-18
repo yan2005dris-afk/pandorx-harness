@@ -57,7 +57,7 @@ lotes y la carrera de sellado.
 - [x] T2: WU2 - ledger del lote (`mode`, `results_json`) y `budget_lines` del Job (esquema v16).
 - [x] T3: WU3 - consulta del árbol y comando `job tree`; inspección por unidad.
 - [x] T4: WU4 - aplicación de límites en el despacho y preflight de admisión.
-- [ ] T5: WU5 - herencia restrictiva de permisos y presupuesto.
+- [x] T5: WU5 - herencia restrictiva de permisos y presupuesto.
 - [ ] T6: WU6 - reparación, abandono y reconciliación de reservas nativas.
 - [ ] T7: WU7 - sellado del ledger en cascada y verificación final.
 - [ ] T8: Verificar con `go test ./...`, `-race`, bases SQLite temporales y el plan validado.
@@ -76,3 +76,8 @@ lotes y la carrera de sellado.
 - L3 (2026-12-17): T2 completado. Ledger del lote (`mode`, `results_json` v1, CAS idempotente), `budget_lines` durable en el fingerprint v5 y migración v15→v16. Pruebas en verde.
 - L4 (2026-12-17): T3 completado. `DelegationTreeRepository` (Ancestors/Descendants/Depth) sobre la CTE recursiva de decisiones + grupo con cota y corte de ciclos; `job tree <id> [--json]` con lote, modo, sello y estado por unidad; inspección de `job children` con `dispatched|missing`. Sin DDL (v16 ya existe). Pruebas SQLite temporales de profundidad 3, lote mixto, ciclo y decisión legada.
 - L5 (2026-12-17): T4 completado. `ValidateChildBatch` puro (profundidad padre+1, unidades, descendientes existentes+pendientes, cola) con `ChildBatchRejectedError` tipado y defaults 1/8/16 cuando el límite es 0; `job children` resuelve los límites compartidos (máquina+workspace), mide el árbol WU3 (Depth/Descendants/Ancestors) antes de decidir, rechaza el lote completo sin mutar y mantiene al padre en `needs_input`, y la inspección reporta el veredicto. Sin DDL. Pruebas SQLite temporales de profundidad, hijos, descendientes, ciclo, capas de config y preflight de cola.
+- L6 (2026-12-17): T5 completado. `InheritChildRequest` deriva el request hijo del padre (skills
+  subconjunto, capacidades superconjunto, prioridad e intentos acotados, revisión no rebajada, PR
+  review nunca heredada) y `Request.BudgetLines` aplica `min(ticket, padre)` en `execute`,
+  persistido en `delegation_jobs.budget_lines`. Sin DDL. Diff: 214 líneas; `go build ./...`,
+  `go vet` y `go test -race` de `internal/orchestration/app/delegate` y `cmd/pandorx` en verde.

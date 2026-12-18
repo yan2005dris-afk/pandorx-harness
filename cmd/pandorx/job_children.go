@@ -122,14 +122,13 @@ func newJobChildrenCmd() *cobra.Command {
 				service := orchdelegation.DelegationService(cfg)
 				results := make([]delegate.Result, 0, len(proposal.Units))
 				for index, unit := range proposal.Units {
-					task := unit.Task
-					if task == "" {
-						task = "Execute approved PDD item " + unit.Ticket + " as " + unit.Role
-					}
-					result, err := service.Execute(ctx, delegate.Request{
-						Role: unit.Role, Task: task, Ticket: unit.Ticket, Background: true, GroupID: batch,
-						IdempotencyKey: fmt.Sprintf("%s-%d", batch, index+1),
-					})
+					// The child is derived from the parent, never from defaults:
+					// it cannot gain skills, capabilities, priority, attempts,
+					// review, PR authorization or budget that the parent lacks.
+					request := delegate.InheritChildRequest(parent, unit, parent.BudgetLines)
+					request.GroupID = batch
+					request.IdempotencyKey = fmt.Sprintf("%s-%d", batch, index+1)
+					result, err := service.Execute(ctx, request)
 					if err != nil {
 						return fmt.Errorf("enqueue child %d of %s: %w", index+1, batch, err)
 					}

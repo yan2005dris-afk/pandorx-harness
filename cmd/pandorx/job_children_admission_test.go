@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -205,6 +206,53 @@ func TestJobChildrenResolvesMachineAndWorkspaceLimits(t *testing.T) {
 	f.configure(t, "workspace", `{"max_children_per_job":2}`)
 	if out, err := f.approve(t); err != nil {
 		t.Fatalf("the workspace limit must override the machine one: %v\n%s", err, out)
+	}
+}
+
+func TestJobChildrenDispatchInheritsRestrictively(t *testing.T) {
+	f := newAdmissionFixture(t, 1)
+	ctx := t.Context()
+	if _, err := f.db.DB.ExecContext(ctx, `UPDATE delegation_jobs
+		SET group_id = ?, skills = ?, priority = ?, max_attempts = ?, require_review_approval = ?, budget_lines = ?
+		WHERE id = ?`, "parent-group", `["go-testing"]`, 3, 2, true, 40, f.parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.DB.ExecContext(ctx, `INSERT INTO delegation_job_groups(id, authorize_pr_review, created_at) VALUES (?, 1, ?)`, "parent-group", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.approve(t); err != nil {
+		t.Fatalf("approve: %v\n%s", err, out)
+	}
+	jobs, err := f.repo.ListGroup(ctx, f.batch)
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("dispatched %d children: %v", len(jobs), err)
+	}
+	child := jobs[0]
+	if !slices.Equal(child.Skills, []string{"go-testing"}) {
+		t.Errorf("child skills = %v, want the parent's", child.Skills)
+	}
+	if child.Priority != 3 || child.MaxAttempts != 2 {
+		t.Errorf("child priority/attempts = %d/%d, want the parent's 3/2", child.Priority, child.MaxAttempts)
+	}
+	if !child.ReviewApprovalRequired() {
+		t.Error("child downgraded the parent review approval")
+	}
+	if child.BudgetLines != 40 {
+		t.Errorf("child budget = %d, want the inherited 40 (the ticket has no cap)", child.BudgetLines)
+	}
+	group, err := f.repo.Group(ctx, f.batch)
+	if err != nil || group.AuthorizePRReview {
+		t.Errorf("child batch group authorization = %+v, %v; want false even when the parent group is authorized", group, err)
+	}
+}
+
+func TestJobChildrenNeverInheritsPRReviewAuthorization(t *testing.T) {
+	f := newAdmissionFixture(t, 1)
+	if _, err := f.db.DB.ExecContext(t.Context(), `INSERT INTO delegation_job_groups(id, authorize_pr_review, created_at) VALUES (?, 1, ?)`, f.batch, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.approve(t); err == nil || !strings.Contains(err.Error(), "PR review authorization") {
+		t.Fatalf("approve into an authorized group = %v\n%s", err, out)
 	}
 }
 

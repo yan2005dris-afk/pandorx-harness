@@ -2,6 +2,7 @@ package delegate
 
 import (
 	"fmt"
+	"slices"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
@@ -104,6 +105,48 @@ func ValidateChildBatch(parent *project.DelegateJob, proposal project.ChildDeleg
 		}
 	}
 	return nil
+}
+
+// InheritChildRequest derives one child request from its parent Job instead of
+// from defaults: the child never gets more than the parent (ADR 0035 §4).
+//
+// Skills are the parent's, required capabilities include the parent's, priority
+// and attempts are the parent's (both are caps), review is never downgraded, PR
+// review is never inherited, and the correction budget carries the parent's cap
+// so execute can take the tightest of it and the child ticket's.
+func InheritChildRequest(parent *project.DelegateJob, unit project.ChildDelegationUnit, parentBudget int) Request {
+	task := unit.Task
+	if task == "" {
+		task = "Execute approved PDD item " + unit.Ticket + " as " + unit.Role
+	}
+	authorizePRReview := false
+	request := Request{
+		Role: unit.Role, Task: task, Ticket: unit.Ticket, Background: true,
+		AuthorizePRReview: &authorizePRReview,
+		BudgetLines:       max(parentBudget, 0),
+	}
+	if parent == nil {
+		return request
+	}
+	request.Skills = slices.Clone(parent.Skills)
+	request.RequiredCapabilities = slices.Clone(parent.RequiredCapabilities)
+	request.Priority = parent.Priority
+	request.MaxAttempts = parent.MaxAttempts
+	reviewApproval := parent.ReviewApprovalRequired()
+	request.RequireReviewApproval = &reviewApproval
+	return request
+}
+
+// effectiveBudgetLines takes the tightest correction-budget cap; 0 (and any
+// negative value) means "no cap", so it never tightens the other one.
+func effectiveBudgetLines(ticketBudget, inherited int) int {
+	effective := 0
+	for _, value := range []int{ticketBudget, inherited} {
+		if value > 0 && (effective == 0 || value < effective) {
+			effective = value
+		}
+	}
+	return effective
 }
 
 // DescendantUnits counts the units of a reconstructed subtree below its root:
