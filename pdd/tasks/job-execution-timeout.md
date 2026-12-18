@@ -67,7 +67,7 @@ Decisión: `docs/decisions/0037-job-execution-timeout.md`. Plan: `pdd/progress/j
 ## Tasks
 
 - [x] T1 (WU1): campo durable, migración, huella, CLI y herencia (S1, S2).
-- [ ] T2 (WU2): deadline del intento, terminación y clasificación terminal (S3, S4, S5).
+- [x] T2 (WU2): deadline del intento, terminación y clasificación terminal (S3, S4, S5).
 - [ ] T3 (WU3): reintento pre-efecto, eventos y observabilidad, precedencia y pruebas de carrera (S6, S7).
 - [ ] T4: ejecutar gates (`go build ./...`, `go vet ./...`, `go test -race` de los paquetes tocados),
   medir el diff por PR y registrar evidencia.
@@ -82,3 +82,11 @@ Decisión: `docs/decisions/0037-job-execution-timeout.md`. Plan: `pdd/progress/j
   `feat/job-timeout-audit`): columna durable `execution_timeout_ms` con migración v17, validación
   0..7d, default 60m, huella de request v6, flag `--execution-timeout` y herencia restrictiva a
   hijos. La ejecución efectiva del deadline queda para WU2.
+- L3 (2026-12-17): WU2 implementada en `feat/job-timeout-enforce-wu2` (stack sobre WU1): deadline
+  por intento desde `started_at` con causa `ErrExecutionTimeout`, marcador `invoked` puesto antes
+  de la primera llamada al proveedor, finalización tipada `FailExecutionTimeout`
+  (`execution_timeout` / `execution_timeout_indeterminate`) bajo el lease CAS, gates antes de
+  pausas, checkpoint y `Complete`, y reintento pre-efecto con la política existente. Sin DDL nuevo.
+  Queda para WU3: causa específica `DelegateRecoveryCauseTimeoutBeforeEffect` (WU2 reutiliza la
+  transitoria pre-efecto), exposición del timeout/deadline en `status`/`wait`, detalle de consumo
+  y pruebas de precedencia timeout/cancelación/lease.

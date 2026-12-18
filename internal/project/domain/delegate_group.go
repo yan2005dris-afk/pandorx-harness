@@ -27,6 +27,7 @@ const (
 	JobEventCauseSkipped                   = "skipped"
 	JobEventCauseNeedsInput                = "needs_input"
 	JobEventCauseAwaitingReview            = "awaiting_review"
+	JobEventCauseExecutionTimeout          = "execution_timeout"
 	JobEventCauseHumanAnswer               = "human_answer"
 	JobEventCauseChildCheckpoint           = "child_checkpoint"
 	JobEventCauseSuspendedJobResolved      = "suspended_job_resolved"
