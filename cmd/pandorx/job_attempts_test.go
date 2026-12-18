@@ -60,7 +60,7 @@ func TestJobAttemptsAndEventDetailCommands(t *testing.T) {
 	workspace := t.TempDir()
 
 	text := runJobCommand(t, "attempts", "cli-attempts", "--workspace", workspace)
-	for _, want := range []string{"attempts=2", "attempt 1 id=" + first.AttemptID, "attempt 2 id=" + second.AttemptID, "provider=unknown", "wait_to_start=", "execution=", "total="} {
+	for _, want := range []string{"attempts=2", "attempt 1 id=" + first.AttemptID, "attempt 2 id=" + second.AttemptID, "provider=unknown", "wait_to_start=", "execution=", "total=", "tokens_in=unknown", "cost_usd=unknown"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("attempts text missing %q: %s", want, text)
 		}
@@ -82,6 +82,9 @@ func TestJobAttemptsAndEventDetailCommands(t *testing.T) {
 	}
 	if !views[1].WaitToStart.Known || !views[1].Execution.Known || !views[1].Total.Known {
 		t.Fatalf("durations = %+v/%+v/%+v, want measured", views[1].WaitToStart, views[1].Execution, views[1].Total)
+	}
+	if views[0].Usage.TokensIn.Known || views[0].Usage.CostUSD.Known {
+		t.Fatalf("usage without sealed steps = %+v, want unknown", views[0].Usage)
 	}
 	for _, output := range []string{text, raw} {
 		if strings.Contains(output, "private prompt") || strings.Contains(output, "private output") {

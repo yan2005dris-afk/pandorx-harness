@@ -2,10 +2,12 @@ package sqlite
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
@@ -42,10 +44,51 @@ func (r *DelegateJobRepositorySQLite) ReadJobStats(ctx context.Context, jobID st
 	if err != nil {
 		return delegate_jobs.JobStats{}, err
 	}
+	steps, err := r.statsSteps(ctx, job)
+	if err != nil {
+		return delegate_jobs.JobStats{}, err
+	}
 	return delegate_jobs.ProjectJobStats(delegate_jobs.StatsInput{
-		Job: *job, Attempts: attempts, Events: events, ChildJobs: children,
+		Job: *job, Attempts: attempts, Events: events, Steps: steps, ChildJobs: children,
 		Corrections: corrections, AsOf: time.Now().UTC(),
 	}), nil
+}
+
+// statsSteps reads the sealed steps of the Job's lineage set (the Job's own
+// lineage and every attempt's) and keeps only the usage fields. A payload that
+// does not decode is skipped: its usage is unknown, never zero.
+func (r *DelegateJobRepositorySQLite) statsSteps(ctx context.Context, job *project.DelegateJob) ([]delegate_jobs.StepUsage, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT step_id, sealed_at, payload FROM step_records
+		WHERE lineage_id IN (
+			SELECT lineage_id FROM delegation_jobs WHERE id = ? AND lineage_id IS NOT NULL
+			UNION SELECT lineage_id FROM delegation_attempts WHERE job_id = ? AND lineage_id IS NOT NULL)
+		ORDER BY lineage_id, sequence`, job.ID, job.ID)
+	if err != nil {
+		return nil, fmt.Errorf("delegate_jobs: list job steps: %w", err)
+	}
+	defer rows.Close()
+	var steps []delegate_jobs.StepUsage
+	for rows.Next() {
+		var stepID, payload string
+		var sealedAt time.Time
+		if err := rows.Scan(&stepID, &sealedAt, &payload); err != nil {
+			return nil, fmt.Errorf("delegate_jobs: scan job step: %w", err)
+		}
+		var record orchestration.StepRecord
+		if err := json.Unmarshal([]byte(payload), &record); err != nil {
+			continue
+		}
+		steps = append(steps, delegate_jobs.StepUsage{
+			StepID: stepID, SealedAt: sealedAt,
+			TokensIn: record.TokensIn, TokensOut: record.TokensOut, CostUSD: record.CostUSD,
+			TokensInMeasured: record.TokensInMeasured, TokensOutMeasured: record.TokensOutMeasured,
+			CostMeasured: record.CostMeasured,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("delegate_jobs: iterate job steps: %w", err)
+	}
+	return steps, nil
 }
 
 // statsEvents pages the Job journal by cursor so a long history is complete.
