@@ -31,7 +31,7 @@ func newJobCmd() *cobra.Command {
 		Short: "Inspect or watch background delegation jobs",
 		Long:  "Inspect or watch background delegation jobs executed by pandorx worker.",
 	}
-	cmd.AddCommand(newJobStatusCmd(), newJobChildrenCmd(), newJobTreeCmd(), newJobAnswerCmd(), newJobEventsCmd(), newJobStatsCmd(), newJobAttemptsCmd(), newJobCancelCmd(), newJobStdioCmd(), newJobUnixBrokerCmd())
+	cmd.AddCommand(newJobStatusCmd(), newJobChildrenCmd(), newJobTreeCmd(), newJobAnswerCmd(), newJobEventsCmd(), newJobStatsCmd(), newJobAttemptsCmd(), newJobPruneCmd(), newJobCancelCmd(), newJobStdioCmd(), newJobUnixBrokerCmd())
 	cmd.AddCommand(newJobWatchCmd())
 	cmd.AddCommand(newJobWaitCmd())
 	cmd.AddCommand(newJobPRPublishedCmd())

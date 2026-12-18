@@ -59,7 +59,7 @@ intactos por defecto; cada Work Unit ≤600 líneas contra su base inmediata y c
 - [x] T1: WU1 - modelo de lectura por Job e intento y `pandorx job stats`.
 - [x] T2: WU2 - `pandorx job attempts` y `detail` en `job events`.
 - [x] T3: WU3 - tokens y coste por Job e intento desde step records.
-- [ ] T4: WU4 - saneamiento de atributos de span y poda manual con dry-run.
+- [x] T4: WU4 - saneamiento de atributos de span y poda manual con dry-run.
 - [ ] T5: WU5 - documentación de usuario y verificación final (`go test ./...`, `-race`, validación PDD).
 
 ## Log
@@ -79,3 +79,8 @@ intactos por defecto; cada Work Unit ≤600 líneas contra su base inmediata y c
   incompletas y nunca reparte ni duplica; el total del Job sale del linaje. `job stats --by` se
   aplaza: el presupuesto del PR no cubre un contrato de agrupación probado y sin ambigüedad. Sin
   migración (v16).
+- L5: WU4 implementada: `attributes_json` de spans se valida como objeto y cada texto se sanea y
+  acota como `input_text`/`output_text` (JSON inválido o no objeto → `{}`); `job prune` y
+  `trace prune` exigen `--before`, informan por defecto y solo borran con `--apply`, en transacción,
+  limitados a historia terminal anterior al corte y sin tocar Jobs abiertos, filas de grupo, padres
+  del ledger de lotes ni resultados sellados. Sin migración (v16).
