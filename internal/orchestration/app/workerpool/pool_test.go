@@ -328,6 +328,58 @@ func TestServeGracefullyStopsLocalClaimsAndLetsActiveRunnersFinish(t *testing.T)
 	}
 }
 
+// TestServeGracefullyForceCancelsActiveRunners proves a second shutdown
+// request ends the grace early: active runs are canceled, joined, and the
+// writer still closes last.
+func TestServeGracefullyForceCancelsActiveRunners(t *testing.T) {
+	forceCtx, force := context.WithCancel(context.Background())
+	defer force()
+	started := make(chan struct{}, 1)
+	runnerReturned := make(chan struct{}, 1)
+	writerClosed := false
+	pool := New(Config{
+		Concurrency: 1, PollInterval: time.Millisecond,
+		ForceShutdown: forceCtx,
+		CloseWriter: func() {
+			writerClosed = true
+			select {
+			case <-runnerReturned:
+			default:
+				t.Error("writer closed before the forced runner returned")
+			}
+		},
+	}, &testClaimer{jobs: []*project.DelegateJob{{ID: "job-active"}}}, &testAdmission{},
+		RunnerFunc(func(ctx context.Context, _ *project.DelegateJob, _ time.Duration) error {
+			started <- struct{}{}
+			<-ctx.Done()
+			runnerReturned <- struct{}{}
+			return ctx.Err()
+		}), Observer{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- pool.ServeGracefully(ctx, time.Minute) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("runner did not start")
+	}
+	cancel() // first shutdown request: drain
+	time.Sleep(10 * time.Millisecond)
+	force() // second shutdown request: cancel active runs now
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrShutdownForced) {
+			t.Fatalf("ServeGracefully error = %v, want ErrShutdownForced", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ServeGracefully did not end the grace on the second request")
+	}
+	if !writerClosed {
+		t.Fatal("writer was not closed after a forced shutdown")
+	}
+}
+
 func TestServeGracefullyCancelsActiveRunnerAfterGrace(t *testing.T) {
 	claimer := &testClaimer{jobs: []*project.DelegateJob{{ID: "job-active"}, {ID: "job-queued"}}}
 	admission := &testAdmission{}

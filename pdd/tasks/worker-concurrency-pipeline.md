@@ -52,7 +52,7 @@ sin fugas de goroutines ni canales sin cerrar, y comparación de contención de 
 - [x] T2 (WU1): escritor único del estado del Job y tabla de precedencia.
 - [x] T3 (WU2): pipeline reclamador único → cola acotada → N ejecutores con token de admisión.
 - [x] T4 (WU3): ciclo de vida con `errgroup.WithContext` conservando la semántica de Drain.
-- [ ] T5 (WU4): cierre ordenado, señales y serialización de sinks compartidos.
+- [x] T5 (WU4): cierre ordenado, señales y serialización de sinks compartidos.
 - [ ] T6 (WU5): verificación de carreras, fugas y contención; actualizar la documentación.
 
 ## Log
@@ -71,3 +71,8 @@ sin fugas de goroutines ni canales sin cerrar, y comparación de contención de 
   un error estructural (claim) cancela el grupo, un error de runner se acumula sin cancelar
   hermanos (`ErrJobsFailed` en Drain); el escritor se cierra tras unir ejecutores y heartbeats y
   la DB queda última; `Drain`/`Serve`/`ServeGracefully` conservan su semántica; sin DDL.
+- L5 (2026-12-18): WU4 completado: fuente de señales inyectable con política de dos etapas
+  (primera SIGINT/SIGTERM drena, la segunda cancela los runs en vuelo sin `os.Exit`, con unión,
+  cleanup y resultado tipado `ErrShutdownForced`); `--once` documenta que no instala la política
+  (ADR 0037); `EventWriter` y el append del log del Job quedan serializados, con pruebas de
+  intercalado concurrente bajo `-race`; sin DDL.

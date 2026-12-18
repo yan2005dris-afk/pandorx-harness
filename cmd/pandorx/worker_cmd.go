@@ -46,7 +46,10 @@ func newWorkerCmd() *cobra.Command {
 			"job store, runs the delegated flow for each, and updates the " +
 			"job state. Use --once to drain the queue and exit, or run without " +
 			"it for continuous operation. Continuous mode stops claiming on " +
-			"a shutdown signal and gives active jobs --shutdown-grace to finish. " +
+			"the first shutdown signal and gives active jobs --shutdown-grace " +
+			"to finish; a second signal cancels them without skipping cleanup. " +
+			"--once does not install that signal policy: it drains the queue " +
+			"and keeps the process default behavior for a signal. " +
 			"A cancelled job keeps its worktree for diagnosis by default; " +
 			"--worktree-retention cleanup removes it as maintenance.",
 		Args: cobra.NoArgs,
@@ -59,16 +62,18 @@ func newWorkerCmd() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
+			forceCtx := context.Background()
 			if !once {
 				if shutdownGrace <= 0 {
 					return errors.New("--shutdown-grace must be positive")
 				}
 				parentCtx := ctx
-				var stopSignals context.CancelFunc
-				ctx, stopSignals = workerShutdownSignalContext(ctx)
+				shutdown := workerShutdownSignalContext(ctx)
+				ctx = shutdown.Drain
+				forceCtx = shutdown.Force
 				cmd.SetContext(ctx)
 				defer func() {
-					stopSignals()
+					shutdown.Stop()
 					cmd.SetContext(parentCtx)
 				}()
 			}
@@ -169,10 +174,10 @@ func newWorkerCmd() *cobra.Command {
 				}
 				return nil
 			}
-			return runContinuously(ctx, cmd, cfg, jobSvc, gate, concurrency, leaseDuration, shutdownGrace)
+			return runContinuously(ctx, forceCtx, cmd, cfg, jobSvc, gate, concurrency, leaseDuration, shutdownGrace)
 		},
 	}
-	c.Flags().BoolVar(&once, "once", false, "drain the queue and exit")
+	c.Flags().BoolVar(&once, "once", false, "drain the queue and exit (does not install the shutdown signal policy)")
 	c.Flags().StringVar(&concurrencyFlag, "concurrency", "auto", "jobs in parallel: \"auto\" (up to 5, or PANDORX_WORKER_CONCURRENCY) or a fixed number; a new job also waits for PANDORX_WORKER_MIN_FREE_MB (default 2048) of free RAM")
 	c.Flags().IntVar(&maxQueued, "max-queued", 0, "maximum queued jobs allowed (0 = unlimited)")
 	c.Flags().DurationVar(&leaseDuration, "lease", 30*time.Minute, "lease TTL for claimed jobs")
@@ -226,20 +231,26 @@ func workerWorkspace() (string, error) {
 
 func runOnce(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
 	writer := workerpool.NewJobWriter(jobSvc, concurrency)
-	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration).Drain(ctx)
+	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration, nil).Drain(ctx)
 	if errors.Is(err, workerpool.ErrJobsFailed) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), err)
 	}
 	return err
 }
 
-func runContinuously(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration, shutdownGrace time.Duration) error {
+// runContinuously serves until the drain context ends (first shutdown
+// signal), then graces active runs. forceCtx ends the grace early (second
+// signal) by canceling active runs; the join and cleanup still happen.
+func runContinuously(ctx, forceCtx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration, shutdownGrace time.Duration) error {
 	if shutdownGrace <= 0 {
 		return errors.New("--shutdown-grace must be positive")
 	}
 	writer := workerpool.NewJobWriter(jobSvc, concurrency)
-	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration).ServeGracefully(ctx, shutdownGrace)
-	if errors.Is(err, workerpool.ErrDrainDeadlineExceeded) {
+	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration, forceCtx).ServeGracefully(ctx, shutdownGrace)
+	switch {
+	case errors.Is(err, workerpool.ErrShutdownForced):
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker shutdown forced by a second signal; active jobs were asked to stop and cleanup completed")
+	case errors.Is(err, workerpool.ErrDrainDeadlineExceeded):
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker shutdown grace expired; active jobs were asked to stop and cleanup completed")
 	}
 	return err
@@ -297,12 +308,15 @@ func executionDeadline(job *project.DelegateJob, now time.Time) (time.Time, bool
 	return startedAt.Add(timeout), true
 }
 
-func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, writer *workerpool.JobWriter, gate *admissionGate, concurrency int, leaseDuration time.Duration) *workerpool.Pool {
+func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, writer *workerpool.JobWriter, gate *admissionGate, concurrency int, leaseDuration time.Duration, forceCtx context.Context) *workerpool.Pool {
 	return workerpool.New(
 		workerpool.Config{
 			Concurrency: concurrency,
 			LeaseTTL:    leaseDuration,
 			WorkerID:    workerID,
+			// The second shutdown signal cancels active runs before the grace
+			// expires; the pool still joins every executor and heartbeat.
+			ForceShutdown: forceCtx,
 			// The pool closes the process writer after joining every executor
 			// and heartbeat; the workspace database closes after the pool.
 			CloseWriter: func() { _ = closeJobWriter(writer) },

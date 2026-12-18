@@ -3,12 +3,12 @@
 package main
 
 import (
-	"context"
 	"os"
 	"os/signal"
 	"syscall"
 )
 
-func workerShutdownSignalContext(parent context.Context) (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+// notifyWorkerShutdownSignals subscribes ch to SIGINT (Ctrl-C) and SIGTERM.
+func notifyWorkerShutdownSignals(ch chan<- os.Signal) {
+	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
 }

@@ -37,6 +37,12 @@ var ErrJobsFailed = errors.New("worker: some jobs failed")
 // of active runners after the configured grace period.
 var ErrDrainDeadlineExceeded = errors.New("worker: shutdown grace period expired")
 
+// ErrShutdownForced reports that a second shutdown request canceled active
+// runs before the grace period expired. It is a non-success outcome like
+// ErrDrainDeadlineExceeded, but every owned goroutine was still joined and
+// cleanup completed: the A31.2 contract never reports a clean drain here.
+var ErrShutdownForced = errors.New("worker: shutdown forced by a second signal")
+
 // RunnerFunc adapts a function to Runner.
 type RunnerFunc func(context.Context, *project.DelegateJob, time.Duration) error
 
@@ -66,6 +72,11 @@ type Config struct {
 	// joined and before the pool returns. The worker uses it to close the
 	// process Job-state writer so the database is closed last.
 	CloseWriter func()
+	// ForceShutdown, when set and done, ends the grace period early: active
+	// runs are canceled immediately. The worker wires the second shutdown
+	// signal here. The pool still joins every runner and heartbeat before it
+	// returns.
+	ForceShutdown context.Context
 }
 
 // Pool runs claimed jobs through a shared runner contract at any concurrency.
@@ -116,9 +127,11 @@ func (p *Pool) Serve(ctx context.Context) error {
 
 // ServeGracefully stops this process's claim loops when ctx is cancelled,
 // allows active runners to finish during grace, then cancels their shared
-// execution context and waits for their cleanup. It does not coordinate other
-// worker processes. A runner that does not respond to cancellation can extend
-// the wait beyond grace; this method never reports success while it is active.
+// execution context and waits for their cleanup. A ForceShutdown context ends
+// the grace early and cancels active runs immediately. It does not coordinate
+// other worker processes. A runner that does not respond to cancellation can
+// extend the wait beyond grace; this method never reports success while it is
+// active.
 func (p *Pool) ServeGracefully(ctx context.Context, grace time.Duration) error {
 	if grace <= 0 {
 		return errors.New("worker: shutdown grace period must be positive")
@@ -139,11 +152,27 @@ func (p *Pool) ServeGracefully(ctx context.Context, grace time.Duration) error {
 	}
 	cancelClaims()
 
+	var forced <-chan struct{}
+	if p.config.ForceShutdown != nil {
+		forced = p.config.ForceShutdown.Done()
+	}
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	select {
 	case err := <-done:
 		return err
+	case <-forced:
+		// A second shutdown request: cancel active runs now instead of
+		// waiting for the grace to expire. A drain that completed concurrently
+		// is still reported as clean.
+		select {
+		case err := <-done:
+			return err
+		default:
+		}
+		cancelRuns()
+		<-done
+		return ErrShutdownForced
 	case <-timer.C:
 		// Prefer a drain that completed at the deadline over canceling a runner
 		// whose completion notification is already available.
