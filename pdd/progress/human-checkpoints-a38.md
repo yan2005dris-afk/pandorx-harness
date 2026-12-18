@@ -218,4 +218,12 @@ En `feat/a38-human-checkpoints-audit` sobre `origin/develop` `a711ff5`:
 | A38.1: matriz que distingue comentario, respuesta, aprobación y reanudación | Tabla de la auditoría §1.2 con autorización e idempotencia, sin repetir A35/A37 | Documental |
 | A38.2: mismo command ID no reanuda dos veces | Replay de la misma clave devuelve el resultado y no encola | WU2 |
 | A38.2: checkpoint obsoleto rechaza y no cambia estado | CAS por identidad con conflicto tipado tras una pausa nueva | WU1/WU2 |
+| A38.2: migración y compatibilidad de workspaces existentes | `TestV20WorkspaceCheckpointCompatibility` (fixture v20 real: pausa, orden y datos conservados, identidad derivada al responder, replay sin segundo evento) y `TestCheckpointFindingsReadsV20` (sin migrar) | WU2/WU3 |
+| A38.2: informe de solo lectura de lo no atribuible | `TestCheckpointFindings` (hash de la base sin cambios); R9 no es auto-corregible | WU3 |
 | Épica: auditar, documentar con ADR, resolver unidades y preservar gobernanza | Auditoría, ADR 0042, §3 y esta tabla; #72 sigue abierta | Documental |
+
+WU3 se mide contra WU2 con `go run ./cmd/pandorx pdd pr-size --base be4d30b --head HEAD`
+(≤600 líneas) y se verifica con `go build ./...`, `go vet ./...` y
+`go test -race ./internal/project/adapters/sqlite/... ./internal/shared/platform/sqlite/... ./internal/pdd/app/pdd_doctor/... ./cmd/pandorx/...`.
+
+Queda pendiente, fuera de WU3, que un replay con `command_id` explícito tras una pausa incompatible puede responder `invalid_answer` antes que `obsoleto`.

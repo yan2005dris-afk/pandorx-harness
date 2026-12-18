@@ -177,9 +177,13 @@ func newPddDoctorCmd() *cobra.Command {
       unsupported payload schema, a message of a task conversation without task
       identity, a task pointing at a missing conversation, a provider handle
       with no persisted message, or a message without sequence in a v20 workspace.
+  R9: a human checkpoint or its answer command is inconsistent: a paused Job
+      without a derivable identity or with a checkpoint_id that disagrees with its
+      question, a pause that kept an answer, half-written answer columns, or a
+      human_answer event whose actor or command disagrees with the Job.
 
 With --fix, applies only unambiguous actions (R2: remove active copy,
-R3: move to archive, R4: correct the Status field). R1, R5, R6, R7 and R8 are read-only and require manual review.
+R3: move to archive, R4: correct the Status field). R1, R5, R6, R7, R8 and R9 are read-only and require manual review.
 
 Scanning is bounded: items beyond the per-directory limit and files that
 cannot be read are listed as skipped instead of being ignored silently.
@@ -218,6 +222,11 @@ Exit code is non-zero if any findings exist.`,
 				return fmt.Errorf("doctor chat check failed: %w", err)
 			}
 			findings = append(findings, chatIssues...)
+			checkpointIssues, err := checkpointFindings(cmd.Context(), rootDir)
+			if err != nil {
+				return fmt.Errorf("doctor checkpoint check failed: %w", err)
+			}
+			findings = append(findings, checkpointIssues...)
 
 			out := cmd.OutOrStdout()
 			printSkipped := func() {

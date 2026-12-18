@@ -146,6 +146,18 @@ identidad ausente es un estado legítimo, no un error.
 - El lifecycle del handle del proveedor pertenece a A45.1 y la retención o
   redacción del contenido del chat no se resuelve en A37.
 
+### Checkpoints humanos
+
+La respuesta a la pregunta de un Job es un comando durable ligado a su
+checkpoint (`(job, step, hash de la pregunta tipada)`), con `command_id`, digest
+y atribución a la cuenta OS. La misma clave devuelve el resultado guardado sin
+reanudar dos veces; otra clave o un checkpoint sustituido es conflicto tipado.
+
+- `pandorx pdd doctor` añade **R9**: pausa sin pregunta o sin `checkpoint_id` (o
+  con uno que no coincide con su pregunta y paso), pausa que conserva una
+  respuesta, columnas a medias y journal con actor o comando distinto de la
+  fila. R9 es de solo lectura, nunca migra la base y no se corrige con `--fix`.
+
 ### Task Sizing & Delivery (S / M / L)
 
 La Sección 1 de cada `plan.md` declara `Tamaño estimado:` y
