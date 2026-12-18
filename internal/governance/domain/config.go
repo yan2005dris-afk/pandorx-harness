@@ -22,6 +22,7 @@ const (
 	ProviderOpenCode    = "opencode"
 	ProviderJunie       = "junie"
 	ProviderOllama      = "ollama" // Nuevo proveedor
+	ProviderDevin       = "devin"
 )
 
 // CurrentConfigSchemaVersion is the latest schema version persisted in Config.

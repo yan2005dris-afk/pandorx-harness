@@ -21,6 +21,7 @@ func TestTheRegistryDescribesEveryRegisteredProvider(t *testing.T) {
 		ProviderOpenCode,
 		ProviderJunie,
 		ProviderOllama,
+		ProviderDevin,
 	}
 
 	for _, id := range registered {
@@ -57,6 +58,7 @@ func TestTheRegistryDescribesNoOtherProvider(t *testing.T) {
 		ProviderOpenCode:    true,
 		ProviderJunie:       true,
 		ProviderOllama:      true,
+		ProviderDevin:       true,
 	}
 	for _, desc := range AllProviders() {
 		if !registered[desc.ID] {
@@ -79,6 +81,7 @@ func TestTheCLIBinaryMapIsTheOneTheRegistryDescribes(t *testing.T) {
 		ProviderOpenCode:    "opencode",
 		ProviderJunie:       "junie",
 		ProviderOllama:      "ollama",
+		ProviderDevin:       "devin",
 	}
 
 	for provider, wantBinary := range want {
@@ -135,7 +138,7 @@ func TestTheTransportAlternativeIsTheOneTheRegistryDescribes(t *testing.T) {
 		})
 	}
 
-	for _, provider := range []string{ProviderOpenAI, ProviderMCode, ProviderAntigravity, ProviderCodex, ProviderJunie} {
+	for _, provider := range []string{ProviderOpenAI, ProviderMCode, ProviderAntigravity, ProviderCodex, ProviderJunie, ProviderDevin} {
 		t.Run(provider, func(t *testing.T) {
 			if HasTransportAlternative(provider) {
 				t.Fatalf("%q gained an alternative transport it did not have", provider)
@@ -160,8 +163,8 @@ func TestTheProviderLookupIsCaseInsensitive(t *testing.T) {
 // every id the registry describes, in a stable order with no duplicates.
 func TestAllProviderIDsReturnsAllRegisteredProviders(t *testing.T) {
 	ids := AllProviderIDs()
-	if len(ids) != 10 {
-		t.Fatalf("AllProviderIDs returned %d ids, want 10", len(ids))
+	if len(ids) != 11 {
+		t.Fatalf("AllProviderIDs returned %d ids, want 11", len(ids))
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
