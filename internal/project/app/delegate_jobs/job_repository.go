@@ -77,6 +77,12 @@ type AttemptQueryRepository interface {
 	ListAttempts(ctx context.Context, jobID string) ([]project.DelegateAttempt, error)
 }
 
+// StatsReader projects per-Job and per-attempt metrics from durable data. It
+// is a segregated read port so the Job write interface does not grow.
+type StatsReader interface {
+	ReadJobStats(ctx context.Context, jobID string) (JobStats, error)
+}
+
 // RetrySchedulerRepository is an optional repository capability for durable,
 // classified pre-effect retries.
 type RetrySchedulerRepository interface {

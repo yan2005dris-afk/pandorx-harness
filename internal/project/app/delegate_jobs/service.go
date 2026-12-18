@@ -21,6 +21,9 @@ var ErrAttemptLifecycleUnavailable = errors.New("delegate_jobs: attempt lifecycl
 // ErrAttemptQueryUnavailable means the repository cannot read attempt history.
 var ErrAttemptQueryUnavailable = errors.New("delegate_jobs: attempt query unavailable")
 
+// ErrStatsUnavailable means the repository cannot project Job metrics.
+var ErrStatsUnavailable = errors.New("delegate_jobs: job stats unavailable")
+
 // LeaseVerifier checks that a caller still owns an unexpired lease without renewing it.
 type LeaseVerifier interface {
 	VerifyLease(ctx context.Context, lease Lease) error
@@ -144,6 +147,15 @@ func (s *Service) ListAttempts(ctx context.Context, jobID string) ([]project.Del
 		return nil, ErrAttemptQueryUnavailable
 	}
 	return repository.ListAttempts(ctx, jobID)
+}
+
+// ReadJobStats projects one Job's metrics from durable history.
+func (s *Service) ReadJobStats(ctx context.Context, jobID string) (JobStats, error) {
+	reader, ok := s.repository.(StatsReader)
+	if !ok {
+		return JobStats{}, ErrStatsUnavailable
+	}
+	return reader.ReadJobStats(ctx, jobID)
 }
 
 // Complete marks a job as done and records its lineage_id, step_id, output and

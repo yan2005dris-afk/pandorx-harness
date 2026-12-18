@@ -1,0 +1,92 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+)
+
+func newJobStatsCmd() *cobra.Command {
+	var workspace string
+	var jsonOutput bool
+	cmd := &cobra.Command{
+		Use:   "stats <job_id>",
+		Short: "Project per-Job and per-attempt metrics from durable history",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := resolveJobWorkspace(workspace)
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			db, err := platsqlite.OpenReadOnly(workerDBPath(dir))
+			if err != nil {
+				return fmt.Errorf("open project database: %w", err)
+			}
+			defer func() { _ = db.Close() }()
+			jobID := strings.TrimSpace(args[0])
+			stats, err := delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB)).ReadJobStats(ctx, jobID)
+			if err != nil {
+				if errors.Is(err, delegate_jobs.ErrNotFound) {
+					return fmt.Errorf("job %q not found", jobID)
+				}
+				return err
+			}
+			if jsonOutput {
+				return writeJSON(cmd, stats)
+			}
+			return renderJobStatsText(cmd.OutOrStdout(), stats)
+		},
+	}
+	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then the current directory)")
+	cmd.Flags().BoolVar(&jsonOutput, "json", false, "emit JSON")
+	return cmd
+}
+
+func renderJobStatsText(out io.Writer, stats delegate_jobs.JobStats) error {
+	finished := "open"
+	if stats.FinishedAt != nil {
+		finished = stats.FinishedAt.Format(time.RFC3339)
+	}
+	lines := []string{
+		fmt.Sprintf("job=%s role=%s state=%s created=%s finished=%s as_of=%s",
+			stats.JobID, stats.Role, stats.State,
+			stats.CreatedAt.Format(time.RFC3339), finished, stats.AsOf.Format(time.RFC3339)),
+		fmt.Sprintf("attempts=%s retries=%s queue_wait=%s execution=%s total=%s human_wait=%s children=%s corrections=%s",
+			stats.AttemptCount, stats.RetryCount, formatDuration(stats.QueueWait), formatDuration(stats.Execution),
+			formatDuration(stats.TotalDuration), formatDuration(stats.HumanWait), stats.ChildJobs, stats.Corrections),
+		fmt.Sprintf("provider_errors=%s lease_recovery=%s heartbeat_failures=%s",
+			stats.ProviderErrors, stats.LeaseRecovery, stats.HeartbeatFailures),
+	}
+	causes := make([]string, 0, len(stats.CauseCounts))
+	for _, cause := range stats.CauseCounts {
+		causes = append(causes, fmt.Sprintf("%s=%d", cause.Cause, cause.Count))
+	}
+	lines = append(lines, "causes: "+strings.Join(causes, " "))
+	for _, attempt := range stats.Attempts {
+		lines = append(lines, fmt.Sprintf("attempt %d id=%s generation=%d provider=%s model=%s state=%s error=%s queue_wait=%s execution=%s",
+			attempt.Number, attempt.AttemptID, attempt.LeaseGeneration, attempt.Provider, attempt.Model,
+			attempt.State, attempt.ErrorCode, formatDuration(attempt.QueueWait), formatDuration(attempt.Execution)))
+	}
+	_, err := io.WriteString(out, strings.Join(lines, "\n")+"\n")
+	return err
+}
+
+// formatDuration renders a millisecond metric as a duration, keeping unknown.
+func formatDuration(metric delegate_jobs.IntMetric) string {
+	if !metric.Known {
+		return delegate_jobs.UnknownText
+	}
+	return (time.Duration(metric.Value) * time.Millisecond).String()
+}
