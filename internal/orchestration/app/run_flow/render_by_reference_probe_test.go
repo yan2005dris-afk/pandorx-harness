@@ -21,6 +21,7 @@ type probeProvider struct {
 	name     string
 	mu       sync.Mutex
 	prompts  []string
+	pkgs     []*run_flow.ContextPackage
 	resp     []run_flow.ProviderResponse
 	findings [][]orchestration.Finding
 	calls    int
@@ -33,6 +34,7 @@ func (p *probeProvider) Complete(_ context.Context, req run_flow.ProviderRequest
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.prompts = append(p.prompts, req.Prompt)
+	p.pkgs = append(p.pkgs, req.ContextPackage)
 	if p.calls >= len(p.resp) {
 		return run_flow.ProviderResponse{Output: "EXTRA", StopReason: "no scripted response"}, nil
 	}
@@ -212,18 +214,24 @@ func TestTheProbeRenderByReferenceSealBindsTheReference(t *testing.T) {
 	}
 	orchStep := res.Lineage.Steps[0]
 	implStep := res.Lineage.Steps[1]
-	ref := run_flow.PreviousOutputRef{
-		StepID: orchStep.StepID, LineageID: res.Lineage.ID, StorePath: refProbeStore,
-	}
-	want := governance.HashString(ref.Render())
 	if implStep.PromptHash == governance.HashString(refProbeOrchMarker) {
 		t.Error("the sealed implementer attests the content of the previous step")
 	}
-	if implStep.PromptHash != want {
-		t.Errorf("the sealed implementer attests %s, want the hash of the reference %s", implStep.PromptHash, want)
+	implPkg := b.pkgs[0]
+	if implStep.PromptHash != implPkg.PromptHash {
+		t.Errorf("the sealed implementer attests %s, want the manifest prompt hash %s", implStep.PromptHash, implPkg.PromptHash)
 	}
-	if orchStep.PromptHash != governance.HashString("the task") {
-		t.Errorf("the orchestrator attests %s, want the hash of the task", orchStep.PromptHash)
+	if implStep.PackageID != implPkg.PackageID {
+		t.Errorf("the sealed implementer links package %q, want %q", implStep.PackageID, implPkg.PackageID)
+	}
+	if implStep.PackageRef != nil {
+		t.Error("a sink that cannot store manifests must not yield a manifest reference")
+	}
+	if orchStep.PromptHash != run_flow.HashPrompt(a.promptAt(t, 0)) {
+		t.Errorf("the orchestrator attests %s, want the hash of the prompt it sent", orchStep.PromptHash)
+	}
+	if orchStep.PromptHash == governance.HashString("the task") {
+		t.Error("the orchestrator still attests the task instead of the prompt")
 	}
 	for _, s := range res.Lineage.StepsList() {
 		if err := s.Verify(); err != nil {
@@ -327,9 +335,8 @@ func TestTheProbeRenderByReferenceCorrectionCarriesTheReference(t *testing.T) {
 	}
 	for _, s := range res.Lineage.StepsList() {
 		if s.Kind == orchestration.StepKindCorrection {
-			ref := run_flow.PreviousOutputRef{StepID: implStepID, LineageID: res.Lineage.ID, StorePath: refProbeStore}
-			if s.PromptHash != governance.HashString(ref.Render()) {
-				t.Errorf("the correction seal attests %s, want the hash of the reference to the implementer", s.PromptHash)
+			if want := b.pkgs[1].PromptHash; s.PromptHash != want {
+				t.Errorf("the correction seal attests %s, want the manifest prompt hash %s", s.PromptHash, want)
 			}
 			if s.ChangedLines != 7 {
 				t.Errorf("the correction counts %d changed lines, want 7", s.ChangedLines)

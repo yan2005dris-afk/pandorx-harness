@@ -157,6 +157,43 @@ func TestStepRecordMeasuredIdentityIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestStepRecordPackageProvenanceIsAdditive(t *testing.T) {
+	legacy := mkStep(t, "lin-pkg", "", 0, StepKindImplementer)
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatalf("marshal legacy step: %v", err)
+	}
+	if strings.Contains(string(raw), "package_id") || strings.Contains(string(raw), "package_ref") {
+		t.Fatalf("legacy step JSON gained package fields: %s", raw)
+	}
+	var decoded StepRecord
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal legacy step: %v", err)
+	}
+	if decoded.PackageID != "" || decoded.PackageRef != nil {
+		t.Fatalf("absent package provenance must decode empty: %+v", decoded)
+	}
+	if err := decoded.Verify(); err != nil {
+		t.Fatalf("legacy identity must verify after JSON decode: %v", err)
+	}
+
+	ref := sdomain.ArtifactRef{
+		Schema: sdomain.ArtifactRefSchemaV1, Owner: "context",
+		Hash: sdomain.ArtifactHash([]byte("manifest")), MediaType: "application/json",
+		Size: 8, CreatedAt: decoded.StartedAt,
+	}
+	withPackage := decoded
+	withPackage.PackageID = "pkg_1"
+	withPackage.PackageRef = &ref
+	withPackage.Seal()
+	if withPackage.Identity == legacy.Identity {
+		t.Fatal("recording the manifest must change the identity")
+	}
+	if err := withPackage.Verify(); err != nil {
+		t.Fatalf("step with manifest does not verify: %v", err)
+	}
+}
+
 func TestLensResultValidate(t *testing.T) {
 	id, _ := NewFindingID()
 	good := Finding{

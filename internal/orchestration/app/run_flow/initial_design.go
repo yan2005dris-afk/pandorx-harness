@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
@@ -128,7 +127,7 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 	if last := lineage.Last(); last != nil {
 		parent = last.StepID
 	}
-	if err := s.runOrchestrator(withDelegatedRole(ctx, "orchestrator"), req, lineage, providers, resolved.byRef, step, rc, governance.HashString(task), parent, &steps); err != nil {
+	if err := s.runOrchestrator(withDelegatedRole(ctx, "orchestrator"), req, lineage, providers, resolved.byRef, step, rc, parent, &steps); err != nil {
 		return s.failClosed(ctx, req, lineage, steps, err)
 	}
 	if err := verifyPlanningScope(ctx, worktree.Dir, worktree.BaseSHA(), lineage.PDDGatePolicy.DeclaredFiles); err != nil {

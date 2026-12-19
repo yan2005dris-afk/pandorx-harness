@@ -6,6 +6,7 @@ import (
 	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
 // RecordOwnEstimate persists the harness's own count of the step: the
@@ -25,17 +26,17 @@ func RecordOwnEstimate(sr *orchestration.StepRecord, prompt, output string) {
 // BuildStepRecord assembles a StepRecord from the common inputs. Findings is
 // only set for lens steps.
 //
-// The input hash is the attestation of what the step received: in a flow it is
-// the hash of the previous step's output, and in a delegation it is the hash of
-// the task. The record binds it, so a sealed step proves which input produced
-// it, and not merely that some prompt ran.
+// promptHash is the hash of the exact prompt the provider received, never the
+// hash of the task or of a reference the prompt was built from (ADR 0034 §9).
+// A step that ran with a frozen manifest gets the manifest's prompt_hash via
+// AttachPromptProvenance.
 func BuildStepRecord(
 	lineageID, stepID, parentStepID string,
 	sequence int,
 	kind orchestration.StepKind,
 	lens orchestration.Lens,
 	ref *orchestration.ProviderRef,
-	inputHash string,
+	promptHash string,
 	resp ProviderResponse,
 	startedAt time.Time,
 	findings []orchestration.Finding,
@@ -50,7 +51,7 @@ func BuildStepRecord(
 		Lens:              lens,
 		Provider:          ref.Provider,
 		Model:             ref.Model,
-		PromptHash:        inputHash,
+		PromptHash:        promptHash,
 		OutputHash:        governance.HashString(resp.Output),
 		Output:            resp.Output,
 		TokensIn:          resp.TokensIn,
@@ -68,6 +69,20 @@ func BuildStepRecord(
 		sr.DurationMs = time.Since(startedAt).Milliseconds()
 	}
 	return sr
+}
+
+// AttachPromptProvenance binds the frozen manifest to the step it describes:
+// PromptHash becomes the manifest's prompt_hash (the hash of the whole
+// prompt), PackageID names the manifest and PackageRef points at the stored
+// bytes. A nil package or reference leaves the step untouched, so a legacy
+// step keeps the value it was sealed with.
+func AttachPromptProvenance(sr *orchestration.StepRecord, pkg *ContextPackage, ref *sdomain.ArtifactRef) {
+	if sr == nil || pkg == nil {
+		return
+	}
+	sr.PromptHash = pkg.PromptHash
+	sr.PackageID = pkg.PackageID
+	sr.PackageRef = ref
 }
 
 // SelectCapabilityRecords picks the capabilities a profile references out of

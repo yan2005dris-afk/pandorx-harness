@@ -47,7 +47,7 @@ S9. Los esquemas son aditivos; el DTO de Studio transporta referencias (A46.1); 
 
 - [x] T1 (WU1): contrato de referencia y resolución con origen validado.
 - [x] T2 (WU2): almacén inmutable direccionado por contenido.
-- [ ] T3 (WU3): procedencia del step y `PromptHash` veraz.
+- [x] T3 (WU3): procedencia del step y `PromptHash` veraz.
 - [ ] T4 (WU4): payload acotado por referencia.
 - [ ] T5 (WU5): retención explícita y poda de artefactos.
 - [ ] T6 (A44.8): superficie de artefactos de Studio, condicionada a A46.1 y al destino de Studio.
@@ -57,3 +57,4 @@ S9. Los esquemas son aditivos; el DTO de Studio transporta referencias (A46.1); 
 - L1 (2026-12-19): auditoría documental en `feat/a44-artifacts-audit` sobre `origin/develop` `be83e74`: A44.1 entregada, A44.2 descompuesta en WU1-WU5, A44.8 condicionada, ADR 0047 y plan. Sin código de producción, push ni PR.
 - L2 (2026-12-19): WU1 implementada en `feat/a44-artifact-ref-wu1`: `ArtifactRef` opaco `pandorx.artifact_ref/v1`, registro de resolvers por dueño con errores tipados y confinamiento de origen (`LocalPath`, `ConfinedPath`, `OpenConfined`). Pruebas con `-race`.
 - L3 (2026-12-19): WU2 implementada en `feat/a44-content-store-wu2`: `ArtifactStore` inmutable direccionado por SHA-256 con publicación atómica (temporal exclusivo + fsync + link sin overwrite), lectura verificada, permisos `0600/0700` y registro como resolver del dueño; el materializer de `delegate` consume el store para salidas y tickets. Pruebas con `-race`.
+- L4 (2026-12-19): WU3 implementada en `feat/a44-prompt-hash-wu3` (apilada sobre WU2): `StepRecord.PromptHash` es el hash del prompt enviado (el `prompt_hash` del manifiesto cuando existe), con `package_id`/`package_ref` aditivos que el sello incluye solo cuando existen; el manifiesto se persiste por referencia en el store del dueño `context` junto a la base de lineage y se lee con errores tipados (`ErrContextManifestMissing`, `ErrArtifactNotFound`, `ErrArtifactCorrupt`). Los registros históricos conservan su hash e identidad. Pruebas con `-race`.

@@ -112,6 +112,14 @@ type StepRecord struct {
 	ProviderSessionID string           `json:"provider_session_id,omitempty"` // provider native conversation/session id
 	ReviewWorkspace   *ReviewWorkspace `json:"review_workspace,omitempty"`
 
+	// PackageID and PackageRef link the context manifest this step ran with
+	// (ADR 0034 §9, ADR 0047 D5). They are additive: a step sealed before
+	// them has neither and keeps its identity, while a step with a package
+	// records the manifest's prompt_hash in PromptHash and points at the
+	// persisted manifest by reference, never at its content.
+	PackageID  string               `json:"package_id,omitempty"`
+	PackageRef *sdomain.ArtifactRef `json:"package_ref,omitempty"`
+
 	// FailedAttempts lists the provider names that were tried and failed
 	// with quota-exhaustion before the step succeeded (or all were exhausted).
 	// Empty when no failover was triggered.
@@ -177,6 +185,12 @@ func (s *StepRecord) Seal() {
 		baselineHash := sha256.Sum256([]byte(s.ReviewWorkspace.Baseline))
 		preimage += fmt.Sprintf("|review_baseline=%x|review_workspace=%s", baselineHash, s.ReviewWorkspace.StateHash)
 	}
+	// Prompt provenance is additive: a step without a package keeps the exact
+	// preimage it was sealed with, and a step with one binds the manifest id
+	// and the stored object it points at.
+	if s.PackageID != "" || s.PackageRef != nil {
+		preimage += fmt.Sprintf("|package_id=%s|package_ref=%s", s.PackageID, packageRefIdentity(s.PackageRef))
+	}
 	sum := sha256.Sum256([]byte(preimage))
 	s.Identity = hex.EncodeToString(sum[:])
 	s.SealedAt = time.Now().UTC()
@@ -190,6 +204,16 @@ func measurementFlag(value *bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+// packageRefIdentity is the stable part of a manifest reference: two
+// references to the same stored bytes share owner and hash, whatever their
+// media type or creation time says.
+func packageRefIdentity(ref *sdomain.ArtifactRef) string {
+	if ref == nil {
+		return ""
+	}
+	return ref.Owner + "/" + ref.Hash
 }
 
 // Verify recomputes the Identity and reports whether it matches. Returns

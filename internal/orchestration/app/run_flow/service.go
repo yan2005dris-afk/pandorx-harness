@@ -906,7 +906,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			rc.Vars["plan_feedback"] = req.PlanFeedback
 			steps := len(lineage.StepsList())
 			if err := s.runPlanner(ctx, req, lineage, providerIndex, resolved.byRef, planner, rc,
-				governance.HashString(ref.Render()), parent.StepID, &steps); err != nil {
+				parent.StepID, &steps); err != nil {
 				return s.failClosed(ctx, req, lineage, steps, err)
 			}
 			return s.awaitPlanApproval(ctx, req, lineage, providerIndex, resolved.byRef, steps)
@@ -914,7 +914,6 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 	}
 
 	currentOutput := req.Task
-	currentInputHash := governance.HashString(currentOutput)
 	// The reference to the output the next step receives. The prompt carries
 	// directions, never the content.
 	currentRef := PreviousOutputRef{LineageID: lineage.ID, StorePath: req.StorePath}
@@ -928,7 +927,6 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 		parentStepID = last.StepID
 		currentOutput = last.Output
 		currentRef = PreviousOutputRef{StepID: last.StepID, LineageID: lineage.ID, StorePath: req.StorePath}
-		currentInputHash = governance.HashString(currentRef.Render())
 	}
 
 	// Advance from planning to implementing on the first non-orchestrator
@@ -991,7 +989,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 		switch role {
 		case "orchestrator":
 			if err := s.runOrchestrator(ctx, req, lineage, providerIndex, resolved.byRef, raw,
-				stepRC, currentInputHash, parentStepID, &stepsExecuted); err != nil {
+				stepRC, parentStepID, &stepsExecuted); err != nil {
 				return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 			}
 			orchestratorHandled = true
@@ -1003,9 +1001,6 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				LineageID: lineage.ID,
 				StorePath: req.StorePath,
 			}
-			// The seal binds what the step received, and what it received is
-			// the reference, not the content it points at.
-			currentInputHash = governance.HashString(currentRef.Render())
 
 			if req.DirectFulfillment {
 				// Direct Fulfillment: transition Planning -> Approved as
@@ -1029,7 +1024,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				return nil, fmt.Errorf("run_flow: planner step %q appears before orchestrator", raw.Name)
 			}
 			if err := s.runPlanner(ctx, req, lineage, providerIndex, resolved.byRef, raw,
-				stepRC, currentInputHash, parentStepID, &stepsExecuted); err != nil {
+				stepRC, parentStepID, &stepsExecuted); err != nil {
 				return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 			}
 			return s.awaitPlanApproval(ctx, req, lineage, providerIndex, resolved.byRef, stepsExecuted)
@@ -1045,7 +1040,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				}
 			}
 			stepID, err := s.runImplementer(ctx, req, lineage, providerIndex, resolved.byRef, raw,
-				stepRC, currentInputHash, parentStepID, &stepsExecuted, 0)
+				stepRC, parentStepID, &stepsExecuted, 0)
 			if err != nil {
 				if errors.Is(err, ErrPlanIncoherente) {
 					// El Implementer reportó plan incoherente: devolver a
@@ -1069,9 +1064,6 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				LineageID: lineage.ID,
 				StorePath: req.StorePath,
 			}
-			// The seal binds what the step received, and what it received is
-			// the reference, not the content it points at.
-			currentInputHash = governance.HashString(currentRef.Render())
 
 			// S2: scope gate after the implementer step. Fail closed on
 			// unauthorized files before the flow can reach review.
@@ -1133,7 +1125,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			}
 
 			reviewerStepID, reviewerErr := s.runReviewer(ctx, req, lineage, providerIndex, resolved.byRef, raw,
-				stepRC, currentInputHash, parentStepID, &stepsExecuted)
+				stepRC, parentStepID, &stepsExecuted)
 			if reviewerErr != nil {
 				return s.failClosed(ctx, req, lineage, stepsExecuted, reviewerErr)
 			}
@@ -1173,7 +1165,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 					feedback := aggregateReviewerFeedback(lineage)
 					implOut, implErr := s.runCorrection(ctx, req, lineage, providerIndex, resolved.byRef,
 						req.FlowSpec.Steps[implementerIndex(req.FlowSpec, raw.Name)],
-						stepRC, currentOutput, currentInputHash,
+						stepRC, currentOutput,
 						parentStepID, &stepsExecuted, feedback, nil)
 					if implErr != nil {
 						if errors.Is(implErr, ErrPlanIncoherente) {
@@ -1196,9 +1188,6 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 						LineageID: lineage.ID,
 						StorePath: req.StorePath,
 					}
-					// The seal binds what the step received, and what it received is
-					// the reference, not the content it points at.
-					currentInputHash = governance.HashString(currentRef.Render())
 
 					// S2: scope gate after the correction step. Fail closed on
 					// unauthorized files before the flow can reach review.
@@ -1210,7 +1199,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 						return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 					}
 					reviewerOut2, reviewerErr := s.runReviewer(ctx, req, lineage, providerIndex, resolved.byRef, raw,
-						stepRC, currentInputHash, parentStepID, &stepsExecuted)
+						stepRC, parentStepID, &stepsExecuted)
 					if reviewerErr != nil {
 						return s.failClosed(ctx, req, lineage, stepsExecuted, reviewerErr)
 					}
@@ -1354,7 +1343,7 @@ func (s *Service) runOrchestrator(
 	capabilities map[string]governance.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
-	inputHash, parentStepID string,
+	parentStepID string,
 	stepsExecuted *int,
 ) error {
 	provider, ok := lookupProvider(providers, step.ProviderRef)
@@ -1416,7 +1405,7 @@ func (s *Service) runOrchestrator(
 		return fmt.Errorf("orchestrator %q: %w", step.Name, err)
 	}
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
-		orchestration.StepKindOrchestrator, "", ref, inputHash, resp, startedAt, nil)
+		orchestration.StepKindOrchestrator, "", ref, HashPrompt(prompt), resp, startedAt, nil)
 	RecordOwnEstimate(sr, prompt, resp.Output)
 	if err := lineage.AppendStep(sr); err != nil {
 		return fmt.Errorf("orchestrator %q: append: %w", step.Name, err)
@@ -1439,7 +1428,7 @@ func (s *Service) runPlanner(
 	capabilities map[string]governance.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
-	inputHash, parentStepID string,
+	parentStepID string,
 	stepsExecuted *int,
 ) error {
 	provider, ok := lookupProvider(providers, step.ProviderRef)
@@ -1510,7 +1499,7 @@ func (s *Service) runPlanner(
 		return fmt.Errorf("planner %q returned an empty plan", step.Name)
 	}
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
-		orchestration.StepKindPlanner, "", ref, inputHash, resp, startedAt, nil)
+		orchestration.StepKindPlanner, "", ref, HashPrompt(prompt), resp, startedAt, nil)
 	RecordOwnEstimate(sr, prompt, resp.Output)
 	if err := lineage.AppendStep(sr); err != nil {
 		return fmt.Errorf("planner %q: append: %w", step.Name, err)
@@ -1729,7 +1718,7 @@ func (s *Service) runPlanReview(
 	lineage.SetCurrentStep(stepID, orchestration.StepKindPlanReview, "", startedAt)
 	_ = req.Sink.Save(ctx, lineage)
 
-	inputHash := governance.HashString(prompt)
+	promptHash := HashPrompt(prompt)
 	match := stepKind(orchestration.StepKindPlanReview)
 	path := historyPath(req, provider, lastProviderSession(lineage, match), ref.Model, projectHistory(lineage))
 	resp, err := provider.Complete(ctx, ProviderRequest{
@@ -1761,7 +1750,7 @@ func (s *Service) runPlanReview(
 
 	// Seal the step record for traceability.
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
-		orchestration.StepKindPlanReview, "", ref, inputHash, resp, startedAt, nil)
+		orchestration.StepKindPlanReview, "", ref, promptHash, resp, startedAt, nil)
 	RecordOwnEstimate(sr, prompt, resp.Output)
 	if err := lineage.AppendStep(sr); err != nil {
 		return orchestration.PlanReviewResult{Valid: false, Error: fmt.Sprintf("plan review append: %v", err)}, ""
@@ -1931,7 +1920,7 @@ func (s *Service) runImplementer(
 	capabilities map[string]governance.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
-	inputHash, parentStepID string,
+	parentStepID string,
 	stepsExecuted *int,
 	changedLines int,
 ) (string, error) {
@@ -1970,10 +1959,11 @@ func (s *Service) runImplementer(
 	if err != nil {
 		return "", err
 	}
-	pkg, err := freezePackage(lineage, ref, "implementer", stepID, parentStepID, parts, promptVars, rendered.Unresolved, req.contextWindowFor(ref.Model))
+	call, err := freezeCall(ctx, req.Sink, lineage, ref, "implementer", stepID, parentStepID, parts, promptVars, rendered.Unresolved, req.contextWindowFor(ref.Model))
 	if err != nil {
 		return "", err
 	}
+	prompt = call.Prompt
 	kind := orchestration.StepKindImplementer
 	if changedLines > 0 {
 		kind = orchestration.StepKindCorrection
@@ -1984,7 +1974,7 @@ func (s *Service) runImplementer(
 
 	path := historyPath(req, provider, lastProviderSession(lineage, workStep), ref.Model, projectHistory(lineage))
 	providerReq := ProviderRequest{
-		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Vars: promptVars, ContextPackage: pkg,
+		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Vars: promptVars, ContextPackage: call.Package,
 		SessionID: path.SessionID, History: path.History, HistoryDegraded: path.Degraded,
 		LiveWriter: req.LiveWriter,
 	}
@@ -1995,7 +1985,7 @@ func (s *Service) runImplementer(
 	if err != nil {
 		return "", fmt.Errorf("implementer %q: %w", step.Name, err)
 	}
-	pkg.recordReported(resp)
+	call.Package.recordReported(resp)
 
 	// S2: Si el Implementer reporta que el plan es incoherente o irrealizable,
 	// detener el work item y devolverlo a planificación en vez de fallar con
@@ -2013,7 +2003,8 @@ func (s *Service) runImplementer(
 	resp = applyMDOrSynthesize(ctx, req, lineage, resp)
 
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
-		kind, "", ref, inputHash, resp, startedAt, nil)
+		kind, "", ref, call.Package.PromptHash, resp, startedAt, nil)
+	AttachPromptProvenance(sr, call.Package, call.Ref)
 	RecordOwnEstimate(sr, prompt, resp.Output)
 	sr.ChangedLines = changedLines
 	if len(failedAttempts) > 0 {
@@ -2053,7 +2044,7 @@ func (s *Service) runReviewer(
 	capabilities map[string]governance.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
-	inputHash, parentStepID string,
+	parentStepID string,
 	stepsExecuted *int,
 ) (string, error) {
 	ref := lookupProviderRef(req.FlowSpec, step.ProviderRef)
@@ -2075,7 +2066,7 @@ func (s *Service) runReviewer(
 	}
 
 	return s.runReviewerLenses(ctx, req, lineage, providers, capabilities, step, rc,
-		inputHash, parentStepID, stepsExecuted, invoker, nil)
+		parentStepID, stepsExecuted, invoker, nil)
 }
 
 // combineLensResults merges the per-lens LensResults of a single review
@@ -2116,7 +2107,7 @@ func (s *Service) runCorrection(
 	capabilities map[string]governance.ResolvedCapabilities,
 	implStep orchestration.StepSpec,
 	rc renderContext,
-	previousOutput, previousInputHash, parentStepID string,
+	previousOutput, parentStepID string,
 	stepsExecuted *int,
 	reviewerFeedback string,
 	observeWorkspace func() (*orchestration.ReviewWorkspace, error),
@@ -2164,24 +2155,25 @@ func (s *Service) runCorrection(
 	if err != nil {
 		return "", err
 	}
-	pkg, err := freezePackage(lineage, ref, "correction", stepID, parentStepID, parts, promptVars, rendered.Unresolved, req.contextWindowFor(ref.Model))
+	call, err := freezeCall(ctx, req.Sink, lineage, ref, "correction", stepID, parentStepID, parts, promptVars, rendered.Unresolved, req.contextWindowFor(ref.Model))
 	if err != nil {
 		return "", err
 	}
+	prompt = call.Prompt
 	startedAt := time.Now().UTC()
 	lineage.SetCurrentStep(stepID, orchestration.StepKindCorrection, "", startedAt)
 	_ = req.Sink.Save(ctx, lineage)
 
 	path := historyPath(req, provider, lastProviderSession(lineage, workStep), ref.Model, projectHistory(lineage))
 	resp, err := provider.Complete(ctx, ProviderRequest{
-		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[implStep.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[implStep.ProviderRef]), Vars: promptVars, ContextPackage: pkg,
+		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[implStep.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[implStep.ProviderRef]), Vars: promptVars, ContextPackage: call.Package,
 		SessionID: path.SessionID, History: path.History, HistoryDegraded: path.Degraded,
 		LiveWriter: req.LiveWriter,
 	})
 	if err != nil {
 		return "", fmt.Errorf("correction: %w", err)
 	}
-	pkg.recordReported(resp)
+	call.Package.recordReported(resp)
 
 	// S2: Si el Implementer reporta plan incoherente en la corrección,
 	// detener y devolver a planificación.
@@ -2197,7 +2189,8 @@ func (s *Service) runCorrection(
 	changedLines := provider.CountChangedLines(previousOutput, resp.Output)
 
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
-		orchestration.StepKindCorrection, "", ref, previousInputHash, resp, startedAt, nil)
+		orchestration.StepKindCorrection, "", ref, call.Package.PromptHash, resp, startedAt, nil)
+	AttachPromptProvenance(sr, call.Package, call.Ref)
 	RecordOwnEstimate(sr, prompt, resp.Output)
 	sr.ChangedLines = changedLines
 	if observeWorkspace != nil {

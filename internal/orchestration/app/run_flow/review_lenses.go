@@ -41,7 +41,7 @@ func (s *Service) runReviewerLenses(
 	capabilities map[string]governance.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
-	inputHash, parentStepID string,
+	parentStepID string,
 	stepsExecuted *int,
 	invoker lensInvoker,
 	emitter lensEmitter,
@@ -97,14 +97,15 @@ func (s *Service) runReviewerLenses(
 		if err := s.checkExecutionBudget(req, lineage, prompt); err != nil {
 			return "", err
 		}
-		pkg, err := freezePackage(lineage, ref, "reviewer", stepID, currentParent, parts, lensRC.toMap(), rendered.Unresolved, req.contextWindowFor(ref.Model))
+		call, err := freezeCall(ctx, req.Sink, lineage, ref, "reviewer", stepID, currentParent, parts, lensRC.toMap(), rendered.Unresolved, req.contextWindowFor(ref.Model))
 		if err != nil {
 			return "", err
 		}
+		prompt = call.Prompt
 
 		providerReq := ProviderRequest{
 			Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir,
-			Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Lens: lens, Vars: lensRC.toMap(), ContextPackage: pkg,
+			Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Lens: lens, Vars: lensRC.toMap(), ContextPackage: call.Package,
 			SessionID: path.SessionID, History: path.History, HistoryDegraded: path.Degraded,
 			LiveWriter: req.LiveWriter,
 		}
@@ -112,7 +113,7 @@ func (s *Service) runReviewerLenses(
 		if err != nil {
 			return "", fmt.Errorf("reviewer %q lens %s: %w", step.Name, lens, err)
 		}
-		pkg.recordReported(resp)
+		call.Package.recordReported(resp)
 		if resp.StopReason != "" {
 			return "", fmt.Errorf("reviewer %q lens %s: provider stop_reason=%q",
 				step.Name, lens, resp.StopReason)
@@ -124,7 +125,8 @@ func (s *Service) runReviewerLenses(
 		}
 
 		sr := BuildStepRecord(lineage.ID, stepID, currentParent, *stepsExecuted,
-			orchestration.StepKindLens, lens, ref, inputHash, resp, startedAt, findings)
+			orchestration.StepKindLens, lens, ref, call.Package.PromptHash, resp, startedAt, findings)
+		AttachPromptProvenance(sr, call.Package, call.Ref)
 		RecordOwnEstimate(sr, prompt, resp.Output)
 		if len(failedAttempts) > 0 {
 			sr.FailedAttempts = failedAttempts

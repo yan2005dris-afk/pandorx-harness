@@ -2,14 +2,18 @@ package sqlite
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"path/filepath"
 
 	govsqlite "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
 // Capability schema identifiers.
@@ -23,6 +27,7 @@ const (
 // both run_flow.LineageSink and manage_capabilities.Repository.
 type BoltSink struct {
 	db       *platsqlite.DB
+	root     string
 	lineages *LineageStoreSQLite
 	caps     *govsqlite.CapabilityRepositorySQLite
 }
@@ -30,6 +35,8 @@ type BoltSink struct {
 var (
 	_ manage_capabilities.Repository = (*BoltSink)(nil)
 	_ run_flow.LineageSink           = (*BoltSink)(nil)
+	_ run_flow.ContextManifestStore  = (*BoltSink)(nil)
+	_ sdomain.ArtifactResolver       = (*BoltSink)(nil)
 )
 
 // Open opens (or creates) a SQLite database at path and returns a BoltSink.
@@ -43,10 +50,62 @@ func Open(path string) (*BoltSink, error) {
 	}
 	sink := &BoltSink{
 		db:       db,
+		root:     ContextManifestRoot(path),
 		lineages: NewLineageStoreSQLite(db),
 		caps:     govsqlite.NewCapabilityRepositorySQLite(db),
 	}
 	return sink, nil
+}
+
+// ContextManifestRoot is where the manifests of a lineage database live: next
+// to it, so a reference outlives the workspace. An in-memory database has no
+// durable root.
+func ContextManifestRoot(dbPath string) string {
+	if dbPath == "" || dbPath == ":memory:" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(dbPath), "artifacts")
+}
+
+// contextManifestStore opens the content-addressed store of the manifests.
+func (s *BoltSink) contextManifestStore() (*storage.ArtifactStore, error) {
+	if s == nil || s.root == "" {
+		return nil, fmt.Errorf("storage: no artifact root for context manifests")
+	}
+	return storage.NewArtifactStore(s.root, run_flow.ContextManifestOwner)
+}
+
+// SaveContextManifest persists the frozen manifest of one provider call and
+// returns its opaque reference. It stores metadata, never block content.
+func (s *BoltSink) SaveContextManifest(ctx context.Context, pkg *run_flow.ContextPackage) (sdomain.ArtifactRef, error) {
+	if err := ctx.Err(); err != nil {
+		return sdomain.ArtifactRef{}, err
+	}
+	if pkg == nil {
+		return sdomain.ArtifactRef{}, fmt.Errorf("storage: context manifest is nil")
+	}
+	store, err := s.contextManifestStore()
+	if err != nil {
+		return sdomain.ArtifactRef{}, err
+	}
+	raw, err := json.Marshal(pkg)
+	if err != nil {
+		return sdomain.ArtifactRef{}, fmt.Errorf("storage: marshal context manifest %s: %w", pkg.PackageID, err)
+	}
+	ref, err := store.Write(run_flow.ContextManifestMediaType, raw)
+	if err != nil {
+		return sdomain.ArtifactRef{}, fmt.Errorf("storage: store context manifest %s: %w", pkg.PackageID, err)
+	}
+	return ref, nil
+}
+
+// Resolve serves the manifest references of this sink's store (ADR 0047 D2).
+func (s *BoltSink) Resolve(ctx context.Context, ref sdomain.ArtifactRef) ([]byte, error) {
+	store, err := s.contextManifestStore()
+	if err != nil {
+		return nil, err
+	}
+	return store.Resolve(ctx, ref)
 }
 
 // OpenCapabilityCatalog opens (or creates) a SQLite database at path.
