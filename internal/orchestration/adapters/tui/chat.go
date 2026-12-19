@@ -15,6 +15,9 @@ type ChatMessage struct {
 	// them so a message is attributable after reopening the chat.
 	TaskID    string
 	LineageID string
+	// Formal marks a turn written by the formal flow. Compaction never
+	// replaces it (ADR 0045 D4).
+	Formal bool
 }
 
 // TurnProvenance is what a conversational turn cost and who answered it.

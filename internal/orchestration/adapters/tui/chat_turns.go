@@ -67,6 +67,7 @@ func formalTurns(msg flowCompletedMsg) []ChatMessage {
 // a turn without identity is a valid turn (ADR 0041 D3).
 func saveFormalTurns(ctx context.Context, conversations Conversations, sessionID string, turns []ChatMessage) error {
 	for _, turn := range turns {
+		turn.Formal = true
 		if err := conversations.SaveMessage(ctx, sessionID, turn, TurnProvenance{}); err != nil {
 			return fmt.Errorf("no se pudo guardar el turno formal: %w", err)
 		}

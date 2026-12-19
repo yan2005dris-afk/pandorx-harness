@@ -152,9 +152,8 @@ func resolveMaxContextTokens(modelID string, override int) int {
 }
 
 // maybeCompact runs the compactor when the incoming message is /compact or
-// the session budget crosses the threshold. It persists the summary turn
-// and emits the event via req.OnCompaction. Returns the compaction result
-// (nil when it did not trigger) and whether the command was manual.
+// the session budget crosses the threshold. It sees the replay view, not the
+// raw store, and persists the artifact that replaces its range (ADR 0045 D4).
 func (s *Service) maybeCompact(ctx context.Context, req SendRequest) (*compact_context.CompactionResult, bool, error) {
 	ratio := req.CompactionThresholdRatio
 	if ratio <= 0 {
@@ -172,27 +171,23 @@ func (s *Service) maybeCompact(ctx context.Context, req SendRequest) (*compact_c
 	}
 	var res compact_context.CompactionResult
 	if manual {
-		res = compactor.ManualCompact(history, maxTokens, ratio)
+		res = compactor.ManualCompact(compact_context.EffectiveMessages(history), maxTokens, ratio)
 	} else {
-		res = compactor.Compact(history, maxTokens, ratio)
+		res = compactor.Compact(compact_context.EffectiveMessages(history), maxTokens, ratio)
 	}
 	if !res.Triggered {
+		if manual {
+			// The command is answered even when there is nothing to
+			// summarize, so the person gets the reason.
+			return &res, manual, nil
+		}
 		return nil, manual, nil
 	}
-	summaryID, err := chat.NewChatMessageID()
-	if err != nil {
-		return nil, manual, fmt.Errorf("chat send_message: new compaction id: %w", err)
+	if res.Artifact == nil || res.Artifact.Compaction == nil {
+		return nil, manual, fmt.Errorf("chat send_message: compaction produced no artifact")
 	}
-	summaryMsg := &chat.ChatMessage{
-		SessionID: req.SessionID,
-		ID:        summaryID,
-		Role:      chat.ChatRoleSystem,
-		Content:   res.Summary,
-		CreatedAt: time.Now().UTC(),
-		Schema:    chat.ChatSchema,
-	}
-	if err := s.repo.SaveMessage(ctx, summaryMsg); err != nil {
-		return nil, manual, fmt.Errorf("chat send_message: persist compaction summary: %w", err)
+	if err := s.repo.ReplaceRange(ctx, res.Artifact); err != nil {
+		return nil, manual, fmt.Errorf("chat send_message: persist compaction artifact: %w", err)
 	}
 	if req.OnCompaction != nil {
 		req.OnCompaction(res)
@@ -215,10 +210,9 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (*SendResult, error
 	if err != nil {
 		return nil, err
 	}
-	if manual && compaction != nil {
-		// Manual /compact: compaction already persisted its summary turn.
-		// Persist the command itself, then acknowledge without dispatching
-		// a provider flow for the control command.
+	if manual {
+		// Manual /compact: answer the command without dispatching a flow;
+		// a compaction that could not reduce the context says why.
 		userID, err := chat.NewChatMessageID()
 		if err != nil {
 			return nil, fmt.Errorf("chat send_message: new user id: %w", err)
@@ -240,15 +234,25 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (*SendResult, error
 			SessionID: req.SessionID,
 			ID:        assistantID,
 			Role:      chat.ChatRoleAssistant,
-			Content:   "Contexto compactado: " + compaction.Summary,
 			TaskID:    req.TaskID,
 			CreatedAt: time.Now().UTC(),
 			Schema:    chat.ChatSchema,
 		}
+		compacted := compaction != nil && compaction.Triggered
+		if compacted {
+			ack.Content = fmt.Sprintf("Contexto compactado: %d turno(s) reemplazados por %s.",
+				len(compaction.Artifact.Compaction.Replaces), compaction.Artifact.ID)
+		} else {
+			reason := "no hay nada que resumir"
+			if compaction != nil && compaction.Reason != "" {
+				reason = compaction.Reason
+			}
+			ack.Content = "No se compactó: " + reason
+		}
 		if err := s.repo.SaveMessage(ctx, ack); err != nil {
 			return nil, fmt.Errorf("chat send_message: persist assistant: %w", err)
 		}
-		return &SendResult{User: *userMsg, Assistant: *ack, Compacted: true, Compaction: compaction}, nil
+		return &SendResult{User: *userMsg, Assistant: *ack, Compacted: compacted, Compaction: compaction}, nil
 	}
 
 	userID, err := chat.NewChatMessageID()

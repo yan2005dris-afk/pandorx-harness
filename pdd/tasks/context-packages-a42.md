@@ -46,7 +46,7 @@ S10. Entrega documental validada: sin código de producción, push, PR ni cierre
 
 - [x] T1 (WU1): manifiesto en la ruta viva M1-M2 con fixture dorado (S1, S2).
 - [x] T2 (WU2): dueño de presupuestos, tope de conocimiento y ventana M3 (S6, S7).
-- [ ] T3 (WU3): compactación con invariantes (S3, S5).
+- [x] T3 (WU3): compactación con invariantes (S3, S5).
 - [ ] T4 (WU4): historial en todas las rutas (S3, S4).
 - [ ] T5 (WU5): variables estrictas y `previous_output` M4 (S8).
 
@@ -55,3 +55,4 @@ S10. Entrega documental validada: sin código de producción, push, PR ni cierre
 - L1 (2026-12-18): re-auditoría documental en `feat/a42-context-packages-audit` sobre `origin/develop` `6c140e7`: A42.1/A42.2 confirmadas como entregadas, ADR 0045 y plan con cinco WUs. Sin código de producción, push ni PR.
 - L2 (2026-12-18): WU1 en `feat/a42-context-manifest-wu1` sobre `458a817`: manifiesto `pandorx.context_package/v1` con `package_id`/`prompt_hash` canónicos, procedencia por referencia (A39, A37, memoria), ensamblador/validador en implementer, corrección y lentes, y fixture dorado. 599/600 líneas.
 - L3 (2026-12-18): WU2 en `feat/a42-context-budget-wu2` sobre WU1 `c8f36c5`: `budget_plan` en el paquete con un solo contador, topes de memoria/conocimiento desde `run_flow` (conocimiento acotado a 1000 con marcador visible), ventana del modelo de cada rol en `RunFlowRequest` con descarte declarado y `ErrContextPackageOverBudget`, conteos del proveedor solo registrados, y gate de tokens/costo antes de cada paso. 595/600 líneas.
+- L4 (2026-12-19): WU3 en `feat/a42-compaction-invariants-wu3` sobre WU2 `285694c`: compactación con invariantes (ADR 0045 D4): turnos formales e identidad preservados, resumen con procedencia (ids, hashes, tokens, presupuesto) que reemplaza su rango, re-chequeo del total con fallback al original, artefacto persistido sin borrar originales y proyección de replay `EffectiveMessages`. 596/600 líneas.

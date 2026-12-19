@@ -218,7 +218,7 @@ func (c setupConversations) SaveMessage(ctx context.Context, sessionID string, m
 		}
 		return repo.SaveMessage(ctx, &chat.ChatMessage{
 			ID: id, SessionID: sessionID, Role: role, Content: msg.Content,
-			TaskID: msg.TaskID, LineageID: msg.LineageID,
+			TaskID: msg.TaskID, LineageID: msg.LineageID, Formal: msg.Formal,
 			Provider: turn.Provider, Model: turn.Model,
 			TokensIn: turn.TokensIn, TokensOut: turn.TokensOut,
 			CostUSD: turn.CostUSD, DurationMs: turn.DurationMs,
@@ -242,7 +242,7 @@ func (c setupConversations) Messages(ctx context.Context, sessionID string) ([]t
 			}
 			messages = append(messages, tui.ChatMessage{
 				Role: role, Content: msg.Content,
-				TaskID: msg.TaskID, LineageID: msg.LineageID,
+				TaskID: msg.TaskID, LineageID: msg.LineageID, Formal: msg.Formal,
 			})
 		}
 		return nil

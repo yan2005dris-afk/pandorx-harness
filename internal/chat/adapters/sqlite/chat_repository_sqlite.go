@@ -202,6 +202,16 @@ ORDER BY seq IS NULL, seq, created_at, id`
 	return out, nil
 }
 
+// ReplaceRange persists the compaction artifact that replaces a range in the
+// replay view. The originals are kept: the artifact is a reference, and the
+// projection that hides the range is compact_context.EffectiveMessages.
+func (r *ChatRepositorySQLite) ReplaceRange(ctx context.Context, artifact *chat.ChatMessage) error {
+	if artifact == nil || artifact.Compaction == nil || len(artifact.Compaction.Replaces) == 0 {
+		return fmt.Errorf("chat repository: compaction artifact must reference a range")
+	}
+	return r.SaveMessage(ctx, artifact)
+}
+
 // ClearSession removes every message belonging to sessionID and resets its MessageCount to zero.
 func (r *ChatRepositorySQLite) ClearSession(ctx context.Context, sessionID string) error {
 	if sessionID == "" {

@@ -411,38 +411,34 @@ func TestServiceSendManualCompact(t *testing.T) {
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s1", WorkspaceDir: "/tmp/work"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SaveMessage(ctx, &chat.ChatMessage{ID: "old1", SessionID: "s1", Role: chat.ChatRoleUser, Content: "previous question", TokensIn: 50, TokensOut: 10}); err != nil {
-		t.Fatal(err)
+	save := func(m *chat.ChatMessage) {
+		if err := svc.SaveMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
 	}
+	save(&chat.ChatMessage{ID: "old1", SessionID: "s1", Role: chat.ChatRoleUser, Content: "previous question", TokensIn: 50, TokensOut: 10})
+	save(&chat.ChatMessage{ID: "old2", SessionID: "s1", Role: chat.ChatRoleAssistant, Content: strings.Repeat("verbose ", 800), TokensIn: 50000, TokensOut: 20000})
+
 	var gotEvent string
 	res, err := svc.Send(ctx, send_message.SendRequest{
-		SessionID: "s1",
-		Content:   "/compact",
-		OnCompaction: func(r compact_context.CompactionResult) {
-			gotEvent = r.Event.Kind
-		},
+		SessionID: "s1", Content: "/compact",
+		OnCompaction: func(r compact_context.CompactionResult) { gotEvent = r.Event.Kind },
 	})
 	if err != nil {
 		t.Fatalf("Send /compact: %v", err)
 	}
-	if !res.Compacted {
-		t.Fatal("Compacted = false, want true for /compact")
+	if !res.Compacted || gotEvent != compact_context.CompactionTriggered || runner.called != 0 {
+		t.Fatalf("Compacted=%v event=%q runner=%d", res.Compacted, gotEvent, runner.called)
 	}
-	if gotEvent != compact_context.CompactionTriggered {
-		t.Fatalf("event = %q, want %q", gotEvent, compact_context.CompactionTriggered)
-	}
-	if runner.called != 0 {
-		t.Fatalf("runner called = %d, want 0 for manual /compact", runner.called)
-	}
+
 	msgs, _ := svc.ListMessages(ctx, "s1", 0)
-	found := false
-	for _, m := range msgs {
-		if strings.Contains(m.Content, "Compacted") {
-			found = true
-		}
+	view := compact_context.EffectiveMessages(msgs)
+	ids := map[string]bool{}
+	for _, m := range view {
+		ids[m.ID] = true
 	}
-	if !found {
-		t.Fatalf("compacted summary turn not persisted: %+v", msgs)
+	if !ids[res.Compaction.Artifact.ID] || ids["old2"] {
+		t.Fatalf("replay view = %+v, want the artifact and not the compacted range", view)
 	}
 }
 
