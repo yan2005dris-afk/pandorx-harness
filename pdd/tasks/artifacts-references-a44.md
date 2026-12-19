@@ -46,7 +46,7 @@ S9. Los esquemas son aditivos; el DTO de Studio transporta referencias (A46.1); 
 ## Tasks
 
 - [x] T1 (WU1): contrato de referencia y resolución con origen validado.
-- [ ] T2 (WU2): almacén inmutable direccionado por contenido.
+- [x] T2 (WU2): almacén inmutable direccionado por contenido.
 - [ ] T3 (WU3): procedencia del step y `PromptHash` veraz.
 - [ ] T4 (WU4): payload acotado por referencia.
 - [ ] T5 (WU5): retención explícita y poda de artefactos.
@@ -56,3 +56,4 @@ S9. Los esquemas son aditivos; el DTO de Studio transporta referencias (A46.1); 
 
 - L1 (2026-12-19): auditoría documental en `feat/a44-artifacts-audit` sobre `origin/develop` `be83e74`: A44.1 entregada, A44.2 descompuesta en WU1-WU5, A44.8 condicionada, ADR 0047 y plan. Sin código de producción, push ni PR.
 - L2 (2026-12-19): WU1 implementada en `feat/a44-artifact-ref-wu1`: `ArtifactRef` opaco `pandorx.artifact_ref/v1`, registro de resolvers por dueño con errores tipados y confinamiento de origen (`LocalPath`, `ConfinedPath`, `OpenConfined`). Pruebas con `-race`.
+- L3 (2026-12-19): WU2 implementada en `feat/a44-content-store-wu2`: `ArtifactStore` inmutable direccionado por SHA-256 con publicación atómica (temporal exclusivo + fsync + link sin overwrite), lectura verificada, permisos `0600/0700` y registro como resolver del dueño; el materializer de `delegate` consume el store para salidas y tickets. Pruebas con `-race`.
