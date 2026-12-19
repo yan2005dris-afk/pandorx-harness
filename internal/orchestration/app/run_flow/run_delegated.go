@@ -540,7 +540,6 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 			"task": req.Task,
 		},
 	}
-	inputHash := governance.HashString(workPath)
 	parentStepID := lineage.Last().StepID
 	reviewStep := spec.Steps[1]
 
@@ -565,7 +564,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 				return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 			}
 			reviewerStepID, err := s.runDelegatedReviewer(ctx, runReq, lineage, providers, req.Capabilities,
-				reviewStep, rc, inputHash, parentStepID, &stepsExecuted, req.Events)
+				reviewStep, rc, parentStepID, &stepsExecuted, req.Events)
 			if err != nil {
 				var unavailable *reviewProviderUnavailable
 				if errors.As(err, &unavailable) {
@@ -636,7 +635,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		}
 		emitEvent(req.Events, lineage.ID, string(orchestration.StepKindCorrection), string(lineage.State), EventPhaseStart)
 		correctionStepID, err := s.runCorrection(ctx, runReq, lineage, providers, req.Capabilities,
-			spec.Steps[0], rc, workOutput, inputHash, parentStepID, &stepsExecuted, feedback, func() (*orchestration.ReviewWorkspace, error) {
+			spec.Steps[0], rc, workOutput, parentStepID, &stepsExecuted, feedback, func() (*orchestration.ReviewWorkspace, error) {
 				return observeReviewWorkspace(req.Observer, req.WorkspaceDir, baseline)
 			})
 		if err != nil {
@@ -657,7 +656,6 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		} else {
 			rc.Vars["work"] = workOutput
 		}
-		inputHash = governance.HashString(workPath)
 	}
 }
 
@@ -742,7 +740,7 @@ func (s *Service) runDelegatedWork(
 	}
 	sr := BuildStepRecord(lineage.ID, stepID, parent, *stepsExecuted,
 		orchestration.StepKind(delegated.Worker.Profile.ID), "", ref,
-		governance.HashString(workPrompt), resp, startedAt, nil)
+		HashPrompt(workPrompt), resp, startedAt, nil)
 	RecordOwnEstimate(sr, workPrompt, resp.Output)
 	sr.FailedAttempts = failedAttempts
 	if reporter, ok := strategy.(FailoverReporter); ok {
@@ -895,7 +893,7 @@ func (s *Service) runDelegatedReviewer(
 	capabilities map[string]governance.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
-	inputHash, parentStepID string,
+	parentStepID string,
 	stepsExecuted *int,
 	events EventSink,
 ) (string, error) {
@@ -918,7 +916,7 @@ func (s *Service) runDelegatedReviewer(
 	}
 
 	return s.runReviewerLenses(ctx, req, lineage, providers, capabilities, step, rc,
-		inputHash, parentStepID, stepsExecuted, invoker, emitter)
+		parentStepID, stepsExecuted, invoker, emitter)
 }
 
 func emitEvent(sink EventSink, lineageID, step, state string, phase EventPhase) {

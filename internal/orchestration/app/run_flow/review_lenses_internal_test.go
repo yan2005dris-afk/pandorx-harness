@@ -156,7 +156,7 @@ func TestRunReviewerLenses_preservesLensOrder(t *testing.T) {
 
 	s := NewService()
 	_, err = s.runReviewerLenses(context.Background(), req, lineage, providers, capabilities,
-		step, rc, "input-hash", "", &stepsExecuted, invoker, nil)
+		step, rc, "", &stepsExecuted, invoker, nil)
 	if err != nil {
 		t.Fatalf("runReviewerLenses: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestRunReviewerLenses_emitsEvents(t *testing.T) {
 
 	s := NewService()
 	_, err = s.runReviewerLenses(context.Background(), req, lineage, providers, capabilities,
-		step, rc, "input-hash", "", &stepsExecuted, invoker, emitter)
+		step, rc, "", &stepsExecuted, invoker, emitter)
 	if err != nil {
 		t.Fatalf("runReviewerLenses: %v", err)
 	}
@@ -287,7 +287,7 @@ func TestRunReviewerLenses_noEmitter_skipsEvents(t *testing.T) {
 
 	s := NewService()
 	_, err = s.runReviewerLenses(context.Background(), req, lineage, providers, capabilities,
-		step, rc, "input-hash", "", &stepsExecuted, invoker, nil)
+		step, rc, "", &stepsExecuted, invoker, nil)
 	if err != nil {
 		t.Fatalf("runReviewerLenses: %v", err)
 	}
@@ -322,7 +322,7 @@ func TestRunReviewerLenses_providerError_propagates(t *testing.T) {
 
 	s := NewService()
 	_, err = s.runReviewerLenses(context.Background(), req, lineage, providers, capabilities,
-		step, rc, "input-hash", "", &stepsExecuted, invoker, nil)
+		step, rc, "", &stepsExecuted, invoker, nil)
 	if err == nil {
 		t.Fatal("expected error; got nil")
 	}
@@ -361,7 +361,7 @@ func TestRunReviewerLenses_stopReason_propagates(t *testing.T) {
 
 	s := NewService()
 	_, err = s.runReviewerLenses(context.Background(), req, lineage, providers, capabilities,
-		step, rc, "input-hash", "", &stepsExecuted, invoker, nil)
+		step, rc, "", &stepsExecuted, invoker, nil)
 	if err == nil {
 		t.Fatal("expected error; got nil")
 	}
@@ -398,7 +398,7 @@ func TestRunReviewerLenses_failedAttempts_records(t *testing.T) {
 
 	s := NewService()
 	_, err = s.runReviewerLenses(context.Background(), req, lineage, providers, capabilities,
-		step, rc, "input-hash", "", &stepsExecuted, invoker, nil)
+		step, rc, "", &stepsExecuted, invoker, nil)
 	if err != nil {
 		t.Fatalf("runReviewerLenses: %v", err)
 	}
@@ -465,7 +465,7 @@ func TestRunReviewerLenses_combinedLensResult(t *testing.T) {
 
 	s := NewService()
 	_, err = s.runReviewerLenses(context.Background(), req, lineage, providers, capabilities,
-		step, rc, "input-hash", "", &stepsExecuted, invoker, nil)
+		step, rc, "", &stepsExecuted, invoker, nil)
 	if err != nil {
 		t.Fatalf("runReviewerLenses: %v", err)
 	}

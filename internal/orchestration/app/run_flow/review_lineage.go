@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
@@ -190,7 +189,6 @@ func (s *Service) ReviewLineage(ctx context.Context, req ReviewLineageRequest) (
 		PreviousOutput: reference,
 		Vars:           map[string]string{"task": lineage.Task, "work": workText},
 	}
-	inputHash := governance.HashString(work.Output)
 
 	// The sequence of a step is the sequence of the lineage, not the count of
 	// this review: the lens steps continue the chain the implementer opened.
@@ -249,7 +247,7 @@ func (s *Service) ReviewLineage(ctx context.Context, req ReviewLineageRequest) (
 		}
 
 		sr := BuildStepRecord(lineage.ID, stepID, parentStepID, sequence,
-			orchestration.StepKindLens, lens, &req.ProviderRef, inputHash, resp, startedAt, findings)
+			orchestration.StepKindLens, lens, &req.ProviderRef, HashPrompt(prompt), resp, startedAt, findings)
 		if err := lineage.AppendStep(sr); err != nil {
 			return s.failReview(ctx, req, lineage, stepsExecuted, fmt.Errorf("reviewer lens %s: append: %w", lens, err))
 		}
