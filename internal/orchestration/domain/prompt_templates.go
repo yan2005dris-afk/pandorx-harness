@@ -49,6 +49,8 @@ Task:
 
 Approved Plan:
 {{previous_output}}
+{{reviewer_findings}}
+{{previous_diff}}
 `
 
 	// DefaultImplementerCorrectionPromptTemplate defines the prompt contract when correcting
@@ -64,7 +66,13 @@ Rules:
 Task:
 {{task}}
 
-Review Findings to correct:
+Reference of the step you are correcting:
 {{previous_output}}
+
+Review findings to correct:
+{{reviewer_findings}}
+
+## Diff previo (salida anterior del Implementer)
+{{previous_diff}}
 `
 )

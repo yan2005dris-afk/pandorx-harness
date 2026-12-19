@@ -53,7 +53,9 @@ func TestDefaultImplementerCorrectionPromptTemplate(t *testing.T) {
 
 	requiredSubstrings := []string{
 		"Implementer correcting review findings",
-		"Review Findings to correct:",
+		"Review findings to correct:",
+		"{{reviewer_findings}}",
+		"{{previous_diff}}",
 		"{{previous_output}}",
 		"Apply report format",
 	}

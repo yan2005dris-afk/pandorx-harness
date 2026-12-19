@@ -26,7 +26,10 @@ func TestTheReviewPromptCarriesTheMandateOfTheLens(t *testing.T) {
 		t.Fatalf("the mandate of specs-contract does not mention the behavior-neutral check: %q", m["lens_mandate"])
 	}
 	for _, template := range []string{"Review {{lens}}.", "Mandate: {{ lens_mandate }}"} {
-		prompt := renderReviewPrompt(template, rc)
+		prompt, err := renderReviewPrompt(template, rc)
+		if err != nil {
+			t.Fatalf("render review prompt: %v", err)
+		}
 		if strings.Count(prompt, rc.LensMandate) != 1 {
 			t.Fatalf("rendered prompt should include the mandate once: %s", prompt)
 		}

@@ -84,7 +84,7 @@ steps:
   - name: code
     role: implementer
     provider_ref: b
-    prompt_template: "Implement: {{previous_output}}"
+    prompt_template: "Implement: {{previous_output}} {{reviewer_findings}} {{previous_diff}}"
   - name: review
     role: reviewer
     provider_ref: c
@@ -307,8 +307,11 @@ func TestTheProbeRenderByReferenceCorrectionCarriesTheReference(t *testing.T) {
 	if !strings.Contains(correctionPrompt, "missing nil check") {
 		t.Errorf("the correction prompt does not carry the reviewer finding: %s", correctionPrompt)
 	}
-	if !strings.Contains(correctionPrompt, "Diff previo") {
+	if !strings.Contains(correctionPrompt, refProbeImplMarker) {
 		t.Errorf("the correction prompt does not carry the previous output diff: %s", correctionPrompt)
+	}
+	if prefix, _, found := strings.Cut(correctionPrompt, "missing nil check"); found && strings.Contains(prefix, refProbeImplMarker) {
+		t.Errorf("previous_output carries content instead of a reference: %q", prefix)
 	}
 	var implStepID string
 	for _, s := range res.Lineage.StepsList() {

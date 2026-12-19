@@ -216,7 +216,10 @@ func (s *Service) ReviewLineage(ctx context.Context, req ReviewLineageRequest) (
 		lensRC := rc
 		lensRC.Lens = lens
 		lensRC.LensMandate = lens.Mandate()
-		prompt := renderReviewPrompt(template, lensRC)
+		prompt, err := renderReviewPrompt(template, lensRC)
+		if err != nil {
+			return s.failReview(ctx, req, lineage, stepsExecuted, fmt.Errorf("reviewer lens %s: %w", lens, err))
+		}
 		if lens == orchestration.LensSpecsContract {
 			prompt += reviewPlanReference(lineage, req.StorePath)
 		}

@@ -277,7 +277,9 @@ func memorySource(lineage *orchestration.Lineage) BlockSource {
 // freezePackage assembles, validates and freezes the package of one call
 // before dispatch. The same inputs produce the same package_id and
 // prompt_hash, so a retry of the attempt reuses them (ADR 0045 D1).
-func freezePackage(lineage *orchestration.Lineage, ref *orchestration.ProviderRef, role, stepID, parentStepID string, parts promptParts, vars map[string]string, window ContextWindow) (*ContextPackage, error) {
+// unresolved names the unknown placeholders the compatibility mode left
+// literal; they are recorded as unresolved_unknown and degrade the package.
+func freezePackage(lineage *orchestration.Lineage, ref *orchestration.ProviderRef, role, stepID, parentStepID string, parts promptParts, vars map[string]string, unresolved []string, window ContextWindow) (*ContextPackage, error) {
 	producer := PackageProducer{Surface: "flow", Role: role, StepID: stepID, ParentStepID: parentStepID, Flow: flowRefOf(lineage)}
 	if lineage != nil {
 		producer.LineageID = lineage.ID
@@ -289,7 +291,7 @@ func freezePackage(lineage *orchestration.Lineage, ref *orchestration.ProviderRe
 	if ref != nil {
 		producer.Provider, producer.Model = ref.Provider, ref.Model
 	}
-	pkg, err := assembleContextPackage(producer, parts, vars, window)
+	pkg, err := assembleContextPackage(producer, parts, vars, unresolved, window)
 	if err != nil {
 		return nil, fmt.Errorf("%s: context package: %w", role, err)
 	}
@@ -367,7 +369,7 @@ func applyPackageBudget(parts promptParts, limit *int, counter *contextmgmt.Heur
 // attributes the variables and computes package_id and prompt_hash. It fails
 // closed when the manifest does not explain its own prompt, and when the
 // required blocks alone do not fit the model window (ADR 0045 D5).
-func assembleContextPackage(producer PackageProducer, parts promptParts, vars map[string]string, window ContextWindow) (*ContextPackage, error) {
+func assembleContextPackage(producer PackageProducer, parts promptParts, vars map[string]string, unresolved []string, window ContextWindow) (*ContextPackage, error) {
 	counter := contextmgmt.NewHeuristicCounter()
 	pkg := &ContextPackage{Schema: ContextPackageSchema, Producer: producer, Counter: CounterID, Window: &window, BudgetPlan: budgetPlan(window)}
 	var dropped []string
@@ -395,7 +397,7 @@ func assembleContextPackage(producer PackageProducer, parts promptParts, vars ma
 	}
 	total := counter.CountTokens(prompt)
 	pkg.PromptHash = contentHash(prompt)
-	pkg.Variables = attributeVariables(vars, parts, pkg, prompt)
+	pkg.Variables = attributeVariables(vars, unresolved, parts, pkg, prompt)
 	pkg.PromptBytes = len(prompt)
 	pkg.Totals = &PackageTotals{EstimatedTokens: total, PackageBudget: window.PackageBudget, Dropped: dropped}
 	packageID, err := pkg.canonicalID()
@@ -439,15 +441,16 @@ func blockTruncation(part promptPart) *BlockTruncation {
 // attributeVariables records each variable once, attributed to the first block
 // that carries its value. An empty value is empty, a value the template never
 // rendered is unused, and a placeholder left literal is unresolved and
-// degrades the package (ADR 0034 §4).
-func attributeVariables(vars map[string]string, parts promptParts, pkg *ContextPackage, prompt string) []ContextVariable {
+// degrades the package (ADR 0034 §4). Unknown placeholders left by the
+// compatibility mode are recorded as unresolved_unknown.
+func attributeVariables(vars map[string]string, unresolved []string, parts promptParts, pkg *ContextPackage, prompt string) []ContextVariable {
 	names := make([]string, 0, len(vars))
 	for name := range vars {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	counter := contextmgmt.NewHeuristicCounter()
-	out := make([]ContextVariable, 0, len(names))
+	out := make([]ContextVariable, 0, len(names)+len(unresolved))
 	for _, name := range names {
 		value := vars[name]
 		variable := ContextVariable{Name: name, Mode: variableMode(name), Hash: contentHash(value), Bytes: len(value), Tokens: counter.CountTokens(value)}
@@ -470,22 +473,27 @@ func attributeVariables(vars map[string]string, parts promptParts, pkg *ContextP
 		}
 		out = append(out, variable)
 	}
+	for _, name := range unresolved {
+		literal := "{{" + name + "}}"
+		out = append(out, ContextVariable{
+			Name:   name,
+			Mode:   variableMode(name),
+			State:  "unresolved_unknown",
+			Hash:   contentHash(literal),
+			Bytes:  len(literal),
+			Tokens: counter.CountTokens(literal),
+		})
+		pkg.Warnings = append(pkg.Warnings, "unresolved unknown placeholder: "+name)
+		pkg.Degraded = true
+	}
 	return out
 }
 
 func variableMode(name string) string {
-	switch name {
-	case "previous_output":
-		return "reference"
-	case "previous_diff":
-		return "diff"
-	case "reviewer_findings":
-		return "findings"
-	case "plan_output":
-		return "plan"
-	default:
-		return "text"
+	if spec, ok := orchestration.LookupTemplateVariable(name); ok {
+		return string(spec.Mode)
 	}
+	return string(orchestration.TemplateVariableText)
 }
 
 // Validate checks the schema, the reconstruction invariant (prompt_hash over

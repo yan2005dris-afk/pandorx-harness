@@ -22,7 +22,6 @@ import (
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/distill"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1376,7 +1375,11 @@ func (s *Service) runOrchestrator(
 	// the variable carries it; otherwise the block is prepended.
 	memoryBlock := s.applyMemoryPreHook(ctx, req, &rc)
 	promptVars := rc.toMap()
-	prompt := renderPrompt(step.PromptTemplate, promptVars)
+	rendered, err := renderTemplate(step.PromptTemplate, promptVars, req.variablePolicy())
+	if err != nil {
+		return fmt.Errorf("orchestrator %q: %w", step.Name, err)
+	}
+	prompt := rendered.Text
 	prompt += "\n\n" + orchestratorGuidance
 	if _, hasPlanner := plannerStep(req.FlowSpec); !hasPlanner && !req.DirectFulfillment {
 		prompt += "\n\n" + orchestration.PlanVerificationInstructions
@@ -1454,7 +1457,11 @@ func (s *Service) runPlanner(
 	// inside the block for consumers that already look for it.
 	memoryBlock := s.applyMemoryPreHook(ctx, req, &rc)
 	promptVars := rc.toMap()
-	prompt := renderPrompt(step.PromptTemplate, promptVars)
+	rendered, err := renderTemplate(step.PromptTemplate, promptVars, req.variablePolicy())
+	if err != nil {
+		return fmt.Errorf("planner %q: %w", step.Name, err)
+	}
+	prompt := rendered.Text
 	prompt += "\n\n" + orchestration.PlanVerificationInstructions
 	if memoryBlock != "" {
 		if rc.ProjectProfile != "" {
@@ -1694,8 +1701,12 @@ func (s *Service) runPlanReview(
 		return orchestration.PlanReviewResult{Valid: false, Error: err.Error()}, ""
 	}
 
-	// Build the early plan review prompt.
-	prompt := buildPlanReviewPrompt(planOutput)
+	// Build the early plan review prompt. The planner draft travels under its
+	// explicit name, so the template never has to guess what it carries.
+	prompt, err := buildPlanReviewPrompt(planOutput)
+	if err != nil {
+		return orchestration.PlanReviewResult{Valid: false, Error: err.Error()}, ""
+	}
 
 	stepID, err := orchestration.NewStepID()
 	if err != nil {
@@ -1712,7 +1723,7 @@ func (s *Service) runPlanReview(
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt,
 		WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[reviewerStep.ProviderRef],
 		CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[reviewerStep.ProviderRef]),
-		Vars:              nil,
+		Vars:              map[string]string{"plan_output": planOutput},
 		SessionID:         path.SessionID,
 		History:           path.History,
 		HistoryDegraded:   path.Degraded,
@@ -1749,8 +1760,12 @@ func (s *Service) runPlanReview(
 }
 
 // buildPlanReviewPrompt creates the prompt for an early plan review pass.
-func buildPlanReviewPrompt(planOutput string) string {
-	return fmt.Sprintf(planReviewPromptTemplate, planOutput)
+func buildPlanReviewPrompt(planOutput string) (string, error) {
+	rendered, err := renderTemplate(planReviewPromptTemplate, map[string]string{"plan_output": planOutput}, VariablePolicy{})
+	if err != nil {
+		return "", fmt.Errorf("plan review: %w", err)
+	}
+	return rendered.Text, nil
 }
 
 // planReviewPromptTemplate is the prompt template for early plan review.
@@ -1778,7 +1793,7 @@ If the plan is clean, return {"valid": true, "findings": []}.
 If you cannot parse the plan, return {"valid": false, "error": "reason"}.
 
 --- Planner Draft ---
-%s
+{{plan_output}}
 --- End Draft ---
 `
 
@@ -1919,13 +1934,16 @@ func (s *Service) runImplementer(
 	// a manual search_memory call.
 	memoryBlock := s.applyMemoryPreHook(ctx, req, &rc)
 	promptVars := rc.toMap()
-	rendered := renderPrompt(step.PromptTemplate, promptVars)
+	rendered, err := renderTemplate(step.PromptTemplate, promptVars, req.variablePolicy())
+	if err != nil {
+		return "", fmt.Errorf("implementer %q: %w", step.Name, err)
+	}
 	parts := promptParts{}
-	if memoryBlock != "" && !strings.Contains(rendered, strings.TrimSpace(rc.RetrievedContext)) {
+	if memoryBlock != "" && !strings.Contains(rendered.Text, strings.TrimSpace(rc.RetrievedContext)) {
 		parts.addUsage("memory", memoryBlock, memorySource(lineage), rc.MemoryBudgets)
 	}
-	parts.add("step_template", rendered, stepTemplateSource(lineage, step.Name))
-	if !strings.Contains(rendered, orchestration.VerificationEvidenceInstructions) {
+	parts.add("step_template", rendered.Text, stepTemplateSource(lineage, step.Name))
+	if !strings.Contains(rendered.Text, orchestration.VerificationEvidenceInstructions) {
 		parts.add("verification_evidence", orchestration.VerificationEvidenceInstructions, localSource("VerificationEvidenceInstructions"))
 	}
 	prompt := parts.join()
@@ -1934,7 +1952,7 @@ func (s *Service) runImplementer(
 	if err != nil {
 		return "", err
 	}
-	pkg, err := freezePackage(lineage, ref, "implementer", stepID, parentStepID, parts, promptVars, req.contextWindowFor(ref.Model))
+	pkg, err := freezePackage(lineage, ref, "implementer", stepID, parentStepID, parts, promptVars, rendered.Unresolved, req.contextWindowFor(ref.Model))
 	if err != nil {
 		return "", err
 	}
@@ -2096,44 +2114,25 @@ func (s *Service) runCorrection(
 		return "", err
 	}
 
-	// S3: Contexto de corrección acotado. Las findings del reviewer van como
-	// {{previous_output}} (el contrato del template de corrección) y el diff
-	// / salida previa del Implementer se añade como sección adicional para
-	// que el Implementer vea qué cambió sin regenerar todo desde cero.
-	distilledPrev := distill.DiffOutput(strings.TrimSpace(previousOutput), 200)
-	correctionContext := strings.TrimSpace(reviewerFeedback)
-	if distilledPrev != "" {
-		correctionContext += "\n\n## Diff previo (salida anterior del Implementer)\n" + distilledPrev
-	}
-	// Incluir las direcciones para leer el output del paso anterior desde el
-	// store (qué, dónde, cómo), sin traer el contenido al prompt.
-	if refDirections := rc.PreviousOutput.Render(); refDirections != "" {
-		correctionContext += "\n\n## Referencia del paso anterior\n" + refDirections
-	}
-
-	promptVars := map[string]string{
-		"task":            rc.Task,
-		"previous_output": correctionContext,
-		"previous_diff":   strings.TrimSpace(previousOutput),
-		"plan_feedback":   "",
-		"lens":            rc.Lens.String(),
-		"project_profile": rc.ProjectProfile,
-	}
-	for k, v := range rc.Vars {
-		promptVars[k] = v
-	}
+	// S3/S8: the correction receives the typed variable set. previous_output is
+	// the reference to the corrected step, never its content; the findings, the
+	// diff and the composite of the compatibility window have their own names.
+	promptVars := correctionVars(rc, reviewerFeedback, previousOutput)
 	// S1 pre-hook for the correction turn (an implementer turn): the same
 	// retrieved memory the implementer saw, so corrections keep prior
 	// decisions in scope.
 	memoryBlock := s.applyMemoryPreHook(ctx, req, &rc)
 	promptVars["retrieved_context"] = FormatRetrievedContext(rc.RetrievedContext)
-	rendered := renderPrompt(implStep.PromptTemplate, promptVars)
+	rendered, err := renderTemplate(implStep.PromptTemplate, promptVars, req.variablePolicy())
+	if err != nil {
+		return "", fmt.Errorf("correction: %w", err)
+	}
 	parts := promptParts{}
-	if memoryBlock != "" && !strings.Contains(rendered, strings.TrimSpace(rc.RetrievedContext)) {
+	if memoryBlock != "" && !strings.Contains(rendered.Text, strings.TrimSpace(rc.RetrievedContext)) {
 		parts.addUsage("memory", memoryBlock, memorySource(lineage), rc.MemoryBudgets)
 	}
-	parts.add("step_template", rendered, stepTemplateSource(lineage, implStep.Name))
-	if !strings.Contains(rendered, orchestration.VerificationEvidenceInstructions) {
+	parts.add("step_template", rendered.Text, stepTemplateSource(lineage, implStep.Name))
+	if !strings.Contains(rendered.Text, orchestration.VerificationEvidenceInstructions) {
 		parts.add("verification_evidence", orchestration.VerificationEvidenceInstructions, localSource("VerificationEvidenceInstructions"))
 	}
 	prompt := parts.join()
@@ -2142,7 +2141,7 @@ func (s *Service) runCorrection(
 	if err != nil {
 		return "", err
 	}
-	pkg, err := freezePackage(lineage, ref, "correction", stepID, parentStepID, parts, promptVars, req.contextWindowFor(ref.Model))
+	pkg, err := freezePackage(lineage, ref, "correction", stepID, parentStepID, parts, promptVars, rendered.Unresolved, req.contextWindowFor(ref.Model))
 	if err != nil {
 		return "", err
 	}
@@ -2598,19 +2597,6 @@ func lookupProviderRef(spec *orchestration.FlowSpec, name string) *orchestration
 		}
 	}
 	return nil
-}
-
-// renderPrompt substitutes {{key}} placeholders. Unknown keys are left
-// untouched so a typo is visible in the rendered prompt.
-func renderPrompt(template string, vars map[string]string) string {
-	re := regexp.MustCompile(`\{\{\s*([a-zA-Z0-9_]+)\s*\}\}`)
-	return re.ReplaceAllStringFunc(template, func(m string) string {
-		key := strings.TrimSpace(m[2 : len(m)-2])
-		if v, ok := vars[key]; ok {
-			return v
-		}
-		return m
-	})
 }
 
 // resolveFailoverStrategy returns the strategy configured on the request,
