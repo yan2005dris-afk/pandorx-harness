@@ -75,8 +75,13 @@ const (
 
 // ReviewWorkspace binds the reviewed workspace to a paused work step.
 type ReviewWorkspace struct {
-	Baseline  string `json:"baseline"`
-	StateHash string `json:"state_hash"`
+	Baseline string `json:"baseline"`
+	// BaselineRef points at the full baseline observation when the persisted
+	// payload keeps it by reference instead of inline. A legacy record has no
+	// reference and keeps the whole observation in Baseline, so a reader
+	// prefers the reference and falls back to the field (ADR 0047 D5).
+	BaselineRef *sdomain.ArtifactRef `json:"baseline_ref,omitempty"`
+	StateHash   string               `json:"state_hash"`
 }
 
 // StepRecord is one immutable entry in a Lineage. It is the v0.1 pandorx
@@ -119,6 +124,14 @@ type StepRecord struct {
 	// persisted manifest by reference, never at its content.
 	PackageID  string               `json:"package_id,omitempty"`
 	PackageRef *sdomain.ArtifactRef `json:"package_ref,omitempty"`
+
+	// OutputRef points at the full output in its owner's store and
+	// OutputSummary declares how much of it the inline Output keeps. The
+	// persistence that bounds the payload writes them; a record read whole
+	// has the full Output, and a legacy record has neither field (ADR 0047
+	// D5). OutputHash stays the identity of the whole source either way.
+	OutputRef     *sdomain.ArtifactRef   `json:"output_ref,omitempty"`
+	OutputSummary *sdomain.OutputSummary `json:"output_summary,omitempty"`
 
 	// FailedAttempts lists the provider names that were tried and failed
 	// with quota-exhaustion before the step succeeded (or all were exhausted).
@@ -214,6 +227,13 @@ func packageRefIdentity(ref *sdomain.ArtifactRef) string {
 		return ""
 	}
 	return ref.Owner + "/" + ref.Hash
+}
+
+// OutputIsLegacy reports whether the step keeps its whole output inline,
+// written before payload bounding existed (ADR 0047 D5). A bounded step
+// carries a reference and a summary instead.
+func (s *StepRecord) OutputIsLegacy() bool {
+	return s != nil && s.OutputRef == nil && s.OutputSummary == nil
 }
 
 // Verify recomputes the Identity and reports whether it matches. Returns

@@ -877,6 +877,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 		if out.ReviewPauseReason != "" {
 			output = out.ReviewPauseReason + "\n\n" + output
 		}
+		output = boundedJobOutput(output, out.LineageID, out.StepID)
 		if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
 			return timeoutCause
 		}
@@ -919,13 +920,34 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 		return timeoutCause
 	}
 	if err := submitJobWrite(ctx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
-		return m.Complete(ctx, lease, out.LineageID, out.StepID, out.Output, time.Now().UTC())
+		return m.Complete(ctx, lease, out.LineageID, out.StepID, boundedJobOutput(out.Output, out.LineageID, out.StepID), time.Now().UTC())
 	}); err != nil {
 		return fmt.Errorf("complete job: %w", err)
 	}
 	logJob(job.ID, fmt.Sprintf("job=%s state=done lineage=%s", job.ID, out.LineageID))
 	emitJobCompletion(jobEvents, job, string(project.DelegateJobDone), out.LineageID, "")
 	return nil
+}
+
+// maxJobOutputBytes bounds the output kept inline in the Job row. The full
+// output lives in the step's artifact store, so the row keeps a preview and
+// says where the rest is (ADR 0047 D5).
+const maxJobOutputBytes = sdomain.DefaultPreviewBytes
+
+// boundedJobOutput returns what delegation_jobs.output keeps: the whole
+// output when it is small, or a preview with a marker that declares the cut
+// and points at the step that owns the full output. It never truncates
+// silently.
+func boundedJobOutput(output, lineageID, stepID string) string {
+	preview, summary := sdomain.BoundOutput(output, maxJobOutputBytes)
+	if !summary.Truncated {
+		return output
+	}
+	direction := ""
+	if lineageID != "" && stepID != "" {
+		direction = fmt.Sprintf("pandorx lineage show %s --output %s", lineageID, stepID)
+	}
+	return preview + "\n\n" + summary.Marker(direction)
 }
 
 type providerEffectTracker struct {

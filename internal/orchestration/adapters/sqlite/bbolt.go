@@ -54,6 +54,16 @@ func Open(path string) (*BoltSink, error) {
 		lineages: NewLineageStoreSQLite(db),
 		caps:     govsqlite.NewCapabilityRepositorySQLite(db),
 	}
+	// The lineage payloads bound large content by reference; a store without a
+	// durable root (in-memory database) keeps every payload inline.
+	if sink.root != "" {
+		store, err := sink.lineageArtifactStore()
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		sink.lineages.WithArtifacts(store)
+	}
 	return sink, nil
 }
 
@@ -99,9 +109,30 @@ func (s *BoltSink) SaveContextManifest(ctx context.Context, pkg *run_flow.Contex
 	return ref, nil
 }
 
-// Resolve serves the manifest references of this sink's store (ADR 0047 D2).
+// lineageArtifactStore opens the content-addressed store of the lineage
+// payloads: step outputs and review baselines.
+func (s *BoltSink) lineageArtifactStore() (*storage.ArtifactStore, error) {
+	if s == nil || s.root == "" {
+		return nil, fmt.Errorf("storage: no artifact root for lineage payloads")
+	}
+	return storage.NewArtifactStore(s.root, LineageArtifactOwner)
+}
+
+// Resolve serves the references of this sink's stores, routing by owner
+// (ADR 0047 D2). An unregistered owner is a typed error, never a path.
 func (s *BoltSink) Resolve(ctx context.Context, ref sdomain.ArtifactRef) ([]byte, error) {
-	store, err := s.contextManifestStore()
+	var (
+		store *storage.ArtifactStore
+		err   error
+	)
+	switch ref.Owner {
+	case run_flow.ContextManifestOwner:
+		store, err = s.contextManifestStore()
+	case LineageArtifactOwner:
+		store, err = s.lineageArtifactStore()
+	default:
+		return nil, fmt.Errorf("%w: %q", sdomain.ErrArtifactOwnerUnknown, ref.Owner)
+	}
 	if err != nil {
 		return nil, err
 	}
