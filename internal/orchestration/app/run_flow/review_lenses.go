@@ -78,14 +78,24 @@ func (s *Service) runReviewerLenses(
 		lensRC := rc
 		lensRC.Lens = lens
 		lensRC.LensMandate = lens.Mandate()
-		prompt := renderReviewPrompt(step.PromptTemplate, lensRC)
+		rendered := renderPrompt(step.PromptTemplate, lensRC.toMap())
+		parts := promptParts{}
+		if lensRC.LensMandate != "" && !strings.Contains(rendered, lensRC.LensMandate) {
+			parts.add("role_mandate", lensRC.LensMandate, localSource("Lens.Mandate"))
+		}
+		parts.add("step_template", rendered, stepTemplateSource(lineage, step.Name))
 		if lens == orchestration.LensSpecsContract {
-			prompt += reviewPlanReference(lineage, req.StorePath)
+			parts.add("plan_reference", reviewPlanReference(lineage, req.StorePath), localSource("PlanReference"))
+		}
+		prompt := parts.join()
+		pkg, err := freezePackage(lineage, ref, "reviewer", stepID, currentParent, parts, lensRC.toMap())
+		if err != nil {
+			return "", err
 		}
 
 		providerReq := ProviderRequest{
 			Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir,
-			Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Lens: lens, Vars: lensRC.toMap(),
+			Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Lens: lens, Vars: lensRC.toMap(), ContextPackage: pkg,
 			LiveWriter: req.LiveWriter,
 		}
 		resp, failedAttempts, err := invoker(ctx, providerReq)

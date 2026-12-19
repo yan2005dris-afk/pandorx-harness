@@ -212,6 +212,9 @@ func TestRunFlowHappyPathAllLensesPass(t *testing.T) {
 	if res.StepsExecuted != 6 {
 		t.Fatalf("steps executed = %d want 6 (orch+impl+4 lens)", res.StepsExecuted)
 	}
+	if got := pB.requests[0].ContextPackage; !got.MatchesPrompt(pB.requests[0].Prompt) {
+		t.Fatalf("implementer request did not carry its frozen package")
+	}
 	if len(res.Receipt.SelectedLenses) != 4 {
 		t.Fatalf("selected lenses = %d want 4", len(res.Receipt.SelectedLenses))
 	}
