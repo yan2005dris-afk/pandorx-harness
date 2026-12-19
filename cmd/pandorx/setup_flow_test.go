@@ -63,7 +63,7 @@ func TestTheFlowGivesEachRoleItsOwnModel(t *testing.T) {
 // budget changed: a published version is immutable, so copy the flow under a
 // new pddFlowVersion instead of editing this one, update this constant and say
 // in the commit what changed (ADR 0043 D2).
-const pddFlowGoldenHash = "sha256:45f6c9ea205d1ae6bb20755a8e0ac864b5edaa3bfbe528f32e2ee18f9b92ef4e"
+const pddFlowGoldenHash = "sha256:ff577247ef29e35a5933bf6429f418b571882ea9078343e4b53a14804f040cd5"
 
 // TestPDDFlowSpecDeclaresAVersionedIdentity pins that the built-in PDD flow is
 // a published template: explicit identity and a reproducible hash for the same

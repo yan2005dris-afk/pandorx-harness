@@ -94,6 +94,9 @@ func (s *Service) runReviewerLenses(
 			parts.add("plan_reference", reviewPlanReference(lineage, req.StorePath), localSource("PlanReference"))
 		}
 		prompt := parts.join()
+		if err := s.checkExecutionBudget(req, lineage, prompt); err != nil {
+			return "", err
+		}
 		pkg, err := freezePackage(lineage, ref, "reviewer", stepID, currentParent, parts, lensRC.toMap(), rendered.Unresolved, req.contextWindowFor(ref.Model))
 		if err != nil {
 			return "", err
@@ -122,6 +125,7 @@ func (s *Service) runReviewerLenses(
 
 		sr := BuildStepRecord(lineage.ID, stepID, currentParent, *stepsExecuted,
 			orchestration.StepKindLens, lens, ref, inputHash, resp, startedAt, findings)
+		RecordOwnEstimate(sr, prompt, resp.Output)
 		if len(failedAttempts) > 0 {
 			sr.FailedAttempts = failedAttempts
 		}

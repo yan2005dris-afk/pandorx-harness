@@ -92,7 +92,7 @@ func TestCanonicalFlowHashIsStable(t *testing.T) {
 	}
 	// The canonical encoding is JSON with sorted keys and no platform-
 	// dependent data, so this constant must hold everywhere.
-	const golden = "sha256:a98da9b2cd193d949fa32e9f23b03964688548779b5a95bba406bdf79986a849"
+	const golden = "sha256:3e28092eff164cdb8929ec6fa3f181d9fbdc1194b1b716f6f24daab8f43fc380"
 	if first != golden {
 		t.Fatalf("canonical hash = %s, want %s", first, golden)
 	}

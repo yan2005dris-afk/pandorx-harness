@@ -82,7 +82,7 @@ func (r *DelegateJobRepositorySQLite) statsSteps(ctx context.Context, job *proje
 			StepID: stepID, SealedAt: sealedAt,
 			TokensIn: record.TokensIn, TokensOut: record.TokensOut, CostUSD: record.CostUSD,
 			TokensInMeasured: record.TokensInMeasured, TokensOutMeasured: record.TokensOutMeasured,
-			CostMeasured: record.CostMeasured,
+			CostMeasured: record.CostMeasured, EstimatedTokens: record.EstimatedTokens,
 		})
 	}
 	if err := rows.Err(); err != nil {

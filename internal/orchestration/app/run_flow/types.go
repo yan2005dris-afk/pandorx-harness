@@ -110,6 +110,12 @@ type RunFlowRequest struct {
 	// recallTracker accumulates automatic memory usage for this flow.
 	recallTracker *recallTracker
 
+	// executionSeed is the durable consumption of the Job before this
+	// attempt, projected from its sealed steps. It is empty for a flow that
+	// runs outside a Job; a delegated run fills it so a retry continues the
+	// same ledger instead of starting a new one (ADR 0046 D1/D2).
+	executionSeed []sdomain.ExecutionEntry
+
 	// LiveWriter receives real-time output streaming during provider CLI execution.
 	LiveWriter io.Writer
 

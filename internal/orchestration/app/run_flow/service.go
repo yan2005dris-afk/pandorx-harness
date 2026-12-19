@@ -947,12 +947,6 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			continue
 		}
 
-		// The post-hoc token/cost gate runs before every step, not only in
-		// the correction loop (ADR 0034 §5).
-		if err := gates.EvaluateTokenBudget(lineage.Steps, req.FlowSpec.MaxTokens, req.FlowSpec.MaxCostUSD); err != nil {
-			return s.failClosed(ctx, req, lineage, stepsExecuted, err)
-		}
-
 		// Direct Fulfillment skips every role except the orchestrator and
 		// seals the lineage in StateApproved. The v0.1 spec still declares
 		// implementer + reviewer steps so consumers can reuse the same flow
@@ -1165,13 +1159,12 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 						}
 						break
 					}
-					if req.FlowSpec != nil {
-						if err := gates.EvaluateTokenBudget(lineage.Steps, req.FlowSpec.MaxTokens, req.FlowSpec.MaxCostUSD); err != nil {
-							if tErr := lineage.Transition(sdomain.StateEscalated); tErr != nil {
-								return s.failClosed(ctx, req, lineage, stepsExecuted, tErr)
-							}
-							break
+					// The turn/token cap of the loop keeps its escalation.
+					if err := s.checkExecutionBudget(req, lineage, ""); err != nil {
+						if tErr := lineage.Transition(sdomain.StateEscalated); tErr != nil {
+							return s.failClosed(ctx, req, lineage, stepsExecuted, tErr)
 						}
+						break
 					}
 					if err := lineage.Transition(sdomain.StateImplementing); err != nil {
 						return s.failClosed(ctx, req, lineage, stepsExecuted, err)
@@ -1394,6 +1387,10 @@ func (s *Service) runOrchestrator(
 		prompt = rc.ProjectProfile + "\n\n" + prompt
 	}
 
+	if err := s.checkExecutionBudget(req, lineage, prompt); err != nil {
+		return err
+	}
+
 	stepID, err := orchestration.NewStepID()
 	if err != nil {
 		return err
@@ -1415,6 +1412,7 @@ func (s *Service) runOrchestrator(
 	}
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
 		orchestration.StepKindOrchestrator, "", ref, inputHash, resp, startedAt, nil)
+	RecordOwnEstimate(sr, prompt, resp.Output)
 	if err := lineage.AppendStep(sr); err != nil {
 		return fmt.Errorf("orchestrator %q: append: %w", step.Name, err)
 	}
@@ -1472,6 +1470,9 @@ func (s *Service) runPlanner(
 	} else if rc.ProjectProfile != "" {
 		prompt = rc.ProjectProfile + "\n\n" + prompt
 	}
+	if err := s.checkExecutionBudget(req, lineage, prompt); err != nil {
+		return err
+	}
 	stepID, err := orchestration.NewStepID()
 	if err != nil {
 		return err
@@ -1505,6 +1506,7 @@ func (s *Service) runPlanner(
 	}
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
 		orchestration.StepKindPlanner, "", ref, inputHash, resp, startedAt, nil)
+	RecordOwnEstimate(sr, prompt, resp.Output)
 	if err := lineage.AppendStep(sr); err != nil {
 		return fmt.Errorf("planner %q: append: %w", step.Name, err)
 	}
@@ -1707,6 +1709,9 @@ func (s *Service) runPlanReview(
 	if err != nil {
 		return orchestration.PlanReviewResult{Valid: false, Error: err.Error()}, ""
 	}
+	if err := s.checkExecutionBudget(req, lineage, prompt); err != nil {
+		return orchestration.PlanReviewResult{Valid: false, Error: err.Error()}, ""
+	}
 
 	stepID, err := orchestration.NewStepID()
 	if err != nil {
@@ -1749,6 +1754,7 @@ func (s *Service) runPlanReview(
 	// Seal the step record for traceability.
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
 		orchestration.StepKindPlanReview, "", ref, inputHash, resp, startedAt, nil)
+	RecordOwnEstimate(sr, prompt, resp.Output)
 	if err := lineage.AppendStep(sr); err != nil {
 		return orchestration.PlanReviewResult{Valid: false, Error: fmt.Sprintf("plan review append: %v", err)}, ""
 	}
@@ -1948,6 +1954,10 @@ func (s *Service) runImplementer(
 	}
 	prompt := parts.join()
 
+	if err := s.checkExecutionBudget(req, lineage, prompt); err != nil {
+		return "", err
+	}
+
 	stepID, err := orchestration.NewStepID()
 	if err != nil {
 		return "", err
@@ -1996,6 +2006,7 @@ func (s *Service) runImplementer(
 
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
 		kind, "", ref, inputHash, resp, startedAt, nil)
+	RecordOwnEstimate(sr, prompt, resp.Output)
 	sr.ChangedLines = changedLines
 	if len(failedAttempts) > 0 {
 		sr.FailedAttempts = failedAttempts
@@ -2137,6 +2148,10 @@ func (s *Service) runCorrection(
 	}
 	prompt := parts.join()
 
+	if err := s.checkExecutionBudget(req, lineage, prompt); err != nil {
+		return "", err
+	}
+
 	stepID, err := orchestration.NewStepID()
 	if err != nil {
 		return "", err
@@ -2175,6 +2190,7 @@ func (s *Service) runCorrection(
 
 	sr := BuildStepRecord(lineage.ID, stepID, parentStepID, *stepsExecuted,
 		orchestration.StepKindCorrection, "", ref, previousInputHash, resp, startedAt, nil)
+	RecordOwnEstimate(sr, prompt, resp.Output)
 	sr.ChangedLines = changedLines
 	if observeWorkspace != nil {
 		sr.ReviewWorkspace, err = observeWorkspace()
