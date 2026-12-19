@@ -221,6 +221,9 @@ func (s *LineageStoreSQLite) boundStep(step *orchestration.StepRecord) (*orchest
 // caller reads the same whole outputs the run sealed. Without a configured
 // artifact store the preview and its summary are returned as they were
 // stored, so a cut is visible but never silent.
+//
+// A reference whose object is gone is a hard typed error
+// (ErrArtifactNotFound), never a fallback to the stored preview (ADR 0047 D6).
 func (s *LineageStoreSQLite) Load(ctx context.Context, id string) (*orchestration.Lineage, error) {
 	if s.db == nil {
 		return nil, fmt.Errorf("storage: database is not open")
