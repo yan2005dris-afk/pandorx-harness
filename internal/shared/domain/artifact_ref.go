@@ -49,6 +49,14 @@ func ArtifactHash(content []byte) string {
 	return ArtifactHashPrefix + hex.EncodeToString(sum[:])
 }
 
+// ValidateArtifactOwner reports whether owner can name an artifact store.
+func ValidateArtifactOwner(owner string) error {
+	if !artifactOwnerRe.MatchString(owner) {
+		return fmt.Errorf("artifact: invalid owner %q", owner)
+	}
+	return nil
+}
+
 // NewArtifactRef builds the reference to content. The identity is computed
 // from the exact bytes, so writing the same artifact twice yields the same
 // reference.
