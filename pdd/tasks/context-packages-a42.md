@@ -48,7 +48,7 @@ S10. Entrega documental validada: sin código de producción, push, PR ni cierre
 - [x] T2 (WU2): dueño de presupuestos, tope de conocimiento y ventana M3 (S6, S7).
 - [x] T3 (WU3): compactación con invariantes (S3, S5).
 - [x] T4 (WU4): historial en todas las rutas (S3, S4).
-- [ ] T5 (WU5): variables estrictas y `previous_output` M4 (S8).
+- [x] T5 (WU5): variables estrictas y `previous_output` M4 (S8).
 
 ## Log
 
@@ -57,3 +57,4 @@ S10. Entrega documental validada: sin código de producción, push, PR ni cierre
 - L3 (2026-12-18): WU2 en `feat/a42-context-budget-wu2` sobre WU1 `c8f36c5`: `budget_plan` en el paquete con un solo contador, topes de memoria/conocimiento desde `run_flow` (conocimiento acotado a 1000 con marcador visible), ventana del modelo de cada rol en `RunFlowRequest` con descarte declarado y `ErrContextPackageOverBudget`, conteos del proveedor solo registrados, y gate de tokens/costo antes de cada paso. 595/600 líneas.
 - L4 (2026-12-19): WU3 en `feat/a42-compaction-invariants-wu3` sobre WU2 `285694c`: compactación con invariantes (ADR 0045 D4): turnos formales e identidad preservados, resumen con procedencia (ids, hashes, tokens, presupuesto) que reemplaza su rango, re-chequeo del total con fallback al original, artefacto persistido sin borrar originales y proyección de replay `EffectiveMessages`. 596/600 líneas.
 - L5 (2026-12-19): WU4 en `feat/a42-history-all-routes-wu4` sobre WU3 `80aa5cd`: una sola decisión `ChooseSessionPath` (ADR 0044 D8) en orchestrator, planner, plan review, implementer, corrección, reviewer, worker delegado, re-review y chat; replay proyectado de turnos persistidos con id/rol/secuencia y marcador `Formal`, acotado por tokens (`BoundHistory`) con presupuesto del modelo de cada rol; sin turno user sintético (lo faltante se marca `degraded`); TUI con identidad, rol system preservado y vista `EffectiveMessages`; `ModelContextWindows` propagada por `send_message` y `RunDelegated`.
+- L6 (2026-12-19): WU5 en `feat/a42-strict-vars-wu5` sobre WU4 `fa8ad50`: registro tipado de variables en `orchestration/domain` (referencia, diff, findings, plan, compuesto legacy), `previous_output` solo como referencia y contenido en `previous_diff`/`reviewer_findings`/`plan_output` (+ `correction_context` de ventana), sustitución de un solo pase con errores tipados (`ErrUnknownTemplateVariable`, `ErrMissingTemplateVariable`) y modo legacy opt-in que registra `unresolved_unknown` y marca el paquete `degraded`; plantillas por defecto migradas y flujo PDD publicado como versión 2.

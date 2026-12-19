@@ -118,6 +118,12 @@ type RunFlowRequest struct {
 	// Service uses StrictFailoverStrategy (legacy behavior: propagate error).
 	FailoverStrategy FailoverStrategy
 
+	// LegacyTemplateVars opts into the pre-registry substitution behaviour
+	// (ADR 0034 §4): an unknown placeholder stays literal and the package is
+	// marked degraded as unresolved_unknown. The zero value is strict and is
+	// the target contract.
+	LegacyTemplateVars bool
+
 	// capabilityRecords is populated by Run for providers that support native
 	// capability materialization. Callers should leave it nil.
 	capabilityRecords map[string]CapabilityRecords

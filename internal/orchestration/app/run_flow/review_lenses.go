@@ -81,17 +81,20 @@ func (s *Service) runReviewerLenses(
 		lensRC := rc
 		lensRC.Lens = lens
 		lensRC.LensMandate = lens.Mandate()
-		rendered := renderPrompt(step.PromptTemplate, lensRC.toMap())
+		rendered, err := renderTemplate(step.PromptTemplate, lensRC.toMap(), req.variablePolicy())
+		if err != nil {
+			return "", fmt.Errorf("reviewer %q lens %s: %w", step.Name, lens, err)
+		}
 		parts := promptParts{}
-		if lensRC.LensMandate != "" && !strings.Contains(rendered, lensRC.LensMandate) {
+		if lensRC.LensMandate != "" && !strings.Contains(rendered.Text, lensRC.LensMandate) {
 			parts.add("role_mandate", lensRC.LensMandate, localSource("Lens.Mandate"))
 		}
-		parts.add("step_template", rendered, stepTemplateSource(lineage, step.Name))
+		parts.add("step_template", rendered.Text, stepTemplateSource(lineage, step.Name))
 		if lens == orchestration.LensSpecsContract {
 			parts.add("plan_reference", reviewPlanReference(lineage, req.StorePath), localSource("PlanReference"))
 		}
 		prompt := parts.join()
-		pkg, err := freezePackage(lineage, ref, "reviewer", stepID, currentParent, parts, lensRC.toMap(), req.contextWindowFor(ref.Model))
+		pkg, err := freezePackage(lineage, ref, "reviewer", stepID, currentParent, parts, lensRC.toMap(), rendered.Unresolved, req.contextWindowFor(ref.Model))
 		if err != nil {
 			return "", err
 		}
@@ -147,12 +150,16 @@ func (s *Service) runReviewerLenses(
 }
 
 // renderReviewPrompt carries the lens mandate through custom templates too.
-func renderReviewPrompt(template string, rc renderContext) string {
-	prompt := renderPrompt(template, rc.toMap())
-	if rc.LensMandate != "" && !strings.Contains(prompt, rc.LensMandate) {
-		return rc.LensMandate + "\n\n" + prompt
+func renderReviewPrompt(template string, rc renderContext) (string, error) {
+	rendered, err := renderTemplate(template, rc.toMap(), VariablePolicy{})
+	if err != nil {
+		return "", err
 	}
-	return prompt
+	prompt := rendered.Text
+	if rc.LensMandate != "" && !strings.Contains(prompt, rc.LensMandate) {
+		return rc.LensMandate + "\n\n" + prompt, nil
+	}
+	return prompt, nil
 }
 
 // reviewPlanReference gives the specs lens the same plan used by the scope gate.

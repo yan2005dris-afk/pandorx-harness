@@ -190,7 +190,7 @@ func (r setupFlowRunner) PendingCheckpoint(ctx context.Context, scope tui.Pendin
 // pddFlowVersion is the version of the built-in PDD flow template. A change
 // to its steps or prompts must publish a new version instead of editing this
 // one in place (ADR 0043 D2).
-const pddFlowVersion = "1"
+const pddFlowVersion = "2"
 
 func pddFlowSpec(roles []struct{ role, model string }, providerByRole map[string]string) *orchdomain.FlowSpec {
 	// The role order and roleModels are both fixed by this product flow.

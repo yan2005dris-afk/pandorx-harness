@@ -16,6 +16,7 @@ type capturingProvider struct {
 	name    string
 	mu      sync.Mutex
 	prompts []string
+	pkgs    []*run_flow.ContextPackage
 	resp    []run_flow.ProviderResponse
 }
 
@@ -25,6 +26,7 @@ func (p *capturingProvider) Complete(_ context.Context, req run_flow.ProviderReq
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.prompts = append(p.prompts, req.Prompt)
+	p.pkgs = append(p.pkgs, req.ContextPackage)
 	if len(p.resp) == 0 {
 		return run_flow.ProviderResponse{Output: "ok"}, nil
 	}

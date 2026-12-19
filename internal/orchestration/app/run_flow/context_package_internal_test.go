@@ -57,7 +57,7 @@ func fixtureWindow(maxTokens int) ContextWindow {
 func fixturePackage(t *testing.T, lineage *orchestration.Lineage, parts promptParts, vars map[string]string) *ContextPackage {
 	t.Helper()
 	ref := orchestration.ProviderRef{Name: "a", Provider: "claude", Model: "sonnet-4"}
-	pkg, err := freezePackage(lineage, &ref, "implementer", "step_fixture_1", "", parts, vars, fixtureWindow(200000))
+	pkg, err := freezePackage(lineage, &ref, "implementer", "step_fixture_1", "", parts, vars, nil, fixtureWindow(200000))
 	if err != nil {
 		t.Fatalf("freeze package: %v", err)
 	}
@@ -67,7 +67,7 @@ func fixturePackage(t *testing.T, lineage *orchestration.Lineage, parts promptPa
 func freezeFixture(t *testing.T, parts promptParts, window ContextWindow) (*ContextPackage, error) {
 	t.Helper()
 	ref := orchestration.ProviderRef{Name: "a", Provider: "claude", Model: "sonnet-4"}
-	return freezePackage(fixtureLineage(t), &ref, "implementer", "step_fixture_1", "", parts, fixtureVars(), window)
+	return freezePackage(fixtureLineage(t), &ref, "implementer", "step_fixture_1", "", parts, fixtureVars(), nil, window)
 }
 
 func TestContextPackageGolden(t *testing.T) {
