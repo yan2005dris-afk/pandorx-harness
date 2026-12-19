@@ -19,6 +19,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -45,6 +46,9 @@ func newDelegateCmd() *cobra.Command {
 	var maxAttempts int
 	var priority int
 	var executionTimeout time.Duration
+	var maxTokens int
+	var maxCostUSD float64
+	var maxTurns int
 	var requiredCapabilities []string
 	var acceptTaskDrift bool
 	cmd := &cobra.Command{
@@ -85,6 +89,9 @@ func newDelegateCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("execution-timeout") && !background {
 				return fmt.Errorf("--execution-timeout requires --background")
+			}
+			if err := (sdomain.ExecutionBudget{MaxTokens: maxTokens, MaxCostUSD: maxCostUSD, MaxTurns: maxTurns}).Validate(); err != nil {
+				return fmt.Errorf("delegate: %w", err)
 			}
 			if strings.TrimSpace(ticket) == "" && strings.TrimSpace(task) == "" {
 				return fmt.Errorf("--task is required")
@@ -146,6 +153,9 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().IntVar(&maxAttempts, "max-attempts", int(project.DelegateRecoveryDefaultMaxAttempts), "maximum total executions for a background job (1 disables retries; A14 caps this at 4)")
 	cmd.Flags().IntVar(&priority, "priority", 0, "claim priority for a background job (-100..100, higher runs first)")
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "per-attempt execution timeout for a background job (0 disables; defaults to 60m when omitted)")
+	cmd.Flags().IntVar(&maxTokens, "max-tokens", 0, "cap of tokens for the execution (0 disables; the ticket can only tighten it)")
+	cmd.Flags().Float64Var(&maxCostUSD, "max-cost-usd", 0, "cap of cost in USD for the execution (0 disables; the ticket can only tighten it)")
+	cmd.Flags().IntVar(&maxTurns, "max-turns", 0, "cap of turns (completed steps) for the execution (0 disables; the ticket can only tighten it)")
 	cmd.Flags().StringArrayVar(&requiredCapabilities, "require-capability", nil, "adapter capability the resolved provider must support (repeatable: live_output, session_continuity, capability_records)")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "reuse the run of a retried request (and its background job)")
 	cmd.Flags().BoolVar(&acceptTaskDrift, "accept-task-drift", false, "resume a review even when the task changed after it was frozen; the accepted snapshot is recorded")
@@ -208,6 +218,9 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 	approvalVal := requireApproval
 	host, _ := cmd.Flags().GetString("host") // absent in callers that do not declare it
 	requiredCapabilities, _ := cmd.Flags().GetStringArray("require-capability")
+	maxTokens, _ := cmd.Flags().GetInt("max-tokens")
+	maxCostUSD, _ := cmd.Flags().GetFloat64("max-cost-usd")
+	maxTurns, _ := cmd.Flags().GetInt("max-turns")
 	out, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{
 		Host:                  strings.TrimSpace(host),
 		Role:                  role,
@@ -225,6 +238,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		MaxAttempts:           maxAttempts,
 		Priority:              priority,
 		ExecutionTimeout:      executionTimeout,
+		ExecutionBudget:       sdomain.ExecutionBudget{MaxTokens: maxTokens, MaxCostUSD: maxCostUSD, MaxTurns: maxTurns},
 		RequiredCapabilities:  requiredCapabilities,
 		RequireReviewApproval: &approvalVal,
 		AcceptTaskDrift:       acceptTaskDrift,

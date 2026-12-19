@@ -48,6 +48,9 @@ func TestRequestHashIsDeterministicAndDiscriminating(t *testing.T) {
 		"capabilities":      func(j *project.DelegateJob) { j.RequiredCapabilities = []string{"live_output"} },
 		"budget lines":      func(j *project.DelegateJob) { j.BudgetLines = 42 },
 		"execution timeout": func(j *project.DelegateJob) { j.ExecutionTimeoutMS = 90_000 },
+		"max tokens":        func(j *project.DelegateJob) { j.MaxTokens = 12_000 },
+		"max cost":          func(j *project.DelegateJob) { j.MaxCostUSD = 1.25 },
+		"max turns":         func(j *project.DelegateJob) { j.MaxTurns = 9 },
 	}
 	for name, mutate := range variants {
 		changed := *base

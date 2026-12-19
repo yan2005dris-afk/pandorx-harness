@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
 // workRolePattern is the shape of the role an entry names: the identifiers
@@ -163,6 +165,11 @@ type WorkLogEntry struct {
 	// cap that was in force, so the receipt says what the work was allowed.
 	CorrectionBudgetLines int `json:"correction_budget_lines,omitempty" yaml:"correction_budget_lines,omitempty"`
 
+	// ExecutionBudget caps tokens, cost and turns of a delegated run of this
+	// work. It can only tighten the budget the request declares; zero
+	// disables each limit (ADR 0046 D1).
+	ExecutionBudget sdomain.ExecutionBudget `json:"execution_budget,omitempty" yaml:"execution_budget,omitempty"`
+
 	// Role is the role that should do the work: orchestrator, implementer,
 	// reviewer, or one of the roles the catalog defines. It says what kind of
 	// work the entry is, not which runtime will run it: the delegation
@@ -217,6 +224,9 @@ func (e *WorkLogEntry) Validate() error {
 	}
 	if e.CorrectionBudgetLines < 0 {
 		return fmt.Errorf("work log entry %q: the correction budget cannot be negative", e.ID)
+	}
+	if err := e.ExecutionBudget.Validate(); err != nil {
+		return fmt.Errorf("work log entry %q: %w", e.ID, err)
 	}
 	if e.Role != "" && !workRolePattern.MatchString(e.Role) {
 		return fmt.Errorf("work log entry %q: invalid role %q", e.ID, e.Role)

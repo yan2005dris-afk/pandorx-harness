@@ -134,6 +134,7 @@ func InheritChildRequest(parent *project.DelegateJob, unit project.ChildDelegati
 	request.Priority = parent.Priority
 	request.MaxAttempts = parent.MaxAttempts
 	request.ExecutionTimeout = inheritedExecutionTimeout(parent.ExecutionTimeoutMS)
+	request.ExecutionBudget = parent.ExecutionBudget()
 	reviewApproval := parent.ReviewApprovalRequired()
 	request.RequireReviewApproval = &reviewApproval
 	return request

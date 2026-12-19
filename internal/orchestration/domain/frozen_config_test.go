@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
 func testFrozenTask(content string) pdddomain.FrozenTask {
@@ -15,7 +16,8 @@ func TestFrozenConfigHashIsCanonical(t *testing.T) {
 	config := FrozenConfig{
 		Role: "implementer", Provider: "provider", Model: "model", Skills: []string{"beta", "alpha"},
 		RequiredCapabilities: []string{"live_output"}, BudgetLines: 40, ExecutionTimeoutMS: 60000,
-		Lenses: []string{"specs-contract"}, BaseBranch: "develop",
+		ExecutionBudget: sdomain.ExecutionBudget{MaxTokens: 1000, MaxCostUSD: 2, MaxTurns: 8},
+		Lenses:          []string{"specs-contract"}, BaseBranch: "develop",
 		PDDGatePolicy: &PDDGatePolicy{DeclaredFiles: []string{"internal/app/"}}, RequireReviewApproval: true,
 	}
 	first, err := config.Hash()
@@ -34,6 +36,11 @@ func TestFrozenConfigHashIsCanonical(t *testing.T) {
 	changed.BudgetLines++
 	if hash, _ := changed.Hash(); hash == first {
 		t.Fatalf("a different budget kept the hash")
+	}
+	budgeted := config
+	budgeted.ExecutionBudget.MaxTurns++
+	if hash, _ := budgeted.Hash(); hash == first {
+		t.Fatalf("a different execution budget kept the hash")
 	}
 }
 

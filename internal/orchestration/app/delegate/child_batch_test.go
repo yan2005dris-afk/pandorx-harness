@@ -135,6 +135,9 @@ func TestInheritChildRequestNeverGivesMoreThanTheParent(t *testing.T) {
 		Priority:              7,
 		MaxAttempts:           4,
 		ExecutionTimeoutMS:    int64(30 * time.Minute / time.Millisecond),
+		MaxTokens:             5_000,
+		MaxCostUSD:            1.5,
+		MaxTurns:              6,
 		RequireReviewApproval: &requireReview,
 		AuthorizePRReview:     &authorizePRReview,
 	}
@@ -169,6 +172,9 @@ func TestInheritChildRequestNeverGivesMoreThanTheParent(t *testing.T) {
 	}
 	if child.BudgetLines != 25 {
 		t.Errorf("child budget = %d, want the parent cap 25", child.BudgetLines)
+	}
+	if child.ExecutionBudget != parent.ExecutionBudget() {
+		t.Errorf("child execution budget = %+v, want the parent's %+v", child.ExecutionBudget, parent.ExecutionBudget())
 	}
 	if child.GroupID != "" || child.IdempotencyKey != "" {
 		t.Errorf("the batch identity is the caller's: %+v", child)

@@ -36,6 +36,10 @@ type Request struct {
 	// ExecutionTimeout is the per-attempt execution budget: nil keeps the
 	// conservative default, 0 disables it and a positive value caps it.
 	ExecutionTimeout *time.Duration
+	// ExecutionBudget caps tokens, cost and turns of the execution. The
+	// ticket's declaration can only tighten it (ADR 0046 D1); it is not
+	// enforced in this unit, only declared and persisted.
+	ExecutionBudget sdomain.ExecutionBudget
 	// BudgetLines is the inherited cap of the correction budget, in changed
 	// lines (0 = no additional cap). The ticket's own cap is applied on top:
 	// the effective budget is the tightest of both.

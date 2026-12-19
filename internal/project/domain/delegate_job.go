@@ -61,6 +61,14 @@ type DelegateJob struct {
 	// it.
 	ExecutionTimeoutMS int64 `db:"execution_timeout_ms" json:"execution_timeout_ms,omitempty"`
 
+	// MaxTokens, MaxCostUSD and MaxTurns are the durable execution budget
+	// resolved at enqueue (0 = no cap). They belong to the Job, not to an
+	// attempt: a retry neither resets nor duplicates them. They are part of
+	// the request fingerprint.
+	MaxTokens  int     `db:"max_tokens" json:"max_tokens,omitempty"`
+	MaxCostUSD float64 `db:"max_cost_usd" json:"max_cost_usd,omitempty"`
+	MaxTurns   int     `db:"max_turns" json:"max_turns,omitempty"`
+
 	// GroupID associates this job with a resumable group wait.
 	GroupID string `db:"group_id" json:"group_id,omitempty"`
 
@@ -217,6 +225,12 @@ const (
 // ExecutionTimeout returns the durable per-attempt budget as a duration.
 func (j DelegateJob) ExecutionTimeout() time.Duration {
 	return time.Duration(j.ExecutionTimeoutMS) * time.Millisecond
+}
+
+// ExecutionBudget returns the durable execution budget of the job. A legacy
+// row without the columns reads as the zero budget (all limits disabled).
+func (j DelegateJob) ExecutionBudget() sdomain.ExecutionBudget {
+	return sdomain.ExecutionBudget{MaxTokens: j.MaxTokens, MaxCostUSD: j.MaxCostUSD, MaxTurns: j.MaxTurns}
 }
 
 // ValidateExecutionTimeout rejects negative or over-maximum budgets in

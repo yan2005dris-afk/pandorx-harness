@@ -43,10 +43,11 @@ S9. Los esquemas son aditivos; sin MCP nuevo; ningún código cierra issues. Ent
 
 ## Tasks
 
-- [ ] T1 (WU1): presupuesto durable declarado por ejecución (S1, S2, S9).
+- [x] T1 (WU1): presupuesto durable declarado por ejecución (S1, S2, S9).
 - [ ] T2 (WU2): ledger único y gate antes de invocar en todas las rutas (S3, S4, S6, S7).
 - [ ] T3 (WU3): agotamiento tipado y reporte aditivo (S5, S8).
 
 ## Log
 
 - L1 (2026-12-19): auditoría documental en `feat/a43-resources-budgets-audit` sobre `origin/develop` `1660122`: A43.1 entregada, A43.2 ya satisfecha, ADR 0046 y plan con tres WUs. Sin código de producción, push ni PR.
+- L2 (2026-12-19): WU1 en `feat/a43-durable-budget-wu1` (apilada sobre `feat/a43-resources-budgets-audit`): `ExecutionBudget` (tokens, coste, turnos) en la petición, el ticket y `FrozenConfig`; columnas durables `max_tokens`/`max_cost_usd`/`max_turns` en `delegation_jobs` con migración aditiva e idempotente v21→v22; fingerprint de petición v7 y de configuración v2; herencia restrictiva al hijo y sin reset en reintento. Sin enforcement todavía (WU2).
