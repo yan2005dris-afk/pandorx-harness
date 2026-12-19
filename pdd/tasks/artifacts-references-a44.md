@@ -1,0 +1,57 @@
+# Task: [A44] Artefactos y referencias: auditoría y unidades restantes
+
+Slug: artifacts-references-a44
+Status: proposed
+Date: 2026-12-19
+Epic: [#78](https://github.com/yan2005dris-afk/pandorx-harness/issues/78)
+
+## Context
+
+A44 pide seguir la evolución de artefactos y referencias contrastando primero lo existente. La auditoría confirma que las salidas se guardan completas y sin tope en tres lugares (lineage, `step_records` y la fila del Job), que no existe una referencia durable con origen validado y que el manifiesto de contexto se construye pero se descarta. También confirma que la retención solo cubre Jobs, spans y worktrees. El ADR 0047 fija identidad por contenido, referencia opaca resuelta por el dueño, inmutabilidad, retención explícita, errores tipados y validación de origen. Esta unidad no implementa código de producción.
+
+## Specs
+
+S1. Una referencia de artefacto es un valor versionado (`pandorx.artifact_ref/v1`) con dueño, hash, media type, tamaño y fecha; nunca ruta ni contenido.
+S2. El contenido lo resuelve el dueño del store; sostener una referencia no autoriza y un dueño desconocido es un error tipado.
+S3. La identidad es SHA-256 de los bytes exactos; escribir lo mismo devuelve la misma referencia y no hay actualización ni sobrescritura.
+S4. El origen se valida contra la raíz del store: sin `..`, rutas absolutas ni symlinks/reparse points que escapen; permisos mínimos.
+S5. El payload de Job/Step lleva resumen acotado y referencia; el lector prefiere la referencia, cae al inline legado marcándolo y un corte se declara.
+S6. `StepRecord.PromptHash` es el `prompt_hash` del paquete de contexto en todo step nuevo; el manifiesto se persiste por referencia.
+S7. Una referencia rota es un error tipado (no encontrado, corrupto, dueño desconocido, retención rechazada), nunca vacío.
+S8. La retención se declara por store; la poda es explícita, con dry-run por defecto y respeta referencias vivas.
+S9. Los esquemas son aditivos; el DTO de Studio transporta referencias (A46.1); sin MCP nuevo y sin cierre automático de issues.
+
+## Out of scope
+
+- Implementar las WUs: este work item solo entrega auditoría, ADR, ticket y plan.
+- Redacción, cifrado o borrado de contenido por privacidad (unidad de A37).
+- Re-decidir autoridad de tareas (ADR 0033), manifiesto de contexto (A42), presupuestos (A43) o DTO Task/Run/conversación (A46).
+- Implementar la UI de Studio (U08a/U08b) ni decidir su destino tecnológico.
+- Crear issues individuales o cerrar la épica #78.
+
+## Acceptance criteria
+
+- [ ] Auditoría con citas archivo:línea: creación, referencia, recuperación y expiración de cada artefacto, con seguridad de referencia y Studio.
+- [ ] A44.1 entregada y A44.2 descompuesta; unidades necesarias, condicionadas y descartadas con justificación.
+- [ ] ADR 0047 con decisiones irreversibles y alternativas, sin re-decidir ADR 0016/0030/0033/0034/0045/0046.
+- [ ] Plan con secciones canónicas 1-7 en orden, WUs de 600 líneas o menos, validado con `pdd validate plan` y medido con `pdd pr-size`.
+- [ ] Sin cambios de producción, push, PR ni cierre de issues.
+
+## Evidence
+
+- Auditoría y disposición: `docs/architecture/artifacts-references-a44.md`.
+- Contrato y plan: `docs/decisions/0047-artifact-identity-and-references.md`, `pdd/progress/artifacts-references-a44.md`.
+- Base: `origin/develop` `be83e74`.
+
+## Tasks
+
+- [ ] T1 (WU1): contrato de referencia y resolución con origen validado.
+- [ ] T2 (WU2): almacén inmutable direccionado por contenido.
+- [ ] T3 (WU3): procedencia del step y `PromptHash` veraz.
+- [ ] T4 (WU4): payload acotado por referencia.
+- [ ] T5 (WU5): retención explícita y poda de artefactos.
+- [ ] T6 (A44.8): superficie de artefactos de Studio, condicionada a A46.1 y al destino de Studio.
+
+## Log
+
+- L1 (2026-12-19): auditoría documental en `feat/a44-artifacts-audit` sobre `origin/develop` `be83e74`: A44.1 entregada, A44.2 descompuesta en WU1-WU5, A44.8 condicionada, ADR 0047 y plan. Sin código de producción, push ni PR.
