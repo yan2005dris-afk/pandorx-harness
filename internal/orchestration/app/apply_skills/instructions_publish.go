@@ -85,6 +85,18 @@ func (s *Service) resolveInstructionsTargets(req Request, id agents.AgentID, pla
 				agentID:  id,
 			})
 		}
+	case agents.AgentOpenCode:
+		// OpenCode global instructions: <config root>/AGENTS.md
+		// (the root honors OPENCODE_CONFIG_DIR through the registry).
+		if _, err := os.Stat(plan.root); err == nil {
+			targets = append(targets, instructionsTarget{
+				path:     filepath.Join(plan.root, "AGENTS.md"),
+				isBlock:  true,
+				startTag: "<!-- pandorx:instructions:start -->",
+				endTag:   "<!-- pandorx:instructions:end -->",
+				agentID:  id,
+			})
+		}
 	}
 
 	return targets
