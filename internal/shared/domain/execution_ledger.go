@@ -12,12 +12,14 @@ type ExecutionEntry struct {
 
 // ExecutionUsage aggregates one execution. A step without an own estimate
 // makes the token total a lower bound and raises Unverified: unknown is never
-// read as zero (D2/D3). Turns count sealed steps.
+// read as zero (D2/D3). CostMeasured counts the steps that measured cost, so
+// CostUSD is only a sum when it is positive. Turns count sealed steps.
 type ExecutionUsage struct {
-	Tokens     int
-	CostUSD    float64
-	Turns      int
-	Unverified int
+	Tokens       int     `json:"tokens"`
+	CostUSD      float64 `json:"cost_usd"`
+	Turns        int     `json:"turns"`
+	Unverified   int     `json:"unverified_steps,omitempty"`
+	CostMeasured int     `json:"cost_measured_steps,omitempty"`
 }
 
 // AggregateExecution folds step entries into one usage. Each entry is counted
@@ -33,6 +35,7 @@ func AggregateExecution(entries []ExecutionEntry) ExecutionUsage {
 		}
 		if entry.CostMeasured {
 			usage.CostUSD += entry.CostUSD
+			usage.CostMeasured++
 		}
 	}
 	return usage

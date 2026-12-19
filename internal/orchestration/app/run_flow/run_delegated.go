@@ -277,7 +277,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 	}
 
 	// A resume recovers the sealed budget and only tightens it (D1).
-	req.ExecutionBudget = req.ExecutionBudget.MostRestrictive(lineageExecutionBudget(lineage))
+	req.ExecutionBudget = req.ExecutionBudget.MostRestrictive(lineage.ExecutionBudgetInForce())
 
 	// The two roles are known by their own name inside the run, so the
 	// worker and the reviewer do not share a reference when they happen to
@@ -849,7 +849,8 @@ func reviewProviderFailure(err error, resp ProviderResponse) error {
 }
 
 // failDelegated closes the lineage of a delegated run that could not be
-// sealed, the same way a flow that fails closes its own.
+// sealed. An exhausted budget is escalated in every route, never done, and
+// its event carries the result code the worker persists (D5).
 func (s *Service) failDelegated(
 	ctx context.Context,
 	req RunFlowRequest,
@@ -859,12 +860,21 @@ func (s *Service) failDelegated(
 	events EventSink,
 ) (*DelegatedRunResult, error) {
 	lineage.ClearCurrentStep()
-	if lineage.State != sdomain.StateInvalidated {
+	switch {
+	case isBudgetExceeded(cause):
+		sealBudgetExceeded(lineage)
+	case lineage.State != sdomain.StateInvalidated:
 		_ = lineage.Transition(sdomain.StateInvalidated)
 	}
 	receipt, _ := lineage.Finalize()
 	_ = req.Sink.Save(ctx, lineage)
-	emitEvent(events, lineage.ID, "terminal", string(lineage.State), EventPhaseEnd)
+	event := Event{LineageID: lineage.ID, Step: "terminal", State: string(lineage.State), Phase: EventPhaseEnd}
+	if isBudgetExceeded(cause) {
+		event.ResultCode = sdomain.ExecutionBudgetExceededResultCode
+	}
+	if events != nil {
+		events.Emit(event)
+	}
 	return &DelegatedRunResult{
 		Lineage:       lineage,
 		Receipt:       receipt,
@@ -978,19 +988,6 @@ func delegatedFlowSpec(req DelegatedRunRequest) *orchestration.FlowSpec {
 			},
 		},
 	}
-}
-
-// lineageExecutionBudget is the durable budget a lineage carries: the field
-// sealed by this unit plus the WU1 frozen config of older lineages.
-func lineageExecutionBudget(lineage *orchestration.Lineage) sdomain.ExecutionBudget {
-	if lineage == nil {
-		return sdomain.ExecutionBudget{}
-	}
-	budget := lineage.ExecutionBudget
-	if lineage.FrozenConfig != nil {
-		budget = budget.MostRestrictive(lineage.FrozenConfig.ExecutionBudget)
-	}
-	return budget
 }
 
 // validateDelegatedRequest runs the pre-flight checks of a delegated run.

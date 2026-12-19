@@ -110,6 +110,10 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 		reason = "el humano solicitó una revisión del diseño"
 	}
 
+	// The design execution carries the flow's budget too, so its receipt and
+	// its resume report the same limits the gate enforced (ADR 0046 D1).
+	lineage.ExecutionBudget = lineage.ExecutionBudget.MostRestrictive(executionBudgetOf(req.FlowSpec))
+
 	req.WorkspaceDir = worktree.Dir
 	req.DirectFulfillment = true
 	step.PromptTemplate = "Fase de planificación: " + reason + ".\n" + PlanningScopeInstructions +

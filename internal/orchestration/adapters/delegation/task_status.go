@@ -83,6 +83,8 @@ type TaskStatusOutput struct {
 	// an unknown value is omitted instead of reported as zero.
 	ExecutionTimeoutMS *int64     `json:"execution_timeout_ms,omitempty" jsonschema:"the per-attempt execution budget in milliseconds (0 disables it)"`
 	ExecutionDeadline  *time.Time `json:"execution_deadline,omitempty" jsonschema:"when the current attempt's budget expires; absent when unbounded or unknown"`
+	// ExecutionBudget is the ledger report, omitted when not projected.
+	ExecutionBudget *sdomain.ExecutionReport `json:"execution_budget,omitempty" jsonschema:"execution budget, consumed and remaining (measured, estimated or unknown)"`
 }
 
 // JobHeartbeat is the lease a worker renews while it runs a job.
@@ -306,6 +308,12 @@ func lastLogLine(tail string) string {
 func populateLineageSteps(out *TaskStatusOutput, lineage *orchdomain.Lineage) {
 	if lineage.ReviewPauseReason != "" {
 		out.Summary = lineage.ReviewPauseReason
+	}
+	if out.ExecutionBudget == nil {
+		report := sdomain.NewExecutionReport(lineage.ExecutionBudgetInForce(), lineage.ExecutionUsage())
+		if report.Used.Turns > 0 || !report.Budget.IsZero() {
+			out.ExecutionBudget = &report
+		}
 	}
 	if curr := lineage.CurrentStepInfo(); curr != nil {
 		out.CurrentStep = &CurrentStepSummary{

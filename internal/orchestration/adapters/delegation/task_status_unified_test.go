@@ -65,3 +65,23 @@ func TestStatusSourceOf(t *testing.T) {
 		}
 	}
 }
+
+// TestTaskStatusLineageReportsExecutionBudget pins ADR 0046 D7 on status.
+func TestTaskStatusLineageReportsExecutionBudget(t *testing.T) {
+	sink := newMemorySink()
+	if err := sink.Save(context.Background(), &orchdomain.Lineage{
+		ID: "lin-exec", Task: "t", State: domain.StateImplementing,
+		ExecutionBudget: domain.ExecutionBudget{MaxTokens: 100, MaxTurns: 4},
+		Steps:           []*orchdomain.StepRecord{{StepID: "s1", EstimatedTokens: 40}, {StepID: "s2"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := TaskStatus(context.Background(), Config{Sink: sink}, "lineage", "lin-exec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.ExecutionBudget == nil || out.ExecutionBudget.Remaining.MaxTokens != 60 ||
+		out.ExecutionBudget.Remaining.MaxTurns != 2 || out.ExecutionBudget.Used.Unverified != 1 {
+		t.Fatalf("execution budget = %+v, want the declared budget minus the known spend", out.ExecutionBudget)
+	}
+}

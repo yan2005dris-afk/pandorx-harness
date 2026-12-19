@@ -496,6 +496,11 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 		if err == nil {
 			return
 		}
+		// An exhausted budget is terminal, never a retry.
+		var budgetExceeded *sdomain.ErrExecutionBudgetExceeded
+		if errors.As(err, &budgetExceeded) && resultCode == "" {
+			resultCode = sdomain.ExecutionBudgetExceededResultCode
+		}
 		finishedAt := time.Now().UTC()
 		persistCtx, cancel := cleanupContext()
 		defer cancel()
@@ -568,6 +573,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 			// rate limit the adapter proved pre-effect. A post-start rate limit is
 			// ambiguous and only leaves the cooldown above.
 			retrySafe := context.Cause(execCtx) == nil && !providerEffects.started.Load() &&
+				resultCode != sdomain.ExecutionBudgetExceededResultCode &&
 				(cliexec.RetryableBeforeEffect(err) || (rateLimited && rateLimit.BeforeEffect))
 			if retrySafe && !cancellationRequested {
 				var retryScheduled bool

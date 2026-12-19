@@ -1,36 +1,9 @@
 package gates
 
 import (
-	"fmt"
-
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
-
-// TokenBudgetExceededError is the typed refusal of the execution budget gate.
-// The name is historical: it now covers tokens, cost and turns. Limit names the
-// exhausted dimension ("tokens", "cost" or "turns").
-type TokenBudgetExceededError struct {
-	Limit       string
-	UsedTokens  int
-	MaxTokens   int
-	UsedCostUSD float64
-	MaxCostUSD  float64
-	UsedTurns   int
-	MaxTurns    int
-	// Unverified reports that some sealed steps had no own estimate: the
-	// totals are then a lower bound, never a measurement.
-	Unverified bool
-}
-
-func (e *TokenBudgetExceededError) Error() string {
-	msg := fmt.Sprintf("execution budget gate: %s exhausted (tokens=%d max=%d, cost=$%.6f max=$%.6f, turns=%d max=%d)",
-		e.Limit, e.UsedTokens, e.MaxTokens, e.UsedCostUSD, e.MaxCostUSD, e.UsedTurns, e.MaxTurns)
-	if e.Unverified {
-		msg += " [unverified: some sealed steps carry no own estimate]"
-	}
-	return msg
-}
 
 // EvaluateExecutionBudget gates one provider call against the single
 // execution ledger: the durable seed and the lineage's sealed steps, counted
@@ -66,12 +39,7 @@ func ExecutionUsageOf(steps []*orchestration.StepRecord, seed []sdomain.Executio
 		if step == nil {
 			continue
 		}
-		appendEntry(sdomain.ExecutionEntry{
-			StepID:          step.StepID,
-			EstimatedTokens: step.EstimatedTokens,
-			CostUSD:         step.CostUSD,
-			CostMeasured:    isMeasuredCost(step.CostMeasured, step.CostUSD),
-		})
+		appendEntry(orchestration.ExecutionEntryOfStep(step))
 	}
 	return sdomain.AggregateExecution(entries)
 }
@@ -79,15 +47,11 @@ func ExecutionUsageOf(steps []*orchestration.StepRecord, seed []sdomain.Executio
 // EvaluateExecutionUsage applies the declared limits to an aggregated ledger.
 // A turn is a sealed step, so MaxTurns is reached before the next call would
 // complete it (ADR 0046 D6). nextEstimate is the prompt about to be sent, or
-// zero when it is not known yet.
+// zero when it is not known yet. The refusal is the domain error every route
+// turns into one escalated terminal state (ADR 0046 D5).
 func EvaluateExecutionUsage(usage sdomain.ExecutionUsage, budget sdomain.ExecutionBudget, nextEstimate int) error {
 	const costEpsilon = 1e-9
-	exceeded := TokenBudgetExceededError{
-		UsedTokens: usage.Tokens, MaxTokens: budget.MaxTokens,
-		UsedCostUSD: usage.CostUSD, MaxCostUSD: budget.MaxCostUSD,
-		UsedTurns: usage.Turns, MaxTurns: budget.MaxTurns,
-		Unverified: usage.Unverified > 0,
-	}
+	exceeded := sdomain.ErrExecutionBudgetExceeded{Used: usage, Max: budget}
 	switch {
 	case budget.MaxTurns > 0 && usage.Turns >= budget.MaxTurns:
 		exceeded.Limit = "turns"
@@ -101,11 +65,4 @@ func EvaluateExecutionUsage(usage sdomain.ExecutionUsage, budget sdomain.Executi
 		return &exceeded
 	}
 	return nil
-}
-
-func isMeasuredCost(flag *bool, value float64) bool {
-	if flag != nil {
-		return *flag
-	}
-	return value > 0
 }

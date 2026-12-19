@@ -73,13 +73,14 @@ func AllowedTransition(from, to State) error {
 	}
 	switch from {
 	case StatePlanning:
-		if to != StateImplementing && to != StateAwaitingPlanApproval && to != StateApproved && to != StateInvalidated {
+		if to != StateImplementing && to != StateAwaitingPlanApproval && to != StateApproved && to != StateInvalidated && to != StateEscalated {
 			return fmt.Errorf("state: %q cannot transition to %q", from, to)
 		}
 	case StateAwaitingPlanApproval:
 		switch to {
-		case StatePlanning, StateImplementing, StateInvalidated:
+		case StatePlanning, StateImplementing, StateInvalidated, StateEscalated:
 			// A revision returns to planning; approval alone advances to implementation.
+			// Escalated is the terminal result of an exhausted execution budget.
 		default:
 			return fmt.Errorf("state: %q cannot transition to %q", from, to)
 		}
@@ -93,12 +94,13 @@ func AllowedTransition(from, to State) error {
 		}
 	case StateImplementing:
 		switch to {
-		case StateAwaitingReviewApproval, StateNeedsInput, StateReviewing, StateInvalidated, StateAwaitingPlanApproval:
+		case StateAwaitingReviewApproval, StateNeedsInput, StateReviewing, StateInvalidated, StateAwaitingPlanApproval, StateEscalated:
 			// ok: implementing → awaiting_review_approval (human checkpoint),
 			// → needs_input (implementer asks consequential question),
 			// → reviewing (direct path, when RequireReviewApproval is not set),
 			// → invalidated (hard failure), → awaiting_plan_approval
-			// when the Implementer reports plan incoherente.
+			// when the Implementer reports plan incoherente, → escalated when
+			// the execution budget is exhausted (ADR 0046 D5).
 		default:
 			return fmt.Errorf("state: %q cannot transition to %q", from, to)
 		}

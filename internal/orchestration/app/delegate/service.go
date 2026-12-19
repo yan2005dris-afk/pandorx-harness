@@ -755,7 +755,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		if gateFailure, ok := delegatePDDGateFailure(result, err, profile); ok {
 			return gateFailure, err
 		}
-		return DelegateOutput{}, err
+		return delegatedFailure(result, profile, err)
 	}
 
 	return DelegateOutput{
@@ -1039,7 +1039,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 		ReviewFeedback:    in.ReviewFeedback,
 	})
 	if err != nil {
-		return DelegateOutput{}, err
+		return delegatedFailure(result, profile, err)
 	}
 
 	if err := updateRecoveryJob(ctx, cfg.Jobs, result.Lineage, result.WorkStepID, result.Output); err != nil {
@@ -1063,6 +1063,25 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 		BudgetLines:            result.BudgetLines,
 		EscalationReason:       result.EscalationReason,
 	}, nil
+}
+
+// delegatedFailure maps a delegated run error to the durable result the
+// worker persists: budget exhaustion is escalated with its own code and the
+// preserved lineage, every other failure keeps its behavior (ADR 0046 D5).
+func delegatedFailure(result *run_flow.DelegatedRunResult, profile governance.AgentProfile, err error) (DelegateOutput, error) {
+	var exceeded *sdomain.ErrExecutionBudgetExceeded
+	if result != nil && result.Lineage != nil && errors.As(err, &exceeded) {
+		return DelegateOutput{
+			LineageID:  result.Lineage.ID,
+			Role:       profile.ID,
+			Provider:   profile.Provider,
+			Model:      profile.Model,
+			State:      string(sdomain.StateEscalated),
+			ResultCode: sdomain.ExecutionBudgetExceededResultCode,
+			Output:     exceeded.Error(),
+		}, nil
+	}
+	return DelegateOutput{}, err
 }
 
 // delegatedWorkStep returns the last sealed work step of a delegated lineage.
