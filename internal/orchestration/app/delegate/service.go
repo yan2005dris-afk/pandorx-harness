@@ -118,6 +118,7 @@ func ticketBaseBranch(in DelegateInput) string {
 // frozenDispatchConfig captures the resolved configuration of a dispatch as
 // the canonical snapshot consumed by the run and persisted in the lineage (ADR 0040 D2).
 func frozenDispatchConfig(profile governance.AgentProfile, required []string, budget int, executionTimeout int64,
+	executionBudget sdomain.ExecutionBudget,
 	policy *orchdomain.PDDGatePolicy, requireApproval bool, baseBranch string) orchdomain.FrozenConfig {
 	lenses := make([]string, 0, len(orchdomain.NativeLenses()))
 	for _, lens := range orchdomain.NativeLenses() {
@@ -126,7 +127,7 @@ func frozenDispatchConfig(profile governance.AgentProfile, required []string, bu
 	return orchdomain.FrozenConfig{
 		Role: profile.ID, Provider: profile.Provider, Model: profile.Model,
 		Skills: profile.SkillIDs, RequiredCapabilities: required,
-		BudgetLines: budget, ExecutionTimeoutMS: executionTimeout,
+		BudgetLines: budget, ExecutionTimeoutMS: executionTimeout, ExecutionBudget: executionBudget,
 		Lenses: lenses, BaseBranch: baseBranch,
 		PDDGatePolicy: policy, RequireReviewApproval: requireApproval,
 	}
@@ -221,6 +222,9 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	executionTimeout, err := effectiveExecutionTimeout(in.ExecutionTimeout)
 	if err != nil {
 		return DelegateOutput{}, err
+	}
+	if err := in.ExecutionBudget.Validate(); err != nil {
+		return DelegateOutput{}, fmt.Errorf("delegate: %w", err)
 	}
 
 	// Background mode: enqueue the job and return immediately.
@@ -349,13 +353,19 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		ticket := resolvedTicket.Entry
 		ticketID := ""
 		ticketBudget := 0
+		ticketExecutionBudget := sdomain.ExecutionBudget{}
 		if ticket != nil {
 			ticketID = ticket.ID
 			// The cap travels with the fingerprint: a later ticket edit is a different request.
 			ticketBudget = ticket.CorrectionBudgetLines
+			ticketExecutionBudget = ticket.ExecutionBudget
 		}
 		// An inherited cap from the parent batch can only tighten the ticket's.
 		budget := effectiveBudgetLines(ticketBudget, in.BudgetLines)
+		executionBudget := ticketExecutionBudget.MostRestrictive(in.ExecutionBudget)
+		if err := executionBudget.Validate(); err != nil {
+			return DelegateOutput{}, fmt.Errorf("delegate: %w", err)
+		}
 
 		// Create the delegation job.
 		job := &project.DelegateJob{
@@ -376,6 +386,9 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			MaxAttempts:           in.MaxAttempts,
 			Priority:              in.Priority,
 			ExecutionTimeoutMS:    executionTimeout,
+			MaxTokens:             executionBudget.MaxTokens,
+			MaxCostUSD:            executionBudget.MaxCostUSD,
+			MaxTurns:              executionBudget.MaxTurns,
 			BudgetLines:           budget,
 			RequiredCapabilities:  required,
 			State:                 string(project.DelegateJobQueued),
@@ -387,7 +400,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		runID := ""
 		if resolvedTicket.Frozen != nil && cfg.Runs != nil {
 			reviewApproval := in.RequireReviewApproval == nil || *in.RequireReviewApproval
-			runConfig := frozenDispatchConfig(profile, required, budget, executionTimeout,
+			runConfig := frozenDispatchConfig(profile, required, budget, executionTimeout, executionBudget,
 				resolvedTicket.Policy, reviewApproval, ticketBaseBranch(in))
 			run, dispatched, err := AuthorizeRun(ctx, cfg, RunAuthorization{
 				Frozen: *resolvedTicket.Frozen, Config: runConfig, Job: job,
@@ -610,10 +623,16 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	// The budget travels with the work: the cap the ticket declares is the
 	// cap the delegation corrects itself under, tightened by an inherited one.
 	ticketBudget := 0
+	ticketExecutionBudget := sdomain.ExecutionBudget{}
 	if ticket != nil {
 		ticketBudget = ticket.CorrectionBudgetLines
+		ticketExecutionBudget = ticket.ExecutionBudget
 	}
 	budget := effectiveBudgetLines(ticketBudget, in.BudgetLines)
+	executionBudget := ticketExecutionBudget.MostRestrictive(in.ExecutionBudget)
+	if err := executionBudget.Validate(); err != nil {
+		return DelegateOutput{}, fmt.Errorf("delegate: %w", err)
+	}
 
 	learningsSlug := profile.ID
 	if ticket != nil && ticket.ID != "" {
@@ -677,7 +696,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	}
 	// The resolved configuration travels with the frozen task, so a resumed
 	// review reads it from the lineage payload (ADR 0040 D2).
-	frozenConfig := frozenDispatchConfig(profile, required, budget, executionTimeout,
+	frozenConfig := frozenDispatchConfig(profile, required, budget, executionTimeout, executionBudget,
 		pddGatePolicy, effectiveApproval, ticketBaseBranch(in))
 	result, err := flowSvc.RunDelegated(ctx, run_flow.DelegatedRunRequest{
 		ResumeLineage:            resume,

@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 21 // checkpoint answer command identity; v20 chat message sequence; v19 execution run table; v18 refinement approval ledger; v17 per-job execution timeout; v16 child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
+	workspaceSchemaVersion = 22 // per-job execution budget; v21 checkpoint answer command identity; v20 chat message sequence; v19 execution run table; v18 refinement approval ledger; v17 per-job execution timeout; v16 child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
 )
 
 // WorkspaceSchemaVersion is the workspace schema version this binary expects.
@@ -850,6 +850,9 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 	hasRequiredCapabilities := false
 	hasBudgetLines := false
 	hasExecutionTimeout := false
+	hasMaxTokens := false
+	hasMaxCostUSD := false
+	hasMaxTurns := false
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -907,6 +910,12 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			hasBudgetLines = true
 		case "execution_timeout_ms":
 			hasExecutionTimeout = true
+		case "max_tokens":
+			hasMaxTokens = true
+		case "max_cost_usd":
+			hasMaxCostUSD = true
+		case "max_turns":
+			hasMaxTurns = true
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -1103,6 +1112,29 @@ func (db *DB) migrateDelegationJobsSchema(ctx context.Context) error {
 			// Another process may have migrated the workspace after the schema read.
 			var count int
 			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'execution_timeout_ms'").Scan(&count)
+			if checkErr != nil || count == 0 {
+				return err
+			}
+		}
+	}
+	// The execution budget is additive and idempotent: legacy jobs keep the
+	// zero budget (all limits disabled), never an invented cap.
+	for _, column := range []struct {
+		name string
+		ddl  string
+		has  bool
+	}{
+		{"max_tokens", "ALTER TABLE delegation_jobs ADD COLUMN max_tokens INTEGER NOT NULL DEFAULT 0;", hasMaxTokens},
+		{"max_cost_usd", "ALTER TABLE delegation_jobs ADD COLUMN max_cost_usd REAL NOT NULL DEFAULT 0;", hasMaxCostUSD},
+		{"max_turns", "ALTER TABLE delegation_jobs ADD COLUMN max_turns INTEGER NOT NULL DEFAULT 0;", hasMaxTurns},
+	} {
+		if column.has {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, column.ddl); err != nil {
+			// Another process may have migrated the workspace after the schema read.
+			var count int
+			checkErr := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = ?", column.name).Scan(&count)
 			if checkErr != nil || count == 0 {
 				return err
 			}
