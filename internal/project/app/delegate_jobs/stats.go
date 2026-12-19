@@ -7,6 +7,7 @@ import (
 	"time"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
 // UnknownText marks a dimension that was not recorded.
@@ -137,7 +138,12 @@ type Usage struct {
 	TotalTokens       IntMetric   `json:"total_tokens"`
 	CostUSD           FloatMetric `json:"cost_usd"`
 	CostMeasured      int64       `json:"cost_measured_count"`
-	Count             int64       `json:"count"`
+	// EstimatedTokens is the harness's own count, the one the ledger
+	// enforces; the provider counts above are kept for reconciliation and
+	// never decide (ADR 0046 D3). Count-EstimatedCount is unknown.
+	EstimatedTokens IntMetric `json:"estimated_tokens"`
+	EstimatedCount  int64     `json:"estimated_count"`
+	Count           int64     `json:"count"`
 }
 
 // StepUsage is the measured usage of one sealed step. SealedAt is the durable
@@ -152,6 +158,8 @@ type StepUsage struct {
 	TokensInMeasured  *bool
 	TokensOutMeasured *bool
 	CostMeasured      *bool
+	// EstimatedTokens is the own count of the step, or zero when it is legacy.
+	EstimatedTokens int
 }
 
 // addStepUsage applies the measurement rule telemetry already uses: an
@@ -173,7 +181,39 @@ func addStepUsage(usage *Usage, step StepUsage) {
 		usage.CostUSD = addFloat(usage.CostUSD, step.CostUSD)
 		usage.CostMeasured++
 	}
+	if step.EstimatedTokens > 0 {
+		usage.EstimatedTokens = addInt(usage.EstimatedTokens, step.EstimatedTokens)
+		usage.EstimatedCount++
+	}
 	usage.Count++
+}
+
+// ExecutionEntry is the ledger contribution of one sealed step: the own
+// estimate and the provider cost only when it was measured.
+func (s StepUsage) ExecutionEntry() sdomain.ExecutionEntry {
+	return sdomain.ExecutionEntry{
+		StepID:          s.StepID,
+		EstimatedTokens: s.EstimatedTokens,
+		CostUSD:         s.CostUSD,
+		CostMeasured:    metricMeasuredCost(s.CostMeasured, s.CostUSD),
+	}
+}
+
+// ExecutionUsage projects the Job aggregate onto the ledger's view: turns are
+// sealed steps, tokens the own estimates and cost the measured one. What no
+// step measured stays unknown, never a claimed zero (ADR 0046 D2/D3).
+func (u Usage) ExecutionUsage() sdomain.ExecutionUsage {
+	out := sdomain.ExecutionUsage{
+		Turns:      int(u.Count),
+		Unverified: int(u.Count - u.EstimatedCount),
+	}
+	if u.EstimatedTokens.Known {
+		out.Tokens = int(u.EstimatedTokens.Value)
+	}
+	if u.CostUSD.Known {
+		out.CostUSD = u.CostUSD.Value
+	}
+	return out
 }
 
 func metricMeasured(flag *bool, value int) bool {
@@ -271,6 +311,10 @@ type JobStats struct {
 	// per-attempt split, so it stays complete even when an attempt is
 	// ambiguous.
 	Usage Usage `json:"usage"`
+
+	// Steps are the durable rows Usage was projected from, kept out of the
+	// report so the next attempt can seed its ledger with them.
+	Steps []StepUsage `json:"-"`
 
 	CauseCounts []CauseCount   `json:"cause_counts"`
 	Attempts    []AttemptStats `json:"attempts"`
@@ -385,6 +429,7 @@ func ProjectJobStats(in StatsInput) JobStats {
 	}
 	jobUsage, attemptUsages, attemptAmbiguous := attributeUsage(in.Steps, in.Attempts, asOf)
 	stats.Usage = jobUsage
+	stats.Steps = append([]StepUsage(nil), in.Steps...)
 	var queues, executions []IntMetric
 	for i := range in.Attempts {
 		attempt := in.Attempts[i]

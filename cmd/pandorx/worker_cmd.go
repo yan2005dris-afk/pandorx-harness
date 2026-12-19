@@ -27,6 +27,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -390,6 +391,24 @@ func scheduleWorkerRetry(
 		return resultCode, nil, false
 	}
 	return resultCode, persistErr, false
+}
+
+// executionSeedForJob projects the durable ledger seed of a Job from its
+// sealed steps, the same projection `job stats` shows. A Job without a
+// declared budget pays no extra read because nothing is gated.
+func executionSeedForJob(ctx context.Context, jobs *delegate_jobs.Service, job *project.DelegateJob) ([]sdomain.ExecutionEntry, error) {
+	if job == nil || job.ExecutionBudget().IsZero() {
+		return nil, nil
+	}
+	stats, err := jobs.ReadJobStats(ctx, job.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read the execution ledger of job %s: %w", job.ID, err)
+	}
+	seed := make([]sdomain.ExecutionEntry, 0, len(stats.Steps))
+	for _, step := range stats.Steps {
+		seed = append(seed, step.ExecutionEntry())
+	}
+	return seed, nil
 }
 
 func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, writer *workerpool.JobWriter, job *project.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) (err error) {
@@ -769,6 +788,11 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	if job.Provider != "" && model != "" {
 		model = job.Provider + "/" + model
 	}
+	// A retry continues the ledger of the Job instead of resetting it.
+	executionSeed, err := executionSeedForJob(ctx, jobSvc, job)
+	if err != nil {
+		return err
+	}
 	runCfg.Providers = trackProviderEffects(cfg.Providers, providerEffects)
 	out, err := orchdelegation.DelegationService(runCfg).Execute(ctx, orchdelegate.Request{
 		ResumeInputLineage:    resumeInput,
@@ -785,6 +809,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 		RequireReviewApproval: job.RequireReviewApproval,
 		ExecutionRunID:        runID,
 		ExecutionBudget:       job.ExecutionBudget(),
+		ExecutionSeed:         executionSeed,
 	})
 	providerResult = out
 	lease.Provider = out.Provider

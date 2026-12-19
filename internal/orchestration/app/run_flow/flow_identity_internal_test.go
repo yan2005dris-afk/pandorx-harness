@@ -11,7 +11,7 @@ import (
 // for the request below. A mismatch means the shape or a prompt changed: a
 // published version is immutable, so bump delegatedFlowVersion by copying and
 // update this constant with the reason (ADR 0043 D2).
-const delegatedFlowGoldenHash = "sha256:5e54e7282f001ecddaffa430257d7a476f6ae537e5f056f56e60f48ec1bf2401"
+const delegatedFlowGoldenHash = "sha256:13eaa536037148fc15189e14639fb3eb82ed27d36dbf65ea7348a5a6003ab158"
 
 // TestDelegatedFlowSpecDeclaresAVersionedIdentity pins that the synthesized
 // delegated flow is a published template too: explicit identity and a

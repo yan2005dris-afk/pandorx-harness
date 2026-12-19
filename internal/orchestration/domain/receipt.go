@@ -121,6 +121,13 @@ type StepRecord struct {
 	FallbackDecisions []string `json:"fallback_decisions,omitempty"`
 	// PracticeRefs lists the practice guidelines used in this step.
 	PracticeRefs []PracticeRef `json:"practice_refs,omitempty"`
+
+	// EstimatedTokens is the harness's own count of the call (prompt plus
+	// output) and EstimateCounter identifies the counter that produced it.
+	// They are additive: a legacy step without them stays unknown, never
+	// zero, and its seal identity is unchanged (ADR 0046 D3).
+	EstimatedTokens int    `json:"estimated_tokens,omitempty"`
+	EstimateCounter string `json:"estimate_counter,omitempty"`
 }
 
 // Seal computes the Identity and SealedAt and writes them onto the record.
@@ -145,6 +152,12 @@ func (s *StepRecord) Seal() {
 	if s.TokensInMeasured != nil || s.TokensOutMeasured != nil || s.CostMeasured != nil {
 		preimage += fmt.Sprintf("|tin_measured=%v|tout_measured=%v|cost_measured=%v",
 			measurementFlag(s.TokensInMeasured), measurementFlag(s.TokensOutMeasured), measurementFlag(s.CostMeasured))
+	}
+	// The own estimate is additive: a legacy record without it keeps its
+	// original identity, and a record that carries it seals the value it was
+	// counted with (ADR 0046 D3).
+	if s.EstimatedTokens > 0 || s.EstimateCounter != "" {
+		preimage += fmt.Sprintf("|estimated_tokens=%d|estimate_counter=%s", s.EstimatedTokens, s.EstimateCounter)
 	}
 	if s.ReviewWorkspace != nil {
 		baselineHash := sha256.Sum256([]byte(s.ReviewWorkspace.Baseline))

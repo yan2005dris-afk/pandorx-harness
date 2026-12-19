@@ -59,6 +59,14 @@ type DelegatedRunRequest struct {
 	// means the default of the engine.
 	BudgetLines int
 
+	// ExecutionBudget is the durable Job budget: a resume recovers it and
+	// never loosens it (ADR 0046 D1).
+	ExecutionBudget sdomain.ExecutionBudget
+
+	// ExecutionSeed is what the Job spent before this attempt: the ledger
+	// continues from it instead of resetting on every retry (ADR 0046 D2).
+	ExecutionSeed []sdomain.ExecutionEntry
+
 	// PDDGatePolicy is the policy of a PDD work item. It is persisted with the
 	// lineage so resumed reviews use the original policy. Nil means no PDD gate.
 	PDDGatePolicy  *orchestration.PDDGatePolicy
@@ -268,6 +276,9 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		budget = sdomain.MaxCorrectionChangedLines
 	}
 
+	// A resume recovers the sealed budget and only tightens it (D1).
+	req.ExecutionBudget = req.ExecutionBudget.MostRestrictive(lineageExecutionBudget(lineage))
+
 	// The two roles are known by their own name inside the run, so the
 	// worker and the reviewer do not share a reference when they happen to
 	// run on the same runtime.
@@ -330,6 +341,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		LiveWriter:            req.LiveWriter,
 		RequiredCapabilities:  required,
 		ModelContextWindows:   req.ModelContextWindows,
+		executionSeed:         req.ExecutionSeed,
 	}
 
 	runReq.recallTracker = newRecallTracker(s.retriever)
@@ -435,6 +447,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 				return nil, fmt.Errorf("run_flow: pin flow template: %w", err)
 			}
 			lineage.CorrectionBudgetLines = budget
+			lineage.ExecutionBudget = req.ExecutionBudget
 			lineage.PDDGatePolicy = req.PDDGatePolicy
 			lineage.SQLitePlanSlug = req.SQLitePlanSlug
 			lineage.InputBranch, lineage.InputBaseSHA = req.InputBranch, req.InputBaseSHA
@@ -688,6 +701,9 @@ func (s *Service) runDelegatedWork(
 	if memoryBlock != "" {
 		workPrompt = prependMemoryBlock(workPrompt, rc.RetrievedContext, memoryBlock)
 	}
+	if err := s.checkExecutionBudget(req, lineage, workPrompt); err != nil {
+		return "", "", err
+	}
 
 	path := historyPath(req, provider, resumeSessionID, ref.Model, projectHistory(lineage))
 	providerReq := ProviderRequest{
@@ -727,6 +743,7 @@ func (s *Service) runDelegatedWork(
 	sr := BuildStepRecord(lineage.ID, stepID, parent, *stepsExecuted,
 		orchestration.StepKind(delegated.Worker.Profile.ID), "", ref,
 		governance.HashString(workPrompt), resp, startedAt, nil)
+	RecordOwnEstimate(sr, workPrompt, resp.Output)
 	sr.FailedAttempts = failedAttempts
 	if reporter, ok := strategy.(FailoverReporter); ok {
 		sr.FallbackDecisions = reporter.Decisions()
@@ -922,7 +939,8 @@ func lineageStateOf(lineage *orchestration.Lineage) string {
 
 // delegatedFlowVersion is the version of the synthesized delegated flow
 // template. A change to its shape must publish a new version (ADR 0043 D2).
-const delegatedFlowVersion = "1"
+// v2 declares the execution budget the run is gated by (ADR 0046 D4).
+const delegatedFlowVersion = "2"
 
 // delegatedFlowSpec synthesizes the flow spec of a delegated run: the work
 // and the review, with the two roles as their provider references.
@@ -934,9 +952,12 @@ const delegatedFlowVersion = "1"
 // be restored from the lineage.
 func delegatedFlowSpec(req DelegatedRunRequest) *orchestration.FlowSpec {
 	return &orchestration.FlowSpec{
-		Schema:  orchestration.FlowSchemaV1,
-		Version: delegatedFlowVersion,
-		Name:    req.LineageName,
+		Schema:     orchestration.FlowSchemaV1,
+		Version:    delegatedFlowVersion,
+		Name:       req.LineageName,
+		MaxTokens:  req.ExecutionBudget.MaxTokens,
+		MaxCostUSD: req.ExecutionBudget.MaxCostUSD,
+		MaxTurns:   req.ExecutionBudget.MaxTurns,
 		Providers: []orchestration.ProviderRef{
 			{Name: req.Worker.Ref, Provider: req.Worker.Profile.Provider, Model: req.Worker.Profile.Model},
 			{Name: req.Reviewer.Ref, Provider: req.Reviewer.Profile.Provider, Model: req.Reviewer.Profile.Model},
@@ -957,6 +978,19 @@ func delegatedFlowSpec(req DelegatedRunRequest) *orchestration.FlowSpec {
 			},
 		},
 	}
+}
+
+// lineageExecutionBudget is the durable budget a lineage carries: the field
+// sealed by this unit plus the WU1 frozen config of older lineages.
+func lineageExecutionBudget(lineage *orchestration.Lineage) sdomain.ExecutionBudget {
+	if lineage == nil {
+		return sdomain.ExecutionBudget{}
+	}
+	budget := lineage.ExecutionBudget
+	if lineage.FrozenConfig != nil {
+		budget = budget.MostRestrictive(lineage.FrozenConfig.ExecutionBudget)
+	}
+	return budget
 }
 
 // validateDelegatedRequest runs the pre-flight checks of a delegated run.

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
 func TestEvaluateTokenBudget(t *testing.T) {
@@ -20,6 +21,7 @@ func TestEvaluateTokenBudget(t *testing.T) {
 			TokensInMeasured:  &measuredTrue,
 			TokensOutMeasured: &measuredTrue,
 			CostMeasured:      &measuredTrue,
+			EstimatedTokens:   800,
 		},
 		{
 			StepID:            "s2",
@@ -29,9 +31,11 @@ func TestEvaluateTokenBudget(t *testing.T) {
 			TokensInMeasured:  &measuredTrue,
 			TokensOutMeasured: &measuredTrue,
 			CostMeasured:      &measuredTrue,
+			EstimatedTokens:   400,
 		},
 		{
-			// Unmeasured noise must be ignored when explicitly flagged false.
+			// Unmeasured noise must be ignored when explicitly flagged false,
+			// and a legacy step without an own estimate stays unknown.
 			StepID:            "s3",
 			TokensIn:          99999,
 			TokensOut:         99999,
@@ -57,10 +61,10 @@ func TestEvaluateTokenBudget(t *testing.T) {
 			wantExceed: false,
 		},
 		{
-			name:       "exact token and cost boundary passes",
+			name:       "just under the token and cost boundary passes",
 			steps:      steps,
-			maxTokens:  1200,
-			maxCostUSD: 0.15,
+			maxTokens:  1201,
+			maxCostUSD: 0.16,
 			wantExceed: false,
 		},
 		{
@@ -81,7 +85,7 @@ func TestEvaluateTokenBudget(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := EvaluateTokenBudget(tt.steps, tt.maxTokens, tt.maxCostUSD)
+			err := EvaluateExecutionBudget(tt.steps, nil, sdomain.ExecutionBudget{MaxTokens: tt.maxTokens, MaxCostUSD: tt.maxCostUSD}, 0)
 			if !tt.wantExceed {
 				if err != nil {
 					t.Fatalf("EvaluateTokenBudget unexpected error: %v", err)
@@ -89,8 +93,8 @@ func TestEvaluateTokenBudget(t *testing.T) {
 				return
 			}
 			var budgetErr *TokenBudgetExceededError
-			if !errors.As(err, &budgetErr) {
-				t.Fatalf("expected *TokenBudgetExceededError, got %T (%v)", err, err)
+			if !errors.As(err, &budgetErr) || !budgetErr.Unverified {
+				t.Fatalf("expected an unverified *TokenBudgetExceededError, got %T (%v)", err, err)
 			}
 		})
 	}

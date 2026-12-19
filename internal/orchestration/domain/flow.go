@@ -19,7 +19,7 @@ const FlowSchemaV1 = "pandorx.flow/v1"
 
 // FlowHashVersion identifies the canonical encoding used by CanonicalHash.
 // Changing the fields or their meaning must bump it.
-const FlowHashVersion = "pandorx.flow.hash/v1"
+const FlowHashVersion = "pandorx.flow.hash/v2"
 
 // flowVersionPattern is the safe token a published version may use. It follows
 // the capability identity convention: no spaces, no path separators.
@@ -63,6 +63,9 @@ type FlowSpec struct {
 	Description string  `yaml:"description,omitempty" json:"description,omitempty"`
 	MaxTokens   int     `yaml:"max_tokens,omitempty" json:"max_tokens,omitempty"`
 	MaxCostUSD  float64 `yaml:"max_cost_usd,omitempty" json:"max_cost_usd,omitempty"`
+	// MaxTurns caps the sealed steps of the execution (ADR 0046 D6). Zero
+	// disables the cap, like the token and cost limits.
+	MaxTurns int `yaml:"max_turns,omitempty" json:"max_turns,omitempty"`
 	// Profiles is the explicit domain-profile override (`profile:` in the
 	// YAML). It wins over autodetection; several are allowed (monorepo).
 	Profiles  []string      `yaml:"profile,omitempty" json:"profile,omitempty"`
@@ -100,6 +103,9 @@ func (f *FlowSpec) Validate() error {
 	}
 	if f.MaxCostUSD < 0 {
 		return fmt.Errorf("flow %q: max_cost_usd must be non-negative, got %v", f.Name, f.MaxCostUSD)
+	}
+	if f.MaxTurns < 0 {
+		return fmt.Errorf("flow %q: max_turns must be non-negative, got %d", f.Name, f.MaxTurns)
 	}
 	if len(f.Steps) == 0 {
 		return fmt.Errorf("flow %q: at least one step is required", f.Name)
@@ -396,6 +402,7 @@ type canonicalFlow struct {
 	Profiles   []string            `json:"profiles"`
 	MaxTokens  int                 `json:"max_tokens"`
 	MaxCostUSD float64             `json:"max_cost_usd"`
+	MaxTurns   int                 `json:"max_turns"`
 	ReviewPlan bool                `json:"review_plan"`
 }
 
@@ -431,6 +438,7 @@ func canonicalizeFlow(f FlowSpec) canonicalFlow {
 		Profiles:   sortedStrings(f.Profiles),
 		MaxTokens:  f.MaxTokens,
 		MaxCostUSD: f.MaxCostUSD,
+		MaxTurns:   f.MaxTurns,
 		ReviewPlan: f.ReviewPlan,
 	}
 	out.Providers = make([]canonicalProvider, 0, len(f.Providers))

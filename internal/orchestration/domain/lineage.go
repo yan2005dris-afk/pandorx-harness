@@ -79,6 +79,11 @@ type Lineage struct {
 	// The receipt does not carry it: the cap is visible in the lineage.
 	CorrectionBudgetLines int `json:"correction_budget_lines,omitempty"`
 
+	// ExecutionBudget is the durable budget in force for this execution.
+	// Sealing it with the lineage means a resume neither loses it nor loosens
+	// it: the execution owns the budget, not the attempt (ADR 0046 D1).
+	ExecutionBudget sdomain.ExecutionBudget `json:"execution_budget,omitempty"`
+
 	// PDDGatePolicy records the policy used to gate a delegated PDD work item.
 	// It is nil for ad hoc and work-log-only delegations.
 	PDDGatePolicy *PDDGatePolicy `json:"pdd_gate_policy,omitempty"`

@@ -3,9 +3,24 @@ package run_flow
 import (
 	"time"
 
+	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
+
+// RecordOwnEstimate persists the harness's own count of the step: the
+// heuristic counter (the same one A42 uses, identified by id and version)
+// over the prompt that was sent and the output that came back. The provider
+// counts stay in their own fields for reconciliation and never decide
+// (ADR 0046 D3).
+func RecordOwnEstimate(sr *orchestration.StepRecord, prompt, output string) {
+	if sr == nil {
+		return
+	}
+	counter := contextmgmt.NewHeuristicCounter()
+	sr.EstimatedTokens = counter.CountTokens(prompt) + counter.CountTokens(output)
+	sr.EstimateCounter = CounterID
+}
 
 // BuildStepRecord assembles a StepRecord from the common inputs. Findings is
 // only set for lens steps.
