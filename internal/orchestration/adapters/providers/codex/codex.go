@@ -67,6 +67,12 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 		return run_flow.ProviderResponse{}, err
 	}
 
+	materialized, err := materializeCapabilities(req.WorkspaceDir, req.CapabilityRecords)
+	if err != nil {
+		return run_flow.ProviderResponse{}, err
+	}
+	defer func() { _ = materialized.Cleanup() }()
+
 	prompt := req.Prompt
 	if req.Lens != "" {
 		prompt = textutil.WrapLensPrompt(req.Lens, prompt)
@@ -77,6 +83,7 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 		"--json", // request JSONL output
 		"--config", `approval_policy="never"`,
 	}
+	args = append(args, materialized.Args...)
 	if strings.TrimSpace(req.Model) != "" {
 		args = append(args, "--model", strings.TrimSpace(req.Model))
 	}

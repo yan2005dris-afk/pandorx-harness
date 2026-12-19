@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,24 +27,9 @@ import (
 // init lets a copied test binary impersonate the fake CLI of a provider.
 func init() { testfake.ExitIfFake() }
 
-// knownCapabilities is the closed vocabulary in the order the consumer
-// documents it.
-var knownCapabilities = []string{
-	run_flow.ProviderCapabilityLiveOutput,
-	run_flow.ProviderCapabilitySessionContinuity,
-	run_flow.ProviderCapabilityRecords,
-}
-
-// declarations maps every capability name to the field that declares it. The
-// map is the bridge between the vocabulary and the set, so a test can ask for
-// a capability by name instead of hard-coding one adapter's literal set.
-func declarations(set run_flow.ProviderCapabilitySet) map[string]bool {
-	return map[string]bool{
-		run_flow.ProviderCapabilityLiveOutput:        set.LiveOutput,
-		run_flow.ProviderCapabilitySessionContinuity: set.SessionContinuity,
-		run_flow.ProviderCapabilityRecords:           set.CapabilityRecords,
-	}
-}
+// knownCapabilities is the closed vocabulary the descriptor table publishes:
+// the test never repeats the list.
+var knownCapabilities = run_flow.KnownProviderCapabilities()
 
 func providersUnderTest() []run_flow.Provider {
 	return []run_flow.Provider{
@@ -69,16 +55,16 @@ func TestProviderCapabilities(t *testing.T) {
 		provider run_flow.Provider
 		want     run_flow.ProviderCapabilitySet
 	}{
-		{name: "claude", provider: claude.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
-		{name: "opencode", provider: opencode.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
-		{name: "junie", provider: junie.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
-		{name: "antigravity", provider: antigravity.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
-		{name: "codex", provider: codex.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
-		{name: "devin", provider: devin.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
-		{name: "mcode", provider: mcode.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}},
+		{name: "claude", provider: claude.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
+		{name: "opencode", provider: opencode.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
+		{name: "junie", provider: junie.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
+		{name: "antigravity", provider: antigravity.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
+		{name: "codex", provider: codex.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
+		{name: "devin", provider: devin.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
+		{name: "mcode", provider: mcode.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
 		{name: "minimax api", provider: minimax.NewProvider(""), want: run_flow.ProviderCapabilitySet{}},
 		{name: "gemini api", provider: gemini.New(gemini.NewHTTPAPIStrategy("")), want: run_flow.ProviderCapabilitySet{}},
-		{name: "ollama", provider: ollama.New(), want: run_flow.ProviderCapabilitySet{CapabilityRecords: true}},
+		{name: "ollama", provider: ollama.New(), want: run_flow.ProviderCapabilitySet{CapabilityRecords: true, WorkspaceReading: true}},
 	}
 
 	for _, tt := range tests {
@@ -97,7 +83,7 @@ func TestRequiredCapabilitiesFollowDeclarations(t *testing.T) {
 	for _, provider := range providersUnderTest() {
 		provider := provider
 		t.Run(provider.Name(), func(t *testing.T) {
-			declared := declarations(run_flow.CapabilitiesOf(provider))
+			declared := run_flow.DeclaredCapabilities(provider)
 			for _, capability := range knownCapabilities {
 				err := run_flow.ValidateRequiredCapabilities(provider, []string{capability})
 				if declared[capability] {
@@ -128,7 +114,9 @@ func TestRequiredCapabilitiesFollowDeclarations(t *testing.T) {
 // TestZeroCapabilitiesMeanNone pins D3: a provider that declares nothing
 // supports nothing. The zero value is "none", never "unknown" or "assume yes".
 func TestZeroCapabilitiesMeanNone(t *testing.T) {
+	noWorkspace := false
 	provider := mock.New() // implements no ProviderCapabilityReporter
+	provider.ReadsWorkspaceFlag = &noWorkspace
 	if got := run_flow.CapabilitiesOf(provider); got != (run_flow.ProviderCapabilitySet{}) {
 		t.Fatalf("CapabilitiesOf(provider without reporter) = %#v, want the zero set", got)
 	}
@@ -156,6 +144,52 @@ func TestUnknownCapabilityIsRejected(t *testing.T) {
 	}
 }
 
+// TestWorkspaceReadingComesFromTheBehaviorPort proves workspace_reading is in
+// the closed vocabulary and that WorkspaceReader owns the fact: a provider that
+// reads the workspace satisfies the requirement, one that does not is rejected
+// with the sanitized code, and a reporter cannot claim what it does not
+// implement.
+func TestWorkspaceReadingComesFromTheBehaviorPort(t *testing.T) {
+	if !slices.Contains(run_flow.KnownProviderCapabilities(), run_flow.ProviderCapabilityWorkspaceReading) {
+		t.Fatal("workspace_reading is not in the capability vocabulary")
+	}
+
+	if err := run_flow.ValidateRequiredCapabilities(claude.New(), []string{run_flow.ProviderCapabilityWorkspaceReading}); err != nil {
+		t.Fatalf("a provider that reads the workspace rejected the requirement: %v", err)
+	}
+	if got := run_flow.CapabilitiesOf(mock.New()); !got.WorkspaceReading {
+		t.Fatalf("a provider without a reporter but with WorkspaceReader = %#v, want workspace_reading", got)
+	}
+
+	nonReader := minimax.NewProvider("")
+	err := run_flow.ValidateRequiredCapabilities(nonReader, []string{run_flow.ProviderCapabilityWorkspaceReading})
+	var unavailable *run_flow.CapabilityUnavailableError
+	if !errors.As(err, &unavailable) || unavailable.Code() != run_flow.ProviderCapabilityUnavailable {
+		t.Fatalf("a provider that does not read the workspace: error = %v, want %s", err, run_flow.ProviderCapabilityUnavailable)
+	}
+
+	claimant := capabilityClaimant{}
+	if got := run_flow.CapabilitiesOf(claimant); got.WorkspaceReading {
+		t.Fatal("the reporter claimed workspace reading but the provider does not implement WorkspaceReader")
+	}
+}
+
+// capabilityClaimant declares workspace reading without implementing the port
+// that proves it.
+type capabilityClaimant struct{}
+
+func (capabilityClaimant) Name() string { return "claimant" }
+
+func (capabilityClaimant) Complete(context.Context, run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+	return run_flow.ProviderResponse{}, nil
+}
+
+func (capabilityClaimant) CountChangedLines(_, _ string) int { return 0 }
+
+func (capabilityClaimant) ProviderCapabilities() run_flow.ProviderCapabilitySet {
+	return run_flow.ProviderCapabilitySet{WorkspaceReading: true}
+}
+
 // TestAntigravityDeclaresSession proves the declaration from behavior: the
 // adapter resumes the conversation it is given, so it declares
 // SessionContinuity.
@@ -178,7 +212,7 @@ func TestAntigravityDeclaresSession(t *testing.T) {
 	if !resp.SessionResumed {
 		t.Fatal("SessionResumed = false, want the provider to prove it resumed the session")
 	}
-	if !declarations(run_flow.CapabilitiesOf(provider))[run_flow.ProviderCapabilitySessionContinuity] {
+	if !run_flow.DeclaredCapabilities(provider)[run_flow.ProviderCapabilitySessionContinuity] {
 		t.Error("the adapter resumes a session but does not declare session_continuity")
 	}
 }
@@ -205,7 +239,7 @@ func TestOllamaDoesNotDeclareLiveOutput(t *testing.T) {
 	if live.Len() != 0 {
 		t.Fatalf("live writer received %q, want nothing", live.String())
 	}
-	if declarations(run_flow.CapabilitiesOf(provider))[run_flow.ProviderCapabilityLiveOutput] {
+	if run_flow.DeclaredCapabilities(provider)[run_flow.ProviderCapabilityLiveOutput] {
 		t.Error("the adapter never streams but declares live_output")
 	}
 }
@@ -227,7 +261,7 @@ func TestDeclaredLiveOutputReachesTheWriter(t *testing.T) {
 	if live.Len() == 0 {
 		t.Error("the adapter declares live_output but wrote nothing to the live writer")
 	}
-	if !declarations(run_flow.CapabilitiesOf(provider))[run_flow.ProviderCapabilityLiveOutput] {
+	if !run_flow.DeclaredCapabilities(provider)[run_flow.ProviderCapabilityLiveOutput] {
 		t.Error("the adapter streams but does not declare live_output")
 	}
 }
@@ -243,7 +277,7 @@ func TestHTTPProvidersDoNotDeclareRecords(t *testing.T) {
 	for _, provider := range providers {
 		provider := provider
 		t.Run(provider.Name(), func(t *testing.T) {
-			if declarations(run_flow.CapabilitiesOf(provider))[run_flow.ProviderCapabilityRecords] {
+			if run_flow.DeclaredCapabilities(provider)[run_flow.ProviderCapabilityRecords] {
 				t.Fatal("the materializer is a no-op but the adapter declares capability_records")
 			}
 			err := run_flow.ValidateRequiredCapabilities(provider, []string{run_flow.ProviderCapabilityRecords})

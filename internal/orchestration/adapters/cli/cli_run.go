@@ -757,7 +757,15 @@ type namedProvider struct {
 
 var _ run_flow.ProviderCapabilityReporter = (*namedProvider)(nil)
 
+var _ run_flow.WorkspaceReader = (*namedProvider)(nil)
+
 func (p *namedProvider) Name() string { return p.name }
+
+// ReadsWorkspace forwards the workspace fact of the wrapped adapter: the alias
+// is a name, not a second adapter.
+func (p *namedProvider) ReadsWorkspace() bool {
+	return run_flow.ProviderReadsWorkspace(p.inner)
+}
 
 func (p *namedProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
 	return p.inner.Complete(ctx, req)
