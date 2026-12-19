@@ -35,8 +35,15 @@ const (
 type Lineage struct {
 	mu sync.Mutex
 
-	ID          string        `json:"id"`
-	FlowName    string        `json:"flow_name"`
+	ID       string `json:"id"`
+	FlowName string `json:"flow_name"`
+	// FlowSchema, FlowVersion and FlowHash pin the exact template this
+	// instance started with (ADR 0043 D3). They travel in the JSON payload,
+	// so the lineages table keeps its columns (D5). All three empty means a
+	// legacy instance persisted before the contract (D4).
+	FlowSchema  string        `json:"flow_schema,omitempty"`
+	FlowVersion string        `json:"flow_version,omitempty"`
+	FlowHash    string        `json:"flow_hash,omitempty"`
 	Task        string        `json:"task"`
 	State       sdomain.State `json:"state"`
 	Status      LineageStatus `json:"status"`
@@ -333,6 +340,100 @@ func NewLineage(id, flowName, task string) *Lineage {
 	}
 }
 
+// FlowPin is the exact identity and canonical content hash of one flow
+// template: (schema, name, version) plus the hash of the executable content
+// (ADR 0043 D1).
+type FlowPin struct {
+	Schema  string `json:"schema"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Hash    string `json:"hash"`
+}
+
+// Pin returns the identity and canonical hash of the template.
+func (f FlowSpec) Pin() (FlowPin, error) {
+	hash, err := f.CanonicalHash()
+	if err != nil {
+		return FlowPin{}, err
+	}
+	id := f.Identity()
+	return FlowPin{Schema: id.Schema, Name: id.Name, Version: id.Version, Hash: hash}, nil
+}
+
+// String renders the pin as a human-readable identity. A legacy template has
+// no schema or version but still has a content hash.
+func (p FlowPin) String() string {
+	schema, version := p.Schema, p.Version
+	if schema == "" {
+		schema = "legacy"
+	}
+	if version == "" {
+		version = "unversioned"
+	}
+	out := fmt.Sprintf("%s:%s@%s", schema, p.Name, version)
+	if p.Hash != "" {
+		out += " (" + p.Hash + ")"
+	}
+	return out
+}
+
+// FlowDriftError reports that the template offered to resume an instance is
+// not the one the instance pinned. An in-flight instance never switches, so
+// the caller restores the pinned template or starts a new lineage (ADR 0043
+// D3).
+type FlowDriftError struct {
+	Pinned  FlowPin
+	Current FlowPin
+}
+
+func (e *FlowDriftError) Error() string {
+	return fmt.Sprintf(
+		"flow template drift: the lineage pinned %s but the loaded template is %s; an in-flight instance never switches version: restore the pinned template or start a new lineage",
+		e.Pinned, e.Current)
+}
+
+// PinnedTemplate returns the template identity fixed on this instance. ok is
+// false for a legacy lineage that has not adopted a pin yet (ADR 0043 D4).
+func (l *Lineage) PinnedTemplate() (pin FlowPin, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.pinnedTemplateLocked()
+}
+
+func (l *Lineage) pinnedTemplateLocked() (FlowPin, bool) {
+	if l.FlowHash == "" {
+		return FlowPin{}, false
+	}
+	return FlowPin{Schema: l.FlowSchema, Name: l.FlowName, Version: l.FlowVersion, Hash: l.FlowHash}, true
+}
+
+// PinFlow fixes the template of the instance. On a new or legacy instance it
+// writes the pin once and reports adopted=true, so the caller persists it
+// before running anything. On a pinned instance it only verifies: a different
+// template returns a *FlowDriftError and is never written (ADR 0043 D3/D4).
+//
+// The pin is write-once on purpose: an in-flight instance keeps the version it
+// started with, and a version bump is a new lineage, never a re-pin.
+func (l *Lineage) PinFlow(spec FlowSpec) (adopted bool, err error) {
+	current, err := spec.Pin()
+	if err != nil {
+		return false, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if pinned, ok := l.pinnedTemplateLocked(); ok {
+		if pinned != current {
+			return false, &FlowDriftError{Pinned: pinned, Current: current}
+		}
+		return false, nil
+	}
+	if l.FlowName != current.Name {
+		return false, &FlowDriftError{Pinned: FlowPin{Name: l.FlowName}, Current: current}
+	}
+	l.FlowSchema, l.FlowVersion, l.FlowHash = current.Schema, current.Version, current.Hash
+	return true, nil
+}
+
 // RegisterResolvedCapabilities records the profiles selected for this run.
 // The caller supplies them in stable flow declaration order.
 func (l *Lineage) RegisterResolvedCapabilities(capabilities []governance.ResolvedCapabilities) {
@@ -602,7 +703,7 @@ func (l *Lineage) buildReceiptLocked() Receipt {
 		Generation:            1,
 		PathsDigest:           digestStrings(collectPaths(l.Steps)),
 		FixDeltaHash:          digestStepOutputs(l.Steps, StepKindCorrection),
-		PolicyHash:            digestFlowName(l.FlowName),
+		PolicyHash:            l.policyHashLocked(),
 		LedgerHash:            digestStepIdentities(l.Steps),
 		EvidenceHash:          digestLensResults(l.LensResults),
 		Counters:              l.Counters,
@@ -720,6 +821,16 @@ func digestStepOutputs(steps []*StepRecord, kind StepKind) string {
 func digestFlowName(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// policyHashLocked attests the pinned template when the instance has one and
+// keeps the historical name hash for a legacy instance that never adopted a
+// pin (ADR 0043 D6). Caller must hold l.mu.
+func (l *Lineage) policyHashLocked() string {
+	if l.FlowHash != "" {
+		return l.FlowHash
+	}
+	return digestFlowName(l.FlowName)
 }
 
 func digestStepIdentities(steps []*StepRecord) string {

@@ -55,7 +55,7 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
 ## Tasks
 
 - [x] T1 (WU1): identidad de plantilla de flujo y hash canónico (S1, S2, S7).
-- [ ] T2 (WU2): fijación en el lineage y deriva tipada al reanudar (S3, S4, S5, S8).
+- [x] T2 (WU2): fijación en el lineage y deriva tipada al reanudar (S3, S4, S5, S8).
 - [ ] T3 (WU3): fixture versionado, compatibilidad y aprobación preservada (S6, S7, S9).
 
 ## Log
@@ -67,3 +67,7 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
   `feat/a39-workflows-audit` `5f72ef4`): `schema`/`version` del FlowSpec, hash
   canónico, inmutabilidad de la versión publicada y flows PDD/delegado
   versionados. Sin DDL.
+- L3 (2026-12-18): WU2 en `feat/a39-lineage-pin-wu2` (apilada sobre WU1
+  `37c6ad1`): pin `(schema, version, hash)` en el payload del lineage, deriva
+  tipada al reanudar, adopción única legacy y `PolicyHash` del recibo atestando
+  el pin. Sin DDL.

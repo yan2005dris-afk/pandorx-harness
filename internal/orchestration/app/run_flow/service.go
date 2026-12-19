@@ -693,6 +693,23 @@ func (s *Service) captureDecisionBestEffort(ctx context.Context, req RunFlowRequ
 	}
 }
 
+// pinFlow keeps the template pin of an instance write-once: it verifies the
+// loaded spec against the pin, and persists the one-time adoption of a legacy
+// instance before anything runs (ADR 0043 D3/D4).
+func pinFlow(ctx context.Context, sink LineageSink, lineage *orchestration.Lineage, spec *orchestration.FlowSpec) error {
+	adopted, err := lineage.PinFlow(*spec)
+	if err != nil {
+		return err
+	}
+	if !adopted {
+		return nil
+	}
+	if err := sink.Save(ctx, lineage); err != nil {
+		return fmt.Errorf("persist flow pin: %w", err)
+	}
+	return nil
+}
+
 // Run starts or continues a flow. PDD flows return a persisted pending-plan
 // result before implementation; other completed flows return a terminal receipt.
 func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, error) {
@@ -745,8 +762,14 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 		if lineage == nil {
 			return nil, fmt.Errorf("run_flow: lineage %q not found", req.LineageID)
 		}
-		if lineage.FlowName != req.FlowSpec.Name || lineage.Task != req.Task {
+		if lineage.Task != req.Task {
 			return nil, fmt.Errorf("run_flow: checkpoint does not match flow and task")
+		}
+		// The instance keeps the template it started with (ADR 0043 D3). A
+		// legacy instance adopts its pin once, on this first resume, and the
+		// adoption is persisted before anything runs (D4).
+		if err := pinFlow(ctx, req.Sink, lineage, req.FlowSpec); err != nil {
+			return nil, fmt.Errorf("run_flow: %w", err)
 		}
 		if lineage.PDDGatePolicy != nil && lineage.PDDGatePolicy.PlanningOnly {
 			return s.runInitialDesign(ctx, req, lineage, "", providerIndex, resolved)
@@ -788,6 +811,9 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			return nil, fmt.Errorf("run_flow: generate lineage id: %w", idErr)
 		}
 		lineage = orchestration.NewLineage(lineageID, req.FlowSpec.Name, req.Task)
+		if _, err := lineage.PinFlow(*req.FlowSpec); err != nil {
+			return nil, fmt.Errorf("run_flow: pin flow template: %w", err)
+		}
 		lineage.ChatSessionID = req.ChatSessionID
 		lineage.CorrectionBudgetLines = budget
 		if !req.DirectFulfillment {
