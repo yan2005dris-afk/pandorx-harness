@@ -67,6 +67,11 @@ type RunFlowRequest struct {
 	// (MaxCorrectionChangedLines=200). Zero means use the default.
 	CorrectionBudgetLines int
 
+	// ModelContextWindows maps a model id to its context window in tokens.
+	// The assembler resolves the window of the model that runs each step, not
+	// the orchestrator's; an absent model is an unknown window (ADR 0045 D5).
+	ModelContextWindows map[string]int
+
 	// RequiredCapabilities are adapter capabilities every provider that runs a
 	// step must declare. They select a safe path (replay instead of a session,
 	// a fallback candidate that also satisfies them); they never authorize,
@@ -178,8 +183,10 @@ type renderContext struct {
 	// (formatted as the "[Contexto recordado del proyecto]:" block) and, when
 	// the template does not reference it, prepended to the prompt.
 	RetrievedContext string
-	lineage          *orchestration.Lineage
-	recallTracker    *recallTracker
+	// MemoryBudgets is what the recall producer reported about its caps.
+	MemoryBudgets []ContextBudgetUsage
+	lineage       *orchestration.Lineage
+	recallTracker *recallTracker
 }
 
 // toMap flattens a renderContext for prompt-template substitution.

@@ -461,6 +461,7 @@ func (s *Service) applyMemoryPreHook(ctx context.Context, req RunFlowRequest, rc
 			return "## Aviso de memoria\nLa memoria del proyecto no está disponible: " + reason
 		}
 		rc.recallTracker.add(result.Used)
+		rc.MemoryBudgets = result.Budgets
 		if rc.lineage != nil {
 			if len(result.Used) > 0 {
 				used := make([]orchestration.MemoryRecall, 0, len(result.Used))
@@ -944,6 +945,12 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 		}
 		if resuming && req.ReviewDecision != "" && role == "implementer" {
 			continue
+		}
+
+		// The post-hoc token/cost gate runs before every step, not only in
+		// the correction loop (ADR 0034 §5).
+		if err := gates.EvaluateTokenBudget(lineage.Steps, req.FlowSpec.MaxTokens, req.FlowSpec.MaxCostUSD); err != nil {
+			return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 		}
 
 		// Direct Fulfillment skips every role except the orchestrator and
@@ -1904,7 +1911,7 @@ func (s *Service) runImplementer(
 	rendered := renderPrompt(step.PromptTemplate, promptVars)
 	parts := promptParts{}
 	if memoryBlock != "" && !strings.Contains(rendered, strings.TrimSpace(rc.RetrievedContext)) {
-		parts.add("memory", memoryBlock, memorySource(lineage))
+		parts.addUsage("memory", memoryBlock, memorySource(lineage), rc.MemoryBudgets)
 	}
 	parts.add("step_template", rendered, stepTemplateSource(lineage, step.Name))
 	if !strings.Contains(rendered, orchestration.VerificationEvidenceInstructions) {
@@ -1916,7 +1923,7 @@ func (s *Service) runImplementer(
 	if err != nil {
 		return "", err
 	}
-	pkg, err := freezePackage(lineage, ref, "implementer", stepID, parentStepID, parts, promptVars)
+	pkg, err := freezePackage(lineage, ref, "implementer", stepID, parentStepID, parts, promptVars, req.contextWindowFor(ref.Model))
 	if err != nil {
 		return "", err
 	}
@@ -1939,6 +1946,7 @@ func (s *Service) runImplementer(
 	if err != nil {
 		return "", fmt.Errorf("implementer %q: %w", step.Name, err)
 	}
+	pkg.recordReported(resp)
 
 	// S2: Si el Implementer reporta que el plan es incoherente o irrealizable,
 	// detener el work item y devolverlo a planificación en vez de fallar con
@@ -2109,7 +2117,7 @@ func (s *Service) runCorrection(
 	rendered := renderPrompt(implStep.PromptTemplate, promptVars)
 	parts := promptParts{}
 	if memoryBlock != "" && !strings.Contains(rendered, strings.TrimSpace(rc.RetrievedContext)) {
-		parts.add("memory", memoryBlock, memorySource(lineage))
+		parts.addUsage("memory", memoryBlock, memorySource(lineage), rc.MemoryBudgets)
 	}
 	parts.add("step_template", rendered, stepTemplateSource(lineage, implStep.Name))
 	if !strings.Contains(rendered, orchestration.VerificationEvidenceInstructions) {
@@ -2121,7 +2129,7 @@ func (s *Service) runCorrection(
 	if err != nil {
 		return "", err
 	}
-	pkg, err := freezePackage(lineage, ref, "correction", stepID, parentStepID, parts, promptVars)
+	pkg, err := freezePackage(lineage, ref, "correction", stepID, parentStepID, parts, promptVars, req.contextWindowFor(ref.Model))
 	if err != nil {
 		return "", err
 	}
@@ -2136,6 +2144,7 @@ func (s *Service) runCorrection(
 	if err != nil {
 		return "", fmt.Errorf("correction: %w", err)
 	}
+	pkg.recordReported(resp)
 
 	// S2: Si el Implementer reporta plan incoherente en la corrección,
 	// detener y devolver a planificación.

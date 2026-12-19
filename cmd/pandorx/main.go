@@ -141,13 +141,14 @@ func newContextRetriever(workspace string, projectDB, knowledgeDB *platsqlite.DB
 		projectsqlite.NewCommunityStoreSQLite(knowledgeDB),
 		community.New(),
 	)
-	knowledge := docretriever.New(nil, docs).WithTiered(tiered)
+	knowledge := docretriever.New(nil, docs).WithTiered(tiered).WithKnowledgeBudget(run_flow.KnowledgeTotalBudgetTokens)
 	return &detailedContextRetriever{memory: rag, knowledge: knowledge}
 }
 
+// The caps come from run_flow's budget plan (ADR 0034 §5).
 const (
-	contextRecallBudgetTokens = 750
-	contextTotalBudgetTokens  = 1000
+	contextRecallBudgetTokens = run_flow.MemoryRecallBudgetTokens
+	contextTotalBudgetTokens  = run_flow.MemoryTotalBudgetTokens
 )
 
 // memoryContextRetriever injects approved project decisions through Recall and
@@ -165,7 +166,7 @@ type memoryContextRetriever struct {
 // while preserving the existing tiered technical-knowledge enrichment.
 type detailedContextRetriever struct {
 	memory    *memoryContextRetriever
-	knowledge run_flow.ContextRetriever
+	knowledge *docretriever.CompositeContextRetriever
 }
 
 func (r *detailedContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (run_flow.RecallContextResult, error) {
@@ -174,12 +175,13 @@ func (r *detailedContextRetriever) RecallContext(ctx context.Context, query stri
 		return result, err
 	}
 	if r.knowledge != nil {
-		knowledge, knowledgeErr := r.knowledge.RetrieveContext(ctx, query)
+		knowledge, usage, knowledgeErr := r.knowledge.RetrieveContextWithUsage(ctx, query, run_flow.KnowledgeTotalBudgetTokens)
 		if knowledgeErr == nil && strings.TrimSpace(knowledge) != "" {
 			if result.Context != "" {
 				result.Context += "\n\n"
 			}
 			result.Context += knowledge
+			result.Budgets = append(result.Budgets, usage)
 		}
 	}
 	return result, nil

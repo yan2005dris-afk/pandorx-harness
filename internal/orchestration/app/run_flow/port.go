@@ -73,6 +73,18 @@ type RecallContextResult struct {
 	Context string
 	Used    []RecalledMemory
 	Notice  string
+	Budgets []ContextBudgetUsage
+}
+
+// ContextBudgetUsage is one producer's report about an injection cap: id,
+// limit, used tokens and any declared truncation.
+type ContextBudgetUsage struct {
+	ID            string
+	Limit         int
+	Used          int
+	Truncated     bool
+	DroppedTokens int
+	Marker        string
 }
 
 // RecallContextProvider exposes ranked memories and batches access recording.
@@ -82,8 +94,14 @@ type RecallContextProvider interface {
 	RecordUsed(ctx context.Context, used []RecalledMemory) error
 }
 
-// DefaultRecallTokenBudget bounds automatic memory injection at each step.
-const DefaultRecallTokenBudget = 1200
+// Injection caps of one package (ADR 0034 §5-§6): the single owner of the
+// numbers the producers apply and the assembler records.
+const (
+	MemoryRecallBudgetTokens   = 750
+	MemoryTotalBudgetTokens    = 1000
+	KnowledgeTotalBudgetTokens = 1000
+	DefaultRecallTokenBudget   = MemoryTotalBudgetTokens
+)
 
 // CapabilityCatalog is an optional extension implemented by catalog-backed
 // resolvers. It lets providers receive full records without changing domain

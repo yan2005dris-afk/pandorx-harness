@@ -2,6 +2,7 @@ package run_flow
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -49,14 +50,24 @@ func fixtureVars() map[string]string {
 	return map[string]string{"task": fixtureTask, "retrieved_context": fixtureMemory}
 }
 
+func fixtureWindow(maxTokens int) ContextWindow {
+	return RunFlowRequest{ModelContextWindows: map[string]int{"sonnet-4": maxTokens}}.contextWindowFor("sonnet-4")
+}
+
 func fixturePackage(t *testing.T, lineage *orchestration.Lineage, parts promptParts, vars map[string]string) *ContextPackage {
 	t.Helper()
 	ref := orchestration.ProviderRef{Name: "a", Provider: "claude", Model: "sonnet-4"}
-	pkg, err := freezePackage(lineage, &ref, "implementer", "step_fixture_1", "", parts, vars)
+	pkg, err := freezePackage(lineage, &ref, "implementer", "step_fixture_1", "", parts, vars, fixtureWindow(200000))
 	if err != nil {
 		t.Fatalf("freeze package: %v", err)
 	}
 	return pkg
+}
+
+func freezeFixture(t *testing.T, parts promptParts, window ContextWindow) (*ContextPackage, error) {
+	t.Helper()
+	ref := orchestration.ProviderRef{Name: "a", Provider: "claude", Model: "sonnet-4"}
+	return freezePackage(fixtureLineage(t), &ref, "implementer", "step_fixture_1", "", parts, fixtureVars(), window)
 }
 
 func TestContextPackageGolden(t *testing.T) {
@@ -135,5 +146,42 @@ func TestContextPackageValidation(t *testing.T) {
 				t.Fatalf("Validate accepted %s", tc.name)
 			}
 		})
+	}
+}
+
+func TestContextPackageAppliesTheWindowBudget(t *testing.T) {
+	pkg, err := freezeFixture(t, fixtureParts(fixtureLineage(t)), fixtureWindow(24))
+	if err != nil {
+		t.Fatalf("freeze: %v", err)
+	}
+	if len(pkg.Totals.Dropped) == 0 || pkg.Totals.EstimatedTokens > *pkg.Window.PackageBudget {
+		t.Fatalf("budget not applied: %+v", pkg.Totals)
+	}
+	for _, block := range pkg.Blocks {
+		if block.Kind == "memory" {
+			t.Fatalf("memory was not dropped first")
+		}
+	}
+}
+
+func TestContextPackageOverBudgetIsTyped(t *testing.T) {
+	_, err := freezeFixture(t, fixtureParts(fixtureLineage(t)), fixtureWindow(8))
+	var over *ContextPackageOverBudgetError
+	if !errors.Is(err, ErrContextPackageOverBudget) || !errors.As(err, &over) || over.Excess <= 0 || len(over.Blocks) == 0 {
+		t.Fatalf("want typed error, got %v", err)
+	}
+}
+
+func TestContextPackageRecordsProducerBudgetAndTruncation(t *testing.T) {
+	lineage := fixtureLineage(t)
+	parts := fixtureParts(lineage)
+	parts[0].budgets = []ContextBudgetUsage{{ID: BudgetMemoryTotal, Limit: 1000, Used: 6}}
+	parts[0].truncation = &BlockTruncation{Policy: "section_boundary", Marker: "[...]", DroppedTokens: 12}
+	pkg := fixturePackage(t, lineage, parts, fixtureVars())
+	if got := pkg.Blocks[0]; got.Budgets[0].Remaining != 994 || got.Truncation.DroppedTokens != 12 {
+		t.Fatalf("block = %+v", got)
+	}
+	if len(pkg.BudgetPlan) != 4 || pkg.BudgetPlan[3].ID != BudgetPackageTotal {
+		t.Fatalf("budget plan = %+v", pkg.BudgetPlan)
 	}
 }

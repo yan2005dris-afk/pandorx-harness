@@ -88,7 +88,7 @@ func (s *Service) runReviewerLenses(
 			parts.add("plan_reference", reviewPlanReference(lineage, req.StorePath), localSource("PlanReference"))
 		}
 		prompt := parts.join()
-		pkg, err := freezePackage(lineage, ref, "reviewer", stepID, currentParent, parts, lensRC.toMap())
+		pkg, err := freezePackage(lineage, ref, "reviewer", stepID, currentParent, parts, lensRC.toMap(), req.contextWindowFor(ref.Model))
 		if err != nil {
 			return "", err
 		}
@@ -102,6 +102,7 @@ func (s *Service) runReviewerLenses(
 		if err != nil {
 			return "", fmt.Errorf("reviewer %q lens %s: %w", step.Name, lens, err)
 		}
+		pkg.recordReported(resp)
 		if resp.StopReason != "" {
 			return "", fmt.Errorf("reviewer %q lens %s: provider stop_reason=%q",
 				step.Name, lens, resp.StopReason)
