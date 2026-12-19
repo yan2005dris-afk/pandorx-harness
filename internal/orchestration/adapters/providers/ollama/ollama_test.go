@@ -3,12 +3,16 @@ package ollama
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
@@ -118,5 +122,70 @@ func TestOllamaProvider_CompleteAider(t *testing.T) {
 	}
 	if res.CostUSD != 0.0 {
 		t.Errorf("cost must be 0 for local aider, got %f", res.CostUSD)
+	}
+}
+
+// TestOllamaProviderMaterializesCapabilityRecords proves the declaration from
+// behavior on the aider path: the resolved records become CLI configuration,
+// it exists while the CLI runs, and the ephemeral directory is removed after.
+func TestOllamaProviderMaterializesCapabilityRecords(t *testing.T) {
+	workspace := t.TempDir()
+	var gotArgs []string
+	configPath := ""
+	p := New()
+	p.Mode = "cli"
+	p.Runner = func(_ context.Context, spec cliexec.Spec) (cliexec.Result, error) {
+		gotArgs = spec.Args
+		for i, arg := range spec.Args {
+			if arg != "--mcp-config" && arg != "--add-dir" || i+1 >= len(spec.Args) {
+				continue
+			}
+			configPath = spec.Args[i+1]
+			if _, err := os.Stat(configPath); err != nil {
+				t.Errorf("the materialized path does not exist while the CLI runs: %v", err)
+			}
+		}
+		return cliexec.Result{Stdout: "done"}, nil
+	}
+	_, err := p.Complete(context.Background(), run_flow.ProviderRequest{
+		WorkspaceDir: workspace,
+		Prompt:       "edit",
+		Model:        "qwen2.5-coder:7b",
+		CapabilityRecords: &run_flow.CapabilityRecords{
+			MCPServers: []governance.MCPServer{{
+				ID:        "pandorx",
+				Transport: governance.MCPTransportStdio,
+				Command:   []string{"pandorx", "mcp", "stdio"},
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if configPath == "" {
+		t.Fatalf("the adapter did not pass the materialized records: %v", gotArgs)
+	}
+	if !strings.HasPrefix(configPath, filepath.Join(workspace, ".pandorx", "materialized", "ollama")) {
+		t.Errorf("config path %q is not the ephemeral bundle of the workspace", configPath)
+	}
+	if _, err := os.Stat(filepath.Dir(configPath)); !os.IsNotExist(err) {
+		t.Errorf("the ephemeral bundle was not cleaned up: %v", err)
+	}
+}
+
+// TestOllamaHTTPRejectsCapabilityRecords proves D6 on the path that cannot
+// materialize: the request fails with a typed error instead of dropping the
+// records silently.
+func TestOllamaHTTPRejectsCapabilityRecords(t *testing.T) {
+	p := New()
+	p.Mode = "api"
+	_, err := p.Complete(context.Background(), run_flow.ProviderRequest{
+		Model:             "qwen2.5-coder:7b",
+		Prompt:            "ping",
+		CapabilityRecords: &run_flow.CapabilityRecords{},
+	})
+	var failure *run_flow.ProviderFailure
+	if !errors.As(err, &failure) || failure.Code != run_flow.ProviderCapabilityUnavailable {
+		t.Fatalf("err = %v, want a %s failure", err, run_flow.ProviderCapabilityUnavailable)
 	}
 }

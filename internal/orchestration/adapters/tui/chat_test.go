@@ -617,13 +617,13 @@ func TestTheChatSaysThatARuntimeWithoutAnAdapterCannotRun(t *testing.T) {
 	runner := &testRequirementRunner{}
 	stub := &checklistStub{
 		available: []governance.ModelCatalogEntry{
-			{ID: "gpt-5.5", Provider: governance.ProviderCodex, Agent: governance.AgentCodex},
+			{ID: "gpt-4o", Provider: governance.ProviderOpenAI, Agent: "openai"},
 			{ID: "gemini-4-argon-high", Provider: governance.ProviderAntigravity, Agent: governance.AgentAntigravity},
 		},
 		configured: governance.RoleAssignments{
 			OrchestratorModel: "gemini-4-argon-high",
 			PlannerModel:      "gemini-4-argon-high",
-			ImplementerModel:  "gpt-5.5",
+			ImplementerModel:  "gpt-4o",
 			ReviewerModel:     "gemini-4-argon-high",
 		},
 	}

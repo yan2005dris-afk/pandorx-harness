@@ -47,6 +47,7 @@ func TestProviderCapabilities(t *testing.T) {
 		LiveOutput:        true,
 		SessionContinuity: true,
 		CapabilityRecords: true,
+		WorkspaceReading:  true,
 	}
 	if got := run_flow.CapabilitiesOf(devin.New()); got != want {
 		t.Fatalf("CapabilitiesOf() = %#v, want %#v", got, want)

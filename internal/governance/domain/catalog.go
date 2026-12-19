@@ -140,16 +140,15 @@ func GroupByAgent(catalog []ModelCatalogEntry) []AgentOffer {
 // CredentialFor returns the credential that pays for the models of a
 // provider, and whether the provider needs one at all.
 //
-// Antigravity and Codex carry their own session: the person authenticates in
-// the agent, and the agent talks to the model with that session. Asking
-// pandorx for a key there would be asking for a credential that nobody uses.
+// The registry owns the fact: a provider takes a credential when its
+// descriptor says so, and a provider pandorx does not know needs none.
+// Antigravity and Codex carry their own session, so they take none.
 func CredentialFor(provider string) (credential string, needed bool) {
-	switch provider {
-	case ProviderAntigravity, ProviderCodex, ProviderMCode, ProviderOpenCode, ProviderJunie, ProviderOllama, ProviderDevin:
+	desc, ok := Provider(provider)
+	if !ok || !desc.TakesCredential {
 		return "", false
-	default:
-		return provider, true
 	}
+	return provider, true
 }
 
 // retiredModels maps the ids a provider retired to the model that replaces
@@ -187,19 +186,13 @@ func MigratedModel(id string) string {
 	return id
 }
 
-// runtimesWithoutAdapter are the runtimes pandorx cannot execute yet.
-//
-// Their models can be configured — the person may want the machine ready for
-// the day the adapter lands — but the flow refuses them with a message
-// instead of running a mock behind their back.
-var runtimesWithoutAdapter = map[string]bool{
-	ProviderCodex:  true,
-	ProviderOpenAI: true,
-}
-
 // RuntimeHasAdapter says whether pandorx can execute the models of a runtime.
+//
+// The registry owns the fact: a runtime has an adapter when its descriptor
+// says so, and a runtime pandorx does not know has none.
 func RuntimeHasAdapter(provider string) bool {
-	return !runtimesWithoutAdapter[provider]
+	desc, ok := Provider(provider)
+	return ok && desc.HasFlowAdapter
 }
 
 // ModelOffer is a model a provider reports, as its API answers.

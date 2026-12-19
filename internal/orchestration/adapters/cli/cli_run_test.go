@@ -18,7 +18,7 @@ import (
 
 func TestNamedProviderDelegatesCapabilities(t *testing.T) {
 	provider := &namedProvider{name: "gemini", inner: antigravity.New()}
-	want := run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}
+	want := run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}
 	if got := run_flow.CapabilitiesOf(provider); got != want {
 		t.Fatalf("CapabilitiesOf(named provider) = %#v, want %#v", got, want)
 	}

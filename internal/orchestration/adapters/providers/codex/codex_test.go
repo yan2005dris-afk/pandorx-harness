@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/codex"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -222,5 +223,53 @@ func TestCodexProvider_ResolveBinary(t *testing.T) {
 	_, err := p.ResolveBinary()
 	if err == nil {
 		t.Fatalf("expected error for non-existent pinned binary")
+	}
+}
+
+// TestCodexProviderMaterializesCapabilityRecords proves the declaration from
+// behavior: The CLI adapter renders the resolved records into a config file
+// and passes it to codex, then removes the ephemeral directory (ADR 0044 D6).
+func TestCodexProviderMaterializesCapabilityRecords(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args.txt")
+	bin := testfake.Install(t, dir, "codex-records", testfake.Spec{
+		Stdout:       "done\n",
+		RecordArgsTo: argsFile,
+	})
+	workspace := t.TempDir()
+	_, err := codex.NewWithBinary(bin).Complete(context.Background(), run_flow.ProviderRequest{
+		Model:        "gpt-5.5",
+		Prompt:       "task",
+		WorkspaceDir: workspace,
+		CapabilityRecords: &run_flow.CapabilityRecords{
+			MCPServers: []governance.MCPServer{{
+				ID:        "pandorx",
+				Transport: governance.MCPTransportStdio,
+				Command:   []string{"pandorx", "mcp", "stdio"},
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	raw, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("read recorded args: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	configPath := ""
+	for i, line := range lines {
+		if line == "--config" && i+1 < len(lines) {
+			configPath = lines[i+1]
+		}
+	}
+	if configPath == "" {
+		t.Fatalf("the adapter did not pass the materialized config: %v", lines)
+	}
+	if !strings.HasPrefix(configPath, filepath.Join(workspace, ".pandorx", "materialized", "codex")) {
+		t.Errorf("config path %q is not the ephemeral bundle of the workspace", configPath)
+	}
+	if _, err := os.Stat(filepath.Dir(configPath)); !os.IsNotExist(err) {
+		t.Errorf("the ephemeral bundle was not cleaned up: %v", err)
 	}
 }

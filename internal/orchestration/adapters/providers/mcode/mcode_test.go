@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mcode"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
@@ -178,5 +179,53 @@ func TestMCodeProvider_StreamsPromptViaStdinWithoutArgvOverflow(t *testing.T) {
 	}
 	if !strings.Contains(string(argsContent), "--input") || !strings.Contains(string(argsContent), "-") || strings.Contains(string(argsContent), "diff --git") {
 		t.Errorf("expected args to contain '--input' and '-', but not 'diff --git', got %q", string(argsContent))
+	}
+}
+
+// TestMCodeProviderMaterializesCapabilityRecords proves the declaration from
+// behavior: the CLI adapter renders the resolved records into a config file,
+// passes it to mcode, and removes the ephemeral directory (ADR 0044 D6).
+func TestMCodeProviderMaterializesCapabilityRecords(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args.txt")
+	bin := testfake.Install(t, dir, "mcode-records", testfake.Spec{
+		Stdout:       `{"schemaVersion":1,"type":"exec.result","runId":"run","sessionId":"sess","status":"succeeded","output":"done"}` + "\n",
+		RecordArgsTo: argsFile,
+	})
+	workspace := t.TempDir()
+	_, err := mcode.NewWithBinary(bin).Complete(context.Background(), run_flow.ProviderRequest{
+		Model:        "MiniMax-M3",
+		Prompt:       "hola",
+		WorkspaceDir: workspace,
+		CapabilityRecords: &run_flow.CapabilityRecords{
+			MCPServers: []governance.MCPServer{{
+				ID:        "pandorx",
+				Transport: governance.MCPTransportStdio,
+				Command:   []string{"pandorx", "mcp", "stdio"},
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	raw, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("read recorded args: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	configPath := ""
+	for i, line := range lines {
+		if line == "--mcp-config" && i+1 < len(lines) {
+			configPath = lines[i+1]
+		}
+	}
+	if configPath == "" {
+		t.Fatalf("the adapter did not pass the materialized MCP config: %v", lines)
+	}
+	if !strings.HasPrefix(configPath, filepath.Join(workspace, ".pandorx", "materialized", "mcode")) {
+		t.Errorf("config path %q is not the ephemeral bundle of the workspace", configPath)
+	}
+	if _, err := os.Stat(filepath.Dir(configPath)); !os.IsNotExist(err) {
+		t.Errorf("the ephemeral bundle was not cleaned up: %v", err)
 	}
 }

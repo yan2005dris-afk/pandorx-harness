@@ -141,10 +141,18 @@ func ProviderReadsWorkspace(p Provider) bool {
 // resolved governance records into provider-readable configuration; it is
 // distinct from OutputMaterializer, which persists step output for later
 // agents to read.
+//
+// A field is the typed declaration of one capability named in the descriptor
+// table (capability_requirements.go): adding a capability is a field here and
+// one row there, and no consumer repeats the list.
 type ProviderCapabilitySet struct {
 	LiveOutput        bool
 	SessionContinuity bool
 	CapabilityRecords bool
+	// WorkspaceReading is filled by CapabilitiesOf from WorkspaceReader: the
+	// behavior port declares it, so an adapter cannot claim to read files it
+	// has no way to read.
+	WorkspaceReading bool
 }
 
 // ProviderCapabilityReporter is an optional port implemented by providers
@@ -155,12 +163,16 @@ type ProviderCapabilityReporter interface {
 }
 
 // CapabilitiesOf reports the optional capabilities of p, defaulting to none
-// when the adapter does not declare them.
+// when the adapter does not declare them. Workspace reading is read from
+// WorkspaceReader, the port that owns that fact, so the reporter cannot
+// disagree with the behavior.
 func CapabilitiesOf(p Provider) ProviderCapabilitySet {
+	var set ProviderCapabilitySet
 	if reporter, ok := p.(ProviderCapabilityReporter); ok {
-		return reporter.ProviderCapabilities()
+		set = reporter.ProviderCapabilities()
 	}
-	return ProviderCapabilitySet{}
+	set.WorkspaceReading = ProviderReadsWorkspace(p)
+	return set
 }
 
 // ProviderRequest is the input to a Provider. It carries the resolved prompt

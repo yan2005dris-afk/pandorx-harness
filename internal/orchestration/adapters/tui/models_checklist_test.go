@@ -489,20 +489,22 @@ func TestTheFailureIsShownWithTheKeysOfTheLevel(t *testing.T) {
 //
 // The label is the visible half of the refusal: a runtime without an adapter
 // that the screen does not mark is a runtime a person chooses without
-// knowing.
+// knowing. OpenAI is selectable in the catalog and has no run_flow adapter.
 func TestTheAgentsWithoutAnAdapterSayIt(t *testing.T) {
 	m := New(nil)
-	m.Config = &checklistStub{available: checklistCatalog()}
+	m.Config = &checklistStub{available: []governance.ModelCatalogEntry{
+		{ID: "gpt-4o", Provider: governance.ProviderOpenAI, Agent: "openai"},
+	}}
 	m.Screen = ScreenModels
 	m = modelsLoaded(t, m)
 
 	m = modelsKey(t, m, tea.KeyEnter)
 	view := m.View()
 	if !strings.Contains(flat(view), "sin adapter de ejecución") {
-		t.Fatalf("the screen does not say that Codex cannot be executed:\n%s", view)
+		t.Fatalf("the screen does not say that OpenAI cannot be executed:\n%s", view)
 	}
-	if !strings.Contains(view, "codex") {
-		t.Fatalf("the screen does not offer Codex:\n%s", view)
+	if !strings.Contains(view, "openai") {
+		t.Fatalf("the screen does not offer OpenAI:\n%s", view)
 	}
 }
 

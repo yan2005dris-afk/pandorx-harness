@@ -79,10 +79,6 @@ func (m Model) agentModelsCmd(agent, provider string) tea.Cmd {
 					return agentModelsMsg{agent: agent, err: err}
 				}
 				credential = key
-			} else if provider == governance.ProviderOpenCode || provider == governance.ProviderJunie {
-				if key, err := config.GetAPIKey(context.Background(), provider); err == nil {
-					credential = key
-				}
 			}
 		}
 		models, source, err := lister.List(context.Background(), agent, credential)

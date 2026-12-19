@@ -229,32 +229,44 @@ func TestACustomModelWithoutAgentInheritsTheOneOfItsProvider(t *testing.T) {
 	}
 }
 
-// TestTheRuntimesThatCarryTheirOwnSessionNeedNoCredential checks the rule of
-// availability: Antigravity and Codex authenticate themselves, and asking
-// pandorx for a key there would ask for a credential nobody uses.
-func TestTheRuntimesThatCarryTheirOwnSessionNeedNoCredential(t *testing.T) {
-	tests := []struct {
-		provider string
-		want     string
-		needed   bool
-	}{
-		{provider: ProviderClaude, want: ProviderClaude, needed: true},
-		{provider: ProviderMiniMax, want: ProviderMiniMax, needed: true},
-		{provider: ProviderGemini, want: ProviderGemini, needed: true},
-		{provider: ProviderOpenAI, want: ProviderOpenAI, needed: true},
-		{provider: ProviderAntigravity, want: "", needed: false},
-		{provider: ProviderCodex, want: "", needed: false},
-		{provider: ProviderOpenCode, want: "", needed: false},
-		{provider: ProviderJunie, want: "", needed: false},
-		{provider: ProviderOllama, want: "", needed: false},
-		{provider: ProviderDevin, want: "", needed: false},
-	}
-	for _, tt := range tests {
-		credential, needed := CredentialFor(tt.provider)
-		if credential != tt.want || needed != tt.needed {
-			t.Fatalf("the runtime %q asks for %q (needed %v), want %q (needed %v)",
-				tt.provider, credential, needed, tt.want, tt.needed)
+// TestCredentialForFollowsTheRegistry proves the registry is the single source
+// of truth for the credential question: every registered provider answers
+// exactly as its descriptor says, and a provider pandorx does not know needs
+// none. Antigravity and Codex carry their own session, so they take none.
+func TestCredentialForFollowsTheRegistry(t *testing.T) {
+	for _, desc := range AllProviders() {
+		credential, needed := CredentialFor(desc.ID)
+		if needed != desc.TakesCredential {
+			t.Errorf("%q: CredentialFor needed=%v, descriptor TakesCredential=%v", desc.ID, needed, desc.TakesCredential)
 		}
+		if needed && credential != desc.ID {
+			t.Errorf("%q: CredentialFor returned credential %q, want the provider id", desc.ID, credential)
+		}
+		if !needed && credential != "" {
+			t.Errorf("%q: CredentialFor returned credential %q for a provider that needs none", desc.ID, credential)
+		}
+	}
+	for _, provider := range []string{ProviderAntigravity, ProviderCodex} {
+		if credential, needed := CredentialFor(provider); needed || credential != "" {
+			t.Errorf("%q carries its own session but CredentialFor = (%q, %v)", provider, credential, needed)
+		}
+	}
+	if credential, needed := CredentialFor("not-a-provider"); needed || credential != "" {
+		t.Errorf("an unregistered provider = (%q, %v), want no credential", credential, needed)
+	}
+}
+
+// TestRuntimeHasAdapterFollowsTheRegistry proves availability is not a second
+// map: every runtime answers like its descriptor, and an unknown runtime has
+// no adapter.
+func TestRuntimeHasAdapterFollowsTheRegistry(t *testing.T) {
+	for _, desc := range AllProviders() {
+		if got := RuntimeHasAdapter(desc.ID); got != desc.HasFlowAdapter {
+			t.Errorf("RuntimeHasAdapter(%q) = %v, descriptor HasFlowAdapter = %v", desc.ID, got, desc.HasFlowAdapter)
+		}
+	}
+	if RuntimeHasAdapter("not-a-provider") {
+		t.Error("an unregistered runtime reported an adapter")
 	}
 }
 

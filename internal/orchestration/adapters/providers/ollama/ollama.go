@@ -136,6 +136,12 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 func (p *Provider) completeAider(ctx context.Context, req run_flow.ProviderRequest, model string) (run_flow.ProviderResponse, error) {
 	start := time.Now()
 
+	materialized, err := materializeCapabilities(req.WorkspaceDir, req.CapabilityRecords)
+	if err != nil {
+		return run_flow.ProviderResponse{}, err
+	}
+	defer func() { _ = materialized.Cleanup() }()
+
 	// Aider uses model prefix ollama_chat/<model> for Ollama.
 	aiderModel := model
 	if !strings.HasPrefix(aiderModel, "ollama_chat/") && !strings.HasPrefix(aiderModel, "ollama/") {
@@ -152,6 +158,7 @@ func (p *Provider) completeAider(ctx context.Context, req run_flow.ProviderReque
 		"--no-detect-urls",
 		"--message", req.Prompt,
 	}
+	args = append(args, materialized.Args...)
 
 	spec := cliexec.Spec{
 		Bin:     "aider",
@@ -221,8 +228,21 @@ type chatResponse struct {
 }
 
 // completeHTTP invokes Ollama's /api/chat endpoint directly.
+//
+// It cannot materialize capability records: the HTTP transport has no CLI
+// configuration to write them into. A request that carries records is
+// rejected with a typed error instead of silently dropping skills, MCP
+// servers or the tool allowlist (ADR 0044 D6); the aider workspace path
+// materializes them.
 func (p *Provider) completeHTTP(ctx context.Context, req run_flow.ProviderRequest, model string) (run_flow.ProviderResponse, error) {
 	start := time.Now()
+
+	if req.CapabilityRecords != nil {
+		return run_flow.ProviderResponse{}, &run_flow.ProviderFailure{
+			Code:    run_flow.ProviderCapabilityUnavailable,
+			Message: "ollama: the HTTP path cannot materialize capability records; use the aider workspace path",
+		}
+	}
 
 	messages := make([]chatMessage, 0, len(req.History)+1)
 	for _, turn := range req.History {

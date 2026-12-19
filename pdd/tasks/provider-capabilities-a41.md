@@ -55,7 +55,7 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
 ## Tasks
 
 - [x] T1 (WU1): declaraciones veraces y prueba de conformidad (S1, S2, S6).
-- [ ] T2 (WU2): vocabulario único, desconocido y extensión aditiva (S3, S4, S5).
+- [x] T2 (WU2): vocabulario único, desconocido y extensión aditiva (S3, S4, S5).
 - [ ] T3 (WU3): la capacidad elige el camino y requisito en `run` (S7, S8).
 
 ## Log
@@ -68,3 +68,8 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
   Gemini y MiniMax dejan de declarar `CapabilityRecords`. Pruebas de conformidad
   por capacidad en `run_flow`, comportamiento de los cuatro adaptadores y aviso
   de `--live` actualizado. Sin push ni PR.
+- L3 (2026-12-18): WU2 en `feat/a41-capability-registry-wu2` (base `11d4c60` =
+  WU1): tabla única de descriptores de capacidad; `workspace_reading` respaldada
+  por `WorkspaceReader`; `RuntimeHasAdapter` y `CredentialFor` derivados del
+  registro; materialización cableada en Codex, MiniMax Code y Ollama (el camino
+  HTTP rechaza registros con error tipado). Sin push ni PR.

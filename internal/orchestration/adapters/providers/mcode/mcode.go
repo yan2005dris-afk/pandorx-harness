@@ -78,6 +78,12 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 		return run_flow.ProviderResponse{}, err
 	}
 
+	materialized, err := materializeCapabilities(req.WorkspaceDir, req.CapabilityRecords)
+	if err != nil {
+		return run_flow.ProviderResponse{}, err
+	}
+	defer func() { _ = materialized.Cleanup() }()
+
 	model := req.Model
 	if strings.TrimSpace(model) == "" {
 		model = defaultModel
@@ -96,6 +102,7 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 		"--model", model,
 		"--input", "-",
 	}
+	args = append(args, materialized.Args...)
 
 	if req.SessionID != "" {
 		args = append(args, "--session", req.SessionID)
