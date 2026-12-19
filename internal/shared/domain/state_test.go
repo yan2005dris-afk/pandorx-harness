@@ -36,7 +36,10 @@ func TestAllowedTransitions(t *testing.T) {
 		{StateCorrectionRequired, StateEscalated, true},
 		// invalidations are always allowed from non-terminal states
 		{StatePlanning, StateInvalidated, true},
+		{StatePlanning, StateEscalated, true},
 		{StateImplementing, StateInvalidated, true},
+		{StateImplementing, StateEscalated, true},
+		{StateAwaitingPlanApproval, StateEscalated, true},
 		{StateReviewing, StateInvalidated, true},
 		{StateCorrectionRequired, StateInvalidated, true},
 		{StateAwaitingReviewApproval, StateReviewing, true},

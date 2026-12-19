@@ -18,12 +18,16 @@ func TestJobUsageMatchesTheExecutionLedger(t *testing.T) {
 		{StepID: "s2", EstimatedTokens: 80},
 		{StepID: "legacy"},
 	}
-	stats := ProjectJobStats(StatsInput{Job: project.DelegateJob{ID: "j"}, Steps: steps, AsOf: time.Now()})
+	stats := ProjectJobStats(StatsInput{Job: project.DelegateJob{ID: "j", MaxTokens: 500, MaxTurns: 10}, Steps: steps, AsOf: time.Now()})
 	entries := make([]sdomain.ExecutionEntry, 0, len(steps))
 	for _, step := range steps {
 		entries = append(entries, step.ExecutionEntry())
 	}
 	if got, want := stats.Usage.ExecutionUsage(), sdomain.AggregateExecution(entries); got != want {
 		t.Fatalf("job usage = %+v, ledger = %+v", got, want)
+	}
+	if got := stats.ExecutionBudget; got.Budget.MaxTokens != 500 || got.Used.Tokens != 200 ||
+		got.Remaining.MaxTokens != 300 || got.Remaining.MaxTurns != 7 || got.Used.Unverified != 1 {
+		t.Fatalf("execution budget = %+v, want the declared budget minus the known spend", got)
 	}
 }

@@ -45,6 +45,10 @@ type PlanReviewResult struct {
 	Findings []PlanFinding `json:"findings"`
 	// Error carries the reason when Valid is false.
 	Error string `json:"error,omitempty"`
+	// Cause is the typed refusal behind Error (for example an exhausted
+	// execution budget) so the caller can decide its terminal state. It is
+	// never persisted: the lineage keeps the durable outcome.
+	Cause error `json:"-"`
 }
 
 // Validate checks that all findings are structurally sound.

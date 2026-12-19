@@ -827,6 +827,9 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 		}
 		lineage.RegisterResolvedCapabilities(resolved.ordered)
 	}
+	// The flow's declared budget is sealed with the execution: a resume keeps
+	// the tightest one instead of loosening it (ADR 0046 D1).
+	lineage.ExecutionBudget = lineage.ExecutionBudget.MostRestrictive(executionBudgetOf(req.FlowSpec))
 	req.recallTracker = newRecallTracker(s.retriever)
 	defer func() {
 		if req.recallTracker != nil {
@@ -1159,12 +1162,10 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 						}
 						break
 					}
-					// The turn/token cap of the loop keeps its escalation.
+					// The turn/token cap of the loop ends in the same escalated
+					// terminal state as every other route (ADR 0046 D5).
 					if err := s.checkExecutionBudget(req, lineage, ""); err != nil {
-						if tErr := lineage.Transition(sdomain.StateEscalated); tErr != nil {
-							return s.failClosed(ctx, req, lineage, stepsExecuted, tErr)
-						}
-						break
+						return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 					}
 					if err := lineage.Transition(sdomain.StateImplementing); err != nil {
 						return s.failClosed(ctx, req, lineage, stepsExecuted, err)
@@ -1274,8 +1275,9 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 	}, nil
 }
 
-// failClosed centralizes the invalidation path: seal a terminal Receipt,
-// persist the lineage, and return the error to the caller.
+// failClosed seals a terminal Receipt, persists the lineage and returns the
+// error. An exhausted budget is escalated, not invalidated, in every route
+// (D5).
 func (s *Service) failClosed(
 	ctx context.Context,
 	req RunFlowRequest,
@@ -1284,7 +1286,10 @@ func (s *Service) failClosed(
 	cause error,
 ) (*RunFlowResult, error) {
 	lineage.ClearCurrentStep()
-	if lineage.State != sdomain.StateInvalidated {
+	switch {
+	case isBudgetExceeded(cause):
+		sealBudgetExceeded(lineage)
+	case lineage.State != sdomain.StateInvalidated:
 		_ = lineage.Transition(sdomain.StateInvalidated)
 	}
 	receipt, _ := lineage.Finalize()
@@ -1634,6 +1639,9 @@ func (s *Service) awaitPlanApproval(
 	if req.FlowSpec.ReviewPlan {
 		result, stepID := s.runPlanReview(ctx, req, lineage, providers, capabilities,
 			plan.Output, plan.StepID, &stepsExecuted)
+		if result.Cause != nil {
+			return s.failClosed(ctx, req, lineage, stepsExecuted, result.Cause)
+		}
 		if !result.Valid {
 			return s.failClosed(ctx, req, lineage, stepsExecuted,
 				fmt.Errorf("run_flow: plan review failed: %s", result.Error))
@@ -1710,7 +1718,7 @@ func (s *Service) runPlanReview(
 		return orchestration.PlanReviewResult{Valid: false, Error: err.Error()}, ""
 	}
 	if err := s.checkExecutionBudget(req, lineage, prompt); err != nil {
-		return orchestration.PlanReviewResult{Valid: false, Error: err.Error()}, ""
+		return orchestration.PlanReviewResult{Valid: false, Error: err.Error(), Cause: err}, ""
 	}
 
 	stepID, err := orchestration.NewStepID()

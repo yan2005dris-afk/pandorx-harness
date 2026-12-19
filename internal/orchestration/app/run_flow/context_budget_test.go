@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 )
 
 func runWithWindows(t *testing.T, spec *orchestration.FlowSpec, providers ...run_flow.Provider) (*run_flow.RunFlowResult, error) {
@@ -51,9 +51,9 @@ func TestRunFlowTokenBudgetGateRunsBeforeEveryStep(t *testing.T) {
 	pA := &scriptedProvider{name: "a", resp: []run_flow.ProviderResponse{{Output: "the plan", TokensIn: 10}}}
 	pB := &scriptedProvider{name: "b"}
 	_, err = runWithWindows(t, spec, pA, pB)
-	var budget *gates.TokenBudgetExceededError
+	var budget *sdomain.ErrExecutionBudgetExceeded
 	if !errors.As(err, &budget) {
-		t.Fatalf("err = %v, want TokenBudgetExceededError", err)
+		t.Fatalf("err = %v, want ErrExecutionBudgetExceeded", err)
 	}
 	if pB.CallCount() != 0 {
 		t.Fatalf("implementer ran %d times after the budget was exceeded", pB.CallCount())

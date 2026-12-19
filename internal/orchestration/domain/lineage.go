@@ -605,6 +605,42 @@ func (l *Lineage) Last() *StepRecord {
 	return l.Steps[len(l.Steps)-1]
 }
 
+// ExecutionBudgetInForce is the tightest budget sealed in the lineage: its
+// field plus the frozen config of older instances (ADR 0046 D1).
+func (l *Lineage) ExecutionBudgetInForce() sdomain.ExecutionBudget {
+	if l == nil {
+		return sdomain.ExecutionBudget{}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.executionBudgetInForceLocked()
+}
+
+func (l *Lineage) executionBudgetInForceLocked() sdomain.ExecutionBudget {
+	budget := l.ExecutionBudget
+	if l.FrozenConfig != nil {
+		budget = budget.MostRestrictive(l.FrozenConfig.ExecutionBudget)
+	}
+	return budget
+}
+
+// ExecutionUsage aggregates the sealed steps into the ledger view (D2/D7).
+func (l *Lineage) ExecutionUsage() sdomain.ExecutionUsage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return executionUsageOfLocked(l.Steps)
+}
+
+func executionUsageOfLocked(steps []*StepRecord) sdomain.ExecutionUsage {
+	entries := make([]sdomain.ExecutionEntry, 0, len(steps))
+	for _, step := range steps {
+		if step != nil {
+			entries = append(entries, ExecutionEntryOfStep(step))
+		}
+	}
+	return sdomain.AggregateExecution(entries)
+}
+
 // AppendLensResult records a completed lens step's findings and updates the
 // cumulative Counters from the severity breakdown. Callers pass the
 // LensResult that matches the lens step just appended.
@@ -702,6 +738,11 @@ func (l *Lineage) buildReceiptLocked() Receipt {
 	for i, ln := range l.selectedLenses {
 		lensStrings[i] = string(ln)
 	}
+	var execution *sdomain.ExecutionReport
+	if len(l.Steps) > 0 {
+		report := sdomain.NewExecutionReport(l.executionBudgetInForceLocked(), executionUsageOfLocked(l.Steps))
+		execution = &report
+	}
 	return Receipt{
 		Schema:                SchemaReceipt,
 		LineageID:             l.ID,
@@ -724,6 +765,7 @@ func (l *Lineage) buildReceiptLocked() Receipt {
 		OrchestratorCostUSD:   l.Counters.OrchestratorCostUSD,
 		OrchestratorTokensIn:  l.Counters.OrchestratorTokensIn,
 		OrchestratorTokensOut: l.Counters.OrchestratorTokensOut,
+		Execution:             execution,
 	}
 }
 

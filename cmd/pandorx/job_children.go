@@ -15,6 +15,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
@@ -117,6 +118,21 @@ func newJobChildrenCmd() *cobra.Command {
 				if err := delegate.ValidateChildBatch(parent, proposal, limits, admission); err != nil {
 					return err
 				}
+				parentUsage := sdomain.ExecutionUsage{}
+				if !parent.ExecutionBudget().IsZero() {
+					stats, err := delegate_jobs.NewService(repo).ReadJobStats(ctx, parent.ID)
+					if err != nil {
+						return fmt.Errorf("read the execution ledger of %s: %w", parent.ID, err)
+					}
+					parentUsage = stats.Usage.ExecutionUsage()
+				}
+				// Zero means "disabled", so an exhausted limit cannot be
+				// inherited: the batch is refused before any mutation rather
+				// than dispatching children with an unlimited budget.
+				if parent.ExecutionBudget().Exhausted(parentUsage) {
+					return fmt.Errorf("parent job %s has no execution budget left (%s); no child batch can run",
+						parent.ID, sdomain.NewExecutionReport(parent.ExecutionBudget(), parentUsage).Text())
+				}
 				if err := repo.DecideChildBatch(ctx, parent, batch, "approve"); err != nil {
 					return err
 				}
@@ -145,6 +161,8 @@ func newJobChildrenCmd() *cobra.Command {
 					// it cannot gain skills, capabilities, priority, attempts,
 					// review, PR authorization or budget that the parent lacks.
 					request := delegate.InheritChildRequest(parent, unit, parent.BudgetLines)
+					request.ExecutionBudget = request.ExecutionBudget.MostRestrictive(
+						delegate.RemainingChildBudget(parent, parentUsage))
 					request.GroupID = batch
 					request.IdempotencyKey = fmt.Sprintf("%s-%d", batch, index+1)
 					result, err := service.Execute(ctx, request)

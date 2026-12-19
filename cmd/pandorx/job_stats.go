@@ -69,6 +69,7 @@ func renderJobStatsText(out io.Writer, stats delegate_jobs.JobStats) error {
 		fmt.Sprintf("provider_errors=%s lease_recovery=%s heartbeat_failures=%s",
 			stats.ProviderErrors, stats.LeaseRecovery, stats.HeartbeatFailures),
 		"usage: " + formatUsage(stats.Usage),
+		"execution: " + stats.ExecutionBudget.Text(),
 	}
 	causes := make([]string, 0, len(stats.CauseCounts))
 	for _, cause := range stats.CauseCounts {

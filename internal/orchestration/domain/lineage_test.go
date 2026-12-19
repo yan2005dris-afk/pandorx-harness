@@ -484,3 +484,33 @@ func TestLineageReceiptIncludesOrchestratorCost(t *testing.T) {
 		t.Errorf("Counters.OrchestratorTokensIn = %d, want 100", r.Counters.OrchestratorTokensIn)
 	}
 }
+
+// TestLineageReceiptAggregatesExecutionOnce pins ADR 0046 D7: the aggregate
+// counts each step once, keeps unknown steps unknown and leaves orchestrator
+// fields untouched.
+func TestLineageReceiptAggregatesExecutionOnce(t *testing.T) {
+	l := NewLineage("lin-exec", "f", "task")
+	l.ExecutionBudget = sdomain.ExecutionBudget{MaxTokens: 100, MaxTurns: 5}
+	measured := true
+	l.Steps = []*StepRecord{
+		{StepID: "s1", EstimatedTokens: 60, CostUSD: 0.2, CostMeasured: &measured},
+		{StepID: "s2"}, // legacy: no estimate, no cost
+	}
+	if err := l.Transition(sdomain.StateApproved); err != nil {
+		t.Fatal(err)
+	}
+	r, err := l.Finalize()
+	if err != nil || r.Validate() != nil {
+		t.Fatalf("finalize/validate: %v", err)
+	}
+	used := r.Execution.Used
+	if used.Turns != 2 || used.Tokens != 60 || used.Unverified != 1 || used.CostMeasured != 1 {
+		t.Fatalf("used = %+v, want two steps counted once with one unknown", used)
+	}
+	if r.Execution.Remaining.MaxTokens != 40 || r.Execution.Remaining.MaxTurns != 3 || !strings.Contains(r.Execution.Text(), "unverified=1") {
+		t.Fatalf("remaining = %+v text = %q", r.Execution, r.Execution.Text())
+	}
+	if r.OrchestratorTokensIn != 0 || r.OrchestratorCostUSD != 0 {
+		t.Fatalf("orchestrator fields changed: %+v", r)
+	}
+}

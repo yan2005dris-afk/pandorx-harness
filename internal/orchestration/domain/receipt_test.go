@@ -282,3 +282,22 @@ func TestLegacyReceiptCanStillBeDecodedAndInspected(t *testing.T) {
 		t.Fatalf("Validate legacy receipt: %v", err)
 	}
 }
+
+// TestReceiptWithoutExecutionKeepsItsHash pins ADR 0046 D7: the optional
+// aggregate does not change the hash of a receipt written before it existed.
+func TestReceiptWithoutExecutionKeepsItsHash(t *testing.T) {
+	legacy := Receipt{Schema: SchemaReceipt, LineageID: "lin-old", TerminalState: sdomain.StateApproved}
+	raw, err := json.Marshal(legacy)
+	if err != nil || strings.Contains(string(raw), "execution") {
+		t.Fatalf("legacy payload = %s, err = %v", raw, err)
+	}
+	sum := sha256.Sum256(raw)
+	var decoded Receipt
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	decoded.ReceiptHash = "sha256:" + hex.EncodeToString(sum[:])
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("a pre-aggregate receipt stopped validating: %v", err)
+	}
+}

@@ -27,6 +27,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
@@ -802,5 +803,37 @@ func waitWorkerLeaseResult(t *testing.T, results <-chan error) error {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for executeJob")
 		return fmt.Errorf("executeJob timed out")
+	}
+}
+
+func TestExecuteJobBudgetExhaustionIsTerminalWithoutRetry(t *testing.T) {
+	ctx := context.Background()
+	cfg, cmd, jobSvc, _, events := newWorkerLeaseFixture(t, mock.New())
+	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{
+		ID: "job-budget", Role: "implementer", Provider: "mock", Model: "a-model",
+		Task: "stop before spending", MaxAttempts: 4, MaxTokens: 1, RequireReviewApproval: new(bool),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := jobSvc.Claim(ctx, "worker-a", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := executeJob(ctx, cmd, cfg, jobSvc, job, time.Minute); err == nil {
+		t.Fatal("an exhausted budget returned no error")
+	}
+	stored, err := jobSvc.Get(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.State != string(project.DelegateJobFailed) || stored.ResultCode != sdomain.ExecutionBudgetExceededResultCode ||
+		stored.RetryCount != 0 || stored.LineageID == "" {
+		t.Fatalf("stored job = %+v, want a terminal budget failure without retry and its lineage", stored)
+	}
+	if lineage, err := cfg.Sink.Load(ctx, stored.LineageID); err != nil || lineage == nil || lineage.State != sdomain.StateEscalated {
+		t.Fatalf("lineage = %+v, err = %v; want the work preserved escalated", lineage, err)
+	}
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.ResultCode != sdomain.ExecutionBudgetExceededResultCode {
+		t.Fatalf("completion event = %+v, want the budget result code", event)
 	}
 }

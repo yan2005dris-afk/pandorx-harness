@@ -45,10 +45,11 @@ S9. Los esquemas son aditivos; sin MCP nuevo; ningún código cierra issues. Ent
 
 - [x] T1 (WU1): presupuesto durable declarado por ejecución (S1, S2, S9).
 - [x] T2 (WU2): ledger único y gate antes de invocar en todas las rutas (S3, S4, S6, S7).
-- [ ] T3 (WU3): agotamiento tipado y reporte aditivo (S5, S8).
+- [x] T3 (WU3): agotamiento tipado y reporte aditivo (S5, S8).
 
 ## Log
 
 - L1 (2026-12-19): auditoría documental en `feat/a43-resources-budgets-audit` sobre `origin/develop` `1660122`: A43.1 entregada, A43.2 ya satisfecha, ADR 0046 y plan con tres WUs. Sin código de producción, push ni PR.
 - L2 (2026-12-19): WU1 en `feat/a43-durable-budget-wu1` (apilada sobre `feat/a43-resources-budgets-audit`): `ExecutionBudget` (tokens, coste, turnos) en la petición, el ticket y `FrozenConfig`; columnas durables `max_tokens`/`max_cost_usd`/`max_turns` en `delegation_jobs` con migración aditiva e idempotente v21→v22; fingerprint de petición v7 y de configuración v2; herencia restrictiva al hijo y sin reset en reintento. Sin enforcement todavía (WU2).
 - L3 (2026-12-19): WU2 en `feat/a43-budget-ledger-wu2` (apilada sobre WU1): estimación propia persistida por step (contador heurístico id/versión, sello aditivo), ledger único por ejecución (semilla durable del Job + steps del lineage, sin doble conteo por step id), gate antes de invocar en todas las rutas (`Run`, `RunDelegated`, diseño inicial, reanudación de plan, lentes, correcciones), `max_turns` en `FlowSpec` (hash canónico v2) y presupuesto en el flow sintetizado de delegación (v2). Turnos = steps sellados; intentos siguen acotados por `max_attempts`.
+- L4 (2026-12-19): WU3 en `feat/a43-budget-report-wu3` (apilada sobre WU2): `ErrExecutionBudgetExceeded` de dominio, `result_code` `execution_budget_exceeded`, evento y estado terminal escalado (nunca `done`) unificado en `Run`/`RunDelegated`; el worker persiste el código y no reintenta; `status`, `lineage show`, `job stats` y el recibo muestran presupuesto/consumido/restante (medido/estimado/desconocido, campo de recibo aditivo que preserva hashes viejos); el hijo hereda el remanente del padre y un padre agotado no despacha.

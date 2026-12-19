@@ -156,6 +156,9 @@ func renderTaskStatus(s orchdelegation.TaskStatusOutput, now time.Time) string {
 	if s.ExecutionDeadline != nil {
 		fmt.Fprintf(&b, "  deadline del intento: %s\n", s.ExecutionDeadline.Local().Format("2006-01-02 15:04:05"))
 	}
+	if s.ExecutionBudget != nil {
+		fmt.Fprintf(&b, "  ejecución: %s\n", s.ExecutionBudget.Text())
+	}
 	if s.LastActivity != "" {
 		age := ""
 		if s.LastActivityAt != nil {

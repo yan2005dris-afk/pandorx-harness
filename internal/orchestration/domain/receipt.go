@@ -130,6 +130,20 @@ type StepRecord struct {
 	EstimateCounter string `json:"estimate_counter,omitempty"`
 }
 
+// ExecutionEntryOfStep projects one step onto the ledger (ADR 0046 D2/D3).
+func ExecutionEntryOfStep(step *StepRecord) sdomain.ExecutionEntry {
+	measured := step.CostUSD != 0
+	if step.CostMeasured != nil {
+		measured = *step.CostMeasured
+	}
+	return sdomain.ExecutionEntry{
+		StepID:          step.StepID,
+		EstimatedTokens: step.EstimatedTokens,
+		CostUSD:         step.CostUSD,
+		CostMeasured:    measured,
+	}
+}
+
 // Seal computes the Identity and SealedAt and writes them onto the record.
 // Output is included in the canonical preimage so any tampering is detected
 // by Verify(), even if OutputHash is rewritten consistently.
@@ -292,6 +306,11 @@ type Receipt struct {
 	// OrchestratorTokensOut is the cumulative output tokens produced by
 	// orchestrator steps across the flow.
 	OrchestratorTokensOut int `json:"orchestrator_tokens_out,omitempty"`
+	// Execution is the additive aggregate of the execution ledger (budget,
+	// consumed and remaining; measured, estimated and unknown). Receipts
+	// written before it existed omit it and keep their hash; the orchestrator
+	// fields above are untouched (ADR 0046 D7).
+	Execution *sdomain.ExecutionReport `json:"execution,omitempty"`
 	// ReceiptHash seals the canonical JSON representation of every receipt
 	// field except ReceiptHash itself. It is empty only for legacy receipts.
 	ReceiptHash string `json:"receipt_hash,omitempty"`

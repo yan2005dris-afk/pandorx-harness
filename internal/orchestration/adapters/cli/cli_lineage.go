@@ -95,6 +95,8 @@ func newLineageShowCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "lens_results: %d\n", len(l.LensResultsList()))
 			fmt.Fprintf(cmd.OutOrStdout(), "correction_attempts: %d\n", l.CorrectionAttempts)
 			fmt.Fprintf(cmd.OutOrStdout(), "changed_lines: %d\n", l.CorrectionChangedLines)
+			fmt.Fprintf(cmd.OutOrStdout(), "execution: %s\n",
+				sdomain.NewExecutionReport(l.ExecutionBudgetInForce(), l.ExecutionUsage()).Text())
 			return nil
 		},
 	}

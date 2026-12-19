@@ -65,3 +65,21 @@ func TestExecutionBudgetFingerprintIsStableAndDiscriminating(t *testing.T) {
 		}
 	}
 }
+
+func TestExecutionBudgetRemainingAndExhausted(t *testing.T) {
+	budget := ExecutionBudget{MaxTokens: 100, MaxCostUSD: 1, MaxTurns: 4}
+	usage := ExecutionUsage{Tokens: 40, CostUSD: 0.5, Turns: 1, CostMeasured: 1}
+	if got, want := budget.Remaining(usage), (ExecutionBudget{MaxTokens: 60, MaxCostUSD: 0.5, MaxTurns: 3}); got != want {
+		t.Fatalf("remaining = %+v, want %+v", got, want)
+	}
+	if budget.Exhausted(usage) {
+		t.Fatal("a budget with capacity reported exhausted")
+	}
+	if got := (ExecutionBudget{}).Remaining(usage); got != (ExecutionBudget{}) || (ExecutionBudget{}).Exhausted(usage) {
+		t.Fatalf("disabled budget = %+v, exhausted", got)
+	}
+	spent := ExecutionUsage{Tokens: 100, CostUSD: 0.2, Turns: 1}
+	if !budget.Exhausted(spent) || budget.Remaining(spent).MaxTokens != 0 {
+		t.Fatal("the spent token limit was not exhausted")
+	}
+}

@@ -204,8 +204,9 @@ func (s StepUsage) ExecutionEntry() sdomain.ExecutionEntry {
 // step measured stays unknown, never a claimed zero (ADR 0046 D2/D3).
 func (u Usage) ExecutionUsage() sdomain.ExecutionUsage {
 	out := sdomain.ExecutionUsage{
-		Turns:      int(u.Count),
-		Unverified: int(u.Count - u.EstimatedCount),
+		Turns:        int(u.Count),
+		Unverified:   int(u.Count - u.EstimatedCount),
+		CostMeasured: int(u.CostMeasured),
 	}
 	if u.EstimatedTokens.Known {
 		out.Tokens = int(u.EstimatedTokens.Value)
@@ -311,6 +312,11 @@ type JobStats struct {
 	// per-attempt split, so it stays complete even when an attempt is
 	// ambiguous.
 	Usage Usage `json:"usage"`
+
+	// ExecutionBudget is the additive execution view of the Job: the durable
+	// budget, the ledger consumption and the remaining caps, with measured,
+	// estimated and unknown kept apart (ADR 0046 D7).
+	ExecutionBudget sdomain.ExecutionReport `json:"execution_budget"`
 
 	// Steps are the durable rows Usage was projected from, kept out of the
 	// report so the next attempt can seed its ledger with them.
@@ -429,6 +435,7 @@ func ProjectJobStats(in StatsInput) JobStats {
 	}
 	jobUsage, attemptUsages, attemptAmbiguous := attributeUsage(in.Steps, in.Attempts, asOf)
 	stats.Usage = jobUsage
+	stats.ExecutionBudget = sdomain.NewExecutionReport(job.ExecutionBudget(), jobUsage.ExecutionUsage())
 	stats.Steps = append([]StepUsage(nil), in.Steps...)
 	var queues, executions []IntMetric
 	for i := range in.Attempts {

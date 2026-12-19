@@ -92,9 +92,9 @@ func TestEvaluateTokenBudget(t *testing.T) {
 				}
 				return
 			}
-			var budgetErr *TokenBudgetExceededError
-			if !errors.As(err, &budgetErr) || !budgetErr.Unverified {
-				t.Fatalf("expected an unverified *TokenBudgetExceededError, got %T (%v)", err, err)
+			var budgetErr *sdomain.ErrExecutionBudgetExceeded
+			if !errors.As(err, &budgetErr) || budgetErr.Used.Unverified == 0 {
+				t.Fatalf("expected an unverified *ErrExecutionBudgetExceeded, got %T (%v)", err, err)
 			}
 		})
 	}

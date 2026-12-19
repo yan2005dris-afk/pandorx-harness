@@ -129,6 +129,11 @@ WU1 -> WU2 -> WU3, en Stacked PRs. Cada WU se mide contra su base inmediata con 
 |---|---|---|
 | A43.1: tabla separa medidos, estimados y desconocidos por proceso/proyecto | §1-§3 de la auditoría | Entregada |
 | A43.2: un límite no reclama sin capacidad y no se presenta como global | `pipeline.go:124-155`; `pipeline_test.go:60-110`; `scheduling_policy.go` | Ya entregada (A11) |
+| S5: la misma causa termina igual (escalada, nunca `done`) en todas las rutas | `TestRunStopsByTurnsBeforeTheNextStep`; `TestInitialDesignStopsBeforeTheOrchestrator`; `TestPlanResumeStopsBeforeThePlanner`; `TestCorrectionStopsByTurns`; `TestDelegatedRetryEnforcesTheSeededLedger`; `TestExecuteJobBudgetExhaustionIsTerminalWithoutRetry` | WU3 |
+| S5: el worker registra `result_code` y no reintenta sin presupuesto | `TestExecuteJobBudgetExhaustionIsTerminalWithoutRetry` (Job fallido, `execution_budget_exceeded`, `retry_count=0`, linaje escalado) | WU3 |
+| S8: `status`/`job stats`/recibo muestran presupuesto, consumido y restante con medido/estimado/desconocido | `TestTaskStatusLineageReportsExecutionBudget`; `TestJobUsageMatchesTheExecutionLedger`; `TestLineageReceiptAggregatesExecutionOnce` | WU3 |
+| S8/S9: el recibo viejo conserva su hash y los campos de orchestrator no cambian | `TestReceiptWithoutExecutionKeepsItsHash`; `TestLineageReceiptAggregatesExecutionOnce` | WU3 |
+| S6: el hijo hereda el remanente del padre y un padre agotado no despacha | `TestRemainingChildBudgetNeverExceedsTheParent`; `TestInheritChildRequestNeverGivesMoreThanTheParent` | WU3 |
 | Épica: decisiones aplicables con ADR y alternativas | ADR 0046; §3 y §6 de la auditoría | Documental |
 | Épica: unidades resueltas o descartadas justificadamente | §6 de la auditoría; §8 de este plan | Documental |
 | Épica: compatibilidad y gobernanza, sin cierre automático | §6 de este plan; D5 | Documental |
