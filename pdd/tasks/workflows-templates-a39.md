@@ -56,7 +56,7 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
 
 - [x] T1 (WU1): identidad de plantilla de flujo y hash canónico (S1, S2, S7).
 - [x] T2 (WU2): fijación en el lineage y deriva tipada al reanudar (S3, S4, S5, S8).
-- [ ] T3 (WU3): fixture versionado, compatibilidad y aprobación preservada (S6, S7, S9).
+- [x] T3 (WU3): fixture versionado, compatibilidad y aprobación preservada (S6, S7, S9).
 
 ## Log
 
@@ -71,3 +71,9 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
   `37c6ad1`): pin `(schema, version, hash)` en el payload del lineage, deriva
   tipada al reanudar, adopción única legacy y `PolicyHash` del recibo atestando
   el pin. Sin DDL.
+- L4 (2026-12-18): WU3 en `feat/a39-template-verification-wu3` (apilada sobre
+  WU2 `777e5a8`): fixture `pdd-governed` v1/v2 con manifiesto dorado, dorados
+  del flow PDD y del delegado, compatibilidad v1 fijada frente a v2 publicada,
+  error claro de versión fijada desaparecida, aprobación de plan obligatoria con
+  replay y decisión documentada de conservar el request original al reanudar
+  delegado. Sin DDL.

@@ -158,6 +158,27 @@ reanudar dos veces; otra clave o un checkpoint sustituido es conflicto tipado.
   respuesta, columnas a medias y journal con actor o comando distinto de la
   fila. R9 es de solo lectura, nunca migra la base y no se corrige con `--fix`.
 
+### Plantillas de flujo versionadas
+
+Un `FlowSpec` declara `schema: pandorx.flow/v1` y `version`. Una versión
+publicada es inmutable: para cambiarla se **copia** el archivo y se edita la
+copia con una versión nueva, nunca el original. El lineage fija
+`(schema, version, hash)` al crearse y reanudar exige la coincidencia exacta: una
+instancia en curso conserva su versión aunque el archivo ya esté en la
+siguiente, y una versión fijada que ya no está disponible falla con un error que
+nombra la identidad fijada (no hay salto silencioso ni auto-upgrade).
+
+- El manifiesto dorado de los fixtures versionados vive en
+  `internal/orchestration/app/run_flow/testdata/flows/manifest.golden.json`; si
+  un hash no coincide, el test dice qué versión cambió y pide publicar una nueva
+  copia en lugar de editar la existente.
+- Aprobar el plan de `v1` no autoriza `v2`: una versión nueva es un lineage nuevo
+  y vuelve a pasar por el checkpoint humano (ADR 0043 D6, coherente con A35).
+- En la reanudación delegada la plantilla se reconstruye del request, no del
+  lineage (solo se guarda el pin). El caller debe conservar los campos
+  originales (prompts, lentes, roles y modelos) mientras la instancia viva; el
+  pin detecta la deriva pero no puede restaurar una plantilla perdida.
+
 ### Task Sizing & Delivery (S / M / L)
 
 La Sección 1 de cada `plan.md` declara `Tamaño estimado:` y

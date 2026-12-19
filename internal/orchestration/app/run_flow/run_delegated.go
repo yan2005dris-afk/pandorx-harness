@@ -912,6 +912,12 @@ const delegatedFlowVersion = "1"
 
 // delegatedFlowSpec synthesizes the flow spec of a delegated run: the work
 // and the review, with the two roles as their provider references.
+//
+// The spec is rebuilt from the request on every run because the lineage stores
+// only the pin, never the template text (ADR 0043 D1/D3). A resumed instance
+// therefore requires the caller to preserve the original request fields: a
+// changed template is rejected as drift, never silently upgraded, and cannot
+// be restored from the lineage.
 func delegatedFlowSpec(req DelegatedRunRequest) *orchestration.FlowSpec {
 	return &orchestration.FlowSpec{
 		Schema:  orchestration.FlowSchemaV1,

@@ -1,0 +1,38 @@
+# Governed PDD flow fixture (v1). A published version is immutable: to change
+# it, copy this file to pdd-governed-v2.yaml, edit the copy and bump `version`
+# (ADR 0043 D2). The golden manifest detects an edit without a version bump.
+schema: pandorx.flow/v1
+version: "1"
+name: pdd-governed
+description: Governed PDD flow with a plan checkpoint and the five review lenses.
+providers:
+  - name: coordinator
+    provider: claude
+    model: opus
+  - name: planner
+    provider: claude
+    model: sonnet
+  - name: implementer
+    provider: opencode
+    model: gpt
+  - name: reviewer
+    provider: gemini
+    model: gemini
+steps:
+  - name: coordinate
+    role: orchestrator
+    provider_ref: coordinator
+    prompt_template: "Clarify and coordinate the request: {{task}}"
+  - name: plan
+    role: planner
+    provider_ref: planner
+    prompt_template: "Plan: {{task}} {{previous_output}} {{plan_feedback}}"
+  - name: implement
+    role: implementer
+    provider_ref: implementer
+    prompt_template: "Implement: {{previous_output}}"
+  - name: review
+    role: reviewer
+    provider_ref: reviewer
+    prompt_template: "Review through lens {{lens}}: {{previous_output}}"
+    lenses: [specs-contract, reuse-cohesion, complexity-clarity, security-resilience, adversarial-invariants]
