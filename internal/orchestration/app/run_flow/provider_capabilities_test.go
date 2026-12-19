@@ -50,13 +50,16 @@ func providersUnderTest() []run_flow.Provider {
 // the readable table, not the conformance proof: the tests below observe the
 // behavior each declaration promises.
 func TestProviderCapabilities(t *testing.T) {
+	// opencode reads the workspace only when its CLI binary is available, so
+	// the table pins a fake binary instead of depending on the host install.
+	opencodeBin := testfake.Install(t, t.TempDir(), "opencode", testfake.Spec{})
 	tests := []struct {
 		name     string
 		provider run_flow.Provider
 		want     run_flow.ProviderCapabilitySet
 	}{
 		{name: "claude", provider: claude.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
-		{name: "opencode", provider: opencode.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
+		{name: "opencode", provider: opencode.NewWithBinary(opencodeBin), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
 		{name: "junie", provider: junie.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
 		{name: "antigravity", provider: antigravity.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
 		{name: "codex", provider: codex.New(), want: run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}},
