@@ -1901,15 +1901,22 @@ func (s *Service) runImplementer(
 	// a manual search_memory call.
 	memoryBlock := s.applyMemoryPreHook(ctx, req, &rc)
 	promptVars := rc.toMap()
-	prompt := renderPrompt(step.PromptTemplate, promptVars)
-	if !strings.Contains(prompt, orchestration.VerificationEvidenceInstructions) {
-		prompt += "\n\n" + orchestration.VerificationEvidenceInstructions
+	rendered := renderPrompt(step.PromptTemplate, promptVars)
+	parts := promptParts{}
+	if memoryBlock != "" && !strings.Contains(rendered, strings.TrimSpace(rc.RetrievedContext)) {
+		parts.add("memory", memoryBlock, memorySource(lineage))
 	}
-	if memoryBlock != "" {
-		prompt = prependMemoryBlock(prompt, rc.RetrievedContext, memoryBlock)
+	parts.add("step_template", rendered, stepTemplateSource(lineage, step.Name))
+	if !strings.Contains(rendered, orchestration.VerificationEvidenceInstructions) {
+		parts.add("verification_evidence", orchestration.VerificationEvidenceInstructions, localSource("VerificationEvidenceInstructions"))
 	}
+	prompt := parts.join()
 
 	stepID, err := orchestration.NewStepID()
+	if err != nil {
+		return "", err
+	}
+	pkg, err := freezePackage(lineage, ref, "implementer", stepID, parentStepID, parts, promptVars)
 	if err != nil {
 		return "", err
 	}
@@ -1922,7 +1929,7 @@ func (s *Service) runImplementer(
 	_ = req.Sink.Save(ctx, lineage)
 
 	providerReq := ProviderRequest{
-		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Vars: promptVars,
+		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Vars: promptVars, ContextPackage: pkg,
 		LiveWriter: req.LiveWriter,
 	}
 	strategy := resolveFailoverStrategy(req)
@@ -2099,15 +2106,22 @@ func (s *Service) runCorrection(
 	// decisions in scope.
 	memoryBlock := s.applyMemoryPreHook(ctx, req, &rc)
 	promptVars["retrieved_context"] = FormatRetrievedContext(rc.RetrievedContext)
-	prompt := renderPrompt(implStep.PromptTemplate, promptVars)
-	if !strings.Contains(prompt, orchestration.VerificationEvidenceInstructions) {
-		prompt += "\n\n" + orchestration.VerificationEvidenceInstructions
+	rendered := renderPrompt(implStep.PromptTemplate, promptVars)
+	parts := promptParts{}
+	if memoryBlock != "" && !strings.Contains(rendered, strings.TrimSpace(rc.RetrievedContext)) {
+		parts.add("memory", memoryBlock, memorySource(lineage))
 	}
-	if memoryBlock != "" {
-		prompt = prependMemoryBlock(prompt, rc.RetrievedContext, memoryBlock)
+	parts.add("step_template", rendered, stepTemplateSource(lineage, implStep.Name))
+	if !strings.Contains(rendered, orchestration.VerificationEvidenceInstructions) {
+		parts.add("verification_evidence", orchestration.VerificationEvidenceInstructions, localSource("VerificationEvidenceInstructions"))
 	}
+	prompt := parts.join()
 
 	stepID, err := orchestration.NewStepID()
+	if err != nil {
+		return "", err
+	}
+	pkg, err := freezePackage(lineage, ref, "correction", stepID, parentStepID, parts, promptVars)
 	if err != nil {
 		return "", err
 	}
@@ -2116,7 +2130,7 @@ func (s *Service) runCorrection(
 	_ = req.Sink.Save(ctx, lineage)
 
 	resp, err := provider.Complete(ctx, ProviderRequest{
-		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[implStep.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[implStep.ProviderRef]), Vars: promptVars,
+		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[implStep.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[implStep.ProviderRef]), Vars: promptVars, ContextPackage: pkg,
 		LiveWriter: req.LiveWriter,
 	})
 	if err != nil {

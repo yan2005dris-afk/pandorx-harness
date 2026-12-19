@@ -44,7 +44,7 @@ S10. Entrega documental validada: sin código de producción, push, PR ni cierre
 
 ## Tasks
 
-- [ ] T1 (WU1): manifiesto en la ruta viva M1-M2 con fixture dorado (S1, S2).
+- [x] T1 (WU1): manifiesto en la ruta viva M1-M2 con fixture dorado (S1, S2).
 - [ ] T2 (WU2): dueño de presupuestos, tope de conocimiento y ventana M3 (S6, S7).
 - [ ] T3 (WU3): compactación con invariantes (S3, S5).
 - [ ] T4 (WU4): historial en todas las rutas (S3, S4).
@@ -53,3 +53,4 @@ S10. Entrega documental validada: sin código de producción, push, PR ni cierre
 ## Log
 
 - L1 (2026-12-18): re-auditoría documental en `feat/a42-context-packages-audit` sobre `origin/develop` `6c140e7`: A42.1/A42.2 confirmadas como entregadas, ADR 0045 y plan con cinco WUs. Sin código de producción, push ni PR.
+- L2 (2026-12-18): WU1 en `feat/a42-context-manifest-wu1` sobre `458a817`: manifiesto `pandorx.context_package/v1` con `package_id`/`prompt_hash` canónicos, procedencia por referencia (A39, A37, memoria), ensamblador/validador en implementer, corrección y lentes, y fixture dorado. 599/600 líneas.

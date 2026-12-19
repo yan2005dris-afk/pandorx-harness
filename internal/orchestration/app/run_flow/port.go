@@ -211,6 +211,11 @@ type ProviderRequest struct {
 	// without one needs it to keep the thread.
 	History []Turn
 
+	// ContextPackage is the frozen manifest of this call (ADR 0034 §1,
+	// ADR 0045 D1). It is assembled and validated before dispatch and reused
+	// verbatim by retries of the same attempt.
+	ContextPackage *ContextPackage
+
 	// LiveWriter receives real-time execution streaming (stdout/stderr) from CLI providers.
 	LiveWriter io.Writer
 }
