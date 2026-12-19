@@ -94,7 +94,7 @@ func TestProviderCapabilities(t *testing.T) {
 	if !caps.CapabilityRecords {
 		t.Error("CapabilityRecords should be true")
 	}
-	if !caps.LiveOutput {
-		t.Error("LiveOutput should be true")
+	if caps.LiveOutput {
+		t.Error("LiveOutput should be false: Complete never writes req.LiveWriter")
 	}
 }

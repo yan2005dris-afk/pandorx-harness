@@ -10,6 +10,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/gemini"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/ollama"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
@@ -17,23 +18,34 @@ import (
 
 func TestNamedProviderDelegatesCapabilities(t *testing.T) {
 	provider := &namedProvider{name: "gemini", inner: antigravity.New()}
-	want := run_flow.ProviderCapabilitySet{LiveOutput: true, CapabilityRecords: true}
+	want := run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true}
 	if got := run_flow.CapabilitiesOf(provider); got != want {
 		t.Fatalf("CapabilitiesOf(named provider) = %#v, want %#v", got, want)
 	}
 }
 
 func TestWarnUnsupportedLiveOutput(t *testing.T) {
-	provider := &namedProvider{name: "gemini", inner: gemini.New(gemini.NewHTTPAPIStrategy(""))}
-	var stderr bytes.Buffer
-	warnUnsupportedLiveOutput(&stderr, []run_flow.Provider{provider, provider})
-
-	got := stderr.String()
-	if !strings.Contains(got, `provider "gemini"`) || !strings.Contains(got, "does not support live output") {
-		t.Fatalf("warning = %q, want an explicit unsupported-live warning", got)
+	providers := []struct {
+		name  string
+		inner run_flow.Provider
+	}{
+		{name: "gemini", inner: gemini.New(gemini.NewHTTPAPIStrategy(""))},
+		{name: "ollama", inner: ollama.New()},
 	}
-	if count := strings.Count(got, `provider "gemini"`); count != 1 {
-		t.Errorf("warning count for duplicate provider = %d, want 1: %q", count, got)
+	for _, tt := range providers {
+		t.Run(tt.name, func(t *testing.T) {
+			provider := &namedProvider{name: tt.name, inner: tt.inner}
+			var stderr bytes.Buffer
+			warnUnsupportedLiveOutput(&stderr, []run_flow.Provider{provider, provider})
+
+			got := stderr.String()
+			if !strings.Contains(got, `provider "`+tt.name+`"`) || !strings.Contains(got, "does not support live output") {
+				t.Fatalf("warning = %q, want an explicit unsupported-live warning", got)
+			}
+			if count := strings.Count(got, `provider "`+tt.name+`"`); count != 1 {
+				t.Errorf("warning count for duplicate provider = %d, want 1: %q", count, got)
+			}
+		})
 	}
 }
 
