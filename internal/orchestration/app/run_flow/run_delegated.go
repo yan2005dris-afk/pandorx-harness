@@ -165,6 +165,11 @@ type DelegatedRunRequest struct {
 	WorkerFailover FailoverStrategy
 
 	FallbackProviders []Provider
+
+	// ModelContextWindows maps a model id to its context window, so the
+	// delegated routes bound their replay by the model that runs each step
+	// (ADR 0045 D5).
+	ModelContextWindows map[string]int
 }
 
 // DelegatedRunResult is what a delegated run returns.
@@ -324,6 +329,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		capabilityRecords:     req.CapabilityRecords,
 		LiveWriter:            req.LiveWriter,
 		RequiredCapabilities:  required,
+		ModelContextWindows:   req.ModelContextWindows,
 	}
 
 	runReq.recallTracker = newRecallTracker(s.retriever)
@@ -683,7 +689,7 @@ func (s *Service) runDelegatedWork(
 		workPrompt = prependMemoryBlock(workPrompt, rc.RetrievedContext, memoryBlock)
 	}
 
-	path := chooseSessionPath(provider, resumeSessionID, replayWorkerHistory(lineage, delegated.Worker.Profile))
+	path := historyPath(req, provider, resumeSessionID, ref.Model, projectHistory(lineage))
 	providerReq := ProviderRequest{
 		Provider:          ref.Provider,
 		Model:             ref.Model,
@@ -694,6 +700,7 @@ func (s *Service) runDelegatedWork(
 		LiveWriter:        delegated.LiveWriter,
 		SessionID:         path.SessionID,
 		History:           path.History,
+		HistoryDegraded:   path.Degraded,
 	}
 	strategy := delegated.WorkerFailover
 	if strategy == nil {

@@ -34,13 +34,6 @@ type conversationalResponseMsg struct {
 	Truncated bool
 }
 
-// defaultConversationHistoryLimit is how many messages the chat replays when
-// the provider keeps no session of its own.
-//
-// The replay is bounded on purpose: a provider that forgets would otherwise
-// pay for the whole conversation on every turn, and nobody would notice.
-const defaultConversationHistoryLimit = 20
-
 // conversationalPrompt is what the orchestrator reads to answer the person.
 //
 // The instruction is the same in every turn: a provider that keeps no session
@@ -54,33 +47,32 @@ func conversationalPrompt(input string) string {
 	return fmt.Sprintf("Eres el Orquestador de pandorx. Conversas con la persona y coordinas; el Planner prepara el plan, el Implementer ejecuta solo tras aprobación explícita y el Reviewer revisa. El Verifier de sandbox es una evaluación externa, no un rol del producto. Si el usuario plantea una idea, ayúdalo a madurarla y, cuando esté lista, pídele que la formalice como 'REQ-XX: <pedido>'.\n\nMensaje del usuario: %s", input)
 }
 
-// conversationHistory returns the prior turns of the conversation, bounded.
+// conversationHistory returns the prior turns of the conversation, bounded by
+// tokens.
 //
 // A provider with a session of its own ignores the history and continues its
 // own; one without it needs the history to keep the thread, and it must not
-// cost more than the conversation is worth.
+// cost more than the conversation is worth. Every turn keeps its persisted id,
+// role and order: a system turn stays system and nothing is paraphrased (ADR
+// 0045 D3).
 //
 // The second result reports that the bound cut the thread: the person is told,
 // because a model that forgot answers wrong.
 func (m Model) conversationHistory() ([]run_flow.Turn, bool) {
-	limit := m.ConversationHistoryLimit
-	if limit <= 0 {
-		limit = defaultConversationHistoryLimit
-	}
 	messages := m.Chat.Messages
-	truncated := len(messages) > limit
-	if truncated {
-		messages = messages[len(messages)-limit:]
-	}
 	turns := make([]run_flow.Turn, 0, len(messages))
 	for _, msg := range messages {
-		role := "user"
-		if msg.Role == "assistant" {
-			role = "assistant"
+		role := msg.Role
+		if role == "" {
+			role = "user"
 		}
-		turns = append(turns, run_flow.Turn{Role: role, Content: msg.Content})
+		turns = append(turns, run_flow.Turn{
+			ID: msg.ID, Role: role, Content: msg.Content,
+			Sequence: msg.Sequence, Formal: msg.Formal,
+		})
 	}
-	return turns, truncated
+	bounded := run_flow.BoundHistory(turns, run_flow.DefaultHistoryBudgetTokens)
+	return bounded, len(bounded) < len(turns)
 }
 
 // orchestratorStatus describes the turn that just happened: who answered,

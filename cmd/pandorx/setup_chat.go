@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/chat/app/compact_context"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
@@ -73,6 +74,10 @@ func (o setupOrchestrator) Complete(ctx context.Context, req run_flow.ProviderRe
 	req.WorkspaceDir = o.workspace
 	req.CapabilityRecords = &records
 	req.Prompt = capabilitySentence(req.Prompt, readsWorkspace)
+	// Resume or replay is decided once, by the declaration of the adapter
+	// (ADR 0044 D8), also in the chat.
+	path := run_flow.ChooseSessionPath(providers[0], req.SessionID, req.History)
+	req.SessionID, req.History = path.SessionID, path.History
 
 	resp, err := providers[0].Complete(ctx, req)
 	if err != nil {
@@ -212,9 +217,9 @@ func (c setupConversations) SaveMessage(ctx context.Context, sessionID string, m
 		if err != nil {
 			return fmt.Errorf("the id of the message: %w", err)
 		}
-		role := chat.ChatRoleUser
-		if msg.Role == "assistant" {
-			role = chat.ChatRoleAssistant
+		role := chat.ChatRole(msg.Role)
+		if !role.IsValid() {
+			role = chat.ChatRoleUser
 		}
 		return repo.SaveMessage(ctx, &chat.ChatMessage{
 			ID: id, SessionID: sessionID, Role: role, Content: msg.Content,
@@ -235,13 +240,11 @@ func (c setupConversations) Messages(ctx context.Context, sessionID string) ([]t
 		if err != nil {
 			return err
 		}
-		for _, msg := range stored {
-			role := "user"
-			if msg.Role == chat.ChatRoleAssistant {
-				role = "assistant"
-			}
+		// The chat replays the effective view: a compaction artifact
+		// replaces its range and never travels with it (ADR 0045 D4).
+		for i, msg := range compact_context.EffectiveMessages(stored) {
 			messages = append(messages, tui.ChatMessage{
-				Role: role, Content: msg.Content,
+				ID: msg.ID, Sequence: i + 1, Role: string(msg.Role), Content: msg.Content,
 				TaskID: msg.TaskID, LineageID: msg.LineageID, Formal: msg.Formal,
 			})
 		}

@@ -8,8 +8,13 @@ import (
 
 // ChatMessage represents a single message in the TUI chat view.
 type ChatMessage struct {
-	Role    string // "user" or "assistant"
-	Content string
+	// ID is the identity the store gave the message; it is empty for a turn
+	// that was never persisted (ADR 0045 D3).
+	ID string
+	// Sequence is the persisted order of the message.
+	Sequence int
+	Role     string // "user", "assistant" or "system"
+	Content  string
 	// TaskID and LineageID are the identity of the work item the message
 	// belongs to, when the chat knows it. The conversation store persists
 	// them so a message is attributable after reopening the chat.

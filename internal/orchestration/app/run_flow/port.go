@@ -127,10 +127,21 @@ type Provider interface {
 	CountChangedLines(original, corrected string) int
 }
 
-// Turn is one exchange of a conversation.
+// Turn is one exchange of a conversation, projected from a persisted turn
+// (ADR 0045 D3): the identity is the one the store wrote and the role is
+// never rewritten.
 type Turn struct {
-	Role    string // "user" | "assistant"
+	// ID is the identity of the persisted turn: the StepRecord id in a flow,
+	// the chat message id in a conversation.
+	ID string
+	// Role is "user", "assistant" or "system". A system turn stays system.
+	Role string
+	// Content is the persisted text, verbatim.
 	Content string
+	// Sequence is the persisted order of the turn.
+	Sequence int
+	// Formal marks a turn compaction never replaces (ADR 0045 D4).
+	Formal bool
 }
 
 // WorkspaceReader is implemented by the providers that run with the files of
@@ -228,6 +239,10 @@ type ProviderRequest struct {
 	// server-side session ignores it and continues its own; a provider
 	// without one needs it to keep the thread.
 	History []Turn
+	// HistoryDegraded names the persisted steps whose request turn was not
+	// persisted: their sealed output is replayed and their request is not
+	// invented (ADR 0045 D3).
+	HistoryDegraded []string
 
 	// ContextPackage is the frozen manifest of this call (ADR 0034 §1,
 	// ADR 0045 D1). It is assembled and validated before dispatch and reused

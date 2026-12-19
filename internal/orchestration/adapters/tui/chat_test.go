@@ -1034,35 +1034,46 @@ func TestConversationalTurnSaysWhenTheSessionIsAlive(t *testing.T) {
 	}
 }
 
-func TestConversationHistoryIsBounded(t *testing.T) {
+func TestConversationHistoryIsBoundedByTokens(t *testing.T) {
 	m := chatWithOrchestrator(t, &fakeOrchestrator{}, nil)
-	for i := 0; i < defaultConversationHistoryLimit*3; i++ {
+	// Forty short turns do not hit the token bound: the old twenty-message
+	// cut would have dropped half of them.
+	for i := 0; i < 40; i++ {
 		m.Chat.Messages = append(m.Chat.Messages, ChatMessage{Role: "user", Content: "mensaje"})
 	}
 	turns, truncated := m.conversationHistory()
-	if len(turns) > defaultConversationHistoryLimit {
-		t.Fatalf("the history carries %d turns, want at most %d", len(turns), defaultConversationHistoryLimit)
+	if len(turns) != 40 {
+		t.Fatalf("the history carries %d turns, want all 40 short turns", len(turns))
 	}
-	if !truncated {
-		t.Error("the chat does not know that it cut the history")
+	if truncated {
+		t.Error("the chat cut a history that fits the token budget")
+	}
+
+	// One huge turn exceeds the budget and the bound keeps the recent tail.
+	m.Chat.Messages = append(m.Chat.Messages, ChatMessage{Role: "user", Content: strings.Repeat("palabra ", 20000)})
+	turns, truncated = m.conversationHistory()
+	if !truncated || !strings.Contains(turns[len(turns)-1].Content, "palabra") {
+		t.Fatalf("the bound did not keep the recent tail: truncated=%v turns=%#v", truncated, turns)
 	}
 }
 
-// TestConversationHistoryLimitIsAParameter pins that the bound is not a
-// hidden constant: the person who runs the harness decides how much the
-// thread costs.
-func TestConversationHistoryLimitIsAParameter(t *testing.T) {
+// TestConversationHistoryKeepsRoleAndFormal pins that the replay never
+// rewrites a system turn as user and never loses the formal marker.
+func TestConversationHistoryKeepsRoleAndFormal(t *testing.T) {
 	m := chatWithOrchestrator(t, &fakeOrchestrator{}, nil)
-	m.ConversationHistoryLimit = 2
-	for i := 0; i < 10; i++ {
-		m.Chat.Messages = append(m.Chat.Messages, ChatMessage{Role: "user", Content: "mensaje"})
+	m.Chat.Messages = []ChatMessage{
+		{ID: "m1", Role: "system", Content: "reglas"},
+		{ID: "m2", Role: "user", Content: "requerimiento", Formal: true},
 	}
-	turns, truncated := m.conversationHistory()
+	turns, _ := m.conversationHistory()
 	if len(turns) != 2 {
-		t.Fatalf("the history carries %d turns, want the 2 the limit allows", len(turns))
+		t.Fatalf("turns = %#v", turns)
 	}
-	if !truncated {
-		t.Error("the chat does not know that it cut the history")
+	if turns[0].Role != "system" || turns[0].ID != "m1" {
+		t.Fatalf("the system turn became %#v", turns[0])
+	}
+	if !turns[1].Formal {
+		t.Fatalf("the formal turn lost its marker: %#v", turns[1])
 	}
 }
 

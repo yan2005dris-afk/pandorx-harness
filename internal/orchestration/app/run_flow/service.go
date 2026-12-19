@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -1398,8 +1399,12 @@ func (s *Service) runOrchestrator(
 	lineage.SetCurrentStep(stepID, orchestration.StepKindOrchestrator, "", startedAt)
 	_ = req.Sink.Save(ctx, lineage)
 
+	match := stepKind(orchestration.StepKindOrchestrator)
+	path := historyPath(req, provider, lastProviderSession(lineage, match), ref.Model, projectHistory(lineage))
+
 	resp, err := provider.Complete(ctx, ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Vars: promptVars,
+		SessionID: path.SessionID, History: path.History, HistoryDegraded: path.Degraded,
 		LiveWriter: req.LiveWriter,
 	})
 	if err != nil {
@@ -1472,7 +1477,7 @@ func (s *Service) runPlanner(
 	if len(lineage.PlanRevisions) > 0 {
 		resumeSessionID = lineage.PlanRevisions[len(lineage.PlanRevisions)-1].ProviderSessionID
 	}
-	path := chooseSessionPath(provider, resumeSessionID, replayPlannerHistory(lineage))
+	path := historyPath(req, provider, resumeSessionID, ref.Model, projectHistory(lineage))
 	resp, err := provider.Complete(ctx, ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt,
 		WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef],
@@ -1480,6 +1485,7 @@ func (s *Service) runPlanner(
 		Vars:              promptVars,
 		SessionID:         path.SessionID,
 		History:           path.History,
+		HistoryDegraded:   path.Degraded,
 	})
 	if err != nil {
 		return fmt.Errorf("planner %q: %w", step.Name, err)
@@ -1700,11 +1706,16 @@ func (s *Service) runPlanReview(
 	_ = req.Sink.Save(ctx, lineage)
 
 	inputHash := governance.HashString(prompt)
+	match := stepKind(orchestration.StepKindPlanReview)
+	path := historyPath(req, provider, lastProviderSession(lineage, match), ref.Model, projectHistory(lineage))
 	resp, err := provider.Complete(ctx, ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt,
 		WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[reviewerStep.ProviderRef],
 		CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[reviewerStep.ProviderRef]),
 		Vars:              nil,
+		SessionID:         path.SessionID,
+		History:           path.History,
+		HistoryDegraded:   path.Degraded,
 	})
 	if err != nil {
 		return orchestration.PlanReviewResult{Valid: false, Error: fmt.Sprintf("plan review provider: %v", err)}, ""
@@ -1935,8 +1946,10 @@ func (s *Service) runImplementer(
 	lineage.SetCurrentStep(stepID, kind, "", startedAt)
 	_ = req.Sink.Save(ctx, lineage)
 
+	path := historyPath(req, provider, lastProviderSession(lineage, workStep), ref.Model, projectHistory(lineage))
 	providerReq := ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Vars: promptVars, ContextPackage: pkg,
+		SessionID: path.SessionID, History: path.History, HistoryDegraded: path.Degraded,
 		LiveWriter: req.LiveWriter,
 	}
 	strategy := resolveFailoverStrategy(req)
@@ -2137,8 +2150,10 @@ func (s *Service) runCorrection(
 	lineage.SetCurrentStep(stepID, orchestration.StepKindCorrection, "", startedAt)
 	_ = req.Sink.Save(ctx, lineage)
 
+	path := historyPath(req, provider, lastProviderSession(lineage, workStep), ref.Model, projectHistory(lineage))
 	resp, err := provider.Complete(ctx, ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[implStep.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[implStep.ProviderRef]), Vars: promptVars, ContextPackage: pkg,
+		SessionID: path.SessionID, History: path.History, HistoryDegraded: path.Degraded,
 		LiveWriter: req.LiveWriter,
 	})
 	if err != nil {
@@ -2405,84 +2420,151 @@ func requireCapabilities(provider Provider, required []string) error {
 	return nil
 }
 
-// maxReplayTurns bounds the history handed to a provider without session
-// continuity: a replay that grows with the lineage would cost more on every
-// resume than the session it replaces.
-const maxReplayTurns = 20
+// DefaultHistoryBudgetTokens is the replay budget when the window of the
+// model is unknown: a declared cap, not a count of messages (ADR 0045 D3).
+const DefaultHistoryBudgetTokens = 8000
 
-// sessionPath is what the engine hands a provider for one turn: the session to
-// continue when the adapter declares it can, or the history to replay when it
-// cannot.
-type sessionPath struct {
+// SessionPath is what the engine hands a provider for one turn: the session
+// to continue when the adapter declares it can, or the history to replay when
+// it cannot (ADR 0044 D8).
+type SessionPath struct {
 	SessionID string
 	History   []Turn
+	// Degraded names the persisted steps whose request turn was not
+	// persisted: their output is replayed, their request is not invented.
+	Degraded []string
 }
 
-// chooseSessionPath decides resume versus replay from the declared
-// SessionContinuity (ADR 0044 D8). An adapter that does not declare it never
-// receives a session id it cannot use: it receives the history instead. One
-// that declares it continues the session and does not pay to resend the
-// history the session already holds.
-func chooseSessionPath(p Provider, sessionID string, history []Turn) sessionPath {
+// ChooseSessionPath decides resume versus replay from the declared
+// SessionContinuity: an adapter without it receives the history and never a
+// session id it cannot use, and one with it continues the session instead of
+// paying to resend what the session holds. Every route decides here.
+func ChooseSessionPath(p Provider, sessionID string, history []Turn) SessionPath {
 	if DeclaredCapabilities(p)[ProviderCapabilitySessionContinuity] {
-		return sessionPath{SessionID: sessionID}
+		return SessionPath{SessionID: sessionID}
 	}
-	return sessionPath{History: history}
+	return SessionPath{History: history}
 }
 
-// replayPlannerHistory rebuilds the sealed planner turns of a lineage so a
-// provider without session continuity can revise the plan it produced.
-func replayPlannerHistory(lineage *orchestration.Lineage) []Turn {
-	steps := make(map[string]*orchestration.StepRecord)
-	for _, step := range lineage.StepsList() {
-		steps[step.StepID] = step
+// BoundHistory keeps the most recent turns that fit the token budget,
+// measured with the package counter. A fixed number of turns is not a bound:
+// twenty short turns and twenty huge ones do not cost the same (ADR 0045 S4).
+func BoundHistory(turns []Turn, budgetTokens int) []Turn {
+	if budgetTokens <= 0 {
+		budgetTokens = DefaultHistoryBudgetTokens
 	}
-	var turns []Turn
-	for _, revision := range lineage.PlanRevisions {
-		step := steps[revision.StepID]
-		if step == nil || strings.TrimSpace(step.Output) == "" {
-			continue
+	counter := contextmgmt.NewHeuristicCounter()
+	used, start := 0, len(turns)
+	for i := len(turns) - 1; i >= 0; i-- {
+		cost := counter.CountTokens(turns[i].Content)
+		// The last turn is kept even when it alone exceeds the budget: an
+		// empty replay is worse than an oversized one.
+		if start < len(turns) && used+cost > budgetTokens {
+			break
 		}
-		request := revision.Feedback
-		if request == "" {
-			request = lineage.Task
-		}
-		turns = append(turns,
-			Turn{Role: "user", Content: request},
-			Turn{Role: "assistant", Content: step.Output})
+		used += cost
+		start = i
 	}
-	return boundTurns(turns)
+	return turns[start:]
 }
 
-// replayWorkerHistory rebuilds the sealed worker and correction turns of a
-// lineage so a resumed worker keeps the thread on a provider without session
-// continuity.
-func replayWorkerHistory(lineage *orchestration.Lineage, worker governance.AgentProfile) []Turn {
-	var turns []Turn
-	for _, step := range lineage.StepsList() {
-		if step.Kind != orchestration.StepKind(worker.ID) && step.Kind != orchestration.StepKindCorrection {
-			continue
+// replayBudget is the token budget of a replay: the package budget of the
+// step's own model when known (WU2), the declared default otherwise.
+func (r RunFlowRequest) replayBudget(model string) int {
+	if window := r.contextWindowFor(model); window.PackageBudget != nil {
+		return *window.PackageBudget
+	}
+	return DefaultHistoryBudgetTokens
+}
+
+// historyProjection is the replay view of a lineage: the persisted turns in
+// order and the steps whose request was not persisted.
+type historyProjection struct {
+	Turns    []Turn
+	Degraded []string
+}
+
+// historyPath decides the session path of a route and bounds its replay by
+// the tokens of the step's model budget.
+func historyPath(req RunFlowRequest, provider Provider, sessionID, model string, projection historyProjection) SessionPath {
+	return historyPathFor(provider, sessionID, req.replayBudget(model), projection)
+}
+
+// historyPathFor is historyPath with an explicit budget for routes without a RunFlowRequest.
+func historyPathFor(provider Provider, sessionID string, budget int, projection historyProjection) SessionPath {
+	path := ChooseSessionPath(provider, sessionID, BoundHistory(projection.Turns, budget))
+	path.Degraded = projection.Degraded
+	return path
+}
+
+// stepKind matches the sealed steps of one kind.
+func stepKind(kind orchestration.StepKind) func(*orchestration.StepRecord) bool {
+	return func(step *orchestration.StepRecord) bool { return step.Kind == kind }
+}
+
+// workStep matches the implementer and correction turns: a correction
+// continues the thread the implementer opened.
+func workStep(step *orchestration.StepRecord) bool {
+	return step.Kind == orchestration.StepKindImplementer || step.Kind == orchestration.StepKindCorrection
+}
+
+// lastProviderSession returns the session of the most recent sealed step that
+// matches, so a route resumes the session it opened and never invents one.
+func lastProviderSession(lineage *orchestration.Lineage, match func(*orchestration.StepRecord) bool) string {
+	steps := lineage.StepsList()
+	for i := len(steps) - 1; i >= 0; i-- {
+		if match(steps[i]) && steps[i].ProviderSessionID != "" {
+			return steps[i].ProviderSessionID
 		}
+	}
+	return ""
+}
+
+// formalStep marks the turns that decide: a plan and its review are formal,
+// so compaction never replaces them (ADR 0045 D4).
+func formalStep(kind orchestration.StepKind) bool {
+	switch kind {
+	case orchestration.StepKindOrchestrator, orchestration.StepKindPlanner, orchestration.StepKindPlanReview:
+		return true
+	}
+	return false
+}
+
+// projectHistory projects the sealed steps of a lineage into replay turns,
+// in order. The request of a step is only replayed when the lineage persisted
+// it: the task of the first turn and the feedback of a planner revision. Any
+// other request is marked degraded instead of paraphrased (ADR 0045 D3).
+func projectHistory(lineage *orchestration.Lineage) historyProjection {
+	revisions := make(map[string]*orchestration.PlanRevision)
+	for i := range lineage.PlanRevisions {
+		revisions[lineage.PlanRevisions[i].StepID] = &lineage.PlanRevisions[i]
+	}
+	var projection historyProjection
+	seeded := false
+	for _, step := range lineage.StepsList() {
 		if strings.TrimSpace(step.Output) == "" {
 			continue
 		}
-		request := lineage.Task
-		if len(turns) > 0 {
-			request = "Continue the work from the previous turn."
+		request, requestID := "", ""
+		if revision := revisions[step.StepID]; revision != nil && revision.Feedback != "" {
+			request, requestID = revision.Feedback, fmt.Sprintf("plan-revision/%d/request", revision.Revision)
+		} else if !seeded && strings.TrimSpace(lineage.Task) != "" {
+			request, requestID = lineage.Task, "task/"+lineage.ID
 		}
-		turns = append(turns,
-			Turn{Role: "user", Content: request},
-			Turn{Role: "assistant", Content: step.Output})
+		if request != "" {
+			projection.Turns = append(projection.Turns, Turn{
+				ID: requestID, Role: "user", Content: request, Sequence: step.Sequence,
+			})
+		} else {
+			projection.Degraded = append(projection.Degraded, step.StepID)
+		}
+		seeded = true
+		projection.Turns = append(projection.Turns, Turn{
+			ID: step.StepID, Role: "assistant", Content: step.Output,
+			Sequence: step.Sequence, Formal: formalStep(step.Kind),
+		})
 	}
-	return boundTurns(turns)
-}
-
-// boundTurns keeps the most recent turns of a replay.
-func boundTurns(turns []Turn) []Turn {
-	if len(turns) <= maxReplayTurns {
-		return turns
-	}
-	return turns[len(turns)-maxReplayTurns:]
+	return projection
 }
 
 // buildProviderIndex validates that every registered Provider has a unique

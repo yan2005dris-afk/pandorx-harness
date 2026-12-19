@@ -200,6 +200,8 @@ func (s *Service) ReviewLineage(ctx context.Context, req ReviewLineageRequest) (
 	passResults := make([]orchestration.LensResult, 0, len(lenses))
 	summaries := make([]LensReview, 0, len(lenses))
 	stepsExecuted := 0
+	match := stepKind(orchestration.StepKindLens)
+	path := historyPathFor(req.Provider, lastProviderSession(lineage, match), DefaultHistoryBudgetTokens, projectHistory(lineage))
 
 	for _, lens := range lenses {
 		stepID, err := orchestration.NewStepID()
@@ -220,12 +222,15 @@ func (s *Service) ReviewLineage(ctx context.Context, req ReviewLineageRequest) (
 		}
 
 		resp, err := req.Provider.Complete(ctx, ProviderRequest{
-			Provider:     req.ProviderRef.Provider,
-			Model:        req.ProviderRef.Model,
-			Prompt:       prompt,
-			WorkspaceDir: req.WorkspaceDir,
-			Lens:         lens,
-			Vars:         lensRC.toMap(),
+			Provider:        req.ProviderRef.Provider,
+			Model:           req.ProviderRef.Model,
+			Prompt:          prompt,
+			WorkspaceDir:    req.WorkspaceDir,
+			Lens:            lens,
+			Vars:            lensRC.toMap(),
+			SessionID:       path.SessionID,
+			History:         path.History,
+			HistoryDegraded: path.Degraded,
 		})
 		if err != nil {
 			return s.failReview(ctx, req, lineage, stepsExecuted, fmt.Errorf("reviewer lens %s: %w", lens, err))

@@ -119,6 +119,9 @@ type SendRequest struct {
 	// MaxContextTokens overrides the model window used for compaction
 	// budget. Zero resolves from the catalog for the orchestrator model.
 	MaxContextTokens int
+	// ModelContextWindows maps a model id to its context window, so each
+	// role of the dispatched flow is bounded by its own model (ADR 0045 D5).
+	ModelContextWindows map[string]int
 	// CompactionThresholdRatio overrides the trigger ratio. Zero uses
 	// governance.DefaultCompactionThresholdRatio.
 	CompactionThresholdRatio float64
@@ -308,14 +311,15 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (*SendResult, error
 		return nil, err
 	}
 	flowReq := run_flow.RunFlowRequest{
-		WorkspaceDir:      workspaceDir,
-		FlowSpec:          spec,
-		Task:              task,
-		IntentText:        intent,
-		Providers:         req.Providers,
-		Sink:              req.Sink,
-		StorePath:         req.StorePath,
-		DirectFulfillment: req.RoleAssignments.DirectFulfillment,
+		WorkspaceDir:        workspaceDir,
+		FlowSpec:            spec,
+		Task:                task,
+		IntentText:          intent,
+		Providers:           req.Providers,
+		Sink:                req.Sink,
+		StorePath:           req.StorePath,
+		ModelContextWindows: req.ModelContextWindows,
+		DirectFulfillment:   req.RoleAssignments.DirectFulfillment,
 	}
 	var recalled recall.Result
 	var recallErr error

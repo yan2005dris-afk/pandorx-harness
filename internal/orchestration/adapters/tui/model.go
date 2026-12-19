@@ -526,10 +526,6 @@ type Model struct {
 	// Conversations persists the conversation and the orchestrator's
 	// session, so the thread survives closing the chat.
 	Conversations Conversations
-
-	// ConversationHistoryLimit is how many messages the chat replays when
-	// the provider keeps no session of its own. Zero means the default.
-	ConversationHistoryLimit int
 }
 
 // pushScreen moves to a new screen while pushing the current one onto the stack.
