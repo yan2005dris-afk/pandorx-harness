@@ -54,7 +54,7 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
 
 ## Tasks
 
-- [ ] T1 (WU1): identidad de plantilla de flujo y hash canónico (S1, S2, S7).
+- [x] T1 (WU1): identidad de plantilla de flujo y hash canónico (S1, S2, S7).
 - [ ] T2 (WU2): fijación en el lineage y deriva tipada al reanudar (S3, S4, S5, S8).
 - [ ] T3 (WU3): fixture versionado, compatibilidad y aprobación preservada (S6, S7, S9).
 
@@ -63,3 +63,7 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
 - L1 (2026-12-18): unidad documental en `feat/a39-workflows-audit` sobre
   `origin/develop` `d92c350`: auditoría A39.1, ADR 0043 y plan con tres WUs. Sin
   código de producción, push ni PR.
+- L2 (2026-12-18): WU1 en `feat/a39-flow-spec-version-wu1` (apilada sobre
+  `feat/a39-workflows-audit` `5f72ef4`): `schema`/`version` del FlowSpec, hash
+  canónico, inmutabilidad de la versión publicada y flows PDD/delegado
+  versionados. Sin DDL.

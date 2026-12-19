@@ -58,6 +58,42 @@ func TestTheFlowGivesEachRoleItsOwnModel(t *testing.T) {
 	}
 }
 
+// TestPDDFlowSpecDeclaresAVersionedIdentity pins that the built-in PDD flow is
+// a published template: explicit identity and a reproducible hash for the same
+// role configuration.
+func TestPDDFlowSpecDeclaresAVersionedIdentity(t *testing.T) {
+	roles := []struct{ role, model string }{
+		{"orchestrator", "gemini-4-argon-high"},
+		{"planner", "gemini-4-argon-medium"},
+		{"implementer", "gemini-3.8-flash-medium"},
+		{"reviewer", "claude-opus-5-5-low"},
+	}
+	providers := map[string]string{
+		"orchestrator": "antigravity", "planner": "antigravity",
+		"implementer": "antigravity", "reviewer": "antigravity",
+	}
+
+	spec := pddFlowSpec(roles, providers)
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("the PDD flow is not valid: %v", err)
+	}
+	want := orchdomain.FlowIdentity{Schema: orchdomain.FlowSchemaV1, Name: "pdd", Version: pddFlowVersion}
+	if got := spec.Identity(); got != want {
+		t.Fatalf("identity = %#v, want %#v", got, want)
+	}
+	first, err := spec.CanonicalHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := pddFlowSpec(roles, providers).CanonicalHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatalf("the same PDD flow hashed differently: %s != %s", first, second)
+	}
+}
+
 func TestPDDFlowSpecIncludesProjectProfileInPlannerPrompt(t *testing.T) {
 	roles := []struct{ role, model string }{
 		{"orchestrator", "gemini-4-argon-high"},

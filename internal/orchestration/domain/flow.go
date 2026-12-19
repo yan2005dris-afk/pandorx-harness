@@ -1,13 +1,29 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+// FlowSchemaV1 is the flow template schema this binary understands. A spec
+// without a schema is a legacy, unversioned template (ADR 0043 D1).
+const FlowSchemaV1 = "pandorx.flow/v1"
+
+// FlowHashVersion identifies the canonical encoding used by CanonicalHash.
+// Changing the fields or their meaning must bump it.
+const FlowHashVersion = "pandorx.flow.hash/v1"
+
+// flowVersionPattern is the safe token a published version may use. It follows
+// the capability identity convention: no spaces, no path separators.
+var flowVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 
 // ProviderRef is a named binding from a Role to a concrete (provider, model)
 // pair. Multiple steps in a flow may share the same ProviderRef via Name.
@@ -38,6 +54,11 @@ type StepSpec struct {
 
 // FlowSpec is the parsed YAML representation of a flow.
 type FlowSpec struct {
+	// Schema and Version declare the identity of the template (ADR 0043 D1).
+	// Both are optional: a legacy spec without them still loads. A version
+	// never exists without a schema.
+	Schema      string  `yaml:"schema,omitempty" json:"schema,omitempty"`
+	Version     string  `yaml:"version,omitempty" json:"version,omitempty"`
 	Name        string  `yaml:"name" json:"name"`
 	Description string  `yaml:"description,omitempty" json:"description,omitempty"`
 	MaxTokens   int     `yaml:"max_tokens,omitempty" json:"max_tokens,omitempty"`
@@ -70,6 +91,9 @@ type FlowSpec struct {
 func (f *FlowSpec) Validate() error {
 	if f.Name == "" {
 		return fmt.Errorf("flow: name is required")
+	}
+	if err := f.validateTemplateIdentity(); err != nil {
+		return err
 	}
 	if f.MaxTokens < 0 {
 		return fmt.Errorf("flow %q: max_tokens must be non-negative, got %d", f.Name, f.MaxTokens)
@@ -274,4 +298,200 @@ func ParseFlowSpec(raw []byte) (*FlowSpec, error) {
 		return nil, fmt.Errorf("invalid flow spec: %w", err)
 	}
 	return &spec, nil
+}
+
+// validateTemplateIdentity enforces the versioned-template contract of ADR
+// 0043 D1: a legacy spec may omit both fields, but a version never exists
+// without a known schema and must be a safe token.
+func (f *FlowSpec) validateTemplateIdentity() error {
+	schema := strings.TrimSpace(f.Schema)
+	version := strings.TrimSpace(f.Version)
+	if schema == "" {
+		if version != "" {
+			return fmt.Errorf("flow %q: version %q requires schema %q", f.Name, version, FlowSchemaV1)
+		}
+		return nil
+	}
+	if schema != FlowSchemaV1 {
+		return fmt.Errorf("flow %q: unknown schema %q (supported: %q)", f.Name, schema, FlowSchemaV1)
+	}
+	if version == "" {
+		return fmt.Errorf("flow %q: schema %q requires a version", f.Name, schema)
+	}
+	if !flowVersionPattern.MatchString(version) {
+		return fmt.Errorf("flow %q: version %q contains unsafe characters", f.Name, version)
+	}
+	f.Schema = schema
+	f.Version = version
+	return nil
+}
+
+// FlowIdentity is the declared identity of a flow template. A legacy template
+// has an empty schema and version.
+type FlowIdentity struct {
+	Schema  string `json:"schema"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// Identity returns the declared template identity. Schema and version are
+// normalized the way Validate does; the name is kept verbatim because the
+// lineage matches it exactly.
+func (f FlowSpec) Identity() FlowIdentity {
+	return FlowIdentity{
+		Schema:  strings.TrimSpace(f.Schema),
+		Name:    f.Name,
+		Version: strings.TrimSpace(f.Version),
+	}
+}
+
+// CheckSameVersion enforces that a published version is immutable (ADR 0043
+// D2): two templates that declare the same identity must carry the same
+// content hash. Changing a template means copying it under a new version, so a
+// different identity is not a mutation and returns nil.
+func (f FlowSpec) CheckSameVersion(published FlowSpec) error {
+	if f.Identity() != published.Identity() {
+		return nil
+	}
+	mine, err := f.CanonicalHash()
+	if err != nil {
+		return err
+	}
+	theirs, err := published.CanonicalHash()
+	if err != nil {
+		return err
+	}
+	if mine != theirs {
+		id := f.Identity()
+		return fmt.Errorf("flow %q version %q is immutable: content hash %s does not match the published %s",
+			id.Name, id.Version, mine, theirs)
+	}
+	return nil
+}
+
+// CanonicalHash returns the versioned SHA-256 of the normalized,
+// execution-relevant content of the flow (ADR 0043 D1).
+//
+// Two specs that execute the same hash the same: providers are sorted by name,
+// lenses and dependencies are sorted, and vars are sorted by key. Steps keep
+// their declaration order because it is the execution order. Description is
+// excluded because it changes nothing at run time. A legacy spec without
+// schema or version still hashes.
+func (f FlowSpec) CanonicalHash() (string, error) {
+	payload, err := json.Marshal(canonicalizeFlow(f))
+	if err != nil {
+		return "", fmt.Errorf("flow %q: encode canonical hash: %w", f.Name, err)
+	}
+	sum := sha256.Sum256(payload)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+type canonicalFlow struct {
+	Format     string              `json:"format"`
+	Schema     string              `json:"schema"`
+	Version    string              `json:"version"`
+	Name       string              `json:"name"`
+	Providers  []canonicalProvider `json:"providers"`
+	Steps      []canonicalStep     `json:"steps"`
+	Profiles   []string            `json:"profiles"`
+	MaxTokens  int                 `json:"max_tokens"`
+	MaxCostUSD float64             `json:"max_cost_usd"`
+	ReviewPlan bool                `json:"review_plan"`
+}
+
+type canonicalProvider struct {
+	Name      string `json:"name"`
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	ProfileID string `json:"profile,omitempty"`
+}
+
+type canonicalStep struct {
+	Name           string         `json:"name"`
+	Role           string         `json:"role"`
+	ProviderRef    string         `json:"provider_ref"`
+	PromptTemplate string         `json:"prompt_template"`
+	Lenses         []string       `json:"lenses"`
+	DependsOn      []string       `json:"depends_on"`
+	Vars           []canonicalVar `json:"vars"`
+}
+
+type canonicalVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+func canonicalizeFlow(f FlowSpec) canonicalFlow {
+	id := f.Identity()
+	out := canonicalFlow{
+		Format:     FlowHashVersion,
+		Schema:     id.Schema,
+		Version:    id.Version,
+		Name:       id.Name,
+		Profiles:   sortedStrings(f.Profiles),
+		MaxTokens:  f.MaxTokens,
+		MaxCostUSD: f.MaxCostUSD,
+		ReviewPlan: f.ReviewPlan,
+	}
+	out.Providers = make([]canonicalProvider, 0, len(f.Providers))
+	for _, p := range f.Providers {
+		out.Providers = append(out.Providers, canonicalProvider{
+			Name:      p.Name,
+			Provider:  p.Provider,
+			Model:     p.Model,
+			ProfileID: p.ProfileID,
+		})
+	}
+	sort.Slice(out.Providers, func(i, j int) bool {
+		a, b := out.Providers[i], out.Providers[j]
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		if a.Provider != b.Provider {
+			return a.Provider < b.Provider
+		}
+		if a.Model != b.Model {
+			return a.Model < b.Model
+		}
+		return a.ProfileID < b.ProfileID
+	})
+	out.Steps = make([]canonicalStep, 0, len(f.Steps))
+	for _, s := range f.Steps {
+		step := canonicalStep{
+			Name:           s.Name,
+			Role:           strings.ToLower(strings.TrimSpace(s.Role)),
+			ProviderRef:    s.ProviderRef,
+			PromptTemplate: strings.TrimSpace(s.PromptTemplate),
+			Lenses:         canonicalLenses(s.Lenses),
+			DependsOn:      sortedStrings(s.DependsOn),
+			Vars:           make([]canonicalVar, 0, len(s.Vars)),
+		}
+		keys := make([]string, 0, len(s.Vars))
+		for k := range s.Vars {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			step.Vars = append(step.Vars, canonicalVar{Name: k, Value: s.Vars[k]})
+		}
+		out.Steps = append(out.Steps, step)
+	}
+	return out
+}
+
+// canonicalLenses normalizes lenses the way ParseLens does, so a template that
+// only differs in lens case or padding keeps its identity.
+func canonicalLenses(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		out = append(out, strings.ToLower(strings.TrimSpace(v)))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sortedStrings(values []string) []string {
+	out := append([]string(nil), values...)
+	sort.Strings(out)
+	return out
 }

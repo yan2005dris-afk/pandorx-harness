@@ -888,11 +888,17 @@ func lineageStateOf(lineage *orchestration.Lineage) string {
 	return string(lineage.State)
 }
 
+// delegatedFlowVersion is the version of the synthesized delegated flow
+// template. A change to its shape must publish a new version (ADR 0043 D2).
+const delegatedFlowVersion = "1"
+
 // delegatedFlowSpec synthesizes the flow spec of a delegated run: the work
 // and the review, with the two roles as their provider references.
 func delegatedFlowSpec(req DelegatedRunRequest) *orchestration.FlowSpec {
 	return &orchestration.FlowSpec{
-		Name: req.LineageName,
+		Schema:  orchestration.FlowSchemaV1,
+		Version: delegatedFlowVersion,
+		Name:    req.LineageName,
 		Providers: []orchestration.ProviderRef{
 			{Name: req.Worker.Ref, Provider: req.Worker.Profile.Provider, Model: req.Worker.Profile.Model},
 			{Name: req.Reviewer.Ref, Provider: req.Reviewer.Profile.Provider, Model: req.Reviewer.Profile.Model},
