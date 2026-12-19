@@ -1,0 +1,55 @@
+# Task: [A42] Contexto y paquetes reproducibles: re-auditoría y unidades restantes
+
+Slug: context-packages-a42
+Status: proposed
+Date: 2026-12-18
+Epic: [#76](https://github.com/yan2005dris-afk/pandorx-harness/issues/76)
+
+## Context
+
+A42 pide seguir la evolución de contexto y paquetes reproducibles contrastando lo existente antes de duplicar. A42.1 (auditoría de prompt builder, compactación y presupuesto) y A42.2 (manifiesto versionado, ADR 0034) ya se integraron en #169. Esta unidad re-audita la base `6c140e7`, corrige lo que cambió desde `98f4c98` (A37 WU1-WU4, A39 WU1-WU3, A41 WU1-WU3), y decide qué falta para que un paquete sea reproducible: historial fiel, compactación con invariantes, ventana respetada y procedencia por bloque. El contrato nuevo está en el ADR 0045. Esta unidad no implementa código de producción.
+
+## Specs
+
+S1. Un paquete se congela antes del despacho, se identifica por hash canónico y no cambia entre reintentos del mismo intento con las mismas entradas.
+S2. La procedencia es por referencia e incluye identidad de plantilla (A39), turnos (A37) y memoria; nunca contenido ni secretos.
+S3. El historial reenviado es una proyección de turnos persistidos con id, rol y secuencia; no se parafrasea ni se colapsa system a user.
+S4. El replay se acota por tokens, no por número de mensajes, en todas las rutas.
+S5. La compactación preserva turnos formales e identidad, da procedencia al resumen, reemplaza al rango en replay y verifica que el total baja.
+S6. `MaxContextTokens` se resuelve por el modelo de la llamada; el exceso falla con error tipado y todo truncamiento es declarado y visible.
+S7. Cada token tiene un solo propósito y dueño; el conocimiento técnico tiene tope propio y no hay doble conteo.
+S8. `previous_output` es siempre referencia; el contenido usa nombres explícitos y los placeholders no se filtran en silencio.
+S9. Los esquemas son aditivos; sin MCP nuevo; ningún código cierra issues.
+S10. Entrega documental validada: sin código de producción, push, PR ni cierre de issues.
+
+## Out of scope
+
+- Implementar las WUs: este work item solo entrega documentos.
+- Cablear o retirar `context_mgmt/app/*` y cablear cache breakpoints.
+- Compactar el chat TUI en este PR, cambiar proveedores o esquema.
+- Crear issues individuales o cerrar la épica #76.
+
+## Acceptance criteria
+
+- [ ] Re-auditoría con citas archivo:línea que corrige A42.1 donde la base cambió y no repite su inventario.
+- [ ] A42.1 y A42.2 clasificadas como entregadas; A42.3-A42.7 como necesarias o diferidas, con descartes justificados.
+- [ ] ADR 0045 con identidad inmutable, procedencia, historial, compactación, ventana y gobernanza, sin re-decidir el ADR 0034.
+- [ ] Plan con secciones canónicas 1-7 en orden, WUs ≤600 líneas, validado con `pdd validate plan` y medido con `pdd pr-size`.
+- [ ] Sin cambios de producción, push, PR ni cierre de issues.
+
+## Evidence
+
+- Re-auditoría y disposición: `docs/architecture/context-packages-a42.md`.
+- Contrato y plan: `docs/decisions/0045-context-reproducibility.md`, `pdd/progress/context-packages-a42.md`.
+
+## Tasks
+
+- [ ] T1 (WU1): manifiesto en la ruta viva M1-M2 con fixture dorado (S1, S2).
+- [ ] T2 (WU2): dueño de presupuestos, tope de conocimiento y ventana M3 (S6, S7).
+- [ ] T3 (WU3): compactación con invariantes (S3, S5).
+- [ ] T4 (WU4): historial en todas las rutas (S3, S4).
+- [ ] T5 (WU5): variables estrictas y `previous_output` M4 (S8).
+
+## Log
+
+- L1 (2026-12-18): re-auditoría documental en `feat/a42-context-packages-audit` sobre `origin/develop` `6c140e7`: A42.1/A42.2 confirmadas como entregadas, ADR 0045 y plan con cinco WUs. Sin código de producción, push ni PR.
