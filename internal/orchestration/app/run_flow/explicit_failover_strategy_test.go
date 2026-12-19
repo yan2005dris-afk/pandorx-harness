@@ -52,6 +52,50 @@ func TestResolveStepFailoverValidatesDeclaredChain(t *testing.T) {
 	}
 }
 
+// TestExplicitFailoverRejectsCandidateWithoutCapability is A41.2: a declared
+// chain is validated against the requirement before any candidate is used.
+// The adapters are fakes, so the test fixes the path and not a real CLI.
+func TestExplicitFailoverRejectsCandidateWithoutCapability(t *testing.T) {
+	live := run_flow.ProviderCapabilitySet{LiveOutput: true}
+	none := run_flow.ProviderCapabilitySet{}
+	providers := []run_flow.Provider{
+		&scriptedProvider{name: "worker", capabilities: &live},
+		&scriptedProvider{name: "weak", capabilities: &none},
+	}
+	policy := governance.SchedulingConfig{
+		FallbackMode:   governance.SchedulingFallbackExplicit,
+		FallbackChains: map[string][]string{"implementer": {"weak"}},
+	}
+	_, err := run_flow.ResolveStepFailover(policy, "implementer", "worker", providers, []string{run_flow.ProviderCapabilityLiveOutput}, false)
+	if err == nil || !strings.Contains(err.Error(), run_flow.ProviderCapabilityUnavailable) {
+		t.Fatalf("ResolveStepFailover = %v, want %s naming the candidate", err, run_flow.ProviderCapabilityUnavailable)
+	}
+}
+
+// TestExplicitFailoverPicksCapableCandidate is A41.2: a candidate that
+// satisfies the requirement is the one the strategy rotates to.
+func TestExplicitFailoverPicksCapableCandidate(t *testing.T) {
+	live := run_flow.ProviderCapabilitySet{LiveOutput: true}
+	providers := []run_flow.Provider{
+		&scriptedProvider{name: "worker", capabilities: &live},
+		&scriptedProvider{name: "strong", capabilities: &live},
+	}
+	policy := governance.SchedulingConfig{
+		FallbackMode:   governance.SchedulingFallbackExplicit,
+		FallbackChains: map[string][]string{"implementer": {"strong"}},
+	}
+	strategy, err := run_flow.ResolveStepFailover(policy, "implementer", "worker", providers, []string{run_flow.ProviderCapabilityLiveOutput}, false)
+	if err != nil {
+		t.Fatalf("ResolveStepFailover: %v", err)
+	}
+	next, ok := strategy.NextCandidate(context.Background(), "implementer",
+		orchestration.ProviderRef{Name: "worker", Provider: "worker", Model: "a-model"}, nil,
+		&run_flow.ProviderRateLimit{Provider: "worker", Model: "a-model", BeforeEffect: true})
+	if !ok || next.Provider != "strong" {
+		t.Fatalf("NextCandidate = %+v ok=%v, want the capable candidate strong", next, ok)
+	}
+}
+
 // TestExplicitFailoverRotatesOnTypedSignalOnly is S5: typed signal only, one
 // pass over the chain, strict model, reported decision.
 func TestExplicitFailoverRotatesOnTypedSignalOnly(t *testing.T) {

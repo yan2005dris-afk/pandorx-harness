@@ -77,6 +77,20 @@ func TestOneProviderRunsADifferentModelPerRole(t *testing.T) {
 	}
 }
 
+// TestRunCmdDocumentsEveryCapability proves --require-capability derives its
+// help from the closed vocabulary instead of a stale hand-written list.
+func TestRunCmdDocumentsEveryCapability(t *testing.T) {
+	flag := NewRunCmd(nil, nil, nil).Flags().Lookup("require-capability")
+	if flag == nil {
+		t.Fatal("run does not accept --require-capability")
+	}
+	for _, capability := range run_flow.KnownProviderCapabilities() {
+		if !strings.Contains(flag.Usage, capability) {
+			t.Errorf("--require-capability help %q does not name %q", flag.Usage, capability)
+		}
+	}
+}
+
 func TestNewRunCmdAcceptsContextRetriever(t *testing.T) {
 	cmd := NewRunCmd(nil, nil, nil)
 	if cmd == nil {

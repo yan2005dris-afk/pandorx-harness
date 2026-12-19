@@ -716,6 +716,11 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 	if err := validateRequest(req); err != nil {
 		return nil, err
 	}
+	required, err := NormalizeRequiredCapabilities(req.RequiredCapabilities)
+	if err != nil {
+		return nil, fmt.Errorf("run_flow: %w", err)
+	}
+	req.RequiredCapabilities = required
 	if req.LineageID == "" && (req.PlanDecision != "" || req.ReviewDecision != "") {
 		return nil, fmt.Errorf("run_flow: a decision requires LineageID")
 	}
@@ -1355,6 +1360,9 @@ func (s *Service) runOrchestrator(
 	if ref == nil {
 		return fmt.Errorf("step %q: provider_ref %q not in flow spec", step.Name, step.ProviderRef)
 	}
+	if err := requireCapabilities(provider, req.RequiredCapabilities); err != nil {
+		return err
+	}
 	// S1 pre-hook: automatically inject retrieved project memory for this
 	// orchestrator turn. When the template references {{retrieved_context}}
 	// the variable carries it; otherwise the block is prepended.
@@ -1424,6 +1432,9 @@ func (s *Service) runPlanner(
 	if ref == nil {
 		return fmt.Errorf("step %q: provider_ref %q not in flow spec", step.Name, step.ProviderRef)
 	}
+	if err := requireCapabilities(provider, req.RequiredCapabilities); err != nil {
+		return err
+	}
 	// S1 pre-hook: automatically inject retrieved project memory for this
 	// planner turn. {{retrieved_context}} carries it when the template
 	// asks; otherwise the "[Contexto recordado del proyecto]:" block is
@@ -1454,12 +1465,14 @@ func (s *Service) runPlanner(
 	if len(lineage.PlanRevisions) > 0 {
 		resumeSessionID = lineage.PlanRevisions[len(lineage.PlanRevisions)-1].ProviderSessionID
 	}
+	path := chooseSessionPath(provider, resumeSessionID, replayPlannerHistory(lineage))
 	resp, err := provider.Complete(ctx, ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt,
 		WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef],
 		CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]),
 		Vars:              promptVars,
-		SessionID:         resumeSessionID,
+		SessionID:         path.SessionID,
+		History:           path.History,
 	})
 	if err != nil {
 		return fmt.Errorf("planner %q: %w", step.Name, err)
@@ -1663,6 +1676,9 @@ func (s *Service) runPlanReview(
 	ref := lookupProviderRef(req.FlowSpec, reviewerStep.ProviderRef)
 	if ref == nil {
 		return orchestration.PlanReviewResult{Valid: false, Error: fmt.Sprintf("step %q: provider_ref %q not in flow spec", reviewerStep.Name, reviewerStep.ProviderRef)}, ""
+	}
+	if err := requireCapabilities(provider, req.RequiredCapabilities); err != nil {
+		return orchestration.PlanReviewResult{Valid: false, Error: err.Error()}, ""
 	}
 
 	// Build the early plan review prompt.
@@ -2048,6 +2064,9 @@ func (s *Service) runCorrection(
 	if ref == nil {
 		return "", fmt.Errorf("correction: provider_ref %q not in flow spec", implStep.ProviderRef)
 	}
+	if err := requireCapabilities(provider, req.RequiredCapabilities); err != nil {
+		return "", err
+	}
 
 	// S3: Contexto de corrección acotado. Las findings del reviewer van como
 	// {{previous_output}} (el contrato del template de corrección) y el diff
@@ -2352,6 +2371,97 @@ func validateRequest(req RunFlowRequest) error {
 	return nil
 }
 
+// requireCapabilities rejects a step whose adapter does not declare what the
+// request requires. A requirement selects a safe path (replay instead of a
+// session, a fallback that also satisfies it); it never widens permission,
+// because the role guard and the policy remain the boundary (ADR 0044 D7).
+func requireCapabilities(provider Provider, required []string) error {
+	if err := ValidateRequiredCapabilities(provider, required); err != nil {
+		return fmt.Errorf("run_flow: %w", err)
+	}
+	return nil
+}
+
+// maxReplayTurns bounds the history handed to a provider without session
+// continuity: a replay that grows with the lineage would cost more on every
+// resume than the session it replaces.
+const maxReplayTurns = 20
+
+// sessionPath is what the engine hands a provider for one turn: the session to
+// continue when the adapter declares it can, or the history to replay when it
+// cannot.
+type sessionPath struct {
+	SessionID string
+	History   []Turn
+}
+
+// chooseSessionPath decides resume versus replay from the declared
+// SessionContinuity (ADR 0044 D8). An adapter that does not declare it never
+// receives a session id it cannot use: it receives the history instead. One
+// that declares it continues the session and does not pay to resend the
+// history the session already holds.
+func chooseSessionPath(p Provider, sessionID string, history []Turn) sessionPath {
+	if DeclaredCapabilities(p)[ProviderCapabilitySessionContinuity] {
+		return sessionPath{SessionID: sessionID}
+	}
+	return sessionPath{History: history}
+}
+
+// replayPlannerHistory rebuilds the sealed planner turns of a lineage so a
+// provider without session continuity can revise the plan it produced.
+func replayPlannerHistory(lineage *orchestration.Lineage) []Turn {
+	steps := make(map[string]*orchestration.StepRecord)
+	for _, step := range lineage.StepsList() {
+		steps[step.StepID] = step
+	}
+	var turns []Turn
+	for _, revision := range lineage.PlanRevisions {
+		step := steps[revision.StepID]
+		if step == nil || strings.TrimSpace(step.Output) == "" {
+			continue
+		}
+		request := revision.Feedback
+		if request == "" {
+			request = lineage.Task
+		}
+		turns = append(turns,
+			Turn{Role: "user", Content: request},
+			Turn{Role: "assistant", Content: step.Output})
+	}
+	return boundTurns(turns)
+}
+
+// replayWorkerHistory rebuilds the sealed worker and correction turns of a
+// lineage so a resumed worker keeps the thread on a provider without session
+// continuity.
+func replayWorkerHistory(lineage *orchestration.Lineage, worker governance.AgentProfile) []Turn {
+	var turns []Turn
+	for _, step := range lineage.StepsList() {
+		if step.Kind != orchestration.StepKind(worker.ID) && step.Kind != orchestration.StepKindCorrection {
+			continue
+		}
+		if strings.TrimSpace(step.Output) == "" {
+			continue
+		}
+		request := lineage.Task
+		if len(turns) > 0 {
+			request = "Continue the work from the previous turn."
+		}
+		turns = append(turns,
+			Turn{Role: "user", Content: request},
+			Turn{Role: "assistant", Content: step.Output})
+	}
+	return boundTurns(turns)
+}
+
+// boundTurns keeps the most recent turns of a replay.
+func boundTurns(turns []Turn) []Turn {
+	if len(turns) <= maxReplayTurns {
+		return turns
+	}
+	return turns[len(turns)-maxReplayTurns:]
+}
+
 // buildProviderIndex validates that every registered Provider has a unique
 // name and returns the name → provider lookup map.
 func buildProviderIndex(ps []Provider) (map[string]Provider, error) {
@@ -2448,6 +2558,9 @@ func (s *Service) invokeProviderWithFailover(
 	failedAttempts *[]string,
 ) (ProviderResponse, error) {
 	*failedAttempts = nil
+	if err := requireCapabilities(provider, req.RequiredCapabilities); err != nil {
+		return ProviderResponse{}, err
+	}
 	if resetter, ok := strategy.(interface{ Reset() }); ok {
 		resetter.Reset()
 	}
@@ -2488,6 +2601,11 @@ func (s *Service) invokeProviderWithFailover(
 		nextProvider, found := lookupProvider(buildProviderIndexFromSlice(req.Providers), nextRef.Name)
 		if !found {
 			return lastResp, exhausted()
+		}
+		// A fallback selects a safe path: it never moves the step onto an
+		// adapter that lacks what the request requires (ADR 0044 D7).
+		if err := requireCapabilities(nextProvider, req.RequiredCapabilities); err != nil {
+			return lastResp, err
 		}
 
 		currentProvider = nextProvider

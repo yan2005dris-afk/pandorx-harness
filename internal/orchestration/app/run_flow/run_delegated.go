@@ -233,6 +233,10 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 	if err := validateDelegatedRequest(req); err != nil {
 		return nil, err
 	}
+	required, err := NormalizeRequiredCapabilities(req.RequiredCapabilities)
+	if err != nil {
+		return nil, fmt.Errorf("run_flow: %w", err)
+	}
 	ctx = withDelegatedRole(ctx, req.Worker.Profile.ID)
 	lineage := req.ResumeLineage
 	var resumeSessionID string
@@ -319,6 +323,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		LearningsSlug:         req.LearningsSlug,
 		capabilityRecords:     req.CapabilityRecords,
 		LiveWriter:            req.LiveWriter,
+		RequiredCapabilities:  required,
 	}
 
 	runReq.recallTracker = newRecallTracker(s.retriever)
@@ -678,6 +683,7 @@ func (s *Service) runDelegatedWork(
 		workPrompt = prependMemoryBlock(workPrompt, rc.RetrievedContext, memoryBlock)
 	}
 
+	path := chooseSessionPath(provider, resumeSessionID, replayWorkerHistory(lineage, delegated.Worker.Profile))
 	providerReq := ProviderRequest{
 		Provider:          ref.Provider,
 		Model:             ref.Model,
@@ -686,7 +692,8 @@ func (s *Service) runDelegatedWork(
 		Capabilities:      delegated.Capabilities[delegated.Worker.Ref],
 		CapabilityRecords: capabilityRecords(req.capabilityRecords, delegated.Capabilities[delegated.Worker.Ref]),
 		LiveWriter:        delegated.LiveWriter,
-		SessionID:         resumeSessionID,
+		SessionID:         path.SessionID,
+		History:           path.History,
 	}
 	strategy := delegated.WorkerFailover
 	if strategy == nil {

@@ -61,6 +61,7 @@ func NewRunCmd(
 		planFeedback string
 		approvalKey  string
 		live         bool
+		required     []string
 	)
 	cmd := &cobra.Command{
 		Use:   "run --flow=<file> --task=<description>",
@@ -154,6 +155,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 				Sink:                  sink,
 				CorrectionBudgetLines: budget,
 				LiveWriter:            liveWriter,
+				RequiredCapabilities:  required,
 			})
 			if err != nil {
 				return err
@@ -223,6 +225,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 	cmd.Flags().StringVar(&planFeedback, "plan-feedback", "", "feedback for the planner when requesting changes")
 	cmd.Flags().StringVar(&approvalKey, "approval-key", "", "idempotency key of the plan decision (default: derived from the proposal and decision)")
 	cmd.Flags().BoolVar(&live, "live", false, "stream real-time process stdout/stderr from agent subprocess (zero extra LLM calls or token overhead)")
+	cmd.Flags().StringArrayVar(&required, "require-capability", nil, "adapter capability every step provider must support (repeatable: "+strings.Join(run_flow.KnownProviderCapabilities(), ", ")+")")
 	return cmd
 }
 

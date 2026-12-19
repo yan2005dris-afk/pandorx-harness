@@ -195,7 +195,8 @@ pruebas. Esta entrega documental es un solo commit, sin push, PR ni cierre.
 | Criterio | Prueba / evidencia | WU |
 |---|---|---|
 | A41.1: tabla de `ProviderCapabilitySet`, soporte declarado/desconocido y tests; no inferir capacidad ausente | §1.2 y la tabla de descriptores; `TestProviderCapabilities`, con conformidad y `workspace_reading` | WU1/WU2 |
-| A41.1: `ProviderCapabilitySet` veraz y sin lista duplicada en el consumidor | `TestAntigravityDeclaresSession`, `TestOllamaDoesNotDeclareLiveOutput`, `TestHTTPProvidersDoNotDeclareRecords`, `TestEveryCapabilityFieldIsInTheTable`, `TestRuntimeHasAdapterMatchesRegistry` | WU1/WU2 |
+| A41.1: `ProviderCapabilitySet` veraz y sin lista duplicada en el consumidor | `TestAntigravityDeclaresSession`, `TestOllamaDoesNotDeclareLiveOutput`, `TestHTTPProvidersDoNotDeclareRecords`, `TestEveryCapabilitySetFieldHasExactlyOneRow`, `TestRuntimeHasAdapterFollowsTheRegistry` | WU1/WU2 |
 | A41.2: un caso de resume rechaza o usa alternativa explícita cuando falta capacidad | `TestReplayWithoutSessionContinuity`, `TestResumeWithSessionContinuity` | WU3 |
 | A41.2: fallback con alternativa explícita y tests falsos | `TestExplicitFailoverRejectsCandidateWithoutCapability`, `TestExplicitFailoverPicksCapableCandidate` (parte ya entregada por JOB-10 WU6) | WU3 |
+| A41.2: un requisito en `run` se rechaza antes de invocar | `TestRunRejectsRequiredCapabilityBeforeInvoking` | WU3 |
 | Épica: auditar, documentar con ADR, resolver unidades y preservar gobernanza | Auditoría, ADR 0044, §3 y esta tabla; #75 sigue abierta | Documental |
