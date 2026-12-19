@@ -44,6 +44,12 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 		{"reviewer", assignments.ReviewerModel},
 	}
 	providersByRole := make(map[string]string, len(roleModels))
+	modelWindows := make(map[string]int, len(models))
+	for _, model := range models {
+		if model.MaxContextTokens > 0 {
+			modelWindows[model.ID] = model.MaxContextTokens
+		}
+	}
 	selections := make([]string, 0, len(roleModels))
 	for _, item := range roleModels {
 		model, ok := lookupModel(models, item.model)
@@ -100,6 +106,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 			ChatSessionID: chatSessionID,
 			PlanDecision:  request.PlanDecision, PlanRevision: request.PlanRevision, PlanFeedback: request.PlanFeedback,
 			Providers: providers, CapabilityResolver: capabilities, Sink: sink, StorePath: r.dbPath,
+			ModelContextWindows: modelWindows,
 		})
 	if err != nil {
 		return tui.RequirementResult{}, err

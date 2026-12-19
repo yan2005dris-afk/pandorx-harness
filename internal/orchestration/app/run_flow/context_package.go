@@ -2,6 +2,7 @@ package run_flow
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -18,6 +19,31 @@ const ContextPackageSchema = "pandorx.context_package/v1"
 // CounterID identifies the estimator and is part of package identity.
 const CounterID = "heuristic/v1"
 
+// Budget ids and window sources: each token has one purpose (ADR 0034 §5,
+// ADR 0045 D5).
+const (
+	BudgetMemoryRecall   = "memory.recall"
+	BudgetMemoryTotal    = "memory.total"
+	BudgetKnowledgeTotal = "knowledge.total"
+	BudgetPackageTotal   = "package.total"
+)
+
+var ErrContextPackageOverBudget = errors.New("run_flow: context package over budget")
+
+// ContextPackageOverBudgetError names the blocks and the excess.
+type ContextPackageOverBudgetError struct {
+	Budget, Required, Excess int
+	Blocks                   []string
+}
+
+func (e *ContextPackageOverBudgetError) Error() string {
+	return fmt.Sprintf("run_flow: context package over budget: blocks [%s] need %d tokens, budget %d, excess %d",
+		strings.Join(e.Blocks, ", "), e.Required, e.Budget, e.Excess)
+}
+
+// Unwrap makes errors.Is(err, ErrContextPackageOverBudget) hold.
+func (e *ContextPackageOverBudgetError) Unwrap() error { return ErrContextPackageOverBudget }
+
 // Block channels: prompt blocks concatenate to the prompt, messages blocks are
 // replayed history turns, and a session block is the provider's opaque id.
 const (
@@ -29,16 +55,63 @@ const (
 // ContextPackage is the frozen metadata of one provider call (ADR 0034 §1,
 // ADR 0045 D1): ids, hashes, lengths and counts, never block content.
 type ContextPackage struct {
-	Schema      string            `json:"schema"`
-	PackageID   string            `json:"package_id"`
-	PromptHash  string            `json:"prompt_hash"`
-	Producer    PackageProducer   `json:"producer"`
-	Counter     string            `json:"counter"`
-	Blocks      []ContextBlock    `json:"blocks"`
-	Variables   []ContextVariable `json:"variables,omitempty"`
-	PromptBytes int               `json:"prompt_bytes"`
-	Warnings    []string          `json:"warnings,omitempty"`
-	Degraded    bool              `json:"degraded"`
+	Schema     string            `json:"schema"`
+	PackageID  string            `json:"package_id"`
+	PromptHash string            `json:"prompt_hash"`
+	Producer   PackageProducer   `json:"producer"`
+	Counter    string            `json:"counter"`
+	Window     *ContextWindow    `json:"window,omitempty"`
+	BudgetPlan []BudgetEntry     `json:"budget_plan,omitempty"`
+	Blocks     []ContextBlock    `json:"blocks"`
+	Variables  []ContextVariable `json:"variables,omitempty"`
+	Totals     *PackageTotals    `json:"totals,omitempty"`
+	// Reported holds provider counts after the call: volatile, never enforced.
+	Reported    *ReportedUsage `json:"reported,omitempty"`
+	PromptBytes int            `json:"prompt_bytes"`
+	Warnings    []string       `json:"warnings,omitempty"`
+	Degraded    bool           `json:"degraded"`
+}
+
+// ContextWindow is the window of the model that runs the call (ADR 0045 D5).
+type ContextWindow struct {
+	MaxTokens     int    `json:"max_tokens"`
+	Source        string `json:"source"`
+	PackageBudget *int   `json:"package_budget"`
+}
+
+// BudgetEntry is one named purpose of the budget plan (ADR 0034 §5).
+type BudgetEntry struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Limit     int    `json:"limit"`
+	Unit      string `json:"unit"`
+	Scope     string `json:"scope"`
+	AppliedAt string `json:"applied_at"`
+	Origin    string `json:"origin"`
+}
+
+type BudgetCharge struct {
+	ID        string `json:"id"`
+	Used      int    `json:"used"`
+	Remaining int    `json:"remaining"`
+}
+
+// BlockTruncation declares a cut block: policy, visible marker, dropped tokens.
+type BlockTruncation struct {
+	Policy        string `json:"policy"`
+	Marker        string `json:"marker"`
+	DroppedTokens int    `json:"dropped_tokens"`
+}
+
+type PackageTotals struct {
+	EstimatedTokens int      `json:"estimated_tokens"`
+	PackageBudget   *int     `json:"package_budget"`
+	Dropped         []string `json:"dropped,omitempty"`
+}
+
+type ReportedUsage struct {
+	TokensIn  int `json:"tokens_in,omitempty"`
+	TokensOut int `json:"tokens_out,omitempty"`
 }
 
 // PackageProducer names who assembled the package. Execution fields stay
@@ -64,14 +137,16 @@ type FlowRef struct {
 
 // ContextBlock is one ordered piece of context; Source is its only origin.
 type ContextBlock struct {
-	ID       string      `json:"id"`
-	Kind     string      `json:"kind"`
-	Channel  string      `json:"channel"`
-	Position int         `json:"position"`
-	Source   BlockSource `json:"source"`
-	Tokens   int         `json:"tokens"`
-	Hash     string      `json:"hash"`
-	Bytes    int         `json:"bytes"`
+	ID         string           `json:"id"`
+	Kind       string           `json:"kind"`
+	Channel    string           `json:"channel"`
+	Position   int              `json:"position"`
+	Source     BlockSource      `json:"source"`
+	Tokens     int              `json:"tokens"`
+	Budgets    []BudgetCharge   `json:"budgets,omitempty"`
+	Truncation *BlockTruncation `json:"truncation,omitempty"`
+	Hash       string           `json:"hash"`
+	Bytes      int              `json:"bytes"`
 }
 
 // BlockSource is provenance by reference: Flow is the A39 identity of a
@@ -121,10 +196,13 @@ func precedenceRank(kind string) (int, bool) {
 }
 
 // promptPart is one block before it is frozen: its text is hashed and counted
-// and then discarded.
+// and then discarded. budgets and truncation are what the producer reported
+// about its own injection cap.
 type promptPart struct {
 	kind, channel, text string
 	source              BlockSource
+	budgets             []ContextBudgetUsage
+	truncation          *BlockTruncation
 }
 
 // promptParts is the ordered list of blocks of one call. Empty pieces are not
@@ -134,6 +212,14 @@ type promptParts []promptPart
 func (p *promptParts) add(kind, text string, source BlockSource) {
 	if text != "" {
 		*p = append(*p, promptPart{kind: kind, channel: BlockChannelPrompt, text: text, source: source})
+	}
+}
+
+// addUsage is add with what the producer reported about its injection cap.
+func (p *promptParts) addUsage(kind, text string, source BlockSource, budgets []ContextBudgetUsage) {
+	p.add(kind, text, source)
+	if len(budgets) > 0 {
+		(*p)[len(*p)-1].budgets = budgets
 	}
 }
 
@@ -191,7 +277,7 @@ func memorySource(lineage *orchestration.Lineage) BlockSource {
 // freezePackage assembles, validates and freezes the package of one call
 // before dispatch. The same inputs produce the same package_id and
 // prompt_hash, so a retry of the attempt reuses them (ADR 0045 D1).
-func freezePackage(lineage *orchestration.Lineage, ref *orchestration.ProviderRef, role, stepID, parentStepID string, parts promptParts, vars map[string]string) (*ContextPackage, error) {
+func freezePackage(lineage *orchestration.Lineage, ref *orchestration.ProviderRef, role, stepID, parentStepID string, parts promptParts, vars map[string]string, window ContextWindow) (*ContextPackage, error) {
 	producer := PackageProducer{Surface: "flow", Role: role, StepID: stepID, ParentStepID: parentStepID, Flow: flowRefOf(lineage)}
 	if lineage != nil {
 		producer.LineageID = lineage.ID
@@ -203,37 +289,115 @@ func freezePackage(lineage *orchestration.Lineage, ref *orchestration.ProviderRe
 	if ref != nil {
 		producer.Provider, producer.Model = ref.Provider, ref.Model
 	}
-	pkg, err := assembleContextPackage(producer, parts, vars)
+	pkg, err := assembleContextPackage(producer, parts, vars, window)
 	if err != nil {
 		return nil, fmt.Errorf("%s: context package: %w", role, err)
 	}
 	return pkg, nil
 }
 
-// assembleContextPackage hashes and counts each block, joins the prompt bytes,
+// windowBudget is what the window leaves for the package after the output
+// reserve and the safety margin (ADR 0045 D5).
+func windowBudget(maxTokens int) int {
+	return max(maxTokens-min(8192, maxTokens/4)-min(1024, maxTokens/16), 0)
+}
+
+// contextWindowFor resolves the window of the step's own model (ADR 0045 D5).
+func (r RunFlowRequest) contextWindowFor(model string) ContextWindow {
+	maxTokens := r.ModelContextWindows[model]
+	if maxTokens <= 0 {
+		return ContextWindow{Source: "unknown"}
+	}
+	budget := windowBudget(maxTokens)
+	return ContextWindow{MaxTokens: maxTokens, Source: "catalog", PackageBudget: &budget}
+}
+
+// budgetPlan is the one plan: producer injection caps plus the package total.
+func budgetPlan(window ContextWindow) []BudgetEntry {
+	plan := []BudgetEntry{
+		{ID: BudgetMemoryRecall, Kind: "injection", Limit: MemoryRecallBudgetTokens, Unit: "tokens", Scope: "per_package", AppliedAt: "recall.memory", Origin: "policy"},
+		{ID: BudgetMemoryTotal, Kind: "injection", Limit: MemoryTotalBudgetTokens, Unit: "tokens", Scope: "per_package", AppliedAt: "recall.total", Origin: "policy"},
+		{ID: BudgetKnowledgeTotal, Kind: "injection", Limit: KnowledgeTotalBudgetTokens, Unit: "tokens", Scope: "per_package", AppliedAt: "docretriever.knowledge", Origin: "policy"},
+	}
+	if window.PackageBudget != nil {
+		plan = append(plan, BudgetEntry{ID: BudgetPackageTotal, Kind: "package", Limit: *window.PackageBudget, Unit: "tokens", Scope: "per_call", AppliedAt: "package.assemble", Origin: "catalog"})
+	}
+	return plan
+}
+
+// dropOrder is the declared discard order of ADR 0034 §5. Required blocks
+// (step_template, role_mandate, task) never appear here.
+var dropOrder = []string{"technical_knowledge", "memory", "plan_reference", "verification_evidence", "history"}
+
+// applyPackageBudget drops optional blocks in the declared order.
+func applyPackageBudget(parts promptParts, limit *int, counter *contextmgmt.HeuristicCounter) (promptParts, []string, error) {
+	if limit == nil {
+		return parts, nil, nil
+	}
+	var dropped []string
+	for counter.CountTokens(parts.join()) > *limit {
+		index := -1
+		for _, kind := range dropOrder {
+			for i, part := range parts {
+				if part.kind == kind {
+					index = i
+					break
+				}
+			}
+			if index >= 0 {
+				break
+			}
+		}
+		if index < 0 {
+			kinds := make([]string, 0, len(parts))
+			for _, part := range parts {
+				kinds = append(kinds, part.kind)
+			}
+			required := counter.CountTokens(parts.join())
+			return parts, dropped, &ContextPackageOverBudgetError{Budget: *limit, Required: required, Excess: required - *limit, Blocks: kinds}
+		}
+		part := parts[index]
+		parts = append(parts[:index:index], parts[index+1:]...)
+		dropped = append(dropped, part.kind+":"+contentHash(part.text))
+	}
+	return parts, dropped, nil
+}
+
+// assembleContextPackage hashes and counts each block, joins the prompt,
 // attributes the variables and computes package_id and prompt_hash. It fails
-// closed when the manifest does not explain its own prompt.
-func assembleContextPackage(producer PackageProducer, parts promptParts, vars map[string]string) (*ContextPackage, error) {
+// closed when the manifest does not explain its own prompt, and when the
+// required blocks alone do not fit the model window (ADR 0045 D5).
+func assembleContextPackage(producer PackageProducer, parts promptParts, vars map[string]string, window ContextWindow) (*ContextPackage, error) {
 	counter := contextmgmt.NewHeuristicCounter()
-	pkg := &ContextPackage{Schema: ContextPackageSchema, Producer: producer, Counter: CounterID}
+	pkg := &ContextPackage{Schema: ContextPackageSchema, Producer: producer, Counter: CounterID, Window: &window, BudgetPlan: budgetPlan(window)}
+	var dropped []string
+	var err error
+	if parts, dropped, err = applyPackageBudget(parts, window.PackageBudget, counter); err != nil {
+		return nil, err
+	}
+	prompt := parts.join()
 	positions := make(map[string]int)
 	for _, part := range parts {
+		tokens := counter.CountTokens(part.text)
 		pkg.Blocks = append(pkg.Blocks, ContextBlock{
-			ID:       fmt.Sprintf("b%02d", len(pkg.Blocks)+1),
-			Kind:     part.kind,
-			Channel:  part.channel,
-			Position: positions[part.channel],
-			Source:   part.source,
-			Tokens:   counter.CountTokens(part.text),
-			Hash:     contentHash(part.text),
-			Bytes:    len(part.text),
+			ID:         fmt.Sprintf("b%02d", len(pkg.Blocks)+1),
+			Kind:       part.kind,
+			Channel:    part.channel,
+			Position:   positions[part.channel],
+			Source:     part.source,
+			Tokens:     tokens,
+			Budgets:    blockCharges(part, tokens),
+			Truncation: blockTruncation(part),
+			Hash:       contentHash(part.text),
+			Bytes:      len(part.text),
 		})
 		positions[part.channel]++
 	}
-	prompt := parts.join()
+	total := counter.CountTokens(prompt)
 	pkg.PromptHash = contentHash(prompt)
 	pkg.Variables = attributeVariables(vars, parts, pkg, prompt)
 	pkg.PromptBytes = len(prompt)
+	pkg.Totals = &PackageTotals{EstimatedTokens: total, PackageBudget: window.PackageBudget, Dropped: dropped}
 	packageID, err := pkg.canonicalID()
 	if err != nil {
 		return nil, err
@@ -243,6 +407,33 @@ func assembleContextPackage(producer PackageProducer, parts promptParts, vars ma
 		return nil, err
 	}
 	return pkg, nil
+}
+
+// blockCharges records the producer's caps.
+func blockCharges(part promptPart, tokens int) []BudgetCharge {
+	charges := make([]BudgetCharge, 0, len(part.budgets))
+	for _, usage := range part.budgets {
+		used := min(usage.Used, usage.Limit)
+		charges = append(charges, BudgetCharge{ID: usage.ID, Used: used, Remaining: usage.Limit - used})
+	}
+	if len(charges) == 0 && part.kind == "memory" {
+		used := min(tokens, MemoryTotalBudgetTokens)
+		charges = append(charges, BudgetCharge{ID: BudgetMemoryTotal, Used: used, Remaining: MemoryTotalBudgetTokens - used})
+	}
+	return charges
+}
+
+// blockTruncation copies the producer's declared truncation.
+func blockTruncation(part promptPart) *BlockTruncation {
+	if part.truncation != nil {
+		return part.truncation
+	}
+	for _, usage := range part.budgets {
+		if usage.Truncated {
+			return &BlockTruncation{Policy: "section_boundary", Marker: usage.Marker, DroppedTokens: usage.DroppedTokens}
+		}
+	}
+	return nil
 }
 
 // attributeVariables records each variable once, attributed to the first block
@@ -298,8 +489,8 @@ func variableMode(name string) string {
 }
 
 // Validate checks the schema, the reconstruction invariant (prompt_hash over
-// prompt), the global precedence order, block and variable uniqueness, and
-// that package_id is the canonical hash of the content.
+// prompt), the global precedence order, block and variable uniqueness, budget
+// accounting, and that package_id is the canonical hash of the content.
 func (p *ContextPackage) Validate(prompt string) error {
 	if p == nil {
 		return fmt.Errorf("context package: nil")
@@ -336,6 +527,27 @@ func (p *ContextPackage) Validate(prompt string) error {
 			lastRank = rank
 		}
 	}
+	limits := map[string]int{}
+	for _, budget := range p.BudgetPlan {
+		if budget.ID == "" || budget.Limit < 0 || limits[budget.ID] != 0 {
+			return fmt.Errorf("context package: invalid budget %q", budget.ID)
+		}
+		limits[budget.ID] = budget.Limit
+	}
+	for _, block := range p.Blocks {
+		for _, charge := range block.Budgets {
+			limit := limits[charge.ID]
+			if limit == 0 || charge.Used < 0 || charge.Used > limit || charge.Remaining != limit-charge.Used {
+				return fmt.Errorf("context package: block %q has an invalid charge on %q", block.ID, charge.ID)
+			}
+		}
+	}
+	if p.Totals != nil {
+		counter := contextmgmt.NewHeuristicCounter()
+		if p.Totals.EstimatedTokens != counter.CountTokens(prompt) || (p.Totals.PackageBudget != nil && p.Totals.EstimatedTokens > *p.Totals.PackageBudget) {
+			return fmt.Errorf("context package: totals do not match the prompt")
+		}
+	}
 	seenVars := map[string]bool{}
 	for _, variable := range p.Variables {
 		switch {
@@ -369,7 +581,7 @@ func (p *ContextPackage) canonicalID() (string, error) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return "", fmt.Errorf("context package: decode: %w", err)
 	}
-	for _, name := range []string{"package_id", "warnings", "degraded"} {
+	for _, name := range []string{"package_id", "warnings", "degraded", "reported"} {
 		delete(fields, name)
 	}
 	canonical, err := json.Marshal(fields)
@@ -386,4 +598,12 @@ func contentHash(text string) string { return "sha256:" + governance.HashString(
 // bytes.
 func (p *ContextPackage) MatchesPrompt(prompt string) bool {
 	return p != nil && p.PromptHash == contentHash(prompt)
+}
+
+// recordReported keeps the provider's own counts for audit. It is volatile
+// and never governs the budget application (ADR 0034 §5).
+func (p *ContextPackage) recordReported(resp ProviderResponse) {
+	if p != nil {
+		p.Reported = &ReportedUsage{TokensIn: resp.TokensIn, TokensOut: resp.TokensOut}
+	}
 }

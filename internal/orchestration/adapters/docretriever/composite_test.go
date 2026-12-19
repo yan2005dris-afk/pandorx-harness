@@ -169,3 +169,20 @@ func indexOf(s, substr string) int {
 	}
 	return -1
 }
+
+func TestKnowledgeCapTruncatesAtSectionBoundary(t *testing.T) {
+	store := &stubStore{docs: map[string]project.TechDoc{
+		"/bbolt": {LibraryID: "/bbolt", Technology: "bbolt", Content: "### first finding\n\nshort\n\n### second finding\n\n" + string(make([]byte, 400))},
+	}}
+	retriever := New(&stubRAG{text: "rag"}, doccache.NewService(store, nil)).WithKnowledgeBudget(40)
+	got, usage, err := retriever.RetrieveContextWithUsage(context.Background(), "bbolt", 40)
+	if err != nil {
+		t.Fatalf("RetrieveContextWithUsage: %v", err)
+	}
+	if !usage.Truncated || usage.DroppedTokens == 0 || usage.Used > usage.Limit {
+		t.Fatalf("usage = %+v", usage)
+	}
+	if !contains(got, "first finding") || contains(got, "second finding") || !contains(got, "technical knowledge truncated") {
+		t.Fatalf("not cut at the boundary with a marker: %q", got)
+	}
+}
