@@ -19,6 +19,7 @@ import (
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
 // NewLineageCmd returns the cobra command for `pandorx lineage ...`,
@@ -44,8 +45,19 @@ func newLineageShowCmd() *cobra.Command {
 				return err
 			}
 			defer db.Close()
+			store := orchsqlite.NewLineageStoreSQLite(db)
+			// A bounded payload is hydrated from its references, so
+			// `--output` prints the whole output the run sealed, not the
+			// stored preview (ADR 0047 D5).
+			if root := orchsqlite.ContextManifestRoot(dbPath); root != "" {
+				artifacts, err := storage.NewArtifactStore(root, orchsqlite.LineageArtifactOwner)
+				if err != nil {
+					return err
+				}
+				store.WithArtifacts(artifacts)
+			}
 			res, err := show_lineage.NewService().Run(context.Background(), show_lineage.Request{
-				LineageID: args[0], Sink: orchsqlite.NewLineageStoreSQLite(db),
+				LineageID: args[0], Sink: store,
 			})
 			if err != nil {
 				return err

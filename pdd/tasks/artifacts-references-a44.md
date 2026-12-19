@@ -48,7 +48,7 @@ S9. Los esquemas son aditivos; el DTO de Studio transporta referencias (A46.1); 
 - [x] T1 (WU1): contrato de referencia y resolución con origen validado.
 - [x] T2 (WU2): almacén inmutable direccionado por contenido.
 - [x] T3 (WU3): procedencia del step y `PromptHash` veraz.
-- [ ] T4 (WU4): payload acotado por referencia.
+- [x] T4 (WU4): payload acotado por referencia.
 - [ ] T5 (WU5): retención explícita y poda de artefactos.
 - [ ] T6 (A44.8): superficie de artefactos de Studio, condicionada a A46.1 y al destino de Studio.
 
@@ -58,3 +58,4 @@ S9. Los esquemas son aditivos; el DTO de Studio transporta referencias (A46.1); 
 - L2 (2026-12-19): WU1 implementada en `feat/a44-artifact-ref-wu1`: `ArtifactRef` opaco `pandorx.artifact_ref/v1`, registro de resolvers por dueño con errores tipados y confinamiento de origen (`LocalPath`, `ConfinedPath`, `OpenConfined`). Pruebas con `-race`.
 - L3 (2026-12-19): WU2 implementada en `feat/a44-content-store-wu2`: `ArtifactStore` inmutable direccionado por SHA-256 con publicación atómica (temporal exclusivo + fsync + link sin overwrite), lectura verificada, permisos `0600/0700` y registro como resolver del dueño; el materializer de `delegate` consume el store para salidas y tickets. Pruebas con `-race`.
 - L4 (2026-12-19): WU3 implementada en `feat/a44-prompt-hash-wu3` (apilada sobre WU2): `StepRecord.PromptHash` es el hash del prompt enviado (el `prompt_hash` del manifiesto cuando existe), con `package_id`/`package_ref` aditivos que el sello incluye solo cuando existen; el manifiesto se persiste por referencia en el store del dueño `context` junto a la base de lineage y se lee con errores tipados (`ErrContextManifestMissing`, `ErrArtifactNotFound`, `ErrArtifactCorrupt`). Los registros históricos conservan su hash e identidad. Pruebas con `-race`.
+- L5 (2026-12-19): WU4 implementada en `feat/a44-bounded-payload-wu4` (apilada sobre WU3): el payload de `lineages`/`step_records` acota las salidas grandes a un preview declarado (`truncated`, `stored_bytes`, `source_bytes`, `source_hash`) con `output_ref` al store del dueño `lineage`, el baseline de revisión se guarda por referencia, y `delegation_jobs.output` se acota con un marcador que apunta al step. La lectura hidrata la referencia y las filas históricas conservan su salida completa. Sin DDL. Pruebas con `-race`.
