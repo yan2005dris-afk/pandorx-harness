@@ -58,6 +58,13 @@ func TestTheFlowGivesEachRoleItsOwnModel(t *testing.T) {
 	}
 }
 
+// pddFlowGoldenHash is the canonical hash of the shipped PDD flow for the
+// canonical role configuration below. A mismatch means a step, prompt, lens or
+// budget changed: a published version is immutable, so copy the flow under a
+// new pddFlowVersion instead of editing this one, update this constant and say
+// in the commit what changed (ADR 0043 D2).
+const pddFlowGoldenHash = "sha256:2e7f9f6d33acc26eefe2d5d96e86a8d3a1723c229f390620c9100b96bc98d275"
+
 // TestPDDFlowSpecDeclaresAVersionedIdentity pins that the built-in PDD flow is
 // a published template: explicit identity and a reproducible hash for the same
 // role configuration.
@@ -91,6 +98,9 @@ func TestPDDFlowSpecDeclaresAVersionedIdentity(t *testing.T) {
 	}
 	if first != second {
 		t.Fatalf("the same PDD flow hashed differently: %s != %s", first, second)
+	}
+	if first != pddFlowGoldenHash {
+		t.Fatalf("the PDD flow changed: golden %s, now %s; publish a new pddFlowVersion (copy and edit) and update pddFlowGoldenHash with the reason", pddFlowGoldenHash, first)
 	}
 }
 

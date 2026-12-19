@@ -1,0 +1,14 @@
+[
+  {
+    "name": "pdd-governed",
+    "version": "1",
+    "hash": "sha256:9fde4ad667b65ab8ee5617795c9516f533cf2c12ef14706a8d5c87daae2d8c63",
+    "note": "initial governed PDD flow: plan checkpoint and the five review lenses"
+  },
+  {
+    "name": "pdd-governed",
+    "version": "2",
+    "hash": "sha256:a3cbcf30e705854821fc4209aa3bc0e186c90e953415e5df44ce56dfb8e6aca3",
+    "note": "v2: the review prompt asks for evidence per lens; copied from v1, never edited in place"
+  }
+]

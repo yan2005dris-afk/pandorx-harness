@@ -169,12 +169,18 @@ si una migración aditiva posterior resulta necesaria, `examples/` para fixtures
   fixture por v2 y comprueba que reanudar con v1 funciona y con v2 se rechaza.
   Otra prueba confirma que el checkpoint de plan sigue pausando y que una
   aprobación repetida devuelve lo guardado sin re-ejecutar el trabajo.
-  `docs/pdd/README.md` documenta la regla de copiar y editar.
+  `docs/pdd/README.md` documenta la regla de copiar y editar. La reanudación
+  delegada reconstruye el `FlowSpec` del request: se decide que el caller
+  conserva la plantilla original y se documenta (el pin detecta la deriva, no
+  restaura una plantilla perdida).
 - **Pruebas:** manifiesto estable y sin duplicados; mutación de prompt sin bump
-  falla; reanudación v1/v2 según lo esperado; aprobación obligatoria y replay.
+  falla; reanudación v1/v2 según lo esperado (v1 fijada reanuda con v2 publicada;
+  v2 sobre una instancia v1 es deriva tipada que nombra ambas identidades);
+  aprobación obligatoria, replay y aprobación propia de v2; reanudación
+  delegada solo con el request original.
 - **Archivos y estimación:** `cmd/pandorx/setup_flow_test.go`,
-  `internal/orchestration/app/run_flow/` (pruebas y `testdata/`),
-  `docs/pdd/README.md`; 350-450 líneas.
+  `internal/orchestration/app/run_flow/` (pruebas, `testdata/` y comentario en
+  `run_delegated.go`), `docs/pdd/README.md`; 350-450 líneas.
 
 ## 9. Orden, dependencias y entrega
 
@@ -227,11 +233,39 @@ En `feat/a39-workflows-audit` sobre `origin/develop` `d92c350`:
 
 ## 14. Mapa criterio de aceptación de la épica -> prueba
 
+Todos los criterios de A39.2 quedan implementados en WU1-WU3. Las pruebas viven
+en `internal/orchestration/domain`, `internal/orchestration/app/run_flow` y
+`cmd/pandorx`.
+
 | Criterio | Prueba / evidencia | WU |
 |---|---|---|
-| A39.1: mapa de puntos de extensión y permisos sin plantilla nueva ni motor genérico | Tablas y §3 de la auditoría con las entradas y sus permisos | Documental |
-| A39.2: fixture versionado y compatibilidad de flujo existente | Manifiesto dorado del flow PDD y prueba v1/v2 que reanuda con la versión fijada | WU1/WU3 |
-| A39.2: la aprobación obligatoria no se omite | Checkpoint de plan y replay del ledger ADR 0039 bajo un flow fijado | WU2/WU3 |
-| A39.2: una versión publicada no muta | Hash canónico + manifiesto dorado + deriva tipada al reanudar | WU1/WU2 |
-| A39.2: las instancias en curso no cambian de versión | Prueba de instancia v1 frente a archivo v2 | WU2/WU3 |
+| A39.1: mapa de puntos de extensión y permisos sin plantilla nueva ni motor genérico | Tablas y §3 de la auditoría; no se añadió tabla ni registro de plantillas | Documental |
+| A39.2: fixture versionado y compatibilidad de flujo existente | `TestGovernedFlowGoldenManifest`, `TestGovernedFlowV2IsACopyOfV1`, `TestPinnedInstanceNeverSwitchesVersion` sobre `pdd-governed-v1/v2` en `internal/orchestration/app/run_flow/testdata/flows` | WU1/WU3 |
+| A39.2: la aprobación obligatoria no se omite | `TestPinnedVersionKeepsMandatoryPlanApproval`: checkpoint de plan, replay del ledger ADR 0039 sin re-ejecutar y aprobación propia de v2 | WU2/WU3 |
+| A39.2: una versión publicada no muta | `TestGovernedFlowGoldenManifest`, `TestPublishedFlowVersionIsImmutable`; dorados `pddFlowGoldenHash` y `delegatedFlowGoldenHash` | WU1/WU3 |
+| A39.2: las instancias en curso no cambian de versión | `TestPinnedInstanceNeverSwitchesVersion`, `TestResumeRequiresThePinnedFlow`, `TestDelegatedResumeNeedsTheOriginalTemplate` | WU2/WU3 |
+| A39.2: la versión fijada desaparecida es un error claro, no silencioso | `TestPinnedInstanceNeverSwitchesVersion`: la deriva nombra `pdd-governed@1`, `pdd-governed@2`, ambos hashes y "restore the pinned template" | WU3 |
+| A39.2: adopción legacy única sin re-fijar | `TestLegacyLineageAdoptsItsPinOnce`, `TestPinFlowIsWriteOnce` | WU2 |
 | Épica: auditar, documentar con ADR, resolver unidades y preservar gobernanza | Auditoría, ADR 0043, §3 y esta tabla; #73 sigue abierta | Documental |
+
+### Decisión WU3: reanudación delegada
+
+`RunDelegated` reconstruye el `FlowSpec` del request en cada reanudación
+(`delegatedFlowSpec`) y el lineage guarda solo el pin `(schema, version, hash)`,
+nunca el texto de la plantilla (ADR 0043 D1). Decisión: **el caller conserva los
+campos originales del request** (prompts, lentes, roles y modelos) mientras la
+instancia viva. Conservarlos es necesario y suficiente:
+`TestDelegatedResumeNeedsTheOriginalTemplate` comprueba que con la plantilla
+editada la reanudación falla como deriva sin invocar providers y que con la
+original reanuda. Si la plantilla se pierde, el error nombra el pin pero el
+runtime no puede restaurarla; no hay auto-upgrade.
+
+## 15. Verificación WU3
+
+| Check | Comando | Estado |
+|---|---|---|
+| Build | `go build ./...` | passed |
+| Vet | `go vet ./...` | passed |
+| Pruebas con carrera | `go test -race` de `internal/orchestration/{domain,app/run_flow,adapters/cli,adapters/sqlite}`, `internal/pdd/app/refinement`, `internal/shared/platform/sqlite` y `cmd/pandorx` | passed |
+| Plan válido | `go run ./cmd/pandorx pdd validate plan pdd/progress/workflows-templates-a39.md` | passed |
+| Tamaño del PR | `go run ./cmd/pandorx pdd pr-size --base 777e5a8 --head HEAD` | passed |
