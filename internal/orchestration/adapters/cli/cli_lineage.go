@@ -83,6 +83,11 @@ func newLineageShowCmd() *cobra.Command {
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "id: %s\n", l.ID)
 			fmt.Fprintf(cmd.OutOrStdout(), "flow: %s\n", l.FlowName)
+			if pin, ok := l.PinnedTemplate(); ok {
+				fmt.Fprintf(cmd.OutOrStdout(), "flow_schema: %s\n", pin.Schema)
+				fmt.Fprintf(cmd.OutOrStdout(), "flow_version: %s\n", pin.Version)
+				fmt.Fprintf(cmd.OutOrStdout(), "flow_hash: %s\n", pin.Hash)
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "task: %s\n", l.Task)
 			fmt.Fprintf(cmd.OutOrStdout(), "state: %s\n", l.State)
 			fmt.Fprintf(cmd.OutOrStdout(), "status: %s\n", l.Status)

@@ -267,6 +267,12 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		req.Reviewer.Ref: req.ReviewerProvider,
 	}
 
+	// A resumed instance knows its own template name; the review resume does
+	// not repeat it in the request, and the synthesized spec must still be
+	// the one the lineage pinned.
+	if lineage != nil && req.LineageName == "" {
+		req.LineageName = lineage.FlowName
+	}
 	spec := delegatedFlowSpec(req)
 
 	// WU7: Si el proyecto tiene guardrails declarados, agregar la lente de
@@ -288,6 +294,15 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 					}
 				}
 			}
+		}
+	}
+
+	// The delegated identity (schema, name, version) is constant across runs,
+	// so the hash of the synthesized content is what tells one template from
+	// another (ADR 0043 D3). A legacy instance adopts its pin once here.
+	if lineage != nil {
+		if err := pinFlow(ctx, req.Sink, lineage, spec); err != nil {
+			return nil, fmt.Errorf("run_flow: %w", err)
 		}
 	}
 
@@ -405,6 +420,9 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 				return nil, fmt.Errorf("run_flow: generate lineage id: %w", err)
 			}
 			lineage = orchestration.NewLineage(lineageID, req.LineageName, req.Task)
+			if _, err := lineage.PinFlow(*spec); err != nil {
+				return nil, fmt.Errorf("run_flow: pin flow template: %w", err)
+			}
 			lineage.CorrectionBudgetLines = budget
 			lineage.PDDGatePolicy = req.PDDGatePolicy
 			lineage.SQLitePlanSlug = req.SQLitePlanSlug
