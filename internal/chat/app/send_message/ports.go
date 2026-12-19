@@ -29,6 +29,12 @@ type ChatRepository interface {
 	// newest limit messages are returned, oldest first.
 	ListMessages(ctx context.Context, sessionID string, limit int) ([]chat.ChatMessage, error)
 
+	// ReplaceRange persists the compaction artifact that replaces a range in
+	// the replay view. It never deletes the original turns: ListMessages
+	// keeps returning them and the projection that hides them is
+	// compact_context.EffectiveMessages.
+	ReplaceRange(ctx context.Context, artifact *chat.ChatMessage) error
+
 	// GetSession returns the ChatSession with the given ID, or (nil, nil)
 	// if no such session exists. Used to resolve workspace directory when omitted.
 	GetSession(ctx context.Context, sessionID string) (*chat.ChatSession, error)

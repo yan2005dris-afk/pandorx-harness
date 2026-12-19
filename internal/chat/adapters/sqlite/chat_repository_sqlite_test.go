@@ -533,7 +533,7 @@ func TestChatRepositorySQLite_PersistsMessageIdentity(t *testing.T) {
 	at := time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC)
 	mustSaveMessage(t, repo, &chat.ChatMessage{
 		ID: "cm_identified", SessionID: "s_identity", Role: chat.ChatRoleAssistant,
-		Content: "with identity", TaskID: "task-1", LineageID: "lin-1", CreatedAt: at,
+		Content: "with identity", TaskID: "task-1", LineageID: "lin-1", Formal: true, CreatedAt: at,
 	})
 	mustSaveMessage(t, repo, &chat.ChatMessage{
 		ID: "cm_plain", SessionID: "s_identity", Role: chat.ChatRoleUser,
@@ -547,8 +547,8 @@ func TestChatRepositorySQLite_PersistsMessageIdentity(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("len = %d, want 2", len(msgs))
 	}
-	if msgs[0].TaskID != "task-1" || msgs[0].LineageID != "lin-1" {
-		t.Fatalf("identity = %q/%q, want task-1/lin-1", msgs[0].TaskID, msgs[0].LineageID)
+	if msgs[0].TaskID != "task-1" || msgs[0].LineageID != "lin-1" || !msgs[0].Formal {
+		t.Fatalf("identity = %q/%q formal=%v, want task-1/lin-1 true", msgs[0].TaskID, msgs[0].LineageID, msgs[0].Formal)
 	}
 	if msgs[1].TaskID != "" || msgs[1].LineageID != "" {
 		t.Fatalf("invented identity = %q/%q", msgs[1].TaskID, msgs[1].LineageID)

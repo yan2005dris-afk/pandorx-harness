@@ -158,11 +158,27 @@ func TestManualCompactCommand(t *testing.T) {
 	if compact_context.IsCompactCommand("please compact") {
 		t.Fatal("compact_context.IsCompactCommand(please compact) = true, want false")
 	}
+	// A history too small to shrink is returned untouched: manual compaction
+	// never makes the context bigger.
 	messages := []chat.ChatMessage{
 		msg(chat.ChatRoleUser, "small history", 10, 5),
 		msg(chat.ChatRoleAssistant, "small answer", 10, 5),
 	}
 	res := compact_context.NewCompactService(nil).ManualCompact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	if res.Triggered {
+		t.Fatal("compact_context.ManualCompact Triggered = true on a history it cannot shrink")
+	}
+	if res.Reason == "" {
+		t.Fatal("ManualCompact returned no reason for the fallback")
+	}
+
+	// A verbose intermediate range does compact.
+	messages = []chat.ChatMessage{
+		msg(chat.ChatRoleUser, "requirement", 10, 0),
+		msg(chat.ChatRoleAssistant, "verbose "+strings.Repeat("x", 4000), 50000, 20000),
+		msg(chat.ChatRoleUser, "latest prompt", 1, 0),
+	}
+	res = compact_context.NewCompactService(nil).ManualCompact(messages, 128000, governance.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("compact_context.ManualCompact Triggered = false, want true")
 	}

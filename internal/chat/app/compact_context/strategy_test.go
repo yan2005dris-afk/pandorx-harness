@@ -237,7 +237,7 @@ func TestSlidingWindow_KeepsLastKTurns(t *testing.T) {
 	// Count non-system messages in result (excluding summary).
 	count := 0
 	for _, m := range res.Compacted {
-		if m.Role != chat.ChatRoleSystem || (m.Role == chat.ChatRoleSystem && m.ID != "cm_compaction_summary") {
+		if m.Compaction == nil {
 			count++
 		}
 	}
@@ -257,7 +257,7 @@ func TestSlidingWindow_DefaultWindowSize(t *testing.T) {
 	}
 	count := 0
 	for _, m := range res.Compacted {
-		if m.Role != chat.ChatRoleSystem || (m.Role == chat.ChatRoleSystem && m.ID != "cm_compaction_summary") {
+		if m.Compaction == nil {
 			count++
 		}
 	}

@@ -125,13 +125,8 @@ func (s *SlidingWindowStrategy) Compact(messages []chat.ChatMessage, maxTokens i
 		}
 	}
 
-	summary := summarize(dropped, budget)
-	summaryMsg := chat.ChatMessage{
-		ID:        "cm_compaction_summary",
-		SessionID: sessionIDOf(messages),
-		Role:      chat.ChatRoleSystem,
-		Content:   summary,
-	}
+	artifact := buildArtifact(messages, dropped, budget)
+	summaryMsg := artifact
 
 	out := make([]chat.ChatMessage, 0, len(anchors)+len(kept)+1)
 	out = append(out, anchors...)
@@ -145,7 +140,8 @@ func (s *SlidingWindowStrategy) Compact(messages []chat.ChatMessage, maxTokens i
 		TotalTokens: budget.Total,
 		Threshold:   budget.Threshold,
 		Compacted:   out,
-		Summary:     summary,
+		Summary:     artifact.Content,
+		Artifact:    &summaryMsg,
 		Event: CompactionEvent{
 			Kind:      CompactionTriggered,
 			SessionID: sessionIDOf(messages),

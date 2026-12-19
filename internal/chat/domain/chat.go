@@ -82,6 +82,25 @@ func (r ChatRole) IsValid() bool {
 	return false
 }
 
+// CompactionRef is the provenance of a compaction artifact: the range it
+// replaces in the replay view and the budget it was applied under. It stores
+// references and hashes, never the content of its sources (ADR 0045 D4).
+type CompactionRef struct {
+	// Replaces lists the ids of the turns the artifact replaces, in order.
+	Replaces []string `json:"replaces"`
+	// SourceHashes is the content hash of each replaced turn, parallel to
+	// Replaces.
+	SourceHashes []string `json:"source_hashes,omitempty"`
+	// TokensBefore and TokensAfter size the replaced range and the artifact
+	// with the same estimator.
+	TokensBefore int `json:"tokens_before"`
+	TokensAfter  int `json:"tokens_after"`
+	// Budget and Threshold are the context window and the trigger the
+	// artifact was applied under.
+	Budget    int `json:"budget"`
+	Threshold int `json:"threshold"`
+}
+
 // ChatMessage is one turn of a conversation between the user and the
 // orchestrator agent. A Message with LineageID set is one that
 // triggered (and finished) a multi-step run; the assistant message
@@ -97,6 +116,14 @@ type ChatMessage struct {
 	// them: the store never invents identity.
 	TaskID    string `json:"task_id,omitempty"`
 	LineageID string `json:"lineage_id,omitempty"`
+	// Formal marks a turn written by the formal flow (requirement, plan,
+	// decision, result, error). Compaction never replaces it (ADR 0045 D4).
+	// It is optional so payloads written before the marker stay readable.
+	Formal bool `json:"formal,omitempty"`
+	// Compaction is set on the artifact that replaces a range in the replay
+	// view. The originals stay stored: the artifact is a reference, not a
+	// delete.
+	Compaction *CompactionRef `json:"compaction,omitempty"`
 	// Provider, Model, TokensIn, TokensOut, CostUSD and DurationMs are
 	// optional provenance for the provider turn that produced the message.
 	// Messages persisted before provenance was recorded remain valid.
