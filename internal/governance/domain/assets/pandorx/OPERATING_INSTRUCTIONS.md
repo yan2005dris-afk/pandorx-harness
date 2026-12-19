@@ -124,6 +124,11 @@ Pandorx mantiene dos almacenes de datos aislados con propósitos distintos:
   - Exportación opcional a Markdown (`pdd/`): usar `pandorx task export-pdd [--slug <slug>]` cuando se necesite snapshot en Git/PR, o `pandorx task import-pdd` para importar `.md` existentes.
   - Compatibilidad Markdown PDD: `pandorx pdd list`, `pandorx pdd read <slug>`, `pandorx status <job_id|lineage_id> --json` y `pandorx pdd next`.
 
+## Espacio temporal y worktrees
+
+- **No crear git worktrees, builds ni logs pesados en `/tmp`**: en muchas máquinas `/tmp` es tmpfs (RAM) y se agota.
+- Usar disco: `~/.pandorx/worktrees/<nombre>` para worktrees temporales y `~/.pandorx/tmp/` para logs y archivos temporales grandes.
+
 ## Capturar procedimientos comprobados
 
 Si una operación repetida o una mejora comprobada aporta un procedimiento útil para próximas tareas, consulta `pandorx memory search` y el catálogo con `pandorx capability skill list`. Reutiliza la skill existente cuando cubra el caso. Para registrar una nueva o proponer una mejora local, usa `pandorx capability skill learn --from-json -` con `id`, `version`, `description`, `procedure`, `rationale`, `evidence` y `source_url`. Indica `replace_version` para mejorar la versión existente y `draft: true` si falta evidencia de uso. Los hallazgos técnicos puntuales se registran en memoria con su fuente.

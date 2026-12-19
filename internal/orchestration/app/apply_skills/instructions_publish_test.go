@@ -137,6 +137,64 @@ func TestPublishOperatingInstructionsClaude(t *testing.T) {
 	}
 }
 
+func TestPublishOperatingInstructionsOpenCode(t *testing.T) {
+	temp := t.TempDir()
+	env := fakeEnvironment{home: temp}
+
+	// The registry root of OpenCode is ~/.config/opencode.
+	openCodeDir := filepath.Join(temp, ".config", "opencode")
+	if err := os.MkdirAll(openCodeDir, 0o755); err != nil {
+		t.Fatalf("mkdir openCodeDir: %v", err)
+	}
+	userInstructions := "# Human Instructions\n\nAlways use tabs.\n"
+	openCodePath := filepath.Join(openCodeDir, "AGENTS.md")
+	if err := os.WriteFile(openCodePath, []byte(userInstructions), 0o644); err != nil {
+		t.Fatalf("write user instructions: %v", err)
+	}
+
+	manifest := &fakeManifest{
+		manifest: agents.Manifest{
+			Global: agents.ManifestScope{
+				Targets: agents.ManifestTargets{
+					Agents:     []agents.AgentID{agents.AgentOpenCode},
+					MCPServers: []string{"pandorx"},
+				},
+			},
+		},
+	}
+	catalog := fakeCatalog{
+		servers: []governance.MCPServer{
+			{ID: "pandorx", Command: []string{"pandorx", "mcp"}},
+		},
+	}
+	agentReg := agents.Registry()
+
+	service := NewService(manifest, catalog, env, agentReg)
+	req := Request{Scopes: []Scope{ScopeMachine}}
+
+	if _, err := service.Apply(context.Background(), req); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+
+	data, err := os.ReadFile(openCodePath)
+	if err != nil {
+		t.Fatalf("read AGENTS.md: %v", err)
+	}
+	content := string(data)
+
+	// Preserves user instructions
+	if !strings.Contains(content, "# Human Instructions") || !strings.Contains(content, "Always use tabs.") {
+		t.Errorf("lost human instructions: %s", content)
+	}
+	// Injects managed block
+	if !strings.Contains(content, "<!-- pandorx:instructions:start -->") || !strings.Contains(content, "<!-- pandorx:instructions:end -->") {
+		t.Errorf("missing managed markers: %s", content)
+	}
+	if !strings.Contains(content, "Guía Operativa de Pandorx") {
+		t.Errorf("missing operating guide: %s", content)
+	}
+}
+
 func TestEnsureCanonicalLayerExists(t *testing.T) {
 	temp := t.TempDir()
 	env := fakeEnvironment{home: temp}
