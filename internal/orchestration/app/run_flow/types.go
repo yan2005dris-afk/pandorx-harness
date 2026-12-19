@@ -67,6 +67,13 @@ type RunFlowRequest struct {
 	// (MaxCorrectionChangedLines=200). Zero means use the default.
 	CorrectionBudgetLines int
 
+	// RequiredCapabilities are adapter capabilities every provider that runs a
+	// step must declare. They select a safe path (replay instead of a session,
+	// a fallback candidate that also satisfies them); they never authorize,
+	// because the role guard and the policy remain the boundary (ADR 0044 D7).
+	// Empty imposes nothing. Unknown names are rejected before any step runs.
+	RequiredCapabilities []string
+
 	// DirectFulfillment, when true, skips the implementer and reviewer
 	// phases and seals the lineage in StateApproved with only the
 	// orchestrator step. The v0.1 state machine cannot run the reviewer

@@ -56,7 +56,7 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
 
 - [x] T1 (WU1): declaraciones veraces y prueba de conformidad (S1, S2, S6).
 - [x] T2 (WU2): vocabulario único, desconocido y extensión aditiva (S3, S4, S5).
-- [ ] T3 (WU3): la capacidad elige el camino y requisito en `run` (S7, S8).
+- [x] T3 (WU3): la capacidad elige el camino y requisito en `run` (S7, S8).
 
 ## Log
 
@@ -73,3 +73,9 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
   por `WorkspaceReader`; `RuntimeHasAdapter` y `CredentialFor` derivados del
   registro; materialización cableada en Codex, MiniMax Code y Ollama (el camino
   HTTP rechaza registros con error tipado). Sin push ni PR.
+- L4 (2026-12-18): WU3 en `feat/a41-session-requirement-wu3` (base `135485c` =
+  WU2): `SessionContinuity` elige reanudar o reenviar historial en Planner y
+  worker delegado; `--require-capability` en `pandorx run` valida por step antes
+  de invocar y antes de cambiar de candidato de fallback. Pruebas falsas para
+  replay/resume, rechazo/elegibilidad de fallback y requisito en `run`. Sin push
+  ni PR.

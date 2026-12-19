@@ -27,6 +27,17 @@ type scriptedProvider struct {
 	changedLinesHint int // used when CountChangedLines is called with empty prev/curr
 	requests         []run_flow.ProviderRequest
 	readsWorkspace   *bool
+	capabilities     *run_flow.ProviderCapabilitySet
+}
+
+// ProviderCapabilities declares a session by default: the scripted fake
+// accepts and echoes the id it is given. A test that needs an adapter without
+// the behavior sets capabilities to the zero set.
+func (p *scriptedProvider) ProviderCapabilities() run_flow.ProviderCapabilitySet {
+	if p.capabilities != nil {
+		return *p.capabilities
+	}
+	return run_flow.ProviderCapabilitySet{SessionContinuity: true}
 }
 
 func (p *scriptedProvider) ReadsWorkspace() bool {
