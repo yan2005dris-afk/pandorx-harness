@@ -54,6 +54,9 @@ func (s *Service) runReviewerLenses(
 	if !ok {
 		return "", fmt.Errorf("reviewer %q: provider_ref %q not registered", step.Name, step.ProviderRef)
 	}
+	provider, _ := lookupProvider(providers, step.ProviderRef)
+	match := stepKind(orchestration.StepKindLens)
+	path := historyPath(req, provider, lastProviderSession(lineage, match), ref.Model, projectHistory(lineage))
 
 	currentParent := parentStepID
 	passResults := make([]orchestration.LensResult, 0, len(step.Lenses))
@@ -96,6 +99,7 @@ func (s *Service) runReviewerLenses(
 		providerReq := ProviderRequest{
 			Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir,
 			Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Lens: lens, Vars: lensRC.toMap(), ContextPackage: pkg,
+			SessionID: path.SessionID, History: path.History, HistoryDegraded: path.Degraded,
 			LiveWriter: req.LiveWriter,
 		}
 		resp, failedAttempts, err := invoker(ctx, providerReq)

@@ -75,6 +75,40 @@ func TestConversationKeepsTaskAndLineageIdentity(t *testing.T) {
 	}
 }
 
+// TestConversationExposesTurnIdentity proves the chat adapter projects what
+// the store persisted: id, order, role (a system turn stays system) and the
+// formal marker.
+func TestConversationExposesTurnIdentity(t *testing.T) {
+	workspace := t.TempDir()
+	store := setupConversations{dbPath: filepath.Join(workspace, "pandorx.db"), workspace: workspace}
+	ctx := context.Background()
+	sessionID, err := store.SessionID(ctx, tui.ConversationScope{})
+	if err != nil {
+		t.Fatalf("session: %v", err)
+	}
+	for _, msg := range []tui.ChatMessage{
+		{Role: "user", Content: "requerimiento", Formal: true},
+		{Role: "system", Content: "reglas"},
+	} {
+		if err := store.SaveMessage(ctx, sessionID, msg, tui.TurnProvenance{}); err != nil {
+			t.Fatalf("save %q: %v", msg.Content, err)
+		}
+	}
+	messages, err := store.Messages(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	if len(messages) != 2 {
+		t.Fatalf("messages = %#v", messages)
+	}
+	if messages[0].ID == "" || messages[0].Sequence != 1 || !messages[0].Formal {
+		t.Fatalf("the formal turn lost its identity: %#v", messages[0])
+	}
+	if messages[1].Role != "system" || messages[1].Sequence != 2 {
+		t.Fatalf("the system turn was rewritten: %#v", messages[1])
+	}
+}
+
 // TestConversationIdentityIsStableAndScoped pins ADR 0041 D1/D2 in the adapter.
 func TestConversationIdentityIsStableAndScoped(t *testing.T) {
 	workspace := t.TempDir()
