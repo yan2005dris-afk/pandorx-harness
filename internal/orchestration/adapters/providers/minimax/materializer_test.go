@@ -38,8 +38,7 @@ func TestMaterializeCapabilities_WithRecords(t *testing.T) {
 
 func TestProviderCapabilities(t *testing.T) {
 	p := NewProvider("")
-	caps := p.ProviderCapabilities()
-	if !caps.CapabilityRecords {
-		t.Error("CapabilityRecords should be true")
+	if caps := p.ProviderCapabilities(); caps != (run_flow.ProviderCapabilitySet{}) {
+		t.Errorf("Capabilities = %#v, want none: the HTTP strategy does not materialize records", caps)
 	}
 }

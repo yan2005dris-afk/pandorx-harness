@@ -54,7 +54,7 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
 
 ## Tasks
 
-- [ ] T1 (WU1): declaraciones veraces y prueba de conformidad (S1, S2, S6).
+- [x] T1 (WU1): declaraciones veraces y prueba de conformidad (S1, S2, S6).
 - [ ] T2 (WU2): vocabulario único, desconocido y extensión aditiva (S3, S4, S5).
 - [ ] T3 (WU3): la capacidad elige el camino y requisito en `run` (S7, S8).
 
@@ -63,3 +63,8 @@ S10. Entrega documental validada; sin código de producción, push, PR ni cierre
 - L1 (2026-12-18): unidad documental en `feat/a41-provider-capabilities-audit`
   sobre `origin/develop` `1ca7f57`: auditoría A41.1, ADR 0044 y plan con tres
   WUs. Sin código de producción, push ni PR.
+- L2 (2026-12-18): WU1 en `feat/a41-truthful-capabilities-wu1` (base `492acf7`):
+  Antigravity declara `SessionContinuity`; Ollama deja de declarar `LiveOutput`;
+  Gemini y MiniMax dejan de declarar `CapabilityRecords`. Pruebas de conformidad
+  por capacidad en `run_flow`, comportamiento de los cuatro adaptadores y aviso
+  de `--live` actualizado. Sin push ni PR.

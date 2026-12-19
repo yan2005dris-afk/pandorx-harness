@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/minimax"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
@@ -28,7 +29,7 @@ func TestRequiredCapabilitiesAreValidatedAgainstAdapter(t *testing.T) {
 // TestResolveStepFailoverValidatesDeclaredChain is S5: opt-in, declared and
 // capability-compatible candidates only, strict model by default.
 func TestResolveStepFailoverValidatesDeclaredChain(t *testing.T) {
-	providers := []run_flow.Provider{claude.New(), minimax.NewProvider("")}
+	providers := []run_flow.Provider{claude.New(), minimax.NewProvider(""), antigravity.New()}
 	policy := func(chain ...string) governance.SchedulingConfig {
 		return governance.SchedulingConfig{FallbackMode: governance.SchedulingFallbackExplicit, FallbackChains: map[string][]string{"implementer": chain}}
 	}
@@ -45,7 +46,7 @@ func TestResolveStepFailoverValidatesDeclaredChain(t *testing.T) {
 	if _, err := run_flow.ResolveStepFailover(policy("ghost"), "implementer", "claude", providers, nil, false); err == nil {
 		t.Fatal("an undeclared candidate must be rejected")
 	}
-	strategy, err = run_flow.ResolveStepFailover(policy("minimax"), "implementer", "claude", providers, []string{"capability_records"}, false)
+	strategy, err = run_flow.ResolveStepFailover(policy("antigravity"), "implementer", "claude", providers, []string{"session_continuity"}, false)
 	if _, explicit := strategy.(*run_flow.ExplicitFailoverStrategy); err != nil || !explicit {
 		t.Fatalf("valid chain = %T, %v; want explicit", strategy, err)
 	}
