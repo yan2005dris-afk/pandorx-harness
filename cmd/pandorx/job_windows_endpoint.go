@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/ipc"
 	"net"
 	"os"
 	"strings"
@@ -104,7 +105,7 @@ func (e *jobWindowsEndpoint) startSlot(slot *jobWindowsEndpointSlot) error {
 }
 
 func createJobWindowsPipe(name string) (windows.Handle, windows.Handle, error) {
-	sid, err := jobCursorUserSID()
+	sid, err := ipc.CursorUserSID()
 	if err != nil {
 		return windows.InvalidHandle, windows.InvalidHandle, err
 	}

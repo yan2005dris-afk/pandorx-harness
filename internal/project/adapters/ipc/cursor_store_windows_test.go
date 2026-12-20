@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package ipc
 
 import (
 	"fmt"
@@ -14,29 +14,29 @@ import (
 
 func TestJobWindowsCursorStorePersistsAtomicCursorAndScopes(t *testing.T) {
 	root := t.TempDir()
-	store, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job-a", "protocol/1", "job_id")
+	store, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job-a", "protocol/1", "job_id")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job-a", "protocol/1", "job_id")
+	reader, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job-a", "protocol/1", "job_id")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job-b", "protocol/1", "job_id")
+	other, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job-b", "protocol/1", "job_id")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if store.path == other.path {
 		t.Fatal("different jobs share a cursor path")
 	}
-	if cursor, err := reader.load(); err != nil || cursor != 0 {
+	if cursor, err := reader.Load(); err != nil || cursor != 0 {
 		t.Fatalf("initial cursor = %d, %v; want 0", cursor, err)
 	}
 
 	done := make(chan error, 1)
 	go func() {
 		for cursor := int64(1); cursor <= 100; cursor++ {
-			if err := store.save(cursor); err != nil {
+			if err := store.Save(cursor); err != nil {
 				done <- err
 				return
 			}
@@ -51,23 +51,23 @@ func TestJobWindowsCursorStorePersistsAtomicCursorAndScopes(t *testing.T) {
 			}
 			goto finished
 		default:
-			if cursor, err := reader.load(); err != nil || cursor < 0 || cursor > 100 {
+			if cursor, err := reader.Load(); err != nil || cursor < 0 || cursor > 100 {
 				t.Fatalf("cursor during replacement = %d, %v", cursor, err)
 			}
 		}
 	}
 
 finished:
-	if err := store.save(3); err != nil {
+	if err := store.Save(3); err != nil {
 		t.Fatal(err)
 	}
-	if cursor, err := reader.load(); err != nil || cursor != 100 {
+	if cursor, err := reader.Load(); err != nil || cursor != 100 {
 		t.Fatalf("reloaded cursor = %d, %v; want 100", cursor, err)
 	}
-	if err := other.save(7); err != nil {
+	if err := other.Save(7); err != nil {
 		t.Fatal(err)
 	}
-	if cursor, err := store.load(); err != nil || cursor != 100 {
+	if cursor, err := store.Load(); err != nil || cursor != 100 {
 		t.Fatalf("cursor after saving another scope = %d, %v; want 100", cursor, err)
 	}
 	data, err := os.ReadFile(store.path)
@@ -92,21 +92,21 @@ finished:
 func TestJobWindowsCursorStoreRejectsCorruptAndInsecureState(t *testing.T) {
 	t.Run("corrupt cursor is not treated as empty", func(t *testing.T) {
 		root := t.TempDir()
-		store, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
+		store, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.save(7); err != nil {
+		if err := store.Save(7); err != nil {
 			t.Fatal(err)
 		}
 		for _, data := range []string{"", "payload", "-1\n", "07\n", "8"} {
 			if err := os.WriteFile(store.path, []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if cursor, err := store.load(); err == nil {
+			if cursor, err := store.Load(); err == nil {
 				t.Errorf("corrupt cursor %q loaded as %d without error", data, cursor)
 			}
-			if err := store.save(8); err == nil {
+			if err := store.Save(8); err == nil {
 				t.Errorf("save overwrote corrupt cursor %q", data)
 			}
 		}
@@ -114,11 +114,11 @@ func TestJobWindowsCursorStoreRejectsCorruptAndInsecureState(t *testing.T) {
 
 	t.Run("unexpected DACL is rejected", func(t *testing.T) {
 		root := t.TempDir()
-		store, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
+		store, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.save(1); err != nil {
+		if err := store.Save(1); err != nil {
 			t.Fatal(err)
 		}
 		sd, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;WD)")
@@ -132,7 +132,7 @@ func TestJobWindowsCursorStoreRejectsCorruptAndInsecureState(t *testing.T) {
 		if err := windows.SetNamedSecurityInfo(store.path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.load(); err == nil {
+		if _, err := store.Load(); err == nil {
 			t.Fatal("cursor with an unexpected DACL was accepted")
 		}
 	})
@@ -140,11 +140,11 @@ func TestJobWindowsCursorStoreRejectsCorruptAndInsecureState(t *testing.T) {
 
 func TestJobWindowsCursorStoreRejectsReparsePoint(t *testing.T) {
 	root := t.TempDir()
-	store, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
+	store, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.save(1); err != nil {
+	if err := store.Save(1); err != nil {
 		t.Fatal(err)
 	}
 	outside := filepath.Join(root, "outside.cursor")
@@ -163,7 +163,7 @@ func TestJobWindowsCursorStoreRejectsReparsePoint(t *testing.T) {
 	if err := windows.CreateSymbolicLink(link, target, allowUnprivilegedSymlink); err != nil {
 		t.Fatalf("create temporary reparse point: %v", err)
 	}
-	if _, err := store.load(); err == nil {
+	if _, err := store.Load(); err == nil {
 		t.Fatal("reparse-point cursor was accepted")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/ipc"
 	"io"
 	"net"
 	"os"
@@ -29,7 +30,7 @@ func TestJobWindowsIPCEndpointEightExclusiveSlotsAndSecurity(t *testing.T) {
 	if len(endpoint.slots) != 8 {
 		t.Fatalf("slot count = %d, want 8", len(endpoint.slots))
 	}
-	sid, err := jobCursorUserSID()
+	sid, err := ipc.CursorUserSID()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,14 +214,14 @@ func TestJobWindowsIPCClientReconnectsFromDurableCursorAndRedelivers(t *testing.
 	failure := errors.New("synthetic consumer failure")
 	failed := newTestJobWindowsClient(t, endpointName, workspace, dbPath, "windows-job")
 	var firstCursor int64
-	failed.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	failed.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
 		firstCursor = event.Cursor
 		return failure
 	}
 	if err := failed.Run(context.Background()); !errors.Is(err, failure) {
 		t.Fatalf("client error = %v; want consumer failure", err)
 	}
-	if cursor, err := failed.store.load(); err != nil || cursor != 0 {
+	if cursor, err := failed.store.Load(); err != nil || cursor != 0 {
 		t.Fatalf("cursor after failed delivery = %d, %v; want 0", cursor, err)
 	}
 
@@ -238,7 +239,7 @@ func TestJobWindowsIPCClientReconnectsFromDurableCursorAndRedelivers(t *testing.
 	if resumed <= redelivered || resumed == redelivered+1 {
 		t.Fatalf("resumed cursor = %d; want an ordered global cursor gap after %d", resumed, redelivered)
 	}
-	if cursor, err := resumedClient.store.load(); err != nil || cursor != resumed {
+	if cursor, err := resumedClient.store.Load(); err != nil || cursor != resumed {
 		t.Fatalf("durable cursor after accepted event = %d, %v; want %d", cursor, err, resumed)
 	}
 
@@ -246,14 +247,14 @@ func TestJobWindowsIPCClientReconnectsFromDurableCursorAndRedelivers(t *testing.
 	stop = startJobWindowsBrokerForTest(t, endpointName, workspace, dbPath, defaultJobWindowsBrokerLimits)
 	failedAgain := newTestJobWindowsClient(t, endpointName, workspace, dbPath, "windows-job")
 	var secondCursor int64
-	failedAgain.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	failedAgain.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
 		secondCursor = event.Cursor
 		return failure
 	}
 	if err := failedAgain.Run(context.Background()); !errors.Is(err, failure) {
 		t.Fatalf("second client error = %v; want consumer failure", err)
 	}
-	if cursor, err := failedAgain.store.load(); err != nil || cursor != resumed {
+	if cursor, err := failedAgain.store.Load(); err != nil || cursor != resumed {
 		t.Fatalf("cursor after second failed delivery = %d, %v; want %d", cursor, err, resumed)
 	}
 
@@ -290,21 +291,21 @@ func TestJobWindowsIPCBrokerBoundsSlowClientsAndFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeJobWindowsRequest(t, fast, "fast", "jobs/subscribe", map[string]any{
-		"protocol": jobSubscriptionClientProtocol, "version": 1, "type": "subscribe", "request_id": "fast", "job_id": "windows-broker-fixture", "after_cursor": 100,
+		"protocol": ipc.Protocol, "version": 1, "type": "subscribe", "request_id": "fast", "job_id": "windows-broker-fixture", "after_cursor": 100,
 	})
 	accepted := readJobWindowsResponse(t, fast)
 	if result, ok := accepted["result"].(map[string]any); !ok || result["type"] != "accepted" {
 		t.Fatalf("fast client response = %#v", accepted)
 	}
 	writeJobWindowsRequest(t, fast, "checkpoint", "jobs/checkpoint", map[string]any{
-		"protocol": jobSubscriptionClientProtocol, "version": 1, "type": "checkpoint", "request_id": "checkpoint", "job_id": "windows-broker-fixture",
+		"protocol": ipc.Protocol, "version": 1, "type": "checkpoint", "request_id": "checkpoint", "job_id": "windows-broker-fixture",
 	})
 	checkpoint := readJobWindowsResponse(t, fast)
 	if result, ok := checkpoint["result"].(map[string]any); !ok || result["type"] != "checkpoint" || result["state"] != "needs_input" || result["question"] != "Synthetic test question" {
 		t.Fatalf("A25 checkpoint response = %#v", checkpoint)
 	}
 	writeJobWindowsRequest(t, fast, "invalid-answer", "jobs/answer", map[string]any{
-		"protocol": jobSubscriptionClientProtocol, "version": 1, "type": "answer", "request_id": "invalid-answer", "job_id": "windows-broker-fixture", "answer": "",
+		"protocol": ipc.Protocol, "version": 1, "type": "answer", "request_id": "invalid-answer", "job_id": "windows-broker-fixture", "answer": "",
 	})
 	invalidAnswer := readJobWindowsResponse(t, fast)
 	if failure, ok := invalidAnswer["error"].(map[string]any); !ok || failure["code"] != float64(-32602) || failure["message"] != "invalid answer" {
@@ -377,7 +378,7 @@ func runJobWindowsClientOnce(t *testing.T, client *jobWindowsClient) int64 {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var cursor int64
-	client.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	client.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
 		cursor = event.Cursor
 		cancel()
 		return nil

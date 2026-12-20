@@ -36,3 +36,4 @@ S8. Pruebas y límites registrados (Wails no ejecutable en esta máquina).
 ## Log
 
 - L1 (2026-12-20): task y plan scaffolded para "studio-ipc-client-u06" desde la issue #62, con las decisiones D1-D3 del usuario (Studio en `studio/` de este repo; U06 con lectura y mutaciones; orden U06→U07→U08 con artefactos antes de terminal).
+- L3 (2026-12-20): WU1 en `feat/studio-ipc-u06-wu1`: el cliente de suscripción, los tipos de protocolo compartidos y el cursor store se mueven a `internal/project/adapters/ipc` (`Client`, `CursorStore`, `FileCursorStore`, `RPC*`, `ProtocolParams`, `SubscriptionAccepted`, `MaxFrame`); `cmd/pandorx` los importa con alias locales y conserva el broker y el wiring. Sin cambio de protocolo ni de comportamiento; vet limpio en linux, darwin y windows.

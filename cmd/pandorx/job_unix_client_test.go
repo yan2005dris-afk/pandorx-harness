@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/ipc"
 	"net"
 	"os"
 	"path/filepath"
@@ -27,7 +28,7 @@ func TestJobStdioUnixClientDeliversOrderedFilteredEventsAndResumes(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 	entered, release := make(chan struct{}), make(chan struct{})
 	first := make(chan int64, 1)
-	client.consume = func(ctx context.Context, event project.DelegateJobEvent) error {
+	client.Consume = func(ctx context.Context, event project.DelegateJobEvent) error {
 		first <- event.Cursor
 		close(entered)
 		select {
@@ -45,7 +46,7 @@ func TestJobStdioUnixClientDeliversOrderedFilteredEventsAndResumes(t *testing.T)
 	case <-time.After(3 * time.Second):
 		t.Fatal("client did not deliver the first event")
 	}
-	if cursor, err := client.store.load(); err != nil || cursor != 0 {
+	if cursor, err := client.store.Load(); err != nil || cursor != 0 {
 		t.Fatalf("cursor during slow delivery = %d, %v; want 0", cursor, err)
 	}
 	firstCursor := <-first
@@ -53,14 +54,14 @@ func TestJobStdioUnixClientDeliversOrderedFilteredEventsAndResumes(t *testing.T)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if cursor, err := client.store.load(); err != nil || cursor != firstCursor {
+	if cursor, err := client.store.Load(); err != nil || cursor != firstCursor {
 		t.Fatalf("confirmed cursor = %d, %v; want %d", cursor, err, firstCursor)
 	}
 
 	resumed := newTestJobUnixClient(t, socket, workspace, dbPath, "client-job")
 	resumeCtx, stop := context.WithCancel(context.Background())
 	var got []int64
-	resumed.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	resumed.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
 		got = append(got, event.Cursor)
 		if len(got) == 2 {
 			stop()
@@ -85,21 +86,21 @@ func TestJobStdioUnixClientRedeliversEventAfterDeliveryFailure(t *testing.T) {
 	client := newTestJobUnixClient(t, socket, workspace, dbPath, "redelivery-job")
 	failure := errors.New("synthetic consumer failure after observing event")
 	var delivered int64
-	client.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	client.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
 		delivered = event.Cursor
 		return failure
 	}
 	if err := client.Run(context.Background()); !errors.Is(err, failure) {
 		t.Fatalf("client error = %v; want callback failure", err)
 	}
-	if cursor, err := client.store.load(); err != nil || cursor != 0 {
+	if cursor, err := client.store.Load(); err != nil || cursor != 0 {
 		t.Fatalf("cursor after failed delivery = %d, %v; want 0", cursor, err)
 	}
 
 	restarted := newTestJobUnixClient(t, socket, workspace, dbPath, "redelivery-job")
 	ctx, cancel := context.WithCancel(context.Background())
 	var redelivered int64
-	restarted.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	restarted.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
 		redelivered = event.Cursor
 		cancel()
 		return nil
@@ -124,7 +125,7 @@ func TestJobStdioUnixClientReconnectsFromConfirmedCursor(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var delivered []int64
-	client.consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	client.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
 		delivered = append(delivered, event.Cursor)
 		if len(delivered) == 1 {
 			stopBroker()
@@ -151,7 +152,7 @@ func TestJobStdioUnixClientReconnectsFromConfirmedCursor(t *testing.T) {
 	if len(delivered) != 2 || delivered[1] <= delivered[0] {
 		t.Fatalf("reconnected deliveries = %v; want two increasing cursors", delivered)
 	}
-	if cursor, err := client.store.load(); err != nil || cursor != delivered[1] {
+	if cursor, err := client.store.Load(); err != nil || cursor != delivered[1] {
 		t.Fatalf("cursor after reconnect = %d, %v; want %d", cursor, err, delivered[1])
 	}
 }
@@ -165,7 +166,7 @@ func TestJobStdioUnixClientRejectsTrailingJSON(t *testing.T) {
 
 func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *testing.T) {
 	workspace, dbPath := t.TempDir(), filepath.Join(t.TempDir(), "jobs.db")
-	store, err := newJobCursorStore(workspace, dbPath, "shared-client-job", jobSubscriptionClientProtocol+"/1", "job_id")
+	store, err := ipc.NewCursorStore(workspace, dbPath, "shared-client-job", ipc.Protocol+"/1", "job_id")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,11 +174,11 @@ func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *tes
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	events := make(chan project.DelegateJobEvent, 1)
-	client := &jobSubscriptionClient{
-		dial:  func(context.Context) (net.Conn, error) { return clientConn, nil },
-		jobID: "shared-client-job",
-		store: store,
-		consume: func(_ context.Context, event project.DelegateJobEvent) error {
+	client := &ipc.Client{
+		Dial:  func(context.Context) (net.Conn, error) { return clientConn, nil },
+		JobID: "shared-client-job",
+		Store: store,
+		Consume: func(_ context.Context, event project.DelegateJobEvent) error {
 			events <- event
 			cancel()
 			return nil
@@ -202,7 +203,7 @@ func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *tes
 			return
 		}
 		accepted := jobSubscriptionAccepted{
-			Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "accepted",
+			Protocol: ipc.Protocol, Version: 1, Type: "accepted",
 			RequestID: params.RequestID, SubscriptionID: "shared-subscription",
 			JobID: params.JobID, AfterCursor: 0,
 		}
@@ -211,8 +212,8 @@ func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *tes
 			serverErr <- err
 			return
 		}
-		envelope := jobSubscriptionEventEnvelope{
-			Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "job_event",
+		envelope := ipc.EventEnvelope{
+			Protocol: ipc.Protocol, Version: 1, Type: "job_event",
 			SubscriptionID: accepted.SubscriptionID,
 			Event:          project.DelegateJobEvent{JobID: params.JobID, Cursor: 42},
 		}
@@ -238,7 +239,7 @@ func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *tes
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if cursor, err := store.load(); err != nil || cursor != 42 {
+	if cursor, err := store.Load(); err != nil || cursor != 42 {
 		t.Fatalf("persisted shared cursor = %d, %v; want 42", cursor, err)
 	}
 }

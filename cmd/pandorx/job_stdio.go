@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
+	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/ipc"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -22,59 +23,23 @@ import (
 )
 
 const (
-	jobStdioMaxFrame       = 1 << 20
+	// jobStdioMaxFrame is the protocol frame bound, shared with the IPC client.
+	jobStdioMaxFrame       = ipc.MaxFrame
 	jobStdioQueuedFrames   = 1
 	jobStdioPollInterval   = 100 * time.Millisecond
 	jobStdioEventPollLimit = 1000
 )
 
-type jobRPCRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params"`
-	IDText  string          `json:"-"`
-}
-
-type jobRPCError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Data    any    `json:"data,omitempty"`
-}
-
-type jobRPCResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  any             `json:"result,omitempty"`
-	Error   *jobRPCError    `json:"error,omitempty"`
-}
-
-type jobRPCNotification struct {
-	JSONRPC string `json:"jsonrpc"`
-	Method  string `json:"method"`
-	Params  any    `json:"params"`
-}
-
-type jobProtocolParams struct {
-	Protocol    string          `json:"protocol"`
-	Version     int             `json:"version"`
-	Type        string          `json:"type"`
-	RequestID   string          `json:"request_id"`
-	JobID       string          `json:"job_id"`
-	AfterCursor json.RawMessage `json:"after_cursor"`
-	Answer      string          `json:"answer"`
-	Selections  []string        `json:"selections"`
-}
-
-type jobSubscriptionAccepted struct {
-	Protocol       string `json:"protocol"`
-	Version        int    `json:"version"`
-	Type           string `json:"type"`
-	RequestID      string `json:"request_id"`
-	SubscriptionID string `json:"subscription_id"`
-	JobID          string `json:"job_id"`
-	AfterCursor    int64  `json:"after_cursor"`
-}
+// The subscription wire types live in the IPC client package so Studio and
+// the CLI speak the same protocol; these names keep the server code readable.
+type (
+	jobRPCRequest           = ipc.RPCRequest
+	jobRPCError             = ipc.RPCError
+	jobRPCResponse          = ipc.RPCResponse
+	jobRPCNotification      = ipc.RPCNotification
+	jobProtocolParams       = ipc.ProtocolParams
+	jobSubscriptionAccepted = ipc.SubscriptionAccepted
+)
 
 type jobCheckpoint struct {
 	Protocol    string                   `json:"protocol"`

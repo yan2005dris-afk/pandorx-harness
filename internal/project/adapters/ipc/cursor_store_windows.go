@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package ipc
 
 import (
 	"crypto/rand"
@@ -18,7 +18,7 @@ import (
 const cursorWindowsFileAllAccess = 0x001f01ff
 
 func createCursorDirectory(path string) error {
-	sid, err := jobCursorUserSID()
+	sid, err := CursorUserSID()
 	if err != nil {
 		return err
 	}
@@ -34,7 +34,7 @@ func createCursorDirectory(path string) error {
 }
 
 func createCursorTemp(dir string) (*os.File, error) {
-	sid, err := jobCursorUserSID()
+	sid, err := CursorUserSID()
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func openVerifiedCursorPath(path string, directory bool) (handle windows.Handle,
 	if err != nil {
 		return 0, info, fmt.Errorf("inspect cursor owner and DACL: %w", err)
 	}
-	sid, err := jobCursorUserSID()
+	sid, err := CursorUserSID()
 	if err != nil {
 		return 0, info, err
 	}
@@ -210,7 +210,7 @@ func verifyCursorPath(path string, info os.FileInfo, directory bool, _ os.FileMo
 	if (attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0) != directory {
 		return fmt.Errorf("cursor path has an unexpected directory attribute")
 	}
-	sid, err := jobCursorUserSID()
+	sid, err := CursorUserSID()
 	if err != nil {
 		return err
 	}
@@ -221,7 +221,7 @@ func verifyCursorPath(path string, info os.FileInfo, directory bool, _ os.FileMo
 	return validateJobCursorSecurityDescriptor(sd, sid, directory)
 }
 
-func jobCursorUserSID() (*windows.SID, error) {
+func CursorUserSID() (*windows.SID, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, fmt.Errorf("get current account SID: %w", err)
