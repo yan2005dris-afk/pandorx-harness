@@ -83,8 +83,8 @@ Un flujo mínimo demostrable (crear→autorizar→ejecutar→responder→revisar
 
 ### WU3 - Autorizar y ejecutar (S3, S4) - entregada
 - **Alcance:** crear/aprobar tarea e iniciar el run por el caso de uso existente; guarda dentro del caso de uso.
-- **Salida:** el broker sirve `runs/authorize` (aditivo al protocolo v1): compone la delegación del workspace, ejecuta el caso de uso existente (`delegate.Service.Execute`, que consume la revisión aprobada y llama a `AuthorizeRun`) y devuelve la proyección A46 `pandorx.studio.run/v1`. `pkg/ipc` añade `RunAuthorizationRequest` y `Session.AuthorizeRun`. El rol del pedido es el perfil de ejecución del trabajo, no la identidad del llamante: esa sigue rechazándose con `unauthorized` dentro del caso de uso.
-- **Pruebas:** rol delegado rechazado; tarea no aprobada no inicia; run idempotente.
+- **Salida:** el broker sirve `runs/authorize` (aditivo al protocolo v1): compone la delegación del workspace, ejecuta el caso de uso existente (`delegate.Service.Execute`, que consume la revisión aprobada y llama a `AuthorizeRun`) y devuelve la proyección A46 `pandorx.studio.run/v1`. `pkg/ipc` añade `RunAuthorizationRequest` y `Session.AuthorizeRun`. El rol no viaja en el pedido: el broker lo deriva del estado del tablero con una tabla extensible (`plan`→`orchestrator`, `progress`→`implementer`, `review`→`reviewer`; `done` se rechaza con `human_approval_required` y una columna desconocida falla cerrada). La identidad del llamante sigue rechazándose con `unauthorized` dentro del caso de uso.
+- **Pruebas:** rol delegado rechazado; tarea no aprobada no inicia; run idempotente; un caso por fase, `done` y columna no mapeada; agregar una entrada a la tabla no toca la lógica.
 - **Estimación:** 350-450 líneas.
 
 ### WU4 - Revisión y cierre del flujo (S5, S6, S7)

@@ -110,11 +110,10 @@ type Run struct {
 
 // RunAuthorizationRequest asks the broker to authorize and dispatch one run of
 // a task revision. The broker owns the database, the frozen revision, the
-// durable approval and the delegation policy: the caller only names the task,
-// the execution role and an optional idempotency key.
+// durable approval, the delegation policy and the execution role: the caller
+// only names the task and an optional idempotency key.
 type RunAuthorizationRequest struct {
 	TaskSlug  string `json:"task_slug"`
-	Role      string `json:"role"`
 	Task      string `json:"task,omitempty"`
 	CommandID string `json:"command_id,omitempty"`
 }
