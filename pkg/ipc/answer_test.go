@@ -24,9 +24,16 @@ type fakeCheckpoint struct {
 	MultiSelect bool             `json:"multi_select"`
 }
 
-// serveFakeBroker accepts the subscription and then answers checkpoint and
-// answer requests, reporting every answer params it received.
-func serveFakeBroker(t *testing.T, conn net.Conn, jobID string, answers chan<- jobProtocolParams) {
+// fakeBrokerRequests reports the requests the fake broker received.
+type fakeBrokerRequests struct {
+	answers chan jobProtocolParams
+	runs    chan jobProtocolParams
+}
+
+// serveFakeBroker accepts the subscription and then answers checkpoint,
+// answer, read and run authorization requests, reporting the mutations it
+// received.
+func serveFakeBroker(t *testing.T, conn net.Conn, jobID string, requests *fakeBrokerRequests) {
 	t.Helper()
 	defer func() { _ = conn.Close() }()
 	scanner := bufio.NewScanner(conn)
@@ -72,6 +79,20 @@ func serveFakeBroker(t *testing.T, conn net.Conn, jobID string, answers chan<- j
 				Schema: RunSchema, ID: "run_1", Task: RunTask{Slug: "flow", Representation: "sqlite", Revision: 3, Status: "progress", PlanHash: "sha256:plan"},
 				State: "running", Generation: 2,
 			}})
+		case "runs/authorize":
+			if params.Role == "nope" {
+				_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Error: &jobRPCError{
+					Code: -32602, Message: "invalid params",
+					Data: map[string]any{"protocol": Protocol, "version": 1, "type": "error", "request_id": params.RequestID,
+						"error": map[string]string{"code": "invalid_params"}},
+				}})
+				continue
+			}
+			requests.runs <- params
+			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: Run{
+				Schema: RunSchema, ID: "run_authorized", Task: RunTask{Slug: params.TaskSlug, Representation: "sqlite", Revision: 4, Status: "progress", PlanHash: "sha256:plan"},
+				Authorization: RunAuthorization{Basis: "approval", ApprovalID: "apr_1"}, State: "dispatched", Generation: 1,
+			}})
 		case "conversation/show":
 			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: Conversation{
 				Schema: ConversationSchema, ID: "cs_1", MessageCount: 1,
@@ -83,7 +104,7 @@ func serveFakeBroker(t *testing.T, conn net.Conn, jobID string, answers chan<- j
 				PlanMarkdown: "# Plan", Subtasks: []TaskSubtask{{ID: "st_1", Seq: 1, Title: "Uno", Role: "implementer", Status: "done"}},
 			}})
 		case "jobs/answer":
-			answers <- params
+			requests.answers <- params
 			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: map[string]any{
 				"protocol": Protocol, "version": 1, "type": "answer_accepted",
 				"request_id": params.RequestID, "job_id": jobID, "already_answered": true,
@@ -93,7 +114,7 @@ func serveFakeBroker(t *testing.T, conn net.Conn, jobID string, answers chan<- j
 }
 
 // startFakeSession connects a session to the fake broker and waits for it.
-func startFakeSession(t *testing.T, jobID string) (*Session, chan jobProtocolParams) {
+func startFakeSession(t *testing.T, jobID string) (*Session, *fakeBrokerRequests) {
 	t.Helper()
 	workspace, dbPath := t.TempDir(), filepath.Join(t.TempDir(), "jobs.db")
 	store, err := NewCursorStore(workspace, dbPath, jobID, Protocol+"/1", "job_id")
@@ -108,8 +129,8 @@ func startFakeSession(t *testing.T, jobID string) (*Session, chan jobProtocolPar
 			connected <- struct{}{}
 		}
 	}
-	answers := make(chan jobProtocolParams, 4)
-	go serveFakeBroker(t, serverConn, jobID, answers)
+	requests := &fakeBrokerRequests{answers: make(chan jobProtocolParams, 4), runs: make(chan jobProtocolParams, 4)}
+	go serveFakeBroker(t, serverConn, jobID, requests)
 	if err := session.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -119,14 +140,14 @@ func startFakeSession(t *testing.T, jobID string) (*Session, chan jobProtocolPar
 	case <-time.After(3 * time.Second):
 		t.Fatal("the subscription never connected")
 	}
-	return session, answers
+	return session, requests
 }
 
 // TestSessionReadsCheckpointAndAnswers proves S5/S6: the checkpoint question
 // comes from the broker, and both a text answer and a multi-select answer are
 // sent over the same governed subscription.
 func TestSessionReadsCheckpointAndAnswers(t *testing.T) {
-	session, answers := startFakeSession(t, "answer-job")
+	session, broker := startFakeSession(t, "answer-job")
 	ctx := context.Background()
 
 	checkpoint, err := session.Checkpoint(ctx)
@@ -142,14 +163,14 @@ func TestSessionReadsCheckpointAndAnswers(t *testing.T) {
 	if err != nil || !accepted.AlreadyAnswered {
 		t.Fatalf("Answer = (%+v, %v), want the repeated acceptance", accepted, err)
 	}
-	if got := <-answers; got.Answer != "Sí, aplica el cambio" || got.Type != "answer" {
+	if got := <-broker.answers; got.Answer != "Sí, aplica el cambio" || got.Type != "answer" {
 		t.Fatalf("broker received %+v", got)
 	}
 
 	if _, err := session.AnswerSelections(ctx, []string{"Sí", "No"}); err != nil {
 		t.Fatalf("AnswerSelections: %v", err)
 	}
-	if got := <-answers; len(got.Selections) != 2 || got.Selections[0] != "Sí" || got.Answer != "" {
+	if got := <-broker.answers; len(got.Selections) != 2 || got.Selections[0] != "Sí" || got.Answer != "" {
 		t.Fatalf("broker received %+v, want the selections without text", got)
 	}
 }
@@ -200,5 +221,29 @@ func TestSessionReadsTasks(t *testing.T) {
 	}
 	if conversation.Schema != ConversationSchema || conversation.ID != "cs_1" || len(conversation.Messages) != 1 || conversation.Messages[0].Content != "hola" {
 		t.Fatalf("conversation = %+v, want its newest message", conversation)
+	}
+}
+
+// TestSessionAuthorizesRun proves the run authorization travels over IPC with
+// its A46 projection, and a broker refusal keeps its stable application code.
+func TestSessionAuthorizesRun(t *testing.T) {
+	session, broker := startFakeSession(t, "authorize-job")
+	ctx := context.Background()
+
+	run, err := session.AuthorizeRun(ctx, RunAuthorizationRequest{TaskSlug: "flow", Role: "implementer", Task: "do it", CommandID: "cmd-1"})
+	if err != nil {
+		t.Fatalf("AuthorizeRun: %v", err)
+	}
+	if run.Schema != RunSchema || run.ID != "run_authorized" || run.State != "dispatched" || run.Task.Slug != "flow" {
+		t.Fatalf("run = %+v, want the authorized run", run)
+	}
+	if got := <-broker.runs; got.TaskSlug != "flow" || got.Role != "implementer" || got.Task != "do it" || got.CommandID != "cmd-1" {
+		t.Fatalf("broker received %+v", got)
+	}
+
+	_, err = session.AuthorizeRun(ctx, RunAuthorizationRequest{TaskSlug: "flow", Role: "nope"})
+	var failure *RPCFailure
+	if !errors.As(err, &failure) || failure.AppCode() != "invalid_params" {
+		t.Fatalf("refused AuthorizeRun = %v, want the invalid_params failure", err)
 	}
 }

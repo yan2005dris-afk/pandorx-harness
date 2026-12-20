@@ -26,6 +26,22 @@ func (e *RPCFailure) Error() string {
 	return fmt.Sprintf("ipc: broker error %d (%s): %v", e.Code, e.Message, e.Data)
 }
 
+// AppCode returns the stable application code the broker attached to the
+// failure (for example task_not_found, invalid_params or unauthorized), or ""
+// when the broker sent none.
+func (e *RPCFailure) AppCode() string {
+	data, ok := e.Data.(map[string]any)
+	if !ok {
+		return ""
+	}
+	body, ok := data["error"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	code, _ := body["code"].(string)
+	return code
+}
+
 // QuestionOption is one choice of a checkpoint question.
 type QuestionOption struct {
 	Label       string `json:"label"`
