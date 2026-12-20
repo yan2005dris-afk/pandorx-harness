@@ -162,6 +162,16 @@ func (s *BoltSink) DB() *platsqlite.DB {
 	return s.db
 }
 
+// Lineages exposes the workspace lineage store, already configured with the
+// artifact store of the database, so a maintenance command closes provider
+// sessions without dropping the bounded content of a payload.
+func (s *BoltSink) Lineages() *LineageStoreSQLite {
+	if s == nil {
+		return nil
+	}
+	return s.lineages
+}
+
 func (s *BoltSink) Save(ctx context.Context, l *orchestration.Lineage) error {
 	return s.lineages.Save(ctx, l)
 }

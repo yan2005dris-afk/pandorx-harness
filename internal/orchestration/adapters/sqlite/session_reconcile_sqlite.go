@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -155,4 +156,32 @@ func (s *LineageStoreSQLite) lineageJobFacts(ctx context.Context, lineageID stri
 		return "", "", false, nil
 	}
 	return id, state, terminal, nil
+}
+
+// CloseProviderSessions records a tombstone for each id on its lineage and
+// saves it once (ADR 0048 D5). It returns the ids that got a new tombstone; a
+// handle already closed is a no-op. The store must be configured with the
+// artifact store so a bounded payload is hydrated and re-bounded without
+// losing content.
+func (s *LineageStoreSQLite) CloseProviderSessions(ctx context.Context, lineageID string, ids []string, cause orchestration.SessionCloseCause, at time.Time) ([]string, error) {
+	l, err := s.Load(ctx, lineageID)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		return nil, nil
+	}
+	var closed []string
+	for _, id := range ids {
+		if l.CloseProviderSession(id, cause, at) {
+			closed = append(closed, id)
+		}
+	}
+	if len(closed) == 0 {
+		return nil, nil
+	}
+	if err := s.Save(ctx, l); err != nil {
+		return nil, err
+	}
+	return closed, nil
 }

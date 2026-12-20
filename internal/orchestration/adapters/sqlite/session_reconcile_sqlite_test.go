@@ -80,4 +80,25 @@ func TestLineageProviderSessionOwners(t *testing.T) {
 	if got := byLineage["lin-nojob"]; got.jobID != "" || got.jobTerminal {
 		t.Errorf("lin-nojob = %+v, want no job", got)
 	}
+	closed, err := store.CloseProviderSessions(ctx, "lin-terminal", []string{"session-terminal", "session-terminal"}, orchestration.SessionCloseOrphaned, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(closed) != 1 || closed[0] != "session-terminal" {
+		t.Fatalf("CloseProviderSessions() = %v, want the handle closed once", closed)
+	}
+	again, err := store.CloseProviderSessions(ctx, "lin-terminal", []string{"session-terminal"}, orchestration.SessionCloseOrphaned, now)
+	if err != nil || len(again) != 0 {
+		t.Fatalf("second CloseProviderSessions() = (%v, %v), want a no-op", again, err)
+	}
+	l, err := store.Load(ctx, "lin-terminal")
+	if err != nil || l == nil {
+		t.Fatalf("Load(lin-terminal) = (%v, %v)", l, err)
+	}
+	if !l.ProviderSessionClosed("session-terminal") {
+		t.Error("the closed handle has no tombstone")
+	}
+	if len(l.Steps) != 1 || l.Steps[0].ProviderSessionID != "session-terminal" {
+		t.Error("the sealed step was rewritten by the closure")
+	}
 }

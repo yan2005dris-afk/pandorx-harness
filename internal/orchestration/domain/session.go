@@ -142,6 +142,9 @@ const (
 	SessionCloseExpired SessionCloseCause = "expired"
 	// SessionCloseReplaced: a successful turn answered with another id.
 	SessionCloseReplaced SessionCloseCause = "replaced"
+	// SessionCloseOrphaned: reconciliation closed it because its owner is
+	// terminal or absent and it can never resume.
+	SessionCloseOrphaned SessionCloseCause = "orphaned"
 )
 
 // MaxProviderSessionTombstones bounds the closure ledger an owner stores: the
