@@ -235,6 +235,11 @@ type ProviderRequest struct {
 	// empty on the first turn of a conversation: the provider opens the
 	// session and answers with the id it opened.
 	SessionID string
+	// SessionOwner and StoredSession are the durable identity of
+	// SessionID. The adapter verifies it before resuming and never sends
+	// a handle of another owner, provider or model (ADR 0048 D4).
+	SessionOwner  orchestration.SessionOwner
+	StoredSession *orchestration.ProviderSession
 	// History carries the turns before this one. A provider with a
 	// server-side session ignores it and continues its own; a provider
 	// without one needs it to keep the thread.
@@ -287,7 +292,8 @@ type ProviderResponse struct {
 	// provider has no server-side session.
 	SessionID string
 	// SessionResumed reports that the provider continued an existing
-	// session instead of opening a new one.
+	// session instead of opening a new one. It is informative, not proof
+	// (ADR 0048 D4): adapters may derive it from the request.
 	SessionResumed bool
 }
 

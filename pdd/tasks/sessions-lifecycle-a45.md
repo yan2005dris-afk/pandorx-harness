@@ -56,7 +56,7 @@ S10. El reporte nombra dueño, proveedor, modelo y estado, y no imprime el handl
 ## Tasks
 
 - [x] T1 (WU1): identidad tipada y dueño de la sesión, con adopción del handle legado.
-- [ ] T2 (WU2): política de reanudación y errores tipados en todas las rutas.
+- [x] T2 (WU2): política de reanudación y errores tipados en todas las rutas.
 - [ ] T3 (WU3): cierre explícito e idempotente, ligado a la conversación.
 - [ ] T4 (WU4): reconciliación de sesiones huérfanas con dry-run.
 - [ ] T5 (A45.2): PTY/ConPTY controlada, condicionada a U08a y al supervisor de A31.
@@ -65,3 +65,4 @@ S10. El reporte nombra dueño, proveedor, modelo y estado, y no imprime el handl
 
 - L1 (2026-12-19): auditoría documental en `feat/a45-sessions-audit` sobre `origin/develop` `ae911a3`: A45.1 confirmada y descompuesta en WU1-WU4, A45.2 condicionada, ADR 0048 y plan. Sin código de producción, push ni PR.
 - L2 (2026-12-19): WU1 en `feat/a45-session-identity-wu1` sobre `cc2e323`: identidad tipada `ProviderSession` con dueño (chat/lineage), proveedor, modelo y fecha; adopción única del handle legado en lineage y chat; persistencia aditiva en `ChatSession`, `StepRecord` y `PlanRevision`; handle redactado en R8. Sin DDL.
+- L3 (2026-12-19): WU2 en `feat/a45-verified-resume-wu2` sobre `63c2077`: reanudación verificada por dueño/proveedor/modelo en todas las rutas (`ResolveProviderSession`, `SessionError` tipado con caducada/cerrada/ajena/no disponible); `SessionResumed` informativo; el chat retira el handle solo si caduca o se cierra y lo conserva ante error transitorio. Sin DDL.

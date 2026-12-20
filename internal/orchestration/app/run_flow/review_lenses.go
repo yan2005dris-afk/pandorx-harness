@@ -56,7 +56,10 @@ func (s *Service) runReviewerLenses(
 	}
 	provider, _ := lookupProvider(providers, step.ProviderRef)
 	match := stepKind(orchestration.StepKindLens)
-	path := historyPath(req, provider, lastProviderSession(lineage, match), ref.Model, projectHistory(lineage))
+	path, err := historyPath(req, provider, lineage, ref, lastProviderSession(lineage, match), projectHistory(lineage))
+	if err != nil {
+		return "", fmt.Errorf("reviewer %q: resume session: %w", step.Name, err)
+	}
 
 	currentParent := parentStepID
 	passResults := make([]orchestration.LensResult, 0, len(step.Lenses))

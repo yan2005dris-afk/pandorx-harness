@@ -252,7 +252,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 	}
 	ctx = withDelegatedRole(ctx, req.Worker.Profile.ID)
 	lineage := req.ResumeLineage
-	var resumeSessionID string
+	var resumeSession *orchestration.ProviderSession
 	if lineageID := strings.TrimSpace(req.ResumeLineageID); lineageID != "" {
 		var err error
 		lineage, err = req.Sink.Load(ctx, lineageID)
@@ -265,7 +265,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		if lineage.State != sdomain.StateAwaitingReviewApproval && lineage.State != sdomain.StateNeedsInput {
 			return nil, fmt.Errorf("run_flow: lineage %q cannot resume from state %q", lineageID, lineage.State)
 		}
-		resumeSessionID, err = delegatedWorkerSession(lineage, req.Worker.Profile)
+		resumeSession, err = delegatedWorkerSession(lineage, req.Worker.Profile)
 		if err != nil {
 			return nil, err
 		}
@@ -470,7 +470,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 				return s.failDelegated(ctx, runReq, lineage, 0, err, req.Events)
 			}
 		}
-		workStepID, workOutput, err = s.runDelegatedWork(ctx, runReq, lineage, providers, req, baseline, resumeSessionID, &stepsExecuted)
+		workStepID, workOutput, err = s.runDelegatedWork(ctx, runReq, lineage, providers, req, baseline, resumeSession, &stepsExecuted)
 		if err != nil {
 			return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 		}
@@ -668,7 +668,7 @@ func (s *Service) runDelegatedWork(
 	providers map[string]Provider,
 	delegated DelegatedRunRequest,
 	baseline string,
-	resumeSessionID string,
+	resumeSession *orchestration.ProviderSession,
 	stepsExecuted *int,
 ) (string, string, error) {
 	provider, ok := lookupProvider(providers, delegated.Worker.Ref)
@@ -703,7 +703,10 @@ func (s *Service) runDelegatedWork(
 		return "", "", err
 	}
 
-	path := historyPath(req, provider, resumeSessionID, ref.Model, projectHistory(lineage))
+	path, err := historyPath(req, provider, lineage, ref, resumeSession, projectHistory(lineage))
+	if err != nil {
+		return "", "", fmt.Errorf("delegate: resume session: %w", err)
+	}
 	providerReq := ProviderRequest{
 		Provider:          ref.Provider,
 		Model:             ref.Model,
@@ -728,8 +731,8 @@ func (s *Service) runDelegatedWork(
 	if resp.StopReason != "" {
 		return "", "", fmt.Errorf("delegate: the role %q stopped: %s", delegated.Worker.Profile.ID, resp.StopReason)
 	}
-	if resp.SessionID == "" {
-		resp.SessionID = resumeSessionID
+	if resp.SessionID == "" && resumeSession != nil {
+		resp.SessionID = resumeSession.ID
 	}
 
 	s.captureDecisionBestEffort(ctx, req, lineage.ID, string(stepID), resp.Output, false)
@@ -1038,22 +1041,34 @@ func validateDelegatedRequest(req DelegatedRunRequest) error {
 	return nil
 }
 
-func delegatedWorkerSession(lineage *orchestration.Lineage, worker governance.AgentProfile) (string, error) {
+// delegatedWorkerSession returns the verified session of the latest worker
+// step. The owner is the lineage, and the provider/model pair is the worker
+// role: a changed model is a typed error, never a resume by resemblance
+// (ADR 0048 D4).
+func delegatedWorkerSession(lineage *orchestration.Lineage, worker governance.AgentProfile) (*orchestration.ProviderSession, error) {
 	steps := lineage.StepsList()
 	for i := len(steps) - 1; i >= 0; i-- {
 		step := steps[i]
 		if step.Kind != orchestration.StepKind(worker.ID) && step.Kind != orchestration.StepKindCorrection {
 			continue
 		}
-		if step.Provider != worker.Provider || step.Model != worker.Model {
-			return "", fmt.Errorf("run_flow: latest worker step in lineage %q uses %s/%s, not %s/%s", lineage.ID, step.Provider, step.Model, worker.Provider, worker.Model)
+		stored := readProviderSession(step.ProviderSessionID, step.ProviderSession)
+		if stored == nil {
+			return nil, fmt.Errorf("run_flow: latest worker step in lineage %q has no provider session ID", lineage.ID)
 		}
-		if sessionID := strings.TrimSpace(step.ProviderSessionID); sessionID != "" {
-			return sessionID, nil
+		if !stored.HasOwner() && stored.Provider == "" {
+			// A step sealed before identity existed still names who ran it.
+			stored = &orchestration.ProviderSession{ID: stored.ID, Provider: step.Provider, Model: step.Model}
 		}
-		return "", fmt.Errorf("run_flow: latest worker step in lineage %q has no provider session ID", lineage.ID)
+		if _, err := orchestration.ResolveProviderSession(
+			orchestration.SessionOwner{Kind: orchestration.SessionOwnerLineage, ID: lineage.ID},
+			orchestration.ProviderRef{Provider: worker.Provider, Model: worker.Model},
+			stored, !lineage.State.Terminal()); err != nil {
+			return nil, err
+		}
+		return stored, nil
 	}
-	return "", fmt.Errorf("run_flow: lineage %q has no prior step for worker role %q", lineage.ID, worker.ID)
+	return nil, fmt.Errorf("run_flow: lineage %q has no prior step for worker role %q", lineage.ID, worker.ID)
 }
 
 // lensNames renders the lenses of the review as the flow spec carries them.

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -109,5 +110,77 @@ func TestLineageAdoptsStepSessionOnce(t *testing.T) {
 
 	if rev := l.RecordPlanRevision(first.StepID, first.OutputHash, "session-1"); l.PlanRevisions[rev-1].ProviderSession != first.ProviderSession {
 		t.Fatal("the plan revision did not inherit the step identity")
+	}
+}
+
+// TestResolveProviderSessionVerifiesOwnerProviderAndModel is the table of
+// ADR 0048 D4: only the owner's own handle, opened by the same provider and
+// model, is resumed.
+func TestResolveProviderSessionVerifiesOwnerProviderAndModel(t *testing.T) {
+	owner := SessionOwner{Kind: SessionOwnerChat, ID: "cs_1"}
+	owned := completeSession("session-1", owner)
+
+	tests := []struct {
+		name      string
+		stored    *ProviderSession
+		ref       ProviderRef
+		resumable bool
+		wantID    string
+		wantErr   error
+	}{
+		{name: "first turn opens", stored: nil, resumable: true},
+		{name: "matching identity resumes", stored: owned, resumable: true, wantID: "session-1"},
+		{name: "legacy ownerless resumes once", stored: &ProviderSession{ID: "legacy-1"}, resumable: true, wantID: "legacy-1"},
+		{name: "another owner", stored: completeSession("session-1", SessionOwner{Kind: SessionOwnerLineage, ID: "lin-1"}), resumable: true, wantErr: ErrSessionForeign},
+		{name: "another provider", stored: owned, ref: ProviderRef{Provider: "minimax", Model: "opus"}, resumable: true, wantErr: ErrSessionForeign},
+		{name: "another model", stored: owned, ref: ProviderRef{Provider: "claude", Model: "sonnet"}, resumable: true, wantErr: ErrSessionForeign},
+		{name: "owner closed", stored: owned, wantErr: ErrSessionClosed},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ref := test.ref
+			if ref.Provider == "" {
+				ref = ProviderRef{Provider: "claude", Model: "opus"}
+			}
+			id, err := ResolveProviderSession(owner, ref, test.stored, test.resumable)
+			if test.wantErr != nil {
+				if !errors.Is(err, test.wantErr) {
+					t.Fatalf("error = %v, want %v", err, test.wantErr)
+				}
+				var sessionErr *SessionError
+				if !errors.As(err, &sessionErr) {
+					t.Fatalf("error %v is not a SessionError", err)
+				}
+				return
+			}
+			if err != nil || id != test.wantID {
+				t.Fatalf("ResolveProviderSession = (%q, %v), want (%q, nil)", id, err, test.wantID)
+			}
+		})
+	}
+}
+
+// TestSessionErrorsAreTyped pins that each failure is distinguishable with
+// errors.Is and that only expired/closed retire the handle (ADR 0048 D7).
+func TestSessionErrorsAreTyped(t *testing.T) {
+	kinds := []error{ErrSessionExpired, ErrSessionClosed, ErrSessionForeign, ErrSessionUnavailable}
+	for i, kind := range kinds {
+		for j, other := range kinds {
+			if got := errors.Is(&SessionError{Kind: kind}, other); got != (i == j) {
+				t.Errorf("errors.Is(%v, %v) = %v", kind, other, got)
+			}
+		}
+	}
+	retires := map[error]bool{
+		ErrSessionExpired: true, ErrSessionClosed: true,
+		ErrSessionForeign: false, ErrSessionUnavailable: false,
+	}
+	for kind, want := range retires {
+		if got := RetireProviderSession(&SessionError{Kind: kind}); got != want {
+			t.Errorf("RetireProviderSession(%v) = %v, want %v", kind, got, want)
+		}
+	}
+	if RetireProviderSession(errors.New("connection reset")) || RetireProviderSession(nil) {
+		t.Error("an untyped or absent failure retired the handle")
 	}
 }

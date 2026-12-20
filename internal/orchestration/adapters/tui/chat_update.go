@@ -241,10 +241,11 @@ func (m Model) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Err != nil {
 			failure := "Fallo del Orquestador: " + msg.Err.Error()
 			if msg.SessionDropped {
-				// The session that did not answer is dropped: the next turn
-				// starts a new one instead of failing exactly the same way.
+				// The session expired or was closed: it is retired so the
+				// next turn opens a new one instead of failing the same way.
+				// A transient error keeps it.
 				m.Chat.ProviderSessionID = ""
-				failure = "La sesión anterior no existe o no responde: abrí una nueva. " + msg.Err.Error()
+				failure = "La sesión anterior ya no es válida: el próximo turno abre una nueva. " + msg.Err.Error()
 			}
 			m.Chat.StatusMsg = failure
 			m.Chat.Messages = append(m.Chat.Messages, ChatMessage{
