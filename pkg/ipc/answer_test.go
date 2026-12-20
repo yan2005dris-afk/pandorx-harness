@@ -80,11 +80,11 @@ func serveFakeBroker(t *testing.T, conn net.Conn, jobID string, requests *fakeBr
 				State: "running", Generation: 2,
 			}})
 		case "runs/authorize":
-			if params.Role == "nope" {
+			if params.TaskSlug == "missing" {
 				_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Error: &jobRPCError{
-					Code: -32602, Message: "invalid params",
+					Code: -32004, Message: "task not found",
 					Data: map[string]any{"protocol": Protocol, "version": 1, "type": "error", "request_id": params.RequestID,
-						"error": map[string]string{"code": "invalid_params"}},
+						"error": map[string]string{"code": "task_not_found"}},
 				}})
 				continue
 			}
@@ -230,20 +230,20 @@ func TestSessionAuthorizesRun(t *testing.T) {
 	session, broker := startFakeSession(t, "authorize-job")
 	ctx := context.Background()
 
-	run, err := session.AuthorizeRun(ctx, RunAuthorizationRequest{TaskSlug: "flow", Role: "implementer", Task: "do it", CommandID: "cmd-1"})
+	run, err := session.AuthorizeRun(ctx, RunAuthorizationRequest{TaskSlug: "flow", Task: "do it", CommandID: "cmd-1"})
 	if err != nil {
 		t.Fatalf("AuthorizeRun: %v", err)
 	}
 	if run.Schema != RunSchema || run.ID != "run_authorized" || run.State != "dispatched" || run.Task.Slug != "flow" {
 		t.Fatalf("run = %+v, want the authorized run", run)
 	}
-	if got := <-broker.runs; got.TaskSlug != "flow" || got.Role != "implementer" || got.Task != "do it" || got.CommandID != "cmd-1" {
+	if got := <-broker.runs; got.TaskSlug != "flow" || got.Task != "do it" || got.CommandID != "cmd-1" {
 		t.Fatalf("broker received %+v", got)
 	}
 
-	_, err = session.AuthorizeRun(ctx, RunAuthorizationRequest{TaskSlug: "flow", Role: "nope"})
+	_, err = session.AuthorizeRun(ctx, RunAuthorizationRequest{TaskSlug: "missing"})
 	var failure *RPCFailure
-	if !errors.As(err, &failure) || failure.AppCode() != "invalid_params" {
-		t.Fatalf("refused AuthorizeRun = %v, want the invalid_params failure", err)
+	if !errors.As(err, &failure) || failure.AppCode() != "task_not_found" {
+		t.Fatalf("refused AuthorizeRun = %v, want the task_not_found failure", err)
 	}
 }

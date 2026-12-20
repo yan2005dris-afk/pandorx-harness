@@ -51,7 +51,7 @@ func delegateTestCatalog(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register the skill: %v", err)
 	}
-	for _, id := range []string{"implementer", "reviewer"} {
+	for _, id := range []string{"orchestrator", "implementer", "reviewer"} {
 		if err := service.RegisterAgentProfile(context.Background(), governance.AgentProfile{
 			ID: id, Version: "1.0.0", Description: id + " work.", Provider: "mock", Model: "a-model",
 		}); err != nil {

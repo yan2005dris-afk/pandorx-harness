@@ -26,7 +26,7 @@ func (c *jobSubscriptionClient) ReadRun(ctx context.Context, id string) (Run, er
 // delegation policy; the returned Run is its A46 projection.
 func (c *jobSubscriptionClient) AuthorizeRun(ctx context.Context, request RunAuthorizationRequest) (Run, error) {
 	raw, _, err := c.request(ctx, "runs/authorize", "runs_authorize", ProtocolParams{
-		TaskSlug: request.TaskSlug, Role: request.Role, Task: request.Task, CommandID: request.CommandID,
+		TaskSlug: request.TaskSlug, Task: request.Task, CommandID: request.CommandID,
 	})
 	if err != nil {
 		return Run{}, err

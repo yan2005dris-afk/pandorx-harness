@@ -55,9 +55,9 @@ type ProtocolParams struct {
 	Status         string `json:"status,omitempty"`
 	RunID          string `json:"run_id,omitempty"`
 	ConversationID string `json:"conversation_id,omitempty"`
-	// Role, Task and CommandID describe a run authorization: the execution
-	// role, the optional work text and the caller's idempotency key.
-	Role      string `json:"role,omitempty"`
+	// Task and CommandID describe a run authorization: the optional work text
+	// and the caller's idempotency key. The execution role is derived by the
+	// broker from the board phase, never declared by the client.
 	Task      string `json:"task,omitempty"`
 	CommandID string `json:"command_id,omitempty"`
 }
