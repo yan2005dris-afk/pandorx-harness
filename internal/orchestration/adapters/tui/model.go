@@ -19,7 +19,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -155,20 +155,20 @@ type Configurator interface {
 	// GetAPIKey reads the credential of a provider.
 	GetAPIKey(ctx context.Context, provider string) (string, error)
 	// GetRoleAssignments reads the model each role uses.
-	GetRoleAssignments(ctx context.Context) (governance.RoleAssignments, error)
+	GetRoleAssignments(ctx context.Context) (config.RoleAssignments, error)
 	// GetConfiguredRoleAssignments reads the model each role uses, without
 	// the defaults of the roles nobody configured.
-	GetConfiguredRoleAssignments(ctx context.Context) (governance.RoleAssignments, error)
+	GetConfiguredRoleAssignments(ctx context.Context) (config.RoleAssignments, error)
 	// SetRoleAssignments writes the model each role uses.
-	SetRoleAssignments(ctx context.Context, assignments governance.RoleAssignments) error
+	SetRoleAssignments(ctx context.Context, assignments config.RoleAssignments) error
 	// GetCombinedCatalog lists the models the machine knows.
-	GetCombinedCatalog(ctx context.Context) ([]governance.ModelCatalogEntry, error)
+	GetCombinedCatalog(ctx context.Context) ([]config.ModelCatalogEntry, error)
 	// GetAvailableModels lists the models the machine can use: the ones
 	// whose provider has a credential.
-	GetAvailableModels(ctx context.Context) ([]governance.ModelCatalogEntry, error)
+	GetAvailableModels(ctx context.Context) ([]config.ModelCatalogEntry, error)
 	// AddCustomModel registers a model the machine does not know, so the id
 	// the person chose is the id that runs.
-	AddCustomModel(ctx context.Context, entry governance.ModelCatalogEntry) error
+	AddCustomModel(ctx context.Context, entry config.ModelCatalogEntry) error
 	// GetProviderMode returns the saved transport mode of a provider, or ""
 	// when none has been decided.
 	GetProviderMode(ctx context.Context, provider string) (string, error)
@@ -188,7 +188,7 @@ type Configurator interface {
 type ModelLister interface {
 	// List returns the models the agent offers and the source that
 	// answered. An error means the source did not answer.
-	List(ctx context.Context, agent string, credential string) ([]governance.ModelOffer, governance.ModelSource, error)
+	List(ctx context.Context, agent string, credential string) ([]config.ModelOffer, config.ModelSource, error)
 }
 
 // RequirementRequest is an explicit formal-flow command or plan decision.
@@ -231,12 +231,12 @@ type RequirementRunner interface {
 // Roles is the catalog of the roles.
 type Roles interface {
 	// List returns the roles the catalog holds.
-	List(ctx context.Context) ([]governance.AgentProfile, error)
+	List(ctx context.Context) ([]config.AgentProfile, error)
 	// Seed installs the roles pandorx ships, and returns the ones it
 	// installed.
 	Seed(ctx context.Context) ([]string, error)
 	// UpdateRole writes a role of the catalog.
-	UpdateRole(ctx context.Context, profile governance.AgentProfile) error
+	UpdateRole(ctx context.Context, profile config.AgentProfile) error
 }
 
 // Capabilities is what the setup needs to offer the MCP servers and the
@@ -246,11 +246,11 @@ type Roles interface {
 // configuration of the agents, and these are the tools the agents get.
 type Capabilities interface {
 	// ListMCPServers returns the MCP servers the catalog holds.
-	ListMCPServers(ctx context.Context) ([]governance.MCPServer, error)
+	ListMCPServers(ctx context.Context) ([]config.MCPServer, error)
 	// SeedMCPServers installs the MCP servers pandorx ships.
 	SeedMCPServers(ctx context.Context) error
 	// ListSkills returns the skills the catalog holds.
-	ListSkills(ctx context.Context) ([]governance.Skill, error)
+	ListSkills(ctx context.Context) ([]config.Skill, error)
 	// SeedSkills installs the skills pandorx ships.
 	SeedSkills(ctx context.Context) error
 }
@@ -459,7 +459,7 @@ type Model struct {
 
 	// MCPServers is the state of the screen that offers the MCP servers.
 	MCPServers       MCPServers
-	capabilityPreset governance.CapabilityPreset
+	capabilityPreset config.CapabilityPreset
 
 	// Skills is the state of the screen that offers the skills.
 	Skills Skills

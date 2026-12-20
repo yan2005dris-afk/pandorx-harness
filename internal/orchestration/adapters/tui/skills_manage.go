@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // The entries of the "Manage skills" submenu.
@@ -229,7 +229,7 @@ func (m Model) skillsReloadCmd() tea.Cmd {
 
 // skillsCatalogMsg carries the reloaded catalog skills.
 type skillsCatalogMsg struct {
-	skills []governance.Skill
+	skills []config.Skill
 	err    error
 }
 

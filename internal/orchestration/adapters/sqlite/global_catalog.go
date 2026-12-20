@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -95,8 +95,8 @@ func (r *GlobalCatalogReader) withCatalog(fn func(*BoltSink) error) error {
 }
 
 // ListAgentProfiles returns the roles the catalog holds.
-func (r *GlobalCatalogReader) ListAgentProfiles(ctx context.Context) ([]governance.AgentProfile, error) {
-	var out []governance.AgentProfile
+func (r *GlobalCatalogReader) ListAgentProfiles(ctx context.Context) ([]config.AgentProfile, error) {
+	var out []config.AgentProfile
 	err := r.withCatalog(func(sink *BoltSink) error {
 		profiles, err := sink.ListAgentProfiles(ctx)
 		out = profiles
@@ -106,8 +106,8 @@ func (r *GlobalCatalogReader) ListAgentProfiles(ctx context.Context) ([]governan
 }
 
 // ListSkills returns the skills the catalog holds.
-func (r *GlobalCatalogReader) ListSkills(ctx context.Context) ([]governance.Skill, error) {
-	var out []governance.Skill
+func (r *GlobalCatalogReader) ListSkills(ctx context.Context) ([]config.Skill, error) {
+	var out []config.Skill
 	err := r.withCatalog(func(sink *BoltSink) error {
 		skills, err := sink.ListSkills(ctx)
 		out = skills
@@ -117,8 +117,8 @@ func (r *GlobalCatalogReader) ListSkills(ctx context.Context) ([]governance.Skil
 }
 
 // ListMCPServers returns the MCP servers the catalog holds.
-func (r *GlobalCatalogReader) ListMCPServers(ctx context.Context) ([]governance.MCPServer, error) {
-	var out []governance.MCPServer
+func (r *GlobalCatalogReader) ListMCPServers(ctx context.Context) ([]config.MCPServer, error) {
+	var out []config.MCPServer
 	err := r.withCatalog(func(sink *BoltSink) error {
 		servers, err := sink.ListMCPServers(ctx)
 		out = servers
@@ -128,8 +128,8 @@ func (r *GlobalCatalogReader) ListMCPServers(ctx context.Context) ([]governance.
 }
 
 // GetAgentProfile returns one role of the catalog.
-func (r *GlobalCatalogReader) GetAgentProfile(ctx context.Context, id string) (governance.AgentProfile, error) {
-	var out governance.AgentProfile
+func (r *GlobalCatalogReader) GetAgentProfile(ctx context.Context, id string) (config.AgentProfile, error) {
+	var out config.AgentProfile
 	err := r.withCatalog(func(sink *BoltSink) error {
 		profile, err := sink.GetAgentProfile(ctx, id)
 		out = profile

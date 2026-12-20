@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/codex"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -242,9 +242,9 @@ func TestCodexProviderMaterializesCapabilityRecords(t *testing.T) {
 		Prompt:       "task",
 		WorkspaceDir: workspace,
 		CapabilityRecords: &run_flow.CapabilityRecords{
-			MCPServers: []governance.MCPServer{{
+			MCPServers: []config.MCPServer{{
 				ID:        "pandorx",
-				Transport: governance.MCPTransportStdio,
+				Transport: config.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			}},
 		},

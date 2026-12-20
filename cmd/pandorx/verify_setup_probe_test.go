@@ -11,7 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 )
@@ -256,8 +256,8 @@ func TestVerifyTheCatalogOfTheMachineHoldsTheCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the skills of the machine: %v", err)
 	}
-	if len(skills) != len(governance.BuiltinSkills()) {
-		t.Fatalf("the catalog of the machine holds %d skills, want %d", len(skills), len(governance.BuiltinSkills()))
+	if len(skills) != len(config.BuiltinSkills()) {
+		t.Fatalf("the catalog of the machine holds %d skills, want %d", len(skills), len(config.BuiltinSkills()))
 	}
 	held := map[string]bool{}
 	for _, skill := range skills {
@@ -323,9 +323,9 @@ func TestVerifyTheChosenLevelLandsInTheCatalogOfTheMachine(t *testing.T) {
 			continue
 		}
 		found = true
-		if profile.Explanation != governance.ExplanationDetailed {
+		if profile.Explanation != config.ExplanationDetailed {
 			t.Errorf("the level of the orchestrator is %q, want %q",
-				profile.Explanation, governance.ExplanationDetailed)
+				profile.Explanation, config.ExplanationDetailed)
 		}
 	}
 	if !found {

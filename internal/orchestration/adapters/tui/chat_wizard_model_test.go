@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // TestTheWizardSummaryDoesNotRunARetiredModel proves that the summary of the
@@ -14,8 +14,8 @@ import (
 // nobody could act on.
 func TestTheWizardSummaryDoesNotRunARetiredModel(t *testing.T) {
 	config := &checklistStub{
-		available:  []governance.ModelCatalogEntry{{ID: "MiniMax-M2.7", Provider: governance.ProviderMiniMax}},
-		configured: governance.RoleAssignments{OrchestratorModel: "MiniMax-M2.7"},
+		available:  []config.ModelCatalogEntry{{ID: "MiniMax-M2.7", Provider: config.ProviderMiniMax}},
+		configured: config.RoleAssignments{OrchestratorModel: "MiniMax-M2.7"},
 	}
 
 	model := wizardSummaryModel(context.Background(), config)
@@ -32,8 +32,8 @@ func TestTheWizardSummaryDoesNotRunARetiredModel(t *testing.T) {
 // provider serves, and the one it defaults to is one of them.
 func TestTheWizardSummaryLetsTheAdapterDecide(t *testing.T) {
 	config := &checklistStub{
-		available:  []governance.ModelCatalogEntry{{ID: "claude-opus-4-8", Provider: governance.ProviderClaude}},
-		configured: governance.RoleAssignments{OrchestratorModel: "claude-opus-4-8"},
+		available:  []config.ModelCatalogEntry{{ID: "claude-opus-4-8", Provider: config.ProviderClaude}},
+		configured: config.RoleAssignments{OrchestratorModel: "claude-opus-4-8"},
 	}
 
 	model := wizardSummaryModel(context.Background(), config)

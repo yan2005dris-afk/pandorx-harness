@@ -8,20 +8,19 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/provisioner"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // stubCapabilities is the catalog of the MCP servers and the skills, as the
 // screens read it.
 type stubCapabilities struct {
-	servers []governance.MCPServer
-	skills  []governance.Skill
+	servers []config.MCPServer
+	skills  []config.Skill
 	seeds   int
 	err     error
 }
 
-func (c *stubCapabilities) ListMCPServers(_ context.Context) ([]governance.MCPServer, error) {
+func (c *stubCapabilities) ListMCPServers(_ context.Context) ([]config.MCPServer, error) {
 	return c.servers, c.err
 }
 
@@ -30,7 +29,7 @@ func (c *stubCapabilities) SeedMCPServers(_ context.Context) error {
 	return c.err
 }
 
-func (c *stubCapabilities) ListSkills(_ context.Context) ([]governance.Skill, error) {
+func (c *stubCapabilities) ListSkills(_ context.Context) ([]config.Skill, error) {
 	return c.skills, c.err
 }
 
@@ -40,8 +39,8 @@ func (c *stubCapabilities) SeedSkills(_ context.Context) error {
 }
 
 // capServers contains a user-configured MCP server from the global catalog.
-func capServers() []governance.MCPServer {
-	return []governance.MCPServer{
+func capServers() []config.MCPServer {
+	return []config.MCPServer{
 		{
 			ID:          "docs-server",
 			Version:     "1.0.0",
@@ -51,13 +50,13 @@ func capServers() []governance.MCPServer {
 	}
 }
 
-func legacyCapServers() []governance.MCPServer {
+func legacyCapServers() []config.MCPServer {
 	return capServers()
 }
 
 // capSkills are the skills the screen shows.
-func capSkills() []governance.Skill {
-	return []governance.Skill{
+func capSkills() []config.Skill {
+	return []config.Skill{
 		{
 			ID:          "impeccable",
 			Version:     "4.1.1",
@@ -77,8 +76,8 @@ func capSkills() []governance.Skill {
 }
 
 // capRoles are the roles the screen groups the skills by.
-func capRoles() []governance.AgentProfile {
-	return []governance.AgentProfile{
+func capRoles() []config.AgentProfile {
+	return []config.AgentProfile{
 		{
 			ID:       "implementer",
 			Version:  "1.0.0",
@@ -131,7 +130,7 @@ func TestTheMCPServersScreenShowsTheConfiguredServer(t *testing.T) {
 }
 
 func TestTheMCPServersScreenShowsExternalCatalogServers(t *testing.T) {
-	servers := append(capServers(), governance.MCPServer{ID: "dbhub", Version: "1.0.0", Description: "Database access."})
+	servers := append(capServers(), config.MCPServer{ID: "dbhub", Version: "1.0.0", Description: "Database access."})
 	m := capMCPScreen(t, &stubCapabilities{servers: servers})
 	view := m.View()
 	for _, id := range []string{"docs-server", "dbhub"} {
@@ -156,7 +155,7 @@ func TestTheMCPServersScreenSaysWhichOnesAreRecommended(t *testing.T) {
 
 // TestTheRecommendationComesFromTheCatalog pins the catalog's recommendation flags.
 func TestTheRecommendationComesFromTheCatalog(t *testing.T) {
-	servers := []governance.MCPServer{
+	servers := []config.MCPServer{
 		{ID: "docs-server", Version: "1.0.0"},
 		{ID: "dbhub", Version: "1.0.0", Recommended: true},
 	}
@@ -610,9 +609,9 @@ func TestTheSkillsScreenKeepsTheChoiceWhenTheGroupsAreBuilt(t *testing.T) {
 // TestSkillsScreenScrollsLongSkillListsWithoutOverflowing pins the window of
 // the list: a long catalog shows a slice around the cursor, not all of it.
 func TestSkillsScreenScrollsLongSkillListsWithoutOverflowing(t *testing.T) {
-	var skills []governance.Skill
+	var skills []config.Skill
 	for i := 0; i < 9; i++ {
-		skills = append(skills, governance.Skill{ID: fmt.Sprintf("skill-%02d", i), Version: "1.0.0"})
+		skills = append(skills, config.Skill{ID: fmt.Sprintf("skill-%02d", i), Version: "1.0.0"})
 	}
 	m := capSkillsScreen(t, &stubCapabilities{skills: skills})
 	view := m.View()
@@ -658,13 +657,13 @@ func TestMCPHealthTracksServerAndIgnoresStaleResults(t *testing.T) {
 		t.Fatal("the probe did not replace its previous request")
 	}
 
-	next, _ = m.Update(mcpProbeMsg{first, provisioner.HealthReport{Status: provisioner.HealthHealthy}})
+	next, _ = m.Update(mcpProbeMsg{first, config.HealthReport{Status: config.HealthHealthy}})
 	m = next.(Model)
 	if m.MCPServers.probe != second || len(m.MCPServers.health) != 0 {
 		t.Fatal("a stale result replaced the current probe")
 	}
-	next, _ = m.Update(mcpProbeMsg{second, provisioner.HealthReport{
-		Status: provisioner.HealthUnhealthy, Error: "initialize: EOF", Stderr: "missing configuration",
+	next, _ = m.Update(mcpProbeMsg{second, config.HealthReport{
+		Status: config.HealthUnhealthy, Error: "initialize: EOF", Stderr: "missing configuration",
 	}})
 	m = next.(Model)
 	m = capKey(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})

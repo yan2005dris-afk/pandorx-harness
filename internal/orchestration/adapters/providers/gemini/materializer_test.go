@@ -3,7 +3,7 @@ package gemini
 import (
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -22,8 +22,8 @@ func TestMaterializeCapabilities_NilRecords(t *testing.T) {
 
 func TestMaterializeCapabilities_WithRecords(t *testing.T) {
 	got, err := materializeCapabilities("", &run_flow.CapabilityRecords{
-		Profile: governance.AgentProfile{ID: "implementer", Version: "1.0.0"},
-		Skills:  []governance.Skill{{ID: "review", Description: "Review", Source: "catalog"}},
+		Profile: config.AgentProfile{ID: "implementer", Version: "1.0.0"},
+		Skills:  []config.Skill{{ID: "review", Description: "Review", Source: "catalog"}},
 	})
 	if err != nil {
 		t.Fatal(err)

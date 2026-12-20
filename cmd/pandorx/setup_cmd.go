@@ -14,13 +14,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	gitadapter "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/git"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/apply_hooks"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/config/hooks"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/modelcatalog"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
@@ -53,11 +48,11 @@ func newSetupCmd() *cobra.Command {
 				return err
 			}
 			if multiProvider != "auto" {
-				machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+				machine, err := config.NewMachineConfigStoreFS("")
 				if err != nil {
 					return fmt.Errorf("the configuration of the machine: %w", err)
 				}
-				service := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS("."))
+				service := config.NewConfigService(machine, config.NewConfigStoreFS("."))
 				if err := service.SetMultiProviderDelegation(context.Background(), enabled); err != nil {
 					return err
 				}
@@ -105,11 +100,11 @@ func newSetupModel() (tui.Model, func(), error) {
 
 	// The configuration of the machine, with the project as the layer that
 	// overrides it.
-	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		return model, func() {}, fmt.Errorf("the configuration of the machine: %w", err)
 	}
-	setupConfiguration := &setupConfig{service: manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS("."))}
+	setupConfiguration := &setupConfig{service: config.NewConfigService(machine, config.NewConfigStoreFS("."))}
 	model.Config = setupConfiguration
 	model.NavigationConfig = setupConfiguration
 	model.NativeAgentsConfig = setupConfiguration
@@ -184,12 +179,12 @@ func newSetupModel() (tui.Model, func(), error) {
 
 	// The decision about the delegation: the one of the machine, because a
 	// delegation is a capability of the machine and not of a repository.
-	machinePolicy, err := govfs.MachineDelegationPolicyPath("")
+	machinePolicy, err := config.MachineDelegationPolicyPath("")
 	if err != nil {
 		return model, closeCatalog, fmt.Errorf("the policy of the machine: %w", err)
 	}
 	model.Auth = &setupAuthorization{
-		store: govfs.NewDelegationPolicyStoreFS(machinePolicy),
+		store: config.NewDelegationPolicyStoreFS(machinePolicy),
 	}
 
 	// The tree of the artifacts: the chat writes what it produced under
@@ -225,7 +220,7 @@ func newSetupModel() (tui.Model, func(), error) {
 // The setup configures the machine, so what it writes is the configuration of
 // the machine: the credentials and the default model of each role.
 type setupConfig struct {
-	service *manage_config.Service
+	service *config.ConfigService
 
 	// home is the home of the machine the global catalog lives in. It is
 	// empty for the current home.
@@ -279,36 +274,36 @@ func (c *setupConfig) SetMultiProviderDelegation(ctx context.Context, enabled bo
 }
 
 // GetRoleAssignments reads the model each role uses.
-func (c *setupConfig) GetRoleAssignments(ctx context.Context) (governance.RoleAssignments, error) {
+func (c *setupConfig) GetRoleAssignments(ctx context.Context) (config.RoleAssignments, error) {
 	return c.service.GetRoleAssignments(ctx)
 }
 
 // GetConfiguredRoleAssignments reads the model each role uses, without the
 // defaults of the roles nobody configured.
-func (c *setupConfig) GetConfiguredRoleAssignments(ctx context.Context) (governance.RoleAssignments, error) {
+func (c *setupConfig) GetConfiguredRoleAssignments(ctx context.Context) (config.RoleAssignments, error) {
 	return c.service.GetConfiguredRoleAssignments(ctx)
 }
 
 // SetRoleAssignments writes the model each role uses, in the configuration
 // of the machine.
-func (c *setupConfig) SetRoleAssignments(ctx context.Context, assignments governance.RoleAssignments) error {
+func (c *setupConfig) SetRoleAssignments(ctx context.Context, assignments config.RoleAssignments) error {
 	return c.service.SetMachineRoleAssignments(ctx, assignments)
 }
 
 // GetAvailableModels lists the models the machine can use: the ones whose
 // provider has a credential.
-func (c *setupConfig) GetAvailableModels(ctx context.Context) ([]governance.ModelCatalogEntry, error) {
+func (c *setupConfig) GetAvailableModels(ctx context.Context) ([]config.ModelCatalogEntry, error) {
 	return c.service.GetAvailableModels(ctx)
 }
 
 // AddCustomModel registers a model the machine does not know, so the id the
 // person chose is the id that runs.
-func (c *setupConfig) AddCustomModel(ctx context.Context, entry governance.ModelCatalogEntry) error {
+func (c *setupConfig) AddCustomModel(ctx context.Context, entry config.ModelCatalogEntry) error {
 	return c.service.AddCustomModel(ctx, entry)
 }
 
 // GetCombinedCatalog lists the models the machine knows.
-func (c *setupConfig) GetCombinedCatalog(ctx context.Context) ([]governance.ModelCatalogEntry, error) {
+func (c *setupConfig) GetCombinedCatalog(ctx context.Context) ([]config.ModelCatalogEntry, error) {
 	return c.service.GetCombinedCatalog(ctx)
 }
 
@@ -323,7 +318,7 @@ type setupCatalog struct {
 }
 
 // List returns the roles the catalog holds.
-func (c *setupCatalog) List(ctx context.Context) ([]governance.AgentProfile, error) {
+func (c *setupCatalog) List(ctx context.Context) ([]config.AgentProfile, error) {
 	return orchsqlite.NewGlobalCatalogReader(c.home).ListAgentProfiles(ctx)
 }
 
@@ -334,7 +329,7 @@ func (c *setupCatalog) Seed(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	defer sink.Close()
-	service, err := manage_capabilities.NewService(sink)
+	service, err := config.NewCapabilityService(sink)
 	if err != nil {
 		return nil, err
 	}
@@ -346,13 +341,13 @@ func (c *setupCatalog) Seed(ctx context.Context) ([]string, error) {
 }
 
 // UpdateRole writes a role of the catalog.
-func (c *setupCatalog) UpdateRole(ctx context.Context, profile governance.AgentProfile) error {
+func (c *setupCatalog) UpdateRole(ctx context.Context, profile config.AgentProfile) error {
 	sink, err := orchsqlite.OpenGlobalCatalog(c.home)
 	if err != nil {
 		return err
 	}
 	defer sink.Close()
-	service, err := manage_capabilities.NewService(sink)
+	service, err := config.NewCapabilityService(sink)
 	if err != nil {
 		return err
 	}
@@ -371,26 +366,26 @@ type setupCapabilities struct {
 }
 
 // ListMCPServers returns the MCP servers the catalog holds.
-func (c *setupCapabilities) ListMCPServers(ctx context.Context) ([]governance.MCPServer, error) {
+func (c *setupCapabilities) ListMCPServers(ctx context.Context) ([]config.MCPServer, error) {
 	return orchsqlite.NewGlobalCatalogReader(c.home).ListMCPServers(ctx)
 }
 
 // SeedMCPServers installs the MCP servers pandorx ships.
 func (c *setupCapabilities) SeedMCPServers(ctx context.Context) error {
-	return seedCapabilities(ctx, c.home, func(service *manage_capabilities.Service) error {
+	return seedCapabilities(ctx, c.home, func(service *config.CapabilityService) error {
 		_, err := service.RetireMCPServers(ctx)
 		return err
 	})
 }
 
 // ListSkills returns the skills the catalog holds.
-func (c *setupCapabilities) ListSkills(ctx context.Context) ([]governance.Skill, error) {
+func (c *setupCapabilities) ListSkills(ctx context.Context) ([]config.Skill, error) {
 	return orchsqlite.NewGlobalCatalogReader(c.home).ListSkills(ctx)
 }
 
 // SeedSkills installs the skills pandorx ships.
 func (c *setupCapabilities) SeedSkills(ctx context.Context) error {
-	return seedCapabilities(ctx, c.home, func(service *manage_capabilities.Service) error {
+	return seedCapabilities(ctx, c.home, func(service *config.CapabilityService) error {
 		_, err := service.SeedBuiltinSkills(ctx)
 		return err
 	})
@@ -405,14 +400,14 @@ func (c *setupCapabilities) ImportSkill(ctx context.Context, source string) erro
 			return err
 		}
 	}
-	return seedCapabilities(ctx, c.home, func(service *manage_capabilities.Service) error {
-		_, err := service.ImportSkill(ctx, source, home, gitadapter.SkillFetcherGit{})
+	return seedCapabilities(ctx, c.home, func(service *config.CapabilityService) error {
+		_, err := service.ImportSkill(ctx, source, home, config.SkillFetcherGit{})
 		return err
 	})
 }
 
-func (c *setupCapabilities) AddMCPServer(ctx context.Context, input manage_capabilities.MCPRegistration) error {
-	return seedCapabilities(ctx, c.home, func(service *manage_capabilities.Service) error {
+func (c *setupCapabilities) AddMCPServer(ctx context.Context, input config.MCPRegistration) error {
+	return seedCapabilities(ctx, c.home, func(service *config.CapabilityService) error {
 		_, err := service.AddMCPServer(ctx, input)
 		return err
 	})
@@ -420,13 +415,13 @@ func (c *setupCapabilities) AddMCPServer(ctx context.Context, input manage_capab
 
 // seedCapabilities runs the seed of the capabilities with the catalog of the
 // machine open, and closes it right away.
-func seedCapabilities(ctx context.Context, home string, seed func(*manage_capabilities.Service) error) error {
+func seedCapabilities(ctx context.Context, home string, seed func(*config.CapabilityService) error) error {
 	sink, err := orchsqlite.OpenGlobalCatalog(home)
 	if err != nil {
 		return err
 	}
 	defer sink.Close()
-	service, err := manage_capabilities.NewService(sink)
+	service, err := config.NewCapabilityService(sink)
 	if err != nil {
 		return err
 	}
@@ -452,7 +447,7 @@ func (a *setupApply) Apply(ctx context.Context) (*apply_skills.Report, error) {
 	var nativeAgents map[string]map[string]string
 	var nativeRoleModels map[string]string
 	var nativeProviderRoleModels map[string]map[string]string
-	if mStore, err := manageconfigfs.NewMachineConfigStoreFS(""); err == nil {
+	if mStore, err := config.NewMachineConfigStoreFS(""); err == nil {
 		if cfg, err := mStore.Load(); err == nil {
 			multi := cfg.IsMultiProviderDelegationEnabled()
 			multiProvider = &multi
@@ -473,8 +468,8 @@ func (a *setupApply) Apply(ctx context.Context) (*apply_skills.Report, error) {
 
 	// S6: Automatically install deterministic Git and agent lifecycle hooks.
 	if ws, wErr := os.Getwd(); wErr == nil && rep != nil {
-		hookSvc := apply_hooks.NewService()
-		if hookRes, hErr := hookSvc.Install(apply_hooks.Options{
+		hookSvc := hooks.NewService()
+		if hookRes, hErr := hookSvc.Install(hooks.Options{
 			Workspace:     ws,
 			InstallGit:    true,
 			InstallAgents: true,
@@ -501,13 +496,13 @@ type setupSyncer struct {
 	catalog  *orchsqlite.GlobalCatalogReader
 	env      *agents.EnvironmentHost
 	agents   []agents.Descriptor
-	config   *manage_config.Service
+	config   *config.ConfigService
 }
 
 // Sync refreshes the installed agents and reports what it did.
 func (a *setupSyncer) Sync(ctx context.Context) (*apply_skills.SyncReport, error) {
 	if sink, err := orchsqlite.OpenGlobalCatalog(""); err == nil {
-		if svc, err := manage_capabilities.NewService(sink); err == nil {
+		if svc, err := config.NewCapabilityService(sink); err == nil {
 			_, _ = svc.RetireMCPServers(ctx)
 			_, _ = svc.SeedBuiltinSkills(ctx)
 		}
@@ -585,12 +580,12 @@ func (a *setupHarvester) Harvest(ctx context.Context, req apply_skills.HarvestRe
 // setupAuthorization is the decision about the delegation, as the setup
 // needs it.
 type setupAuthorization struct {
-	store *govfs.DelegationPolicyStoreFS
+	store *config.DelegationPolicyStoreFS
 }
 
 // Decide writes the decision of the machine.
 func (a *setupAuthorization) Decide(_ context.Context, allowed bool, reason, source string) error {
-	return a.store.Save(governance.DelegationPolicy{Allowed: allowed, Reason: reason, Source: source})
+	return a.store.Save(config.DelegationPolicy{Allowed: allowed, Reason: reason, Source: source})
 }
 
 // InForce reads the decision that applies.

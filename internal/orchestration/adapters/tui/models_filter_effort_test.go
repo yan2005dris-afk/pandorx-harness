@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func TestModelFilteringInTUI(t *testing.T) {
-	catalog := []governance.ModelCatalogEntry{
+	catalog := []config.ModelCatalogEntry{
 		{ID: "junie/grok-4.5", Provider: "junie", Agent: "junie", DisplayName: "Grok 4.5"},
 		{ID: "junie/grok-4.6", Provider: "junie", Agent: "junie", DisplayName: "Grok 4.6"},
 		{ID: "junie/claude-sonnet-5", Provider: "junie", Agent: "junie", DisplayName: "Claude Sonnet 5"},
@@ -20,8 +20,8 @@ func TestModelFilteringInTUI(t *testing.T) {
 	stub := &checklistStub{
 		available: catalog,
 		lister: &checklistLister{
-			source: governance.ModelSource{ID: "junie", Label: "junie", Live: true},
-			models: map[string][]governance.ModelOffer{
+			source: config.ModelSource{ID: "junie", Label: "junie", Live: true},
+			models: map[string][]config.ModelOffer{
 				"junie": {
 					{ID: "junie/grok-4.5"},
 					{ID: "junie/grok-4.6"},
@@ -84,7 +84,7 @@ func TestModelFilteringInTUI(t *testing.T) {
 }
 
 func TestEffortSubSelectionInTUI(t *testing.T) {
-	catalog := []governance.ModelCatalogEntry{
+	catalog := []config.ModelCatalogEntry{
 		{ID: "gemini-4-neon-low", Provider: "gemini", Agent: "antigravity", DisplayName: "Gemini 4 Neon (Low)"},
 		{ID: "gemini-4-neon-medium", Provider: "gemini", Agent: "antigravity", DisplayName: "Gemini 4 Neon (Medium)"},
 		{ID: "gemini-4-neon-high", Provider: "gemini", Agent: "antigravity", DisplayName: "Gemini 4 Neon (High)"},
@@ -95,8 +95,8 @@ func TestEffortSubSelectionInTUI(t *testing.T) {
 	stub := &checklistStub{
 		available: catalog,
 		lister: &checklistLister{
-			source: governance.ModelSource{ID: "antigravity", Label: "antigravity", Live: true},
-			models: map[string][]governance.ModelOffer{
+			source: config.ModelSource{ID: "antigravity", Label: "antigravity", Live: true},
+			models: map[string][]config.ModelOffer{
 				"antigravity": {
 					{ID: "gemini-4-neon-low"},
 					{ID: "gemini-4-neon-medium"},

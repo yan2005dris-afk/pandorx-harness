@@ -20,7 +20,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // SyncReport is what the sync did, or what it would do.
@@ -305,6 +305,6 @@ var _ Manifest = (*syncManifest)(nil)
 // Governance bridge: SyncService consumes the same catalog and manifest
 // ports as Apply, so no new interfaces are introduced.
 var (
-	_ = governance.Skill{}
+	_ = config.Skill{}
 	_ = agents.AgentID("")
 )

@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // requireAutoReviewAuthorization refuses to skip the human review checkpoint
@@ -19,8 +19,8 @@ func requireAutoReviewAuthorization(workspace string) error {
 	if err != nil {
 		return fmt.Errorf("the machine delegation policy: %w", err)
 	}
-	project := govfs.NewDelegationPolicyStoreFS(govfs.ProjectDelegationPolicyPath(workspace))
-	decision, err := govfs.NewDelegationAuthorizerFS(machine, project).Decision()
+	project := config.NewDelegationPolicyStoreFS(config.ProjectDelegationPolicyPath(workspace))
+	decision, err := config.NewDelegationAuthorizerFS(machine, project).Decision()
 	if err != nil {
 		return fmt.Errorf("read the delegation policy: %w", err)
 	}

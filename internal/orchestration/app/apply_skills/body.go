@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // skillBody is the body of a skill: what its frontmatter says and the
@@ -36,7 +36,7 @@ type skillBody struct {
 // publishing it would put something in the home of the person that does
 // nothing. The frontmatter has to name the skill and say what it is for.
 func parseSkill(content []byte) (skillBody, error) {
-	meta, err := governance.ParseSkillMetadata(content)
+	meta, err := config.ParseSkillMetadata(content)
 	if err != nil {
 		return skillBody{}, err
 	}

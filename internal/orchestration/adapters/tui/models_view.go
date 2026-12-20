@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // viewModels renders the models screen.
@@ -300,13 +300,13 @@ func roleLine(role, model string) string {
 
 // agentOfferLineText builds the text of one agent row with styled [CLI]/[API]
 // transport badge.
-func agentOfferLineText(offer governance.AgentOffer, holds bool, mode string) string {
+func agentOfferLineText(offer config.AgentOffer, holds bool, mode string) string {
 	box := "[ ]"
 	if holds {
 		box = "[x]"
 	}
 	line := box + " " + offer.Agent + "  (" + offer.DisplayName + ")"
-	if governance.HasTransportAlternative(offer.Provider) && mode != "" {
+	if config.HasTransportAlternative(offer.Provider) && mode != "" {
 		upper := strings.ToUpper(mode)
 		if upper == "API" {
 			line += " " + badgeSuccess("["+upper+"]")
@@ -314,7 +314,7 @@ func agentOfferLineText(offer governance.AgentOffer, holds bool, mode string) st
 			line += " " + badge("["+upper+"]")
 		}
 	}
-	if !governance.RuntimeHasAdapter(offer.Provider) {
+	if !config.RuntimeHasAdapter(offer.Provider) {
 		line += "  sin adapter de ejecución"
 	}
 	return line
@@ -323,7 +323,7 @@ func agentOfferLineText(offer governance.AgentOffer, holds bool, mode string) st
 // agentOfferLine renders one agent: the box that says it runs the model of
 // the role, the name the person reads, and its effective transport mode [CLI] or [API]
 // if the provider has an alternative transport.
-func agentOfferLine(offer governance.AgentOffer, holds bool, mode string) string {
+func agentOfferLine(offer config.AgentOffer, holds bool, mode string) string {
 	return body(agentOfferLineText(offer, holds, mode))
 }
 
@@ -373,7 +373,7 @@ func groupedModelLine(gm GroupedModel, chosen bool, currentRoleModel string) str
 // modelLine renders one model: the box that says the role uses it, its
 // identifier (which is the identifier the runtime receives), and its display
 // label when it adds helpful context (such as "(Gratis)" for free models).
-func modelLine(entry governance.ModelCatalogEntry, chosen bool) string {
+func modelLine(entry config.ModelCatalogEntry, chosen bool) string {
 	box := "[ ]"
 	if chosen {
 		box = "[x]"

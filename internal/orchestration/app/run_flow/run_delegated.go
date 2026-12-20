@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -37,7 +37,7 @@ import (
 // DelegatedRole is one of the two roles of a delegated run.
 type DelegatedRole struct {
 	// Profile is the role: its runtime, its model and its capabilities.
-	Profile governance.AgentProfile
+	Profile config.AgentProfile
 
 	// Ref is the name the role is known by inside the run. It is the name
 	// of the provider reference in the flow spec the run synthesizes.
@@ -124,7 +124,7 @@ type DelegatedRunRequest struct {
 
 	// Capabilities resolves the capabilities of each role, by the ref of the
 	// role.
-	Capabilities map[string]governance.ResolvedCapabilities
+	Capabilities map[string]config.ResolvedCapabilities
 
 	// CapabilityRecords holds the catalog records of each role, by the
 	// identifier of its profile.
@@ -403,7 +403,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 			if err != nil {
 				return nil, err
 			}
-			if governance.HashString(now) != work.ReviewWorkspace.StateHash {
+			if config.HashString(now) != work.ReviewWorkspace.StateHash {
 				return nil, fmt.Errorf("run_flow: workspace changed since review checkpoint")
 			}
 			baseline = work.ReviewWorkspace.Baseline
@@ -427,7 +427,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 					return nil, fmt.Errorf("missing checkpoint observer")
 				}
 				now, err := req.Observer.Observe(req.WorkspaceDir)
-				if err != nil || governance.HashString(now) != last.ReviewWorkspace.StateHash {
+				if err != nil || config.HashString(now) != last.ReviewWorkspace.StateHash {
 					return nil, fmt.Errorf("workspace changed after input checkpoint")
 				}
 				baseline = last.ReviewWorkspace.Baseline
@@ -821,7 +821,7 @@ func observeReviewWorkspace(observer WorkspaceObserver, dir, baseline string) (*
 	if err != nil {
 		return nil, err
 	}
-	return &orchestration.ReviewWorkspace{Baseline: baseline, StateHash: governance.HashString(state)}, nil
+	return &orchestration.ReviewWorkspace{Baseline: baseline, StateHash: config.HashString(state)}, nil
 }
 
 type reviewProviderUnavailable struct{ cause error }
@@ -893,7 +893,7 @@ func (s *Service) runDelegatedReviewer(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]governance.ResolvedCapabilities,
+	capabilities map[string]config.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -1045,7 +1045,7 @@ func validateDelegatedRequest(req DelegatedRunRequest) error {
 // step. The owner is the lineage, and the provider/model pair is the worker
 // role: a changed model is a typed error, never a resume by resemblance
 // (ADR 0048 D4).
-func delegatedWorkerSession(lineage *orchestration.Lineage, worker governance.AgentProfile) (*orchestration.ProviderSession, error) {
+func delegatedWorkerSession(lineage *orchestration.Lineage, worker config.AgentProfile) (*orchestration.ProviderSession, error) {
 	steps := lineage.StepsList()
 	for i := len(steps) - 1; i >= 0; i-- {
 		step := steps[i]
@@ -1082,13 +1082,13 @@ func lensNames(lenses []orchestration.Lens) []string {
 
 // orderedCapabilities lists the capabilities of the roles in a stable order,
 // so the lineage records them the same way every time.
-func orderedCapabilities(capabilities map[string]governance.ResolvedCapabilities) []governance.ResolvedCapabilities {
+func orderedCapabilities(capabilities map[string]config.ResolvedCapabilities) []config.ResolvedCapabilities {
 	refs := make([]string, 0, len(capabilities))
 	for ref := range capabilities {
 		refs = append(refs, ref)
 	}
 	sort.Strings(refs)
-	ordered := make([]governance.ResolvedCapabilities, 0, len(refs))
+	ordered := make([]config.ResolvedCapabilities, 0, len(refs))
 	for _, ref := range refs {
 		ordered = append(ordered, capabilities[ref])
 	}

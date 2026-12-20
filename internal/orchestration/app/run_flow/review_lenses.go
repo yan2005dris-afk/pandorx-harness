@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
@@ -38,7 +38,7 @@ func (s *Service) runReviewerLenses(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]governance.ResolvedCapabilities,
+	capabilities map[string]config.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,

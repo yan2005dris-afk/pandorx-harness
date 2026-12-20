@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // fakeManifest is the manifest of a machine, in memory.
@@ -33,20 +33,20 @@ func (m *fakeManifest) Write(_ context.Context, manifest agents.Manifest) error 
 
 // fakeCatalog is the catalog of a machine, in memory.
 type fakeCatalog struct {
-	skills  []governance.Skill
-	roles   []governance.AgentProfile
-	servers []governance.MCPServer
+	skills  []config.Skill
+	roles   []config.AgentProfile
+	servers []config.MCPServer
 }
 
-func (c fakeCatalog) ListSkills(context.Context) ([]governance.Skill, error) {
+func (c fakeCatalog) ListSkills(context.Context) ([]config.Skill, error) {
 	return c.skills, nil
 }
 
-func (c fakeCatalog) ListAgentProfiles(context.Context) ([]governance.AgentProfile, error) {
+func (c fakeCatalog) ListAgentProfiles(context.Context) ([]config.AgentProfile, error) {
 	return c.roles, nil
 }
 
-func (c fakeCatalog) ListMCPServers(context.Context) ([]governance.MCPServer, error) {
+func (c fakeCatalog) ListMCPServers(context.Context) ([]config.MCPServer, error) {
 	return c.servers, nil
 }
 
@@ -78,7 +78,7 @@ func writeSkill(t *testing.T, path, name, description string) {
 // The registry is the real one on purpose: the destinations of the apply
 // are checked against it, and a test over a registry of its own would
 // prove nothing about the machine.
-func newTestService(t *testing.T, home string, env map[string]string, manifest agents.Manifest, skills []governance.Skill, roles []governance.AgentProfile) *Service {
+func newTestService(t *testing.T, home string, env map[string]string, manifest agents.Manifest, skills []config.Skill, roles []config.AgentProfile) *Service {
 	t.Helper()
 	return NewService(
 		&fakeManifest{manifest: manifest},
@@ -115,7 +115,7 @@ func TestTheApplyPublishesTheBodyAndTheReferenceOfEveryAgent(t *testing.T) {
 		nil,
 		[]string{"rtk"},
 	)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -219,7 +219,7 @@ func TestTheApplyIsIdempotent(t *testing.T) {
 		nil,
 		[]string{"rtk"},
 	)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -268,7 +268,7 @@ func TestTheApplyLeavesWhatItDoesNotOwn(t *testing.T) {
 	}
 
 	manifest := testManifest([]agents.AgentID{agents.AgentClaude}, nil, []string{"rtk"})
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -297,7 +297,7 @@ func TestTheApplyLeavesWhatItDoesNotOwn(t *testing.T) {
 func TestTheApplyReportsASkillWithoutABody(t *testing.T) {
 	home := t.TempDir()
 	manifest := testManifest([]agents.AgentID{agents.AgentCodex}, nil, []string{"impeccable"})
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "impeccable", Version: "4.1.1", Source: "npm:impeccable",
 	}}, nil)
 
@@ -340,7 +340,7 @@ func TestTheApplyFollowsTheRelocatedRootOfAnAgent(t *testing.T) {
 	writeSkill(t, source, "rtk", "the proxy that cuts the output")
 
 	manifest := testManifest([]agents.AgentID{agents.AgentClaude}, nil, []string{"rtk"})
-	service := newTestService(t, home, map[string]string{"CLAUDE_CONFIG_DIR": moved}, manifest, []governance.Skill{{
+	service := newTestService(t, home, map[string]string{"CLAUDE_CONFIG_DIR": moved}, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -368,7 +368,7 @@ func TestTheRevertRemovesOnlyWhatPandorxPublished(t *testing.T) {
 		nil,
 		[]string{"rtk"},
 	)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -407,7 +407,7 @@ func TestTheRevertLeavesABodyThatWasAlreadyThere(t *testing.T) {
 	writeSkill(t, canonical, "rtk", "the proxy that cuts the output")
 
 	manifest := testManifest([]agents.AgentID{agents.AgentCodex}, nil, []string{"rtk"})
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + canonical, Path: canonical,
 	}}, nil)
 
@@ -439,7 +439,7 @@ func TestTheApplyNeverWritesALocationOfKindState(t *testing.T) {
 		nil,
 		[]string{"rtk"},
 	)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -487,7 +487,7 @@ func TestTheApplyUndoesWhatItWroteWhenItFails(t *testing.T) {
 		nil,
 		[]string{"rtk"},
 	)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -510,11 +510,11 @@ func TestTheApplyPublishesWhatTheRolesBring(t *testing.T) {
 	source := filepath.Join(home, "src", "impeccable", "SKILL.md")
 	writeSkill(t, source, "impeccable", "the whole frontend design workflow")
 
-	roles := []governance.AgentProfile{{
+	roles := []config.AgentProfile{{
 		ID: "implementer", Version: "1.0.0", SkillIDs: []string{"impeccable"},
 	}}
 	manifest := testManifest([]agents.AgentID{agents.AgentCodex}, []string{"implementer"}, nil)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "impeccable", Version: "4.1.1", Source: "local:" + source, Path: source,
 	}}, roles)
 
@@ -545,7 +545,7 @@ func TestTheApplyMergesMultipleSkillsIntoOneAntigravityIndexEntry(t *testing.T) 
 		nil,
 		[]string{"rtk", "other-skill"},
 	)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{
+	service := newTestService(t, home, nil, manifest, []config.Skill{
 		{ID: "rtk", Version: "1.0", Source: "local:" + sourceRtk, Path: sourceRtk},
 		{ID: "other-skill", Version: "1.0", Source: "local:" + sourceOther, Path: sourceOther},
 	}, nil)
@@ -605,7 +605,7 @@ func TestSkillsToPublish(t *testing.T) {
 			Roles:  []string{},
 			Skills: []string{"skill0"},
 		}
-		roles := []governance.AgentProfile{}
+		roles := []config.AgentProfile{}
 		skills := skillsToPublish(targets, roles)
 		want := []string{"skill0", "skill1", "skill2"}
 		if len(skills) != len(want) {
@@ -627,7 +627,7 @@ func TestSkillsToPublish(t *testing.T) {
 			Roles:  []string{},
 			Skills: []string{},
 		}
-		roles := []governance.AgentProfile{}
+		roles := []config.AgentProfile{}
 		skills := skillsToPublish(targets, roles)
 		count := 0
 		for _, s := range skills {
@@ -665,7 +665,7 @@ func TestApplyPublishesOnlyTheAssignedAgentSkills(t *testing.T) {
 			},
 		},
 	}
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "skill1", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -711,7 +711,7 @@ func TestApplyUnassignRemovesOnlyTheAgentSymlink(t *testing.T) {
 			},
 		},
 	}
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "skill1", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -742,9 +742,9 @@ func TestApplyPublishesCommonRoleSkillsToEveryAgent(t *testing.T) {
 		[]string{"implementer"},
 		nil,
 	)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "impeccable", Version: "4.1.1", Source: "local:" + source, Path: source,
-	}}, []governance.AgentProfile{{
+	}}, []config.AgentProfile{{
 		ID: "implementer", Version: "1.0.0", SkillIDs: []string{"impeccable"},
 	}})
 
@@ -770,7 +770,7 @@ func TestReconcileIndexIncludeOnly(t *testing.T) {
 	sourceOther := filepath.Join(home, "src", "other", "SKILL.md")
 	writeSkill(t, sourceOther, "other-skill", "another skill")
 	manifest := testManifest([]agents.AgentID{agents.AgentAntigravity}, nil, nil)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{
+	service := newTestService(t, home, nil, manifest, []config.Skill{
 		{ID: "rtk", Version: "1.0", Source: "local:" + sourceRtk, Path: sourceRtk},
 		{ID: "other-skill", Version: "1.0", Source: "local:" + sourceOther, Path: sourceOther},
 	}, nil)

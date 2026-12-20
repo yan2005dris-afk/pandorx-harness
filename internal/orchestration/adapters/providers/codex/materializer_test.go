@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -25,10 +25,10 @@ func TestMaterializeCapabilities_NilRecords(t *testing.T) {
 func TestMaterializeCapabilities_MCPServers(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		MCPServers: []governance.MCPServer{
+		MCPServers: []config.MCPServer{
 			{
 				ID:        "pandorx",
-				Transport: governance.MCPTransportStdio,
+				Transport: config.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			},
 		},
@@ -72,7 +72,7 @@ func TestMaterializeCapabilities_MCPServers(t *testing.T) {
 func TestMaterializeCapabilities_Skills(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		Skills: []governance.Skill{
+		Skills: []config.Skill{
 			{ID: "review", Description: "Review carefully", Source: "catalog"},
 		},
 	})
@@ -91,10 +91,10 @@ func TestMaterializeCapabilities_Skills(t *testing.T) {
 func TestMaterializeCapabilities_DirectoryPermissions(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		MCPServers: []governance.MCPServer{
+		MCPServers: []config.MCPServer{
 			{
 				ID:        "test-server",
-				Transport: governance.MCPTransportStdio,
+				Transport: config.MCPTransportStdio,
 				Command:   []string{"test"},
 			},
 		},
@@ -120,15 +120,15 @@ func TestMaterializeCapabilities_DirectoryPermissions(t *testing.T) {
 
 func TestRenderConfigTOML(t *testing.T) {
 	records := &run_flow.CapabilityRecords{
-		MCPServers: []governance.MCPServer{
+		MCPServers: []config.MCPServer{
 			{
 				ID:        "pandorx",
-				Transport: governance.MCPTransportStdio,
+				Transport: config.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			},
 			{
 				ID:        "remote",
-				Transport: governance.MCPTransportHTTP,
+				Transport: config.MCPTransportHTTP,
 				URL:       "https://example.com/mcp",
 			},
 		},

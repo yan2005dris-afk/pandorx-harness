@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
@@ -33,7 +33,7 @@ func TestLineageQueriesPreserveMinimalProfile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dbPath := filepath.Join(t.TempDir(), "pandorx.db")
 			ctx := context.Background()
-			profile := governance.AgentProfile{
+			profile := config.AgentProfile{
 				ID:       "exclusive-implementer",
 				Version:  "1.0.0",
 				Provider: "claude",

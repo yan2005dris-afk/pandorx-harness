@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // SkillsAgents is the state of the "Skills by agent" screens: the agent list
@@ -16,7 +16,7 @@ import (
 type SkillsAgents struct {
 	Loaded bool
 	Agents []agents.AgentID
-	Skills []governance.Skill
+	Skills []config.Skill
 
 	// Cursor and Offset belong to the list on screen: the agents, or the
 	// skills when Current is set.
@@ -45,7 +45,7 @@ type SkillsAgents struct {
 // skillsAgentsLoadedMsg carries what the screen reads when it opens.
 type skillsAgentsLoadedMsg struct {
 	agents  []agents.AgentID
-	skills  []governance.Skill
+	skills  []config.Skill
 	targets agents.ManifestTargets
 	err     error
 }
@@ -57,7 +57,7 @@ type skillsAgentsSyncedMsg struct {
 }
 
 // setSkills replaces the rows and keeps the cursor valid.
-func (s *SkillsAgents) setSkills(skills []governance.Skill) {
+func (s *SkillsAgents) setSkills(skills []config.Skill) {
 	s.Skills = skills
 	if s.Current != "" && s.Cursor >= len(skills) {
 		s.Cursor = max(len(skills)-1, 0)

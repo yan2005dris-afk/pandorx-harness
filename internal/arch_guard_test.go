@@ -103,8 +103,7 @@ type archRule struct {
 // and are out of WU0's scope. They disappear when internal/pdd collapses into
 // one package (WU7 of issue #285). Do not add entries here.
 var knownAppAdapterLeaks = map[string]string{
-	"internal/governance/app/apply_hooks -> internal/pdd/app/pdd_doctor/adapters/git": "internal/pdd collapse (WU7)",
-	"internal/pdd/app/refinement -> internal/pdd/app/pdd_doctor/adapters/git":         "internal/pdd collapse (WU7)",
+	"internal/pdd/app/refinement -> internal/pdd/app/pdd_doctor/adapters/git": "internal/pdd collapse (WU7)",
 }
 
 // archRules encode the layering of ADR 0050 on the tree as it exists during
@@ -117,7 +116,10 @@ var archRules = []archRule{
 		name:    "domain only imports domain",
 		applies: func(path string) bool { return hasSegment(path, "domain") },
 		forbids: func(_, imported string) bool {
-			return !hasSegment(imported, "domain") && imported != "internal/state"
+			// internal/config is the consolidated governance context: it only
+			// depends on the state and sqlite leaves, so domains that are not
+			// migrated yet may import it.
+			return !hasSegment(imported, "domain") && imported != "internal/state" && imported != "internal/config"
 		},
 	},
 	{

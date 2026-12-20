@@ -4,9 +4,7 @@ import (
 	"context"
 	"testing"
 
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/gemini"
@@ -14,18 +12,18 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/minimax"
 )
 
-func newTestConfigWithMode(t *testing.T, provider, key, mode string) *manage_config.Service {
+func newTestConfigWithMode(t *testing.T, provider, key, mode string) *config.ConfigService {
 	t.Helper()
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("GEMINI_API_KEY", "")
 	t.Setenv("GOOGLE_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
 
-	machine, err := manageconfigfs.NewMachineConfigStoreFS(t.TempDir())
+	machine, err := config.NewMachineConfigStoreFS(t.TempDir())
 	if err != nil {
 		t.Fatalf("machine store: %v", err)
 	}
-	svc := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS(t.TempDir()))
+	svc := config.NewConfigService(machine, config.NewConfigStoreFS(t.TempDir()))
 	if key != "" {
 		if err := svc.SetAPIKey(context.Background(), provider, key); err != nil {
 			t.Fatalf("set api key: %v", err)
@@ -45,7 +43,7 @@ func newTestConfigWithMode(t *testing.T, provider, key, mode string) *manage_con
 func TestBuildProvidersRespectsTransportMode(t *testing.T) {
 	t.Run("minimax in cli mode uses local mcode without requiring api key", func(t *testing.T) {
 		withFakeBinaries(t, "mcode")
-		cfg := newTestConfigWithMode(t, governance.ProviderMiniMax, "", "cli")
+		cfg := newTestConfigWithMode(t, config.ProviderMiniMax, "", "cli")
 
 		providers, err := buildProviders("minimax", cfg)
 		if err != nil {
@@ -68,7 +66,7 @@ func TestBuildProvidersRespectsTransportMode(t *testing.T) {
 
 	t.Run("minimax aliases in cli mode use local mcode without requiring api key", func(t *testing.T) {
 		withFakeBinaries(t, "mcode")
-		cfg := newTestConfigWithMode(t, governance.ProviderMiniMax, "", "cli")
+		cfg := newTestConfigWithMode(t, config.ProviderMiniMax, "", "cli")
 
 		providers, err := buildProviders("minimax:orchestrator,minimax:implementer", cfg)
 		if err != nil {
@@ -93,7 +91,7 @@ func TestBuildProvidersRespectsTransportMode(t *testing.T) {
 
 	t.Run("minimax in api mode uses HTTP adapter with key", func(t *testing.T) {
 		withoutBinaries(t)
-		cfg := newTestConfigWithMode(t, governance.ProviderMiniMax, "mm-key", "api")
+		cfg := newTestConfigWithMode(t, config.ProviderMiniMax, "mm-key", "api")
 
 		providers, err := buildProviders("minimax", cfg)
 		if err != nil {
@@ -109,7 +107,7 @@ func TestBuildProvidersRespectsTransportMode(t *testing.T) {
 
 	t.Run("minimax in api mode without key fails", func(t *testing.T) {
 		withoutBinaries(t)
-		cfg := newTestConfigWithMode(t, governance.ProviderMiniMax, "", "api")
+		cfg := newTestConfigWithMode(t, config.ProviderMiniMax, "", "api")
 
 		_, err := buildProviders("minimax", cfg)
 		if err == nil {
@@ -119,7 +117,7 @@ func TestBuildProvidersRespectsTransportMode(t *testing.T) {
 
 	t.Run("claude in cli mode uses claude CLI without api key in env", func(t *testing.T) {
 		withFakeBinaries(t, "claude")
-		cfg := newTestConfigWithMode(t, governance.ProviderClaude, "", "cli")
+		cfg := newTestConfigWithMode(t, config.ProviderClaude, "", "cli")
 
 		providers, err := buildProviders("claude", cfg)
 		if err != nil {
@@ -139,7 +137,7 @@ func TestBuildProvidersRespectsTransportMode(t *testing.T) {
 
 	t.Run("claude aliases in cli mode use claude CLI without api key in env", func(t *testing.T) {
 		withFakeBinaries(t, "claude")
-		cfg := newTestConfigWithMode(t, governance.ProviderClaude, "", "cli")
+		cfg := newTestConfigWithMode(t, config.ProviderClaude, "", "cli")
 
 		providers, err := buildProviders("claude:reviewer,planner", cfg)
 		if err != nil {
@@ -168,7 +166,7 @@ func TestBuildProvidersRespectsTransportMode(t *testing.T) {
 
 	t.Run("claude in api mode uses claude with api key", func(t *testing.T) {
 		withoutBinaries(t)
-		cfg := newTestConfigWithMode(t, governance.ProviderClaude, "sk-ant-test", "api")
+		cfg := newTestConfigWithMode(t, config.ProviderClaude, "sk-ant-test", "api")
 
 		providers, err := buildProviders("claude", cfg)
 		if err != nil {
@@ -188,7 +186,7 @@ func TestBuildProvidersRespectsTransportMode(t *testing.T) {
 
 	t.Run("gemini in cli mode uses antigravity CLI without requiring api key", func(t *testing.T) {
 		withFakeBinaries(t, "agy")
-		cfg := newTestConfigWithMode(t, governance.ProviderGemini, "", "cli")
+		cfg := newTestConfigWithMode(t, config.ProviderGemini, "", "cli")
 
 		providers, err := buildProviders("gemini", cfg)
 		if err != nil {
@@ -211,7 +209,7 @@ func TestBuildProvidersRespectsTransportMode(t *testing.T) {
 
 	t.Run("gemini in api mode uses gemini HTTP strategy with key", func(t *testing.T) {
 		withoutBinaries(t)
-		cfg := newTestConfigWithMode(t, governance.ProviderGemini, "gemini-key", "api")
+		cfg := newTestConfigWithMode(t, config.ProviderGemini, "gemini-key", "api")
 
 		providers, err := buildProviders("gemini", cfg)
 		if err != nil {

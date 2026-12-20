@@ -6,12 +6,12 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 type CapabilityImporter interface {
 	ImportSkill(context.Context, string) error
-	AddMCPServer(context.Context, manage_capabilities.MCPRegistration) error
+	AddMCPServer(context.Context, config.MCPRegistration) error
 }
 
 type capabilityImportForm struct {
@@ -88,7 +88,7 @@ func (m Model) updateCapabilityImport(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, func() tea.Msg {
 				ctx := context.Background()
 				if mcp {
-					return capabilityImportedMsg{importer.AddMCPServer(ctx, manage_capabilities.MCPRegistration{
+					return capabilityImportedMsg{importer.AddMCPServer(ctx, config.MCPRegistration{
 						ID: values[0], Transport: values[1], Command: values[2], URL: values[3],
 						Install: values[4], Description: values[5],
 					})}

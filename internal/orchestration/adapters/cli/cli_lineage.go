@@ -10,8 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/show_lineage"
@@ -257,7 +256,7 @@ review.`,
 // than no review.
 func resolveReviewer(
 	ctx context.Context,
-	cfg *manage_config.Service,
+	cfg *config.ConfigService,
 	lineage *orchestration.Lineage,
 	providerName string,
 ) (orchestration.ProviderRef, run_flow.Provider, error) {
@@ -335,7 +334,7 @@ func recordedReviewer(lineage *orchestration.Lineage) (orchestration.ProviderRef
 
 // configuredReviewer returns the reviewer the machine configured for the
 // role, with the provider that serves the model it chose.
-func configuredReviewer(ctx context.Context, cfg *manage_config.Service) (orchestration.ProviderRef, bool, error) {
+func configuredReviewer(ctx context.Context, cfg *config.ConfigService) (orchestration.ProviderRef, bool, error) {
 	if cfg == nil {
 		return orchestration.ProviderRef{}, false, nil
 	}
@@ -368,14 +367,14 @@ func configuredReviewer(ctx context.Context, cfg *manage_config.Service) (orches
 func reviewProviders() []string {
 	return []string{
 		"mock",
-		governance.ProviderClaude,
-		governance.ProviderGemini,
-		governance.ProviderMiniMax,
-		governance.ProviderMCode,
-		governance.ProviderAntigravity,
-		governance.ProviderCodex,
-		governance.ProviderOpenCode,
-		governance.ProviderJunie,
+		config.ProviderClaude,
+		config.ProviderGemini,
+		config.ProviderMiniMax,
+		config.ProviderMCode,
+		config.ProviderAntigravity,
+		config.ProviderCodex,
+		config.ProviderOpenCode,
+		config.ProviderJunie,
 	}
 }
 

@@ -8,7 +8,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/compact_context"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func turn(id string, role chat.ChatRole, content string, tokensIn, tokensOut int) chat.ChatMessage {
@@ -48,7 +48,7 @@ func TestCompactionInvariants(t *testing.T) {
 		turn("u2", chat.ChatRoleUser, "latest prompt", 1, 0),
 	}
 	svc := compact_context.NewCompactService(nil)
-	res := svc.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := svc.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered || res.Artifact == nil || res.Artifact.Compaction == nil {
 		t.Fatalf("Triggered=%v Artifact=%v (reason %q)", res.Triggered, res.Artifact, res.Reason)
 	}
@@ -100,11 +100,11 @@ func TestCompactionInvariants(t *testing.T) {
 		turn("t2", chat.ChatRoleAssistant, "also short", 10, 0),
 		turn("t3", chat.ChatRoleUser, "latest", 1, 0),
 	}
-	fallback := svc.ManualCompact(tiny, 128000, governance.DefaultCompactionThresholdRatio)
+	fallback := svc.ManualCompact(tiny, 128000, config.DefaultCompactionThresholdRatio)
 	if fallback.Triggered || fallback.Reason == "" || !slices.Equal(idsOf(fallback.Compacted), idsOf(tiny)) {
 		t.Fatalf("fallback = %+v, want the original untriggered with a reason", fallback)
 	}
-	if grown := (compact_context.NewCompactService(growingStrategy{})).Compact(tiny, 128000, governance.DefaultCompactionThresholdRatio); grown.Triggered {
+	if grown := (compact_context.NewCompactService(growingStrategy{})).Compact(tiny, 128000, config.DefaultCompactionThresholdRatio); grown.Triggered {
 		t.Fatalf("a growing strategy was accepted: %+v", grown)
 	}
 }

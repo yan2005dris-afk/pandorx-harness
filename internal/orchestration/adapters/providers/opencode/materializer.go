@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -116,11 +116,11 @@ func materializeCapabilities(workspace string, records *run_flow.CapabilityRecor
 		return fail(err)
 	}
 
-	config, err := renderConfig(records)
+	generated, err := renderConfig(records)
 	if err != nil {
 		return fail(err)
 	}
-	payload, err := json.MarshalIndent(config, "", "  ")
+	payload, err := json.MarshalIndent(generated, "", "  ")
 	if err != nil {
 		return fail(fmt.Errorf("opencode: encode generated config: %w", err))
 	}
@@ -172,7 +172,7 @@ func writeFileAtomic(dir, name string, content []byte, perm os.FileMode) error {
 // materialized config. Skills without a Path, with an unreadable file, or
 // with an ID that would escape the materialized directory are skipped
 // without aborting the execution.
-func materializeSkills(configDir string, skills []governance.Skill) error {
+func materializeSkills(configDir string, skills []config.Skill) error {
 	for _, skill := range skills {
 		source := expandHome(strings.TrimSpace(skill.Path))
 		if source == "" {
@@ -233,7 +233,7 @@ func renderConfig(records *run_flow.CapabilityRecords) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	config := map[string]any{
+	settings := map[string]any{
 		"$schema":    "https://opencode.ai/config.json",
 		"permission": policy,
 	}
@@ -242,15 +242,15 @@ func renderConfig(records *run_flow.CapabilityRecords) (map[string]any, error) {
 		for _, server := range records.MCPServers {
 			mcp[server.ID] = mcpServerEntry(server, records.ToolAllowlist)
 		}
-		config["mcp"] = mcp
+		settings["mcp"] = mcp
 	}
-	return config, nil
+	return settings, nil
 }
 
-func mcpServerEntry(server governance.MCPServer, allowlist []string) map[string]any {
+func mcpServerEntry(server config.MCPServer, allowlist []string) map[string]any {
 	entry := map[string]any{"enabled": true}
 	switch server.Transport {
-	case governance.MCPTransportStdio:
+	case config.MCPTransportStdio:
 		entry["type"] = "local"
 		command := append([]string{}, server.Command...)
 		// The pandorx MCP server enforces the role allowlist from the command

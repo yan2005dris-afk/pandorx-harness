@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -682,7 +682,7 @@ func (p *ContextPackage) canonicalID() (string, error) {
 }
 
 // contentHash is the versioned SHA-256 every hash in the package uses.
-func contentHash(text string) string { return "sha256:" + governance.HashString(text) }
+func contentHash(text string) string { return "sha256:" + config.HashString(text) }
 
 // HashPrompt is the versioned hash of exact prompt bytes, the same encoding a
 // manifest's prompt_hash uses.

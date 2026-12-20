@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/gemini"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/ollama"
@@ -156,7 +156,7 @@ func TestMarshalReceiptUsesPandorxSchemaAndIncludesDigest(t *testing.T) {
 // enough for its prefix to be recognised; removing one breaks this test.
 func TestKnownPrefixesDeriveFromRegistry(t *testing.T) {
 	wantSet := map[string]bool{"mock:": true}
-	for _, id := range governance.AllProviderIDs() {
+	for _, id := range config.AllProviderIDs() {
 		wantSet[id+":"] = true
 	}
 
@@ -215,7 +215,7 @@ func TestProviderHelpTextDrivesFromRegistry(t *testing.T) {
 	if !strings.Contains(usage, `"mock"`) {
 		t.Error(`--provider help text does not mention "mock" (the default)`)
 	}
-	for _, desc := range governance.AllProviders() {
+	for _, desc := range config.AllProviders() {
 		if !desc.HasFlowAdapter {
 			if strings.Contains(usage, `"`+desc.ID+`"`) {
 				t.Errorf(`--provider help text mentions %q but it has no flow adapter`, desc.ID)
@@ -234,11 +234,11 @@ func TestProviderHelpTextDrivesFromRegistry(t *testing.T) {
 // "cannot be built" message from the old default case.
 func TestBuildProviderInstanceUsesFactoryTable(t *testing.T) {
 	mustHaveFactory := []string{
-		governance.ProviderClaude,
-		governance.ProviderGemini,
-		governance.ProviderMiniMax,
-		governance.ProviderJunie,
-		governance.ProviderOllama,
+		config.ProviderClaude,
+		config.ProviderGemini,
+		config.ProviderMiniMax,
+		config.ProviderJunie,
+		config.ProviderOllama,
 	}
 	for _, id := range mustHaveFactory {
 		t.Run(id, func(t *testing.T) {
@@ -261,7 +261,7 @@ func TestBuildProvidersSupportsJunieRoleAliasAndAvailability(t *testing.T) {
 
 	withFakeBinaries(t, "junie")
 	avail := BuildAvailableProviders(nil)
-	if findProvider(avail, governance.ProviderJunie) == nil {
+	if findProvider(avail, config.ProviderJunie) == nil {
 		t.Fatal("BuildAvailableProviders did not register junie when junie binary is on PATH")
 	}
 }

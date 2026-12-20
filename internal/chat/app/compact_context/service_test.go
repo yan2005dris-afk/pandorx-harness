@@ -7,7 +7,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/compact_context"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 var msgCounter int
@@ -26,13 +26,13 @@ func msg(role chat.ChatRole, content string, tokensIn, tokensOut int) chat.ChatM
 }
 
 func TestDefaultCompactionThresholdRatioIs070(t *testing.T) {
-	if governance.DefaultCompactionThresholdRatio != 0.70 {
-		t.Fatalf("DefaultCompactionThresholdRatio = %v, want 0.70", governance.DefaultCompactionThresholdRatio)
+	if config.DefaultCompactionThresholdRatio != 0.70 {
+		t.Fatalf("DefaultCompactionThresholdRatio = %v, want 0.70", config.DefaultCompactionThresholdRatio)
 	}
 }
 
 func TestCatalogMaxContextTokensPopulated(t *testing.T) {
-	catalog := governance.DefaultModelCatalog()
+	catalog := config.DefaultModelCatalog()
 	if len(catalog) == 0 {
 		t.Fatal("catalog empty")
 	}
@@ -68,13 +68,13 @@ func TestThresholdCalculationAcrossModelSizes(t *testing.T) {
 		{1000000, 700000},
 	}
 	for _, tc := range cases {
-		if got := compact_context.CompactionThreshold(tc.max, governance.DefaultCompactionThresholdRatio); got != tc.want {
+		if got := compact_context.CompactionThreshold(tc.max, config.DefaultCompactionThresholdRatio); got != tc.want {
 			t.Fatalf("compact_context.CompactionThreshold(%d) = %d, want %d", tc.max, got, tc.want)
 		}
-		if !compact_context.ShouldCompact(tc.want, tc.max, governance.DefaultCompactionThresholdRatio) {
+		if !compact_context.ShouldCompact(tc.want, tc.max, config.DefaultCompactionThresholdRatio) {
 			t.Fatalf("compact_context.ShouldCompact(%d, %d) = false, want true", tc.want, tc.max)
 		}
-		if compact_context.ShouldCompact(tc.want-1, tc.max, governance.DefaultCompactionThresholdRatio) {
+		if compact_context.ShouldCompact(tc.want-1, tc.max, config.DefaultCompactionThresholdRatio) {
 			t.Fatalf("compact_context.ShouldCompact(%d, %d) = true, want false", tc.want-1, tc.max)
 		}
 	}
@@ -85,7 +85,7 @@ func TestNoCompactionBelowThreshold(t *testing.T) {
 		msg(chat.ChatRoleUser, "hello world", 10, 5),
 		msg(chat.ChatRoleAssistant, "hi there", 20, 10),
 	}
-	res := compact_context.NewCompactService(nil).Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := compact_context.NewCompactService(nil).Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if res.Triggered {
 		t.Fatalf("Triggered = true below threshold, want false")
 	}
@@ -101,7 +101,7 @@ func TestAutomaticTriggerAt70Percent(t *testing.T) {
 		msg(chat.ChatRoleUser, "latest prompt", 1, 0),
 	}
 	// 100000 total crosses 89600 (70% of 128000).
-	res := compact_context.NewCompactService(nil).Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := compact_context.NewCompactService(nil).Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("Triggered = false at 70%+, want true")
 	}
@@ -121,7 +121,7 @@ func TestAutomaticTriggerAt70Percent(t *testing.T) {
 
 func TestAnchorRetentionWithoutTruncation(t *testing.T) {
 	taskSpec := "## Specs\nS1: do X\nS2: do Y with never drop this constraint: pdd/tasks/auto-context-compaction-trigger.md"
-	plan := "Approved plan: pdd/active/auto-context-compaction-trigger/plan.md — do not touch internal/governance/catalog.go schema"
+	plan := "Approved plan: pdd/active/auto-context-compaction-trigger/plan.md — do not touch internal/config/catalog.go schema"
 	invariant := "User instruction: never delete stored data; architectural constraint: Risk: none"
 	latest := "latest user message — implement now"
 	messages := []chat.ChatMessage{
@@ -132,7 +132,7 @@ func TestAnchorRetentionWithoutTruncation(t *testing.T) {
 		msg(chat.ChatRoleAssistant, "intermediate chatter "+strings.Repeat("z ", 200), 30000, 20000),
 		msg(chat.ChatRoleUser, latest, 500, 0),
 	}
-	res := compact_context.NewCompactService(nil).Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := compact_context.NewCompactService(nil).Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("Triggered = false, want true")
 	}
@@ -164,7 +164,7 @@ func TestManualCompactCommand(t *testing.T) {
 		msg(chat.ChatRoleUser, "small history", 10, 5),
 		msg(chat.ChatRoleAssistant, "small answer", 10, 5),
 	}
-	res := compact_context.NewCompactService(nil).ManualCompact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := compact_context.NewCompactService(nil).ManualCompact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if res.Triggered {
 		t.Fatal("compact_context.ManualCompact Triggered = true on a history it cannot shrink")
 	}
@@ -178,7 +178,7 @@ func TestManualCompactCommand(t *testing.T) {
 		msg(chat.ChatRoleAssistant, "verbose "+strings.Repeat("x", 4000), 50000, 20000),
 		msg(chat.ChatRoleUser, "latest prompt", 1, 0),
 	}
-	res = compact_context.NewCompactService(nil).ManualCompact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res = compact_context.NewCompactService(nil).ManualCompact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("compact_context.ManualCompact Triggered = false, want true")
 	}

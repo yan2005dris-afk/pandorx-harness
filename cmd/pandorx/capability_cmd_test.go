@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/provisioner"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 )
 
@@ -274,7 +274,7 @@ func TestCapabilityCheckOnlyReportsSkills(t *testing.T) {
 	if flag := newCapabilityCheckCmd().Flags().Lookup("probe"); flag != nil {
 		t.Fatal("capability check still exposes MCP probing")
 	}
-	statuses := []provisioner.ToolStatus{{ID: "example-skill", Kind: "skill", Status: provisioner.StatusInstalled}}
+	statuses := []config.ToolStatus{{ID: "example-skill", Kind: "skill", Status: config.StatusInstalled}}
 	cmd := &cobra.Command{}
 	var output bytes.Buffer
 	cmd.SetOut(&output)

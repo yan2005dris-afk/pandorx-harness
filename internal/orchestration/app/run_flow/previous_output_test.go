@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
@@ -144,7 +144,7 @@ func TestTheSealedStepBindsTheReferenceAndNotTheContent(t *testing.T) {
 	}
 
 	implementerStep := res.Lineage.Steps[1]
-	if implementerStep.PromptHash == governance.HashString("the plan of the work, in full") {
+	if implementerStep.PromptHash == config.HashString("the plan of the work, in full") {
 		t.Error("the sealed step attests the content of the previous step")
 	}
 	if implementerStep.PromptHash == "" {

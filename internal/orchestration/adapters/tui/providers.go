@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/junie"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mcode"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/opencode"
@@ -19,7 +19,7 @@ import (
 // hold. Derived from the Provider registry instead of being a literal list.
 var credentialProviders = func() []string {
 	var out []string
-	for _, desc := range governance.AllProviders() {
+	for _, desc := range config.AllProviders() {
 		if desc.HasCredentialKey {
 			out = append(out, desc.ID)
 		}
@@ -68,7 +68,7 @@ type Providers struct {
 func (m Model) knownProviders() []ProviderItem {
 	keys := make([]ProviderItem, 0, len(credentialProviders))
 	for _, id := range credentialProviders {
-		desc, ok := governance.Provider(id)
+		desc, ok := config.Provider(id)
 		var name string
 		if ok {
 			name = desc.DisplayName
@@ -108,7 +108,7 @@ func (m Model) knownProviders() []ProviderItem {
 
 // cliBinaryFor maps a provider id to the system CLI binary whose presence on
 // PATH means the provider can run in local CLI mode (free, no API key).
-var cliBinaryFor = governance.CLIBinaryFor
+var cliBinaryFor = config.CLIBinaryFor
 
 // cliInstalled reports whether the CLI binary of a provider is available.
 // It is a package-level variable so tests can replace it and stay hermetic.
@@ -120,13 +120,13 @@ var cliInstalled = defaultCLIInstalled
 // not only in PATH. The other providers are looked up in PATH.
 func defaultCLIInstalled(providerID string) bool {
 	switch providerID {
-	case governance.ProviderMiniMax:
+	case config.ProviderMiniMax:
 		_, err := mcode.New().ResolveBinary()
 		return err == nil
-	case governance.ProviderOpenCode:
+	case config.ProviderOpenCode:
 		_, err := opencode.New().ResolveBinary()
 		return err == nil
-	case governance.ProviderJunie:
+	case config.ProviderJunie:
 		_, err := junie.New().ResolveBinary()
 		return err == nil
 	}
@@ -151,7 +151,7 @@ func availableModes(hasCLI bool) []string {
 	return out
 }
 
-// activeMode resolves the effective transport using governance.EffectiveMode.
+// activeMode resolves the effective transport using config.EffectiveMode.
 func activeMode(m Model, providerID string, hasCLI bool, available []string) string {
 	var saved string
 	if m.Config != nil {
@@ -159,7 +159,7 @@ func activeMode(m Model, providerID string, hasCLI bool, available []string) str
 			saved = s
 		}
 	}
-	return governance.EffectiveMode(saved, hasCLI, available)
+	return config.EffectiveMode(saved, hasCLI, available)
 }
 
 func (m Model) updateProviders(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -310,7 +310,7 @@ func (m Model) viewProviders() string {
 		var modeBadge string
 		switch p.ActiveMode {
 		case "cli":
-			desc, ok := governance.Provider(p.ID)
+			desc, ok := config.Provider(p.ID)
 			if ok && desc.CLIBinary != "" {
 				modeBadge = success("[Modo: CLI (" + desc.CLIBinary + ")]")
 			} else {

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func TestSyncRejectsSymlinkedCanonicalParent(t *testing.T) {
@@ -19,7 +19,7 @@ func TestSyncRejectsSymlinkedCanonicalParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	fm := &fakeManifest{manifest: pandorxManifest([]agents.AgentID{agents.AgentClaude}, []string{id})}
-	report, err := pandorxSyncService(home, fm, []governance.Skill{builtinPandorxSkill(id)}).Sync(context.Background(), Request{})
+	report, err := pandorxSyncService(home, fm, []config.Skill{builtinPandorxSkill(id)}).Sync(context.Background(), Request{})
 	if err != nil || len(report.Skipped) == 0 {
 		t.Fatalf("sync = %+v, err %v; want unsafe-path conflict", report, err)
 	}

@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -111,7 +111,7 @@ func randomNonce() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-func writeMaterializedSkills(skillsRoot string, skills []governance.Skill) error {
+func writeMaterializedSkills(skillsRoot string, skills []config.Skill) error {
 	for _, skill := range skills {
 		dirName, ok := safeSkillDirName(skill.ID)
 		if !ok {
@@ -137,7 +137,7 @@ func safeSkillDirName(id string) (string, bool) {
 	return strings.ReplaceAll(trimmed, ":", "-"), true
 }
 
-func readSkillContentOrFallback(skill governance.Skill) string {
+func readSkillContentOrFallback(skill config.Skill) string {
 	if p := expandHome(strings.TrimSpace(skill.Path)); p != "" {
 		if data, err := os.ReadFile(p); err == nil {
 			return string(data)
@@ -158,14 +158,14 @@ func expandHome(path string) string {
 }
 
 func renderJunieMCPPayload(records *run_flow.CapabilityRecords) ([]byte, error) {
-	config := struct {
+	mcpConfig := struct {
 		MCPServers map[string]any `json:"mcpServers"`
 	}{
 		MCPServers: make(map[string]any, len(records.MCPServers)),
 	}
 	for _, server := range records.MCPServers {
 		entry := map[string]any{}
-		if server.Transport == governance.MCPTransportStdio {
+		if server.Transport == config.MCPTransportStdio {
 			if len(server.Command) > 0 {
 				entry["command"] = server.Command[0]
 				srvArgs := append([]string(nil), server.Command[1:]...)
@@ -191,9 +191,9 @@ func renderJunieMCPPayload(records *run_flow.CapabilityRecords) ([]byte, error) 
 			}
 			entry["env"] = env
 		}
-		config.MCPServers[server.ID] = entry
+		mcpConfig.MCPServers[server.ID] = entry
 	}
-	payload, err := json.MarshalIndent(config, "", "  ")
+	payload, err := json.MarshalIndent(mcpConfig, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("junie: encode MCP config: %w", err)
 	}

@@ -2,8 +2,7 @@ package main
 
 import (
 	"context"
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,7 +105,7 @@ var _ tui.NativeOverflowConfigurator = (*setupConfig)(nil)
 
 // NativeOverflowAllowed reads the project's native overflow decision.
 func (c *setupConfig) NativeOverflowAllowed(ctx context.Context) (bool, error) {
-	return govfs.NewNativeOverflowPolicyFS(projectNativeOverflowStore(".")).NativeOverflowAllowed(ctx)
+	return config.NewNativeOverflowPolicyFS(projectNativeOverflowStore(".")).NativeOverflowAllowed(ctx)
 }
 
 // SetNativeOverflow stores the project's native overflow decision.
@@ -115,5 +114,5 @@ func (c *setupConfig) SetNativeOverflow(_ context.Context, allowed bool) error {
 	if allowed {
 		reason = "activado en el setup de pandorx"
 	}
-	return projectNativeOverflowStore(".").Save(governance.DelegationPolicy{Allowed: allowed, Reason: reason, Source: "pandorx setup"})
+	return projectNativeOverflowStore(".").Save(config.DelegationPolicy{Allowed: allowed, Reason: reason, Source: "pandorx setup"})
 }

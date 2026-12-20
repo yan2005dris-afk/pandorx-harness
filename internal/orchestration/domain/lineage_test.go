@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -201,8 +201,8 @@ func TestLineageFindingsCountedOnceForLensStepAndLensResult(t *testing.T) {
 		Lens:       LensSpecsContract,
 		Provider:   "claude",
 		Model:      "m",
-		PromptHash: governance.HashString("prompt"),
-		OutputHash: governance.HashString("out"),
+		PromptHash: config.HashString("prompt"),
+		OutputHash: config.HashString("out"),
 		Output:     "[]",
 		DurationMs: 10,
 		StartedAt:  time.Now().UTC(),

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"github.com/yan2005dris-afk/pandorx/internal/testutil/pbt"
@@ -154,18 +154,18 @@ func TestSerializationRoundtripProperty(t *testing.T) {
 // Property tests for catalog and config initialization idempotence (S4)
 func TestCatalogIdempotenceProperty(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
-		cfg := governance.NewConfig()
+		cfg := config.NewConfig()
 		customCount := rapid.IntRange(0, 5).Draw(rt, "custom_count")
 		for i := 0; i < customCount; i++ {
 			id := rapid.StringMatching(`^custom-[a-z0-9]{4,10}$`).Draw(rt, "model_id")
 			provider := rapid.SampledFrom([]string{
-				governance.ProviderClaude,
-				governance.ProviderAntigravity,
-				governance.ProviderCodex,
-				governance.ProviderMCode,
-				governance.ProviderOpenCode,
+				config.ProviderClaude,
+				config.ProviderAntigravity,
+				config.ProviderCodex,
+				config.ProviderMCode,
+				config.ProviderOpenCode,
 			}).Draw(rt, "provider")
-			_ = cfg.AddCustomModel(governance.ModelCatalogEntry{
+			_ = cfg.AddCustomModel(config.ModelCatalogEntry{
 				ID:                  id,
 				Provider:            provider,
 				Agent:               provider,
@@ -183,7 +183,7 @@ func TestCatalogIdempotenceProperty(t *testing.T) {
 		if err != nil {
 			rt.Fatalf("marshal first catalog: %v", err)
 		}
-		firstOffers, err := json.Marshal(governance.GroupByAgent(cfg.GetCombinedCatalog()))
+		firstOffers, err := json.Marshal(config.GroupByAgent(cfg.GetCombinedCatalog()))
 		if err != nil {
 			rt.Fatalf("marshal first offers: %v", err)
 		}
@@ -200,7 +200,7 @@ func TestCatalogIdempotenceProperty(t *testing.T) {
 			if !bytes.Equal(firstCatalog, nextCatalog) {
 				rt.Fatalf("GetCombinedCatalog is not idempotent on repeat %d", i)
 			}
-			nextOffers, err := json.Marshal(governance.GroupByAgent(cfg.GetCombinedCatalog()))
+			nextOffers, err := json.Marshal(config.GroupByAgent(cfg.GetCombinedCatalog()))
 			if err != nil {
 				rt.Fatalf("marshal next offers: %v", err)
 			}

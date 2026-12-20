@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
@@ -41,18 +40,18 @@ func delegateTestCatalog(t *testing.T) {
 		t.Fatalf("open the global catalog: %v", err)
 	}
 	defer sink.Close()
-	service, err := manage_capabilities.NewService(sink)
+	service, err := config.NewCapabilityService(sink)
 	if err != nil {
 		t.Fatalf("open the global catalog: %v", err)
 	}
 	skillPath := writeDelegateTestSkill(t)
-	if err := service.RegisterSkill(context.Background(), governance.Skill{
+	if err := service.RegisterSkill(context.Background(), config.Skill{
 		ID: "go-testing", Version: "1.0.0", Source: "local:" + filepath.Dir(skillPath), Path: skillPath,
 	}); err != nil {
 		t.Fatalf("register the skill: %v", err)
 	}
 	for _, id := range []string{"implementer", "reviewer"} {
-		if err := service.RegisterAgentProfile(context.Background(), governance.AgentProfile{
+		if err := service.RegisterAgentProfile(context.Background(), config.AgentProfile{
 			ID: id, Version: "1.0.0", Description: id + " work.", Provider: "mock", Model: "a-model",
 		}); err != nil {
 			t.Fatalf("register the role %q: %v", id, err)
@@ -306,11 +305,11 @@ func TestDelegateCommandWithEventsFlag(t *testing.T) {
 		t.Fatalf("open global catalog: %v", err)
 	}
 	defer sink.Close()
-	service, err := manage_capabilities.NewService(sink)
+	service, err := config.NewCapabilityService(sink)
 	if err != nil {
 		t.Fatalf("manage capabilities: %v", err)
 	}
-	if err := service.RegisterAgentProfile(context.Background(), governance.AgentProfile{
+	if err := service.RegisterAgentProfile(context.Background(), config.AgentProfile{
 		ID: "failing-worker", Version: "1.0.0", Description: "fails", Provider: "invalid-provider-ref", Model: "a-model",
 	}); err == nil {
 		// If provider is missing from server's registered providers, Delegate checks cfg.Providers before RunDelegated

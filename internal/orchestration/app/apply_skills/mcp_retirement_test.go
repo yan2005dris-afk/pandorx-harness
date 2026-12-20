@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func retiredMCPManifest(target string) agents.Manifest {
@@ -102,9 +102,9 @@ func testApplyAndSyncRetirement(t *testing.T, syncEnabled bool) {
 	previous.MCPServers = append(previous.MCPServers, projectRecord)
 	manifestValue.Global.Published[agents.AgentAntigravity] = previous
 	manifest := &fakeManifest{manifest: manifestValue}
-	catalog := fakeCatalog{servers: []governance.MCPServer{
-		{ID: "docs-server", Transport: governance.MCPTransportStdio, Command: []string{"docs-server", "mcp", "serve"}},
-		{ID: "pandorx", Transport: governance.MCPTransportStdio, Command: []string{"pandorx", "mcp", "stdio"}},
+	catalog := fakeCatalog{servers: []config.MCPServer{
+		{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "serve"}},
+		{ID: "pandorx", Transport: config.MCPTransportStdio, Command: []string{"pandorx", "mcp", "stdio"}},
 	}}
 	env := fakeEnvironment{home: home}
 	var apply func(context.Context, Request) error

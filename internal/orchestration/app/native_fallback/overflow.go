@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
@@ -45,7 +45,7 @@ func (o Overflow) Divert(ctx context.Context, req delegate.OverflowRequest) (del
 		return delegate.NativeOverflowAssignment{}, false, fmt.Errorf("native overflow requires the calling host")
 	case strings.TrimSpace(req.Task) == "":
 		return delegate.NativeOverflowAssignment{}, false, fmt.Errorf("native overflow requires a task")
-	case !slices.Contains(governance.NativeAgentRoles, role):
+	case !slices.Contains(config.NativeAgentRoles, role):
 		return delegate.NativeOverflowAssignment{}, false, fmt.Errorf("native overflow: role %q has no native subagent", role)
 	}
 	unit := firstNonEmpty(req.IdempotencyKey, req.Ticket)

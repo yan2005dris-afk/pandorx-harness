@@ -7,8 +7,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	pddcli "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/cli"
@@ -81,11 +80,11 @@ func resumeDelegatedReviewDecision(cmd *cobra.Command, lineageID, decision, feed
 		return fmt.Errorf("the workspace: %w", err)
 	}
 
-	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		return fmt.Errorf("the configuration of the machine: %w", err)
 	}
-	service := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS(workspace))
+	service := config.NewConfigService(machine, config.NewConfigStoreFS(workspace))
 	providers := orchcli.BuildAvailableProviders(service)
 
 	cfg, sink, closeSink, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{

@@ -11,8 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
@@ -174,17 +173,17 @@ func TestDelegationPolicyFollowsWorkspace(t *testing.T) {
 	t.Chdir(elsewhere)
 
 	// The machine trusts the delegation...
-	writeDelegationPolicy(t, filepath.Join(home, ".pandorx"), governance.DelegationPolicy{
+	writeDelegationPolicy(t, filepath.Join(home, ".pandorx"), config.DelegationPolicy{
 		Allowed: true,
 		Reason:  "the machine trusts it",
 	})
 	// ... the working directory refuses the delegation...
-	writeDelegationPolicy(t, filepath.Join(elsewhere, ".pandorx"), governance.DelegationPolicy{
+	writeDelegationPolicy(t, filepath.Join(elsewhere, ".pandorx"), config.DelegationPolicy{
 		Allowed: false,
 		Reason:  "refused here",
 	})
 	// ... and the workspace allows it.
-	writeDelegationPolicy(t, filepath.Join(workspace, ".pandorx"), governance.DelegationPolicy{
+	writeDelegationPolicy(t, filepath.Join(workspace, ".pandorx"), config.DelegationPolicy{
 		Allowed: true,
 		Reason:  "trusted here",
 	})
@@ -294,9 +293,9 @@ func TestDelegationConfigErrorNamesWorkspace(t *testing.T) {
 
 // writeDelegationPolicy writes the policy of a project in the directory that
 // holds it.
-func writeDelegationPolicy(t *testing.T, dir string, policy governance.DelegationPolicy) {
+func writeDelegationPolicy(t *testing.T, dir string, policy config.DelegationPolicy) {
 	t.Helper()
-	store := govfs.NewDelegationPolicyStoreFS(filepath.Join(dir, govfs.DelegationPolicyFileName))
+	store := config.NewDelegationPolicyStoreFS(filepath.Join(dir, config.DelegationPolicyFileName))
 	if err := store.Save(policy); err != nil {
 		t.Fatalf("save the policy in %s: %v", dir, err)
 	}

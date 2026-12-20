@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func TestTheApplyPublishesSlashCommands(t *testing.T) {
@@ -19,7 +19,7 @@ func TestTheApplyPublishesSlashCommands(t *testing.T) {
 		nil,
 	)
 
-	service := newTestService(t, home, nil, manifest, nil, governance.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
 
 	report, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -70,7 +70,7 @@ func TestTheApplyCommandsIsIdempotent(t *testing.T) {
 		nil,
 	)
 
-	service := newTestService(t, home, nil, manifest, nil, governance.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
 
 	report1, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -101,7 +101,7 @@ func TestTheApplyCommandsIsReversible(t *testing.T) {
 		nil,
 	)
 
-	service := newTestService(t, home, nil, manifest, nil, governance.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
 
 	_, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -152,7 +152,7 @@ func TestTheApplyCommandsDoesNotOverwriteExternalFiles(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	service := newTestService(t, home, nil, manifest, nil, governance.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
 
 	report, err := service.Apply(context.Background(), Request{})
 	if err != nil {

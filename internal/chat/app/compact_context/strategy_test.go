@@ -7,7 +7,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/compact_context"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // --- Helpers ----------------------------------------------------------------
@@ -71,7 +71,7 @@ func TestAnchorPreserving_NoCompactionBelowThreshold(t *testing.T) {
 		smsg(chat.ChatRoleUser, "hello", 10, 5),
 		smsg(chat.ChatRoleAssistant, "hi", 20, 10),
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if res.Triggered {
 		t.Fatal("Triggered = true below threshold, want false")
 	}
@@ -88,7 +88,7 @@ func TestAnchorPreserving_TriggeredAtThreshold(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		smsg(chat.ChatRoleUser, "latest prompt", 1, 0),
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("Triggered = false at 70%+, want true")
 	}
@@ -104,7 +104,7 @@ func TestAnchorPreserving_PreservesSystemAnchors(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		smsg(chat.ChatRoleUser, "latest prompt", 1, 0),
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -131,7 +131,7 @@ func TestAnchorPreserving_PreservesPDDSpecs(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		pddMsg,
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -157,7 +157,7 @@ func TestAnchorPreserving_PreservesLatestUserMessage(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		latestMsg,
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -181,7 +181,7 @@ func TestAnchorPreserving_ShouldCompact(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		smsg(chat.ChatRoleUser, "latest prompt", 1, 0),
 	}
-	if !s.ShouldCompact(messages, 128000, governance.DefaultCompactionThresholdRatio) {
+	if !s.ShouldCompact(messages, 128000, config.DefaultCompactionThresholdRatio) {
 		t.Fatal("ShouldCompact = false at 70%+, want true")
 	}
 }
@@ -195,7 +195,7 @@ func TestSlidingWindow_NoCompactionBelowThreshold(t *testing.T) {
 		smsg(chat.ChatRoleUser, "hello", 10, 5),
 		smsg(chat.ChatRoleAssistant, "hi", 20, 10),
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if res.Triggered {
 		t.Fatal("Triggered = true below threshold, want false")
 	}
@@ -210,7 +210,7 @@ func TestSlidingWindow_PreservesSystemAnchors(t *testing.T) {
 	systemMsg := smsg(chat.ChatRoleSystem, "system rules", 100, 0)
 	messages := makeMessages(12) // 12 turns = 60000 tokens each -> 360000 total
 	messages = append([]chat.ChatMessage{systemMsg}, messages...)
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -230,7 +230,7 @@ func TestSlidingWindow_KeepsLastKTurns(t *testing.T) {
 	strategyMsgCounter = 0
 	s := &compact_context.SlidingWindowStrategy{WindowSize: 4}
 	messages := makeMessages(12)
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -251,7 +251,7 @@ func TestSlidingWindow_DefaultWindowSize(t *testing.T) {
 	strategyMsgCounter = 0
 	s := &compact_context.SlidingWindowStrategy{} // WindowSize = 0 -> defaults to 10
 	messages := makeMessages(20)
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -276,7 +276,7 @@ func TestSlidingWindow_PreservesLatestUserMessage(t *testing.T) {
 		latestMsg.Role = chat.ChatRoleUser
 		messages[len(messages)-1] = latestMsg
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -300,7 +300,7 @@ func TestSlidingWindow_ShouldCompact(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		smsg(chat.ChatRoleUser, "latest prompt", 1, 0),
 	}
-	if !s.ShouldCompact(messages, 128000, governance.DefaultCompactionThresholdRatio) {
+	if !s.ShouldCompact(messages, 128000, config.DefaultCompactionThresholdRatio) {
 		t.Fatal("ShouldCompact = false at 70%+, want true")
 	}
 }
@@ -315,7 +315,7 @@ func TestNoOp_NeverTriggers(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		smsg(chat.ChatRoleUser, "latest prompt", 1, 0),
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if res.Triggered {
 		t.Fatal("NoOp should never trigger compaction")
 	}
@@ -331,7 +331,7 @@ func TestNoOp_ShouldCompactAlwaysFalse(t *testing.T) {
 		smsg(chat.ChatRoleUser, "first verbose "+strings.Repeat("x", 500), 50000, 20000),
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 	}
-	if s.ShouldCompact(messages, 128000, governance.DefaultCompactionThresholdRatio) {
+	if s.ShouldCompact(messages, 128000, config.DefaultCompactionThresholdRatio) {
 		t.Fatal("NoOp.ShouldCompact should always return false")
 	}
 }
@@ -342,7 +342,7 @@ func TestNoOp_ReturnsCopy(t *testing.T) {
 	messages := []chat.ChatMessage{
 		smsg(chat.ChatRoleUser, "hello", 10, 5),
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	// Mutate original; result should not change.
 	messages[0].Content = "mutated"
 	if res.Compacted[0].Content == "mutated" {
@@ -369,7 +369,7 @@ func TestCompactService_CustomStrategy(t *testing.T) {
 		smsg(chat.ChatRoleUser, "first verbose "+strings.Repeat("x", 500), 50000, 20000),
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 	}
-	res := svc.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := svc.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if res.Triggered {
 		t.Fatal("NoOp strategy should not trigger")
 	}
@@ -381,7 +381,7 @@ func TestCompactService_DelegatesShouldCompact(t *testing.T) {
 	messages := []chat.ChatMessage{
 		smsg(chat.ChatRoleUser, "first verbose "+strings.Repeat("x", 500), 50000, 20000),
 	}
-	if svc.ShouldCompact(messages, 128000, governance.DefaultCompactionThresholdRatio) {
+	if svc.ShouldCompact(messages, 128000, config.DefaultCompactionThresholdRatio) {
 		t.Fatal("ShouldCompact should delegate to NoOp and return false")
 	}
 }
@@ -396,7 +396,7 @@ func TestCompactService_AnchorPreservingViaService(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		smsg(chat.ChatRoleUser, "latest prompt", 1, 0),
 	}
-	res := svc.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := svc.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -417,7 +417,7 @@ func TestCompactService_AnchorPreservingViaService(t *testing.T) {
 func TestAnchorPreserving_FallbackSafety_EmptyMessages(t *testing.T) {
 	strategyMsgCounter = 0
 	s := &compact_context.AnchorPreservingStrategy{}
-	res := s.Compact(nil, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(nil, 128000, config.DefaultCompactionThresholdRatio)
 	if res.Triggered {
 		t.Fatal("nil messages should not trigger")
 	}
@@ -429,7 +429,7 @@ func TestAnchorPreserving_FallbackSafety_EmptyMessages(t *testing.T) {
 func TestSlidingWindow_FallbackSafety_EmptyMessages(t *testing.T) {
 	strategyMsgCounter = 0
 	s := &compact_context.SlidingWindowStrategy{WindowSize: 3}
-	res := s.Compact(nil, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(nil, 128000, config.DefaultCompactionThresholdRatio)
 	if res.Triggered {
 		t.Fatal("nil messages should not trigger")
 	}
@@ -441,7 +441,7 @@ func TestSlidingWindow_FallbackSafety_EmptyMessages(t *testing.T) {
 func TestNoOp_FallbackSafety_EmptyMessages(t *testing.T) {
 	strategyMsgCounter = 0
 	s := &compact_context.NoOpStrategy{}
-	res := s.Compact(nil, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(nil, 128000, config.DefaultCompactionThresholdRatio)
 	if res.Triggered {
 		t.Fatal("nil messages should not trigger")
 	}
@@ -462,7 +462,7 @@ func TestAnchorPreserving_PreservesNeverDirective(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		neverMsg,
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -488,7 +488,7 @@ func TestAnchorPreserving_PreservesMustNotDirective(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		mustNotMsg,
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}
@@ -514,7 +514,7 @@ func TestAnchorPreserving_PreservesDoNotTouchDirective(t *testing.T) {
 		smsg(chat.ChatRoleAssistant, "intermediate "+strings.Repeat("y", 500), 20000, 9999),
 		doNotMsg,
 	}
-	res := s.Compact(messages, 128000, governance.DefaultCompactionThresholdRatio)
+	res := s.Compact(messages, 128000, config.DefaultCompactionThresholdRatio)
 	if !res.Triggered {
 		t.Fatal("expected triggered")
 	}

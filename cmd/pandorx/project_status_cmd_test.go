@@ -8,8 +8,7 @@ import (
 	"testing"
 	"time"
 
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
@@ -115,15 +114,15 @@ func TestProjectStatusIncludesRoleProviders(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PANDORX_HOME", filepath.Join(t.TempDir(), "pandorx-home"))
-	cfgStore, err := govfs.NewMachineConfigStoreFS(home)
+	cfgStore, err := config.NewMachineConfigStoreFS(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := governance.NewConfig()
-	cfg.RoleAssignments = governance.RoleAssignments{
-		OrchestratorModel:  governance.DefaultOrchestratorModel,
-		ImplementerModel:   governance.DefaultImplementerModel,
-		ReviewerModel:      governance.DefaultReviewerModel,
+	cfg := config.NewConfig()
+	cfg.RoleAssignments = config.RoleAssignments{
+		OrchestratorModel:  config.DefaultOrchestratorModel,
+		ImplementerModel:   config.DefaultImplementerModel,
+		ReviewerModel:      config.DefaultReviewerModel,
 		AllowModelOverride: true,
 	}
 	if err := cfgStore.Save(cfg); err != nil {
@@ -140,7 +139,7 @@ func TestProjectStatusIncludesRoleProviders(t *testing.T) {
 		t.Fatalf("decode JSON: %v\n%s", err, out)
 	}
 	wantProvider := func(modelID string) string {
-		for _, model := range governance.DefaultModelCatalog() {
+		for _, model := range config.DefaultModelCatalog() {
 			if model.ID == modelID {
 				return model.Provider
 			}

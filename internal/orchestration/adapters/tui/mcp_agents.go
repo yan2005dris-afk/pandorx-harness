@@ -7,8 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/provisioner"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 type MCPAgentAssigner interface {
@@ -19,8 +18,8 @@ type MCPAgents struct {
 	agents    []agents.AgentID
 	active    map[agents.AgentID]int
 	targets   agents.ManifestTargets
-	servers   []governance.MCPServer
-	statuses  map[string]provisioner.ToolStatus
+	servers   []config.MCPServer
+	statuses  map[string]config.ToolStatus
 	checklist Checklist
 	current   agents.AgentID
 	cursor    int
@@ -43,7 +42,7 @@ type mcpAgentSavedMsg struct {
 }
 
 type mcpAgentInstalledMsg struct {
-	statuses map[string]provisioner.ToolStatus
+	statuses map[string]config.ToolStatus
 	err      error
 }
 
@@ -96,9 +95,9 @@ func (m Model) openMCPAgents() (tea.Model, tea.Cmd) {
 	}
 }
 
-func mcpInstallStatuses(servers []governance.MCPServer) map[string]provisioner.ToolStatus {
-	statuses := make(map[string]provisioner.ToolStatus, len(servers))
-	for _, status := range provisioner.NewService(&capturingCommandRunner{}).CheckStatus(context.Background(), servers, nil) {
+func mcpInstallStatuses(servers []config.MCPServer) map[string]config.ToolStatus {
+	statuses := make(map[string]config.ToolStatus, len(servers))
+	for _, status := range config.NewProvisionerService(&capturingCommandRunner{}).CheckStatus(context.Background(), servers, nil) {
 		statuses[status.ID] = status
 	}
 	return statuses
@@ -197,11 +196,11 @@ func (m Model) updateMCPAgents(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "i":
 			if state.current != "" && state.checklist.Cursor < len(state.servers) {
 				server := state.servers[state.checklist.Cursor]
-				if state.statuses[server.ID].Status == provisioner.StatusMissing && server.InstallCommand != "" {
+				if state.statuses[server.ID].Status == config.StatusMissing && server.InstallCommand != "" {
 					state.busy = true
 					state.status = hint("Instalando " + server.ID + "...")
 					return m, func() tea.Msg {
-						svc := provisioner.NewService(&capturingCommandRunner{})
+						svc := config.NewProvisionerService(&capturingCommandRunner{})
 						err := svc.InstallTool(context.Background(), server.ID, state.servers, nil)
 						return mcpAgentInstalledMsg{statuses: mcpInstallStatuses(state.servers), err: err}
 					}

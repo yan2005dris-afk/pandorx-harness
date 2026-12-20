@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	govsqlite "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
@@ -24,19 +22,19 @@ const (
 )
 
 // BoltSink is the SQLite-backed workspace and capability store implementing
-// both run_flow.LineageSink and manage_capabilities.Repository.
+// both run_flow.LineageSink and config.Repository.
 type BoltSink struct {
 	db       *sqlite.DB
 	root     string
 	lineages *LineageStoreSQLite
-	caps     *govsqlite.CapabilityRepositorySQLite
+	caps     *config.CapabilityRepositorySQLite
 }
 
 var (
-	_ manage_capabilities.Repository = (*BoltSink)(nil)
-	_ run_flow.LineageSink           = (*BoltSink)(nil)
-	_ run_flow.ContextManifestStore  = (*BoltSink)(nil)
-	_ state.ArtifactResolver         = (*BoltSink)(nil)
+	_ config.Repository             = (*BoltSink)(nil)
+	_ run_flow.LineageSink          = (*BoltSink)(nil)
+	_ run_flow.ContextManifestStore = (*BoltSink)(nil)
+	_ state.ArtifactResolver        = (*BoltSink)(nil)
 )
 
 // Open opens (or creates) a SQLite database at path and returns a BoltSink.
@@ -52,7 +50,7 @@ func Open(path string) (*BoltSink, error) {
 		db:       db,
 		root:     ContextManifestRoot(path),
 		lineages: NewLineageStoreSQLite(db),
-		caps:     govsqlite.NewCapabilityRepositorySQLite(db),
+		caps:     config.NewCapabilityRepositorySQLite(db),
 	}
 	// The lineage payloads bound large content by reference; a store without a
 	// durable root (in-memory database) keeps every payload inline.
@@ -184,27 +182,27 @@ func (s *BoltSink) List(ctx context.Context) ([]string, error) {
 	return s.lineages.List(ctx)
 }
 
-func (s *BoltSink) RegisterSkill(ctx context.Context, v governance.Skill) error {
+func (s *BoltSink) RegisterSkill(ctx context.Context, v config.Skill) error {
 	return s.caps.RegisterSkill(ctx, v)
 }
 
-func (s *BoltSink) RegisterMCPServer(ctx context.Context, v governance.MCPServer) error {
+func (s *BoltSink) RegisterMCPServer(ctx context.Context, v config.MCPServer) error {
 	return s.caps.RegisterMCPServer(ctx, v)
 }
 
-func (s *BoltSink) RegisterAgentProfile(ctx context.Context, v governance.AgentProfile) error {
+func (s *BoltSink) RegisterAgentProfile(ctx context.Context, v config.AgentProfile) error {
 	return s.caps.RegisterAgentProfile(ctx, v)
 }
 
-func (s *BoltSink) UpdateSkill(ctx context.Context, v governance.Skill) error {
+func (s *BoltSink) UpdateSkill(ctx context.Context, v config.Skill) error {
 	return s.caps.UpdateSkill(ctx, v)
 }
 
-func (s *BoltSink) UpdateMCPServer(ctx context.Context, v governance.MCPServer) error {
+func (s *BoltSink) UpdateMCPServer(ctx context.Context, v config.MCPServer) error {
 	return s.caps.UpdateMCPServer(ctx, v)
 }
 
-func (s *BoltSink) UpdateAgentProfile(ctx context.Context, v governance.AgentProfile) error {
+func (s *BoltSink) UpdateAgentProfile(ctx context.Context, v config.AgentProfile) error {
 	return s.caps.UpdateAgentProfile(ctx, v)
 }
 
@@ -220,26 +218,26 @@ func (s *BoltSink) DeleteAgentProfile(ctx context.Context, id string) error {
 	return s.caps.DeleteAgentProfile(ctx, id)
 }
 
-func (s *BoltSink) GetSkill(ctx context.Context, id string) (governance.Skill, error) {
+func (s *BoltSink) GetSkill(ctx context.Context, id string) (config.Skill, error) {
 	return s.caps.GetSkill(ctx, id)
 }
 
-func (s *BoltSink) GetMCPServer(ctx context.Context, id string) (governance.MCPServer, error) {
+func (s *BoltSink) GetMCPServer(ctx context.Context, id string) (config.MCPServer, error) {
 	return s.caps.GetMCPServer(ctx, id)
 }
 
-func (s *BoltSink) GetAgentProfile(ctx context.Context, id string) (governance.AgentProfile, error) {
+func (s *BoltSink) GetAgentProfile(ctx context.Context, id string) (config.AgentProfile, error) {
 	return s.caps.GetAgentProfile(ctx, id)
 }
 
-func (s *BoltSink) ListSkills(ctx context.Context) ([]governance.Skill, error) {
+func (s *BoltSink) ListSkills(ctx context.Context) ([]config.Skill, error) {
 	return s.caps.ListSkills(ctx)
 }
 
-func (s *BoltSink) ListMCPServers(ctx context.Context) ([]governance.MCPServer, error) {
+func (s *BoltSink) ListMCPServers(ctx context.Context) ([]config.MCPServer, error) {
 	return s.caps.ListMCPServers(ctx)
 }
 
-func (s *BoltSink) ListAgentProfiles(ctx context.Context) ([]governance.AgentProfile, error) {
+func (s *BoltSink) ListAgentProfiles(ctx context.Context) ([]config.AgentProfile, error) {
 	return s.caps.ListAgentProfiles(ctx)
 }

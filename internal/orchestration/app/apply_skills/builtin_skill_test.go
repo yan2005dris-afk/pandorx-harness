@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // TestTheApplyPublishesTheBuiltinSkillWithoutInstallingIt pins that the
@@ -17,8 +17,8 @@ import (
 func TestTheApplyPublishesTheBuiltinSkillWithoutInstallingIt(t *testing.T) {
 	home := t.TempDir()
 
-	var skill governance.Skill
-	for _, s := range governance.BuiltinSkills() {
+	var skill config.Skill
+	for _, s := range config.BuiltinSkills() {
 		if s.ID == "pandorx" {
 			skill = s
 		}
@@ -28,7 +28,7 @@ func TestTheApplyPublishesTheBuiltinSkillWithoutInstallingIt(t *testing.T) {
 	}
 
 	manifest := testManifest([]agents.AgentID{agents.AgentClaude}, nil, []string{"pandorx"})
-	service := newTestService(t, home, nil, manifest, []governance.Skill{skill}, nil)
+	service := newTestService(t, home, nil, manifest, []config.Skill{skill}, nil)
 
 	report, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -66,7 +66,7 @@ func TestTheApplyPublishesTheBuiltinSkillWithoutInstallingIt(t *testing.T) {
 	}
 
 	// The body is the one inside the binary, byte for byte.
-	embedded, ok := governance.BuiltinSkillBody("pandorx")
+	embedded, ok := config.BuiltinSkillBody("pandorx")
 	if !ok {
 		t.Fatal("the body of the pandorx skill is not in the binary")
 	}
@@ -101,8 +101,8 @@ func TestRTKPublishesOnCleanHomeAndPreservesLocalEdits(t *testing.T) {
 			if tc.initialLocal {
 				writeSkill(t, canonical, "rtk", "local rtk skill")
 			}
-			var skill governance.Skill
-			for _, item := range governance.BuiltinSkills() {
+			var skill config.Skill
+			for _, item := range config.BuiltinSkills() {
 				if item.ID == "rtk" {
 					skill = item
 					break
@@ -110,7 +110,7 @@ func TestRTKPublishesOnCleanHomeAndPreservesLocalEdits(t *testing.T) {
 			}
 			agentIDs := []agents.AgentID{agents.AgentClaude, agents.AgentCodex}
 			manifest := &fakeManifest{manifest: testManifest(agentIDs, nil, []string{"rtk"})}
-			catalog := fakeCatalog{skills: []governance.Skill{skill}}
+			catalog := fakeCatalog{skills: []config.Skill{skill}}
 			environment := fakeEnvironment{home: home}
 			apply := NewService(manifest, catalog, environment, agents.Registry())
 			report, err := apply.Apply(ctx, Request{})

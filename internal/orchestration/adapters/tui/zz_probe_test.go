@@ -13,10 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 )
 
@@ -46,14 +43,14 @@ func (d *pDetector) Detect(_ context.Context, _ []agents.AgentID) ([]agents.Dete
 
 // pCatalog is the catalog of the roles.
 type pCatalog struct {
-	roles   []governance.AgentProfile
+	roles   []config.AgentProfile
 	seeded  []string
 	seeds   int
 	lists   int
-	updated []governance.AgentProfile
+	updated []config.AgentProfile
 }
 
-func (c *pCatalog) List(_ context.Context) ([]governance.AgentProfile, error) {
+func (c *pCatalog) List(_ context.Context) ([]config.AgentProfile, error) {
 	c.lists++
 	return c.roles, nil
 }
@@ -63,7 +60,7 @@ func (c *pCatalog) Seed(_ context.Context) ([]string, error) {
 	return c.seeded, nil
 }
 
-func (c *pCatalog) UpdateRole(_ context.Context, profile governance.AgentProfile) error {
+func (c *pCatalog) UpdateRole(_ context.Context, profile config.AgentProfile) error {
 	c.updated = append(c.updated, profile)
 	return nil
 }
@@ -87,16 +84,16 @@ func (s *pSyncer) Sync(_ context.Context) (*apply_skills.SyncReport, error) {
 
 // pCapabilities is the catalog of the MCP servers and the skills.
 type pCapabilities struct {
-	servers []governance.MCPServer
-	skills  []governance.Skill
+	servers []config.MCPServer
+	skills  []config.Skill
 	seeds   int
 }
 
-func (c *pCapabilities) ListMCPServers(_ context.Context) ([]governance.MCPServer, error) {
+func (c *pCapabilities) ListMCPServers(_ context.Context) ([]config.MCPServer, error) {
 	return c.servers, nil
 }
 func (c *pCapabilities) SeedMCPServers(_ context.Context) error { c.seeds++; return nil }
-func (c *pCapabilities) ListSkills(_ context.Context) ([]governance.Skill, error) {
+func (c *pCapabilities) ListSkills(_ context.Context) ([]config.Skill, error) {
 	return c.skills, nil
 }
 func (c *pCapabilities) SeedSkills(_ context.Context) error { c.seeds++; return nil }
@@ -121,11 +118,11 @@ func (a *pAuth) InForce(_ context.Context) (bool, string, bool, error) {
 // pPolicyAuth is the port of the decision, backed by the real store of the
 // machine, the way cmd/pandorx/setup_cmd.go wires it.
 type pPolicyAuth struct {
-	store *govfs.DelegationPolicyStoreFS
+	store *config.DelegationPolicyStoreFS
 }
 
 func (a *pPolicyAuth) Decide(_ context.Context, allowed bool, reason, source string) error {
-	return a.store.Save(governance.DelegationPolicy{Allowed: allowed, Reason: reason, Source: source})
+	return a.store.Save(config.DelegationPolicy{Allowed: allowed, Reason: reason, Source: source})
 }
 
 func (a *pPolicyAuth) InForce(_ context.Context) (bool, string, bool, error) {
@@ -347,13 +344,13 @@ func TestProbe2EscFromTheDetectionReturnsToTheMenu(t *testing.T) {
 
 // pInstall drives the whole installation with the real configuration service
 // and returns the model, the authentication and the paths it wrote.
-// scopeConfigurator wraps the real manage_config.Service so it satisfies the
+// scopeConfigurator wraps the real config.ConfigService so it satisfies the
 // tui.Configurator port, routing reads and writes to the requested layer.
 type scopeConfigurator struct {
-	svc *manage_config.Service
+	svc *config.ConfigService
 }
 
-func newScopeConfigurator(svc *manage_config.Service) *scopeConfigurator {
+func newScopeConfigurator(svc *config.ConfigService) *scopeConfigurator {
 	return &scopeConfigurator{svc: svc}
 }
 
@@ -366,22 +363,22 @@ func (c *scopeConfigurator) DeleteAPIKey(ctx context.Context, provider string) e
 func (c *scopeConfigurator) GetAPIKey(ctx context.Context, provider string) (string, error) {
 	return c.svc.GetAPIKey(ctx, provider)
 }
-func (c *scopeConfigurator) GetRoleAssignments(ctx context.Context) (governance.RoleAssignments, error) {
+func (c *scopeConfigurator) GetRoleAssignments(ctx context.Context) (config.RoleAssignments, error) {
 	return c.svc.GetRoleAssignments(ctx)
 }
-func (c *scopeConfigurator) GetConfiguredRoleAssignments(ctx context.Context) (governance.RoleAssignments, error) {
+func (c *scopeConfigurator) GetConfiguredRoleAssignments(ctx context.Context) (config.RoleAssignments, error) {
 	return c.svc.GetConfiguredRoleAssignments(ctx)
 }
-func (c *scopeConfigurator) SetRoleAssignments(ctx context.Context, assignments governance.RoleAssignments) error {
+func (c *scopeConfigurator) SetRoleAssignments(ctx context.Context, assignments config.RoleAssignments) error {
 	return c.svc.SetMachineRoleAssignments(ctx, assignments)
 }
-func (c *scopeConfigurator) GetAvailableModels(ctx context.Context) ([]governance.ModelCatalogEntry, error) {
+func (c *scopeConfigurator) GetAvailableModels(ctx context.Context) ([]config.ModelCatalogEntry, error) {
 	return c.svc.GetAvailableModels(ctx)
 }
-func (c *scopeConfigurator) AddCustomModel(ctx context.Context, entry governance.ModelCatalogEntry) error {
+func (c *scopeConfigurator) AddCustomModel(ctx context.Context, entry config.ModelCatalogEntry) error {
 	return c.svc.AddCustomModel(ctx, entry)
 }
-func (c *scopeConfigurator) GetCombinedCatalog(ctx context.Context) ([]governance.ModelCatalogEntry, error) {
+func (c *scopeConfigurator) GetCombinedCatalog(ctx context.Context) ([]config.ModelCatalogEntry, error) {
 	return c.svc.GetCombinedCatalog(ctx)
 }
 func (c *scopeConfigurator) GetProviderMode(ctx context.Context, provider string) (string, error) {
@@ -403,16 +400,16 @@ func pInstall(t *testing.T, home, ws string, allow bool) (Model, string, string)
 	// machine may still have one, and the models it can pay for are the
 	// ones of its providers.
 	t.Setenv("GEMINI_API_KEY", "sk-ant-probe-key")
-	machine, err := manageconfigfs.NewMachineConfigStoreFS(home)
+	machine, err := config.NewMachineConfigStoreFS(home)
 	if err != nil {
 		t.Fatalf("the store of the machine: %v", err)
 	}
-	svc := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS(ws))
-	policyPath, err := govfs.MachineDelegationPolicyPath(home)
+	svc := config.NewConfigService(machine, config.NewConfigStoreFS(ws))
+	policyPath, err := config.MachineDelegationPolicyPath(home)
 	if err != nil {
 		t.Fatalf("the policy of the machine: %v", err)
 	}
-	auth := &pPolicyAuth{store: govfs.NewDelegationPolicyStoreFS(policyPath)}
+	auth := &pPolicyAuth{store: config.NewDelegationPolicyStoreFS(policyPath)}
 
 	m := New(&pDetector{})
 	m.Config = newScopeConfigurator(svc)
@@ -505,11 +502,11 @@ func TestProbe3TheModelsAreWrittenAsTheRoleAssignments(t *testing.T) {
 	t.Chdir(ws)
 	t.Setenv("GEMINI_API_KEY", "sk-ant-probe-key")
 
-	machine, err := manageconfigfs.NewMachineConfigStoreFS(home)
+	machine, err := config.NewMachineConfigStoreFS(home)
 	if err != nil {
 		t.Fatalf("the store of the machine: %v", err)
 	}
-	svc := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS(ws))
+	svc := config.NewConfigService(machine, config.NewConfigStoreFS(ws))
 
 	m := New(&pDetector{})
 	m.Config = newScopeConfigurator(svc)
@@ -563,16 +560,16 @@ func TestProbe3TheModelsAreWrittenAsTheRoleAssignments(t *testing.T) {
 // the agents that carry their own session.
 func probeModelIsOnOffer(t *testing.T, raw string) bool {
 	t.Helper()
-	for _, entry := range governance.DefaultModelCatalog() {
+	for _, entry := range config.DefaultModelCatalog() {
 		if !strings.Contains(raw, `"orchestrator_model": "`+entry.ID+`"`) {
 			continue
 		}
-		if binary, ok := governance.CLIBinaryFor[entry.Provider]; ok && binary != "" {
+		if binary, ok := config.CLIBinaryFor[entry.Provider]; ok && binary != "" {
 			if _, err := exec.LookPath(binary); err == nil {
 				return true
 			}
 		}
-		_, needed := governance.CredentialFor(entry.Provider)
+		_, needed := config.CredentialFor(entry.Provider)
 		return !needed
 	}
 	return false

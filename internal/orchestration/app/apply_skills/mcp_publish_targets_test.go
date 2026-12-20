@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // TestMCPFormatsPerAgent covers S4: each agent declares its own format and
@@ -43,8 +43,8 @@ func TestMCPFormatsPerAgent(t *testing.T) {
 				},
 			}
 			catalog := fakeCatalog{
-				servers: []governance.MCPServer{
-					{ID: "docs-server", Transport: governance.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+				servers: []config.MCPServer{
+					{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 				},
 			}
 			service := NewService(manifest, catalog, fakeEnvironment{home: temp}, agents.Registry())
@@ -140,8 +140,8 @@ func TestMCPMCodePreservesExistingJSON(t *testing.T) {
 			Targets: agents.ManifestTargets{Agents: []agents.AgentID{agents.AgentMCode}, MCPServers: []string{"docs-server"}},
 		},
 	}}
-	catalog := fakeCatalog{servers: []governance.MCPServer{
-		{ID: "docs-server", Transport: governance.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+	catalog := fakeCatalog{servers: []config.MCPServer{
+		{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 	}}
 	service := NewService(manifest, catalog, fakeEnvironment{home: temp}, agents.Registry())
 	if _, err := service.Apply(context.Background(), Request{}); err != nil {
@@ -200,8 +200,8 @@ trusted_hash = "sha256:abc123"
 			Targets: agents.ManifestTargets{Agents: []agents.AgentID{agents.AgentCodex}, MCPServers: []string{"docs-server"}},
 		},
 	}}
-	catalog := fakeCatalog{servers: []governance.MCPServer{
-		{ID: "docs-server", Transport: governance.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+	catalog := fakeCatalog{servers: []config.MCPServer{
+		{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 	}}
 	service := NewService(manifest, catalog, fakeEnvironment{home: temp}, agents.Registry())
 	if _, err := service.Apply(context.Background(), Request{}); err != nil {
@@ -263,9 +263,9 @@ func TestMCPIdempotent(t *testing.T) {
 					Targets: agents.ManifestTargets{Agents: []agents.AgentID{tc.agent}, MCPServers: []string{"docs-server", "context7"}},
 				},
 			}}
-			catalog := fakeCatalog{servers: []governance.MCPServer{
-				{ID: "docs-server", Transport: governance.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
-				{ID: "context7", Transport: governance.MCPTransportHTTP, URL: "https://mcp.context7.com/mcp"},
+			catalog := fakeCatalog{servers: []config.MCPServer{
+				{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+				{ID: "context7", Transport: config.MCPTransportHTTP, URL: "https://mcp.context7.com/mcp"},
 			}}
 			service := NewService(manifest, catalog, fakeEnvironment{home: temp}, agents.Registry())
 			report1, err := service.Apply(context.Background(), Request{})
@@ -345,9 +345,9 @@ func TestMCPPublicationCarriesNoSecrets(t *testing.T) {
 					Targets: agents.ManifestTargets{Agents: []agents.AgentID{tc.agent}, MCPServers: []string{"docs-server"}},
 				},
 			}}
-			catalog := fakeCatalog{servers: []governance.MCPServer{
+			catalog := fakeCatalog{servers: []config.MCPServer{
 				{
-					ID: "docs-server", Transport: governance.MCPTransportStdio,
+					ID: "docs-server", Transport: config.MCPTransportStdio,
 					Command: []string{"docs-server", "mcp", "stdio"},
 					EnvRefs: map[string]string{"PANDORX_SECRET_TOKEN": "env://PANDORX_SECRET_TOKEN"},
 				},
@@ -416,8 +416,8 @@ func TestMCPVerifyRevertCycle(t *testing.T) {
 					Targets: agents.ManifestTargets{Agents: []agents.AgentID{tc.agent}, MCPServers: []string{"docs-server"}},
 				},
 			}}
-			catalog := fakeCatalog{servers: []governance.MCPServer{
-				{ID: "docs-server", Transport: governance.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+			catalog := fakeCatalog{servers: []config.MCPServer{
+				{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 			}}
 			service := NewService(manifest, catalog, fakeEnvironment{home: temp}, agents.Registry())
 			report, err := service.Apply(context.Background(), Request{})
@@ -531,8 +531,8 @@ func TestMCPClaudeDesktopPublishing(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []governance.MCPServer{
-			{ID: "docs-server", Transport: governance.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+		servers: []config.MCPServer{
+			{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 		},
 	}
 	service := NewService(manifest, catalog, fakeEnvironment{home: temp}, agents.Registry())

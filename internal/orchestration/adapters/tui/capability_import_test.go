@@ -7,29 +7,28 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 type recordingCapabilityImporter struct {
 	catalog *stubCapabilities
 	err     error
 	source  string
-	server  manage_capabilities.MCPRegistration
+	server  config.MCPRegistration
 }
 
 func (r *recordingCapabilityImporter) ImportSkill(_ context.Context, source string) error {
 	r.source = source
 	if r.err == nil {
-		r.catalog.skills = append(r.catalog.skills, governance.Skill{ID: "new-skill"})
+		r.catalog.skills = append(r.catalog.skills, config.Skill{ID: "new-skill"})
 	}
 	return r.err
 }
 
-func (r *recordingCapabilityImporter) AddMCPServer(_ context.Context, input manage_capabilities.MCPRegistration) error {
+func (r *recordingCapabilityImporter) AddMCPServer(_ context.Context, input config.MCPRegistration) error {
 	r.server = input
 	if r.err == nil {
-		r.catalog.servers = append(r.catalog.servers, governance.MCPServer{ID: input.ID})
+		r.catalog.servers = append(r.catalog.servers, config.MCPServer{ID: input.ID})
 	}
 	return r.err
 }
@@ -37,7 +36,7 @@ func (r *recordingCapabilityImporter) AddMCPServer(_ context.Context, input mana
 func TestCapabilityImportFormKeepsDraftOnErrorAndRefreshesOnSuccess(t *testing.T) {
 	m := New(nil)
 	m.Screen = ScreenSkills
-	catalog := &stubCapabilities{skills: []governance.Skill{{ID: "existing"}}}
+	catalog := &stubCapabilities{skills: []config.Skill{{ID: "existing"}}}
 	importer := &recordingCapabilityImporter{catalog: catalog, err: errors.New("source invalid")}
 	m.Capabilities, m.CapabilityImporter = catalog, importer
 	next, _ := m.Update(skillsMsg{skills: catalog.skills})

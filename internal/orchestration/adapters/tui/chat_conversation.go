@@ -7,7 +7,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/minimax"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -407,12 +407,12 @@ func (m Model) runRequirementCmd(request RequirementRequest) tea.Cmd {
 
 // summarizeWizardProfileCmd sends the complete 8-stage profile to MiniMax/LLM to produce the refined plan.
 func (m Model) summarizeWizardProfileCmd() tea.Cmd {
-	config := m.Config
+	cfg := m.Config
 	answers := m.Chat.Wizard.Answers
 	return func() tea.Msg {
 		var minimaxKey string
-		if config != nil {
-			minimaxKey, _ = config.GetAPIKey(context.Background(), "minimax")
+		if cfg != nil {
+			minimaxKey, _ = cfg.GetAPIKey(context.Background(), "minimax")
 		}
 
 		profileText := "Perfil de Onboarding de las 8 Etapas recolectadas:\n"
@@ -427,7 +427,7 @@ func (m Model) summarizeWizardProfileCmd() tea.Cmd {
 
 			prompt := fmt.Sprintf("Eres el Orquestador y Arquitecto Senior de pandorx. El usuario completó el Wizard de Onboarding de 8 etapas. Analiza sus respuestas y genera un reporte ejecutivo de afinamiento de arquitectura, destacando: 1. Entidades de Dominio Core, 2. Bounded Contexts y límites del sistema, 3. El primer ciclo vertical prioritario a implementar con pandorx.\n\n%s", profileText)
 			resp, err := provider.Complete(ctx, run_flow.ProviderRequest{
-				Model:  wizardSummaryModel(ctx, config),
+				Model:  wizardSummaryModel(ctx, cfg),
 				Prompt: prompt,
 			})
 			if err != nil {
@@ -453,20 +453,20 @@ func (m Model) summarizeWizardProfileCmd() tea.Cmd {
 // adapter decides otherwise: the id that was written here was retired by
 // the provider, and the failure arrived at the API with a message nobody
 // could act on.
-func wizardSummaryModel(ctx context.Context, config Configurator) string {
-	if config == nil {
+func wizardSummaryModel(ctx context.Context, cfg Configurator) string {
+	if cfg == nil {
 		return ""
 	}
-	assignments, err := config.GetRoleAssignments(ctx)
+	assignments, err := cfg.GetRoleAssignments(ctx)
 	if err != nil {
 		return ""
 	}
-	catalog, err := config.GetCombinedCatalog(ctx)
+	catalog, err := cfg.GetCombinedCatalog(ctx)
 	if err != nil {
 		return ""
 	}
 	for _, entry := range catalog {
-		if entry.ID == assignments.OrchestratorModel && entry.Provider == governance.ProviderMiniMax {
+		if entry.ID == assignments.OrchestratorModel && entry.Provider == config.ProviderMiniMax {
 			return entry.ID
 		}
 	}

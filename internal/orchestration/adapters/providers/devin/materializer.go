@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -69,7 +69,7 @@ func materializeCapabilities(workspace string, records *run_flow.CapabilityRecor
 
 // writeSkills writes each skill as skills/<id>/SKILL.md and returns the ids it
 // materialized. A skill whose id could escape the bundle is skipped.
-func writeSkills(root string, skills []governance.Skill) ([]string, error) {
+func writeSkills(root string, skills []config.Skill) ([]string, error) {
 	written := make([]string, 0, len(skills))
 	for _, skill := range skills {
 		if !safeSkillID(skill.ID) {
@@ -90,7 +90,7 @@ func writeSkills(root string, skills []governance.Skill) ([]string, error) {
 // skillContent returns the real SKILL.md of the skill when its catalog path is
 // readable, and a minimal document otherwise. A skill that comes from a
 // package the person has not installed still materializes as a description.
-func skillContent(skill governance.Skill) string {
+func skillContent(skill config.Skill) string {
 	if path := expandHome(strings.TrimSpace(skill.Path)); path != "" {
 		if data, err := os.ReadFile(path); err == nil {
 			return string(data)
@@ -103,12 +103,12 @@ func skillContent(skill governance.Skill) string {
 // Devin read. EnvRefs become ${env:NAME} references (Devin's documented
 // expansion syntax) and are never resolved here.
 func writeMCPConfig(root string, records *run_flow.CapabilityRecords) error {
-	config := struct {
+	mcpConfig := struct {
 		MCPServers map[string]any `json:"mcpServers"`
 	}{MCPServers: make(map[string]any, len(records.MCPServers))}
 	for _, server := range records.MCPServers {
 		entry := map[string]any{}
-		if server.Transport == governance.MCPTransportStdio {
+		if server.Transport == config.MCPTransportStdio {
 			if len(server.Command) > 0 {
 				entry["command"] = server.Command[0]
 				args := append([]string{}, server.Command[1:]...)
@@ -137,9 +137,9 @@ func writeMCPConfig(root string, records *run_flow.CapabilityRecords) error {
 			}
 			entry["env"] = env
 		}
-		config.MCPServers[server.ID] = entry
+		mcpConfig.MCPServers[server.ID] = entry
 	}
-	payload, err := json.MarshalIndent(config, "", "  ")
+	payload, err := json.MarshalIndent(mcpConfig, "", "  ")
 	if err != nil {
 		return fmt.Errorf("devin: encode MCP config: %w", err)
 	}

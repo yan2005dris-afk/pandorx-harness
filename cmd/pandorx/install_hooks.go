@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/apply_hooks"
+	"github.com/yan2005dris-afk/pandorx/internal/config/hooks"
 )
 
 // newInstallHooksCmd returns the command that installs deterministic Git and
@@ -42,8 +42,8 @@ If the workspace is not a Git repository, git hooks are skipped with a warning.`
 				}
 			}
 
-			svc := apply_hooks.NewService()
-			res, err := svc.Install(apply_hooks.Options{
+			svc := hooks.NewService()
+			res, err := svc.Install(hooks.Options{
 				Workspace:     ws,
 				InstallGit:    installGit,
 				InstallAgents: installAgents,

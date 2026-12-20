@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/status"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -48,11 +48,11 @@ func (s jobsStub) List(context.Context, ...string) ([]project.DelegateJob, error
 }
 
 type rolesStub struct {
-	roles governance.RoleAssignments
+	roles config.RoleAssignments
 	err   error
 }
 
-func (s rolesStub) RoleAssignments(context.Context) (governance.RoleAssignments, error) {
+func (s rolesStub) RoleAssignments(context.Context) (config.RoleAssignments, error) {
 	return s.roles, s.err
 }
 
@@ -91,7 +91,7 @@ func TestStatusReportsJobsAndRunningActivity(t *testing.T) {
 		{ID: "run", State: "running", Role: "implementer", Model: "gpt-test", CreatedAt: now.Add(-time.Minute)},
 		{ID: "bad", State: "failed", Role: "reviewer", Error: "provider failed", CreatedAt: now.Add(-time.Hour)},
 	}
-	svc := status.NewService(workItemsStub{}, jobsStub{jobs: jobs}, rolesStub{roles: governance.RoleAssignments{AllowModelOverride: true}}, workspaceStub{workspace: status.Workspace{Initialized: true}}, activityStub("writing file")).WithClock(func() time.Time { return now })
+	svc := status.NewService(workItemsStub{}, jobsStub{jobs: jobs}, rolesStub{roles: config.RoleAssignments{AllowModelOverride: true}}, workspaceStub{workspace: status.Workspace{Initialized: true}}, activityStub("writing file")).WithClock(func() time.Time { return now })
 	got, err := svc.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func TestPublishOperatingInstructionsAntigravity(t *testing.T) {
@@ -33,10 +33,10 @@ func TestPublishOperatingInstructionsAntigravity(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []governance.MCPServer{
+		servers: []config.MCPServer{
 			{ID: "pandorx", Command: []string{"pandorx", "mcp"}},
 		},
-		roles: []governance.AgentProfile{
+		roles: []config.AgentProfile{
 			{ID: "implementer", MCPServerIDs: []string{"pandorx"}},
 		},
 	}
@@ -104,7 +104,7 @@ func TestPublishOperatingInstructionsClaude(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []governance.MCPServer{
+		servers: []config.MCPServer{
 			{ID: "pandorx", Command: []string{"pandorx", "mcp"}},
 		},
 	}
@@ -163,7 +163,7 @@ func TestPublishOperatingInstructionsOpenCode(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []governance.MCPServer{
+		servers: []config.MCPServer{
 			{ID: "pandorx", Command: []string{"pandorx", "mcp"}},
 		},
 	}
@@ -210,7 +210,7 @@ func TestEnsureCanonicalLayerExists(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		skills: []governance.Skill{
+		skills: []config.Skill{
 			{ID: "pandorx", Source: "builtin:pandorx"},
 		},
 	}
@@ -261,8 +261,8 @@ func TestPublishOperatingInstructionsIncludesNativeRoleModelsTable(t *testing.T)
 				return filepath.Join(home, ".claude", "CLAUDE.md")
 			},
 			nativeRoleModels: map[string]string{
-				"researcher":  governance.NativeTierFast,
-				"implementer": governance.NativeTierReasoning,
+				"researcher":  config.NativeTierFast,
+				"implementer": config.NativeTierReasoning,
 			},
 			wantRows: []string{
 				"## Modelos por Rol para Subagentes Nativos",
@@ -333,7 +333,7 @@ func TestPublishOperatingInstructionsPrefersNativeProviderRoleModels(t *testing.
 	service := NewService(manifest, fakeCatalog{}, fakeEnvironment{home: home}, agents.Registry())
 	if _, err := service.Apply(context.Background(), Request{
 		Scopes:           []Scope{ScopeMachine},
-		NativeRoleModels: map[string]string{"implementer": governance.NativeTierFast},
+		NativeRoleModels: map[string]string{"implementer": config.NativeTierFast},
 		NativeProviderRoleModels: map[string]map[string]string{
 			"claude": {"implementer": "claude-sonnet-4-6"},
 		},

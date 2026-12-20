@@ -13,8 +13,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 )
@@ -70,7 +69,7 @@ func seedPre460MCPFixture(t *testing.T, home string) {
 		t.Fatal(err)
 	}
 	var fixture struct {
-		Servers []governance.MCPServer `json:"servers"`
+		Servers []config.MCPServer `json:"servers"`
 	}
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
@@ -80,7 +79,7 @@ func seedPre460MCPFixture(t *testing.T, home string) {
 		t.Fatal(err)
 	}
 	defer sink.Close()
-	service, err := manage_capabilities.NewService(sink)
+	service, err := config.NewCapabilityService(sink)
 	if err != nil {
 		t.Fatal(err)
 	}

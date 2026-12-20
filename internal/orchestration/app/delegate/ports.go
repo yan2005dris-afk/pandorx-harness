@@ -7,7 +7,7 @@ import (
 	"io"
 	"io/fs"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
@@ -23,10 +23,10 @@ var (
 
 // CatalogReader resolves roles and their declared capabilities.
 type CatalogReader interface {
-	ListSkills(context.Context) ([]governance.Skill, error)
-	ListMCPServers(context.Context) ([]governance.MCPServer, error)
-	ListAgentProfiles(context.Context) ([]governance.AgentProfile, error)
-	GetAgentProfile(context.Context, string) (governance.AgentProfile, error)
+	ListSkills(context.Context) ([]config.Skill, error)
+	ListMCPServers(context.Context) ([]config.MCPServer, error)
+	ListAgentProfiles(context.Context) ([]config.AgentProfile, error)
+	GetAgentProfile(context.Context, string) (config.AgentProfile, error)
 }
 
 // DelegationAuthorizer decides whether delegation may run.
@@ -151,11 +151,11 @@ type Config struct {
 	DecisionRecorder   run_flow.DecisionRecorder
 	AllowModelOverride bool
 	// SchedulingPolicy is the effective shared scheduling section.
-	SchedulingPolicy governance.SchedulingConfig
+	SchedulingPolicy config.SchedulingConfig
 	// RoleAssignments is the machine's model choice per role. When it names a
 	// model for a role, it wins over the model recorded in the catalog
 	// profile; the profile still carries skills, permissions and MCP servers.
-	RoleAssignments governance.RoleAssignments
+	RoleAssignments config.RoleAssignments
 	// ModelProviders maps a catalog model id to the provider that serves it.
 	ModelProviders map[string]string
 	// Warn receives one line when the role assignment and the catalog profile

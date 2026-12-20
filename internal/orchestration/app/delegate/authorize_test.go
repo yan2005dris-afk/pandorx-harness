@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
@@ -17,12 +17,12 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-type decisionAuth struct{ decision governance.DelegationDecision }
+type decisionAuth struct{ decision config.DelegationDecision }
 
 func (a decisionAuth) DelegationAllowed(context.Context) (bool, error) {
 	return a.decision.Allowed, nil
 }
-func (a decisionAuth) Decision() (governance.DelegationDecision, error) { return a.decision, nil }
+func (a decisionAuth) Decision() (config.DelegationDecision, error) { return a.decision, nil }
 
 type listingLedger struct {
 	refinement.Ledger
@@ -82,7 +82,7 @@ func queuedJob(id string) *project.DelegateJob {
 }
 
 func allowingAuth() decisionAuth {
-	return decisionAuth{decision: governance.DelegationDecision{Allowed: true, Scope: governance.ScopeProject, Source: "project policy", Reason: "allowed"}}
+	return decisionAuth{decision: config.DelegationDecision{Allowed: true, Scope: config.ScopeProject, Source: "project policy", Reason: "allowed"}}
 }
 
 func openRunRepo(t *testing.T, path string) *projectsqlite.ExecutionRunRepositorySQLite {
@@ -109,7 +109,7 @@ func TestAuthorizeRunRequiresAnApprovedRevision(t *testing.T) {
 		{name: "approval of another revision", approvals: []pdddomain.Approval{appliedApproval("ap_1", 2)}, frozen: frozenTask(3, "progress"), authorization: allowingAuth(), wantErr: ErrRunApprovalRevision},
 		{name: "not approved", frozen: frozenTask(3, "plan"), authorization: allowingAuth(), wantErr: ErrRunNotApproved},
 		{name: "legacy progress", frozen: frozenTask(3, "progress"), authorization: allowingAuth(), wantBasis: project.AuthorizationBasisLegacyTaskStatus},
-		{name: "policy denied", approvals: []pdddomain.Approval{appliedApproval("ap_1", 3)}, frozen: frozenTask(3, "progress"), authorization: decisionAuth{decision: governance.DelegationDecision{Allowed: false, Reason: "denied"}}, wantErr: ErrRunNotAuthorized},
+		{name: "policy denied", approvals: []pdddomain.Approval{appliedApproval("ap_1", 3)}, frozen: frozenTask(3, "progress"), authorization: decisionAuth{decision: config.DelegationDecision{Allowed: false, Reason: "denied"}}, wantErr: ErrRunNotAuthorized},
 		{name: "delegated role", delegatedRole: true, wantErr: ErrRunDelegatedRole},
 	}
 	for _, test := range tests {

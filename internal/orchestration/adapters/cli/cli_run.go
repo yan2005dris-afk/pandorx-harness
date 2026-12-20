@@ -15,9 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
@@ -111,7 +109,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 			if err != nil {
 				return err
 			}
-			capabilities, err := manage_capabilities.NewService(sink)
+			capabilities, err := config.NewCapabilityService(sink)
 			if err != nil {
 				return err
 			}
@@ -246,7 +244,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 // A provider that needs a credential and has none is refused: the message
 // says how to store one, because a credential that nobody can find is a
 // credential that is not there.
-func providerKey(cfg *manage_config.Service, provider string) (string, error) {
+func providerKey(cfg *config.ConfigService, provider string) (string, error) {
 	if cfg == nil {
 		return "", fmt.Errorf("the provider %q needs a credential and there is no configuration to read one from", provider)
 	}
@@ -261,50 +259,50 @@ func providerKey(cfg *manage_config.Service, provider string) (string, error) {
 }
 
 // providerBuilder constructs a single run_flow.Provider given the resolved
-// transport context. mode is the effective mode (after governance.EffectiveMode).
-type providerBuilder func(cfg *manage_config.Service, hasCLI bool, mode string) (run_flow.Provider, error)
+// transport context. mode is the effective mode (after config.EffectiveMode).
+type providerBuilder func(cfg *config.ConfigService, hasCLI bool, mode string) (run_flow.Provider, error)
 
 // providerBuilders maps each provider id to its factory function. Adding a
 // provider to this table is all that is required to make it buildable by
 // buildProviderInstance; there is no switch to extend.
 var providerBuilders = map[string]providerBuilder{
-	governance.ProviderClaude:  buildClaudeProvider,
-	governance.ProviderGemini:  buildGeminiProvider,
-	governance.ProviderMiniMax: buildMiniMaxProvider,
-	governance.ProviderOpenAI:  buildOpenAIProvider,
-	governance.ProviderJunie: func(cfg *manage_config.Service, _ bool, _ string) (run_flow.Provider, error) {
+	config.ProviderClaude:  buildClaudeProvider,
+	config.ProviderGemini:  buildGeminiProvider,
+	config.ProviderMiniMax: buildMiniMaxProvider,
+	config.ProviderOpenAI:  buildOpenAIProvider,
+	config.ProviderJunie: func(cfg *config.ConfigService, _ bool, _ string) (run_flow.Provider, error) {
 		return buildJunieProvider(cfg), nil
 	},
-	governance.ProviderOllama: buildOllamaProvider,
+	config.ProviderOllama: buildOllamaProvider,
 }
 
-func buildClaudeProvider(cfg *manage_config.Service, hasCLI bool, mode string) (run_flow.Provider, error) {
+func buildClaudeProvider(cfg *config.ConfigService, hasCLI bool, mode string) (run_flow.Provider, error) {
 	if mode == "cli" && hasCLI {
 		return claude.New(), nil
 	}
-	key, err := providerKey(cfg, governance.ProviderClaude)
+	key, err := providerKey(cfg, config.ProviderClaude)
 	if err != nil {
 		return nil, err
 	}
 	return claude.NewWithAPIKey(key), nil
 }
 
-func buildGeminiProvider(cfg *manage_config.Service, hasCLI bool, mode string) (run_flow.Provider, error) {
+func buildGeminiProvider(cfg *config.ConfigService, hasCLI bool, mode string) (run_flow.Provider, error) {
 	if mode == "cli" && hasCLI {
 		return antigravity.New(), nil
 	}
-	key, err := providerKey(cfg, governance.ProviderGemini)
+	key, err := providerKey(cfg, config.ProviderGemini)
 	if err != nil {
 		return nil, err
 	}
 	return gemini.New(gemini.NewHTTPAPIStrategy(key)), nil
 }
 
-func buildMiniMaxProvider(cfg *manage_config.Service, hasCLI bool, mode string) (run_flow.Provider, error) {
+func buildMiniMaxProvider(cfg *config.ConfigService, hasCLI bool, mode string) (run_flow.Provider, error) {
 	if mode == "cli" && hasCLI {
 		return mcode.New(), nil
 	}
-	key, err := providerKey(cfg, governance.ProviderMiniMax)
+	key, err := providerKey(cfg, config.ProviderMiniMax)
 	if err != nil {
 		return nil, err
 	}
@@ -313,19 +311,19 @@ func buildMiniMaxProvider(cfg *manage_config.Service, hasCLI bool, mode string) 
 
 // buildOpenAIProvider is in the table so openai is a valid prefix; the adapter
 // is not yet implemented.
-func buildOpenAIProvider(cfg *manage_config.Service, _ bool, _ string) (run_flow.Provider, error) {
-	if _, err := providerKey(cfg, governance.ProviderOpenAI); err != nil {
+func buildOpenAIProvider(cfg *config.ConfigService, _ bool, _ string) (run_flow.Provider, error) {
+	if _, err := providerKey(cfg, config.ProviderOpenAI); err != nil {
 		return nil, err
 	}
-	return nil, fmt.Errorf("provider %q is selectable in the model catalog but has no run_flow adapter", governance.ProviderOpenAI)
+	return nil, fmt.Errorf("provider %q is selectable in the model catalog but has no run_flow adapter", config.ProviderOpenAI)
 }
 
 // buildOllamaProvider passes the raw saved mode (not the effective mode) to
 // NewWithConfig, matching the behaviour of the original switch case.
-func buildOllamaProvider(cfg *manage_config.Service, _ bool, _ string) (run_flow.Provider, error) {
+func buildOllamaProvider(cfg *config.ConfigService, _ bool, _ string) (run_flow.Provider, error) {
 	var rawMode string
 	if cfg != nil {
-		rawMode, _ = cfg.GetProviderMode(context.Background(), governance.ProviderOllama)
+		rawMode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOllama)
 	}
 	return ollama.NewWithConfig(rawMode), nil
 }
@@ -333,8 +331,8 @@ func buildOllamaProvider(cfg *manage_config.Service, _ bool, _ string) (run_flow
 // buildProviderInstance builds a single run_flow.Provider according to the
 // configured transport mode (CLI local vs API key). Construction is resolved
 // through providerBuilders — there is no hand-written switch on provider IDs.
-func buildProviderInstance(providerID string, cfg *manage_config.Service) (run_flow.Provider, error) {
-	desc, ok := governance.Provider(providerID)
+func buildProviderInstance(providerID string, cfg *config.ConfigService) (run_flow.Provider, error) {
+	desc, ok := config.Provider(providerID)
 	if !ok {
 		return nil, fmt.Errorf("provider %q is not registered", providerID)
 	}
@@ -351,7 +349,7 @@ func buildProviderInstance(providerID string, cfg *manage_config.Service) (run_f
 	if cfg != nil {
 		saved, _ = cfg.GetProviderMode(context.Background(), providerID)
 	}
-	mode := governance.EffectiveMode(saved, hasCLI, availableModesForCLI(hasCLI))
+	mode := config.EffectiveMode(saved, hasCLI, availableModesForCLI(hasCLI))
 
 	return factory(cfg, hasCLI, mode)
 }
@@ -361,10 +359,10 @@ func buildProviderInstance(providerID string, cfg *manage_config.Service) (run_f
 // in-process provider that is not in the registry). The order matches the
 // canonical registry order, with "mock:" inserted immediately before "openai:".
 var knownAliasPrefixes = func() []string {
-	ids := governance.AllProviderIDs()
+	ids := config.AllProviderIDs()
 	out := make([]string, 0, len(ids)+1)
 	for _, id := range ids {
-		if id == governance.ProviderOpenAI {
+		if id == config.ProviderOpenAI {
 			out = append(out, "mock:")
 		}
 		out = append(out, id+":")
@@ -377,8 +375,8 @@ var knownAliasPrefixes = func() []string {
 // in registry order, plus "mock" as the default.
 var providerFlagHelpText = func() string {
 	var names []string
-	for _, id := range governance.AllProviderIDs() {
-		desc, ok := governance.Provider(id)
+	for _, id := range config.AllProviderIDs() {
+		desc, ok := config.Provider(id)
 		if !ok || !desc.HasFlowAdapter {
 			continue
 		}
@@ -432,7 +430,7 @@ func parseProviderEntries(s string) []string {
 	return entries
 }
 
-func buildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provider, error) {
+func buildProviders(name string, cfg *config.ConfigService) ([]run_flow.Provider, error) {
 	if name == "" || name == "mock" {
 		return []run_flow.Provider{mock.New()}, nil
 	}
@@ -444,13 +442,13 @@ func buildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provide
 	for _, entry := range parts {
 		switch {
 		case entry == "claude":
-			p, err := buildProviderInstance(governance.ProviderClaude, cfg)
+			p, err := buildProviderInstance(config.ProviderClaude, cfg)
 			if err != nil {
 				return nil, err
 			}
 			providers = append(providers, p)
 		case strings.HasPrefix(entry, "claude:"):
-			p, err := buildProviderInstance(governance.ProviderClaude, cfg)
+			p, err := buildProviderInstance(config.ProviderClaude, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -459,7 +457,7 @@ func buildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provide
 				providers = append(providers, &namedProvider{name: alias, inner: p})
 			}
 		case entry == "gemini":
-			p, err := buildProviderInstance(governance.ProviderGemini, cfg)
+			p, err := buildProviderInstance(config.ProviderGemini, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -468,7 +466,7 @@ func buildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provide
 			}
 			providers = append(providers, p)
 		case strings.HasPrefix(entry, "gemini:"):
-			p, err := buildProviderInstance(governance.ProviderGemini, cfg)
+			p, err := buildProviderInstance(config.ProviderGemini, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -477,7 +475,7 @@ func buildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provide
 				providers = append(providers, &namedProvider{name: alias, inner: p})
 			}
 		case entry == "minimax":
-			p, err := buildProviderInstance(governance.ProviderMiniMax, cfg)
+			p, err := buildProviderInstance(config.ProviderMiniMax, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -496,7 +494,7 @@ func buildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provide
 				providers = append(providers, &namedProvider{name: alias, inner: codex.New()})
 			}
 		case strings.HasPrefix(entry, "minimax:"):
-			p, err := buildProviderInstance(governance.ProviderMiniMax, cfg)
+			p, err := buildProviderInstance(config.ProviderMiniMax, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -548,13 +546,13 @@ func buildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provide
 		case entry == "ollama":
 			var mode string
 			if cfg != nil {
-				mode, _ = cfg.GetProviderMode(context.Background(), governance.ProviderOllama)
+				mode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOllama)
 			}
 			providers = append(providers, ollama.NewWithConfig(mode))
 		case strings.HasPrefix(entry, "ollama:"):
 			var mode string
 			if cfg != nil {
-				mode, _ = cfg.GetProviderMode(context.Background(), governance.ProviderOllama)
+				mode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOllama)
 			}
 			inner := ollama.NewWithConfig(mode)
 			aliases := splitCSV(strings.TrimPrefix(entry, "ollama:"))
@@ -576,23 +574,23 @@ func buildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provide
 
 // BuildProviders exposes the configured provider registry to other inbound
 // adapters, including the interactive PDD setup.
-func BuildProviders(name string, cfg *manage_config.Service) ([]run_flow.Provider, error) {
+func BuildProviders(name string, cfg *config.ConfigService) ([]run_flow.Provider, error) {
 	return buildProviders(name, cfg)
 }
 
-func buildOpenCodeProvider(cfg *manage_config.Service) *opencode.Provider {
+func buildOpenCodeProvider(cfg *config.ConfigService) *opencode.Provider {
 	var key, mode string
 	if cfg != nil {
-		key, _ = cfg.GetAPIKey(context.Background(), governance.ProviderOpenCode)
-		mode, _ = cfg.GetProviderMode(context.Background(), governance.ProviderOpenCode)
+		key, _ = cfg.GetAPIKey(context.Background(), config.ProviderOpenCode)
+		mode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOpenCode)
 	}
 	return opencode.NewWithConfig(key, mode)
 }
 
-func buildJunieProvider(cfg *manage_config.Service) *junie.Provider {
+func buildJunieProvider(cfg *config.ConfigService) *junie.Provider {
 	var key string
 	if cfg != nil {
-		key, _ = cfg.GetAPIKey(context.Background(), governance.ProviderJunie)
+		key, _ = cfg.GetAPIKey(context.Background(), config.ProviderJunie)
 	}
 	return junie.NewWithConfig(key)
 }
@@ -623,20 +621,20 @@ var mcodeBinaryAvailable = func() bool {
 // for, or nil when that transport is not usable: the HTTP adapter in API mode
 // with a key, or the mcode adapter registered under the name "minimax" in CLI
 // mode with its binary installed.
-func miniMaxByMode(cfg *manage_config.Service) run_flow.Provider {
+func miniMaxByMode(cfg *config.ConfigService) run_flow.Provider {
 	if cfg == nil {
 		return nil
 	}
 	hasCLI := mcodeBinaryAvailable()
-	saved, _ := cfg.GetProviderMode(context.Background(), governance.ProviderMiniMax)
-	switch governance.EffectiveMode(saved, hasCLI, availableModesForCLI(hasCLI)) {
+	saved, _ := cfg.GetProviderMode(context.Background(), config.ProviderMiniMax)
+	switch config.EffectiveMode(saved, hasCLI, availableModesForCLI(hasCLI)) {
 	case "api":
-		if key, err := cfg.GetAPIKey(context.Background(), governance.ProviderMiniMax); err == nil && strings.TrimSpace(key) != "" {
+		if key, err := cfg.GetAPIKey(context.Background(), config.ProviderMiniMax); err == nil && strings.TrimSpace(key) != "" {
 			return minimax.NewProvider(key)
 		}
 	case "cli":
 		if hasCLI {
-			return &namedProvider{name: governance.ProviderMiniMax, inner: mcode.New()}
+			return &namedProvider{name: config.ProviderMiniMax, inner: mcode.New()}
 		}
 	}
 	return nil
@@ -645,20 +643,20 @@ func miniMaxByMode(cfg *manage_config.Service) run_flow.Provider {
 // claudeByMode returns the Claude provider the effective transport mode asks
 // for, or nil when that transport is not usable. In CLI mode the provider is
 // built without the stored key, so the key never reaches the child process.
-func claudeByMode(cfg *manage_config.Service) run_flow.Provider {
+func claudeByMode(cfg *config.ConfigService) run_flow.Provider {
 	if cfg == nil {
 		return nil
 	}
-	_, err := lookPath(governance.CLIBinaryFor[governance.ProviderClaude])
+	_, err := lookPath(config.CLIBinaryFor[config.ProviderClaude])
 	hasCLI := err == nil
-	saved, _ := cfg.GetProviderMode(context.Background(), governance.ProviderClaude)
-	switch governance.EffectiveMode(saved, hasCLI, availableModesForCLI(hasCLI)) {
+	saved, _ := cfg.GetProviderMode(context.Background(), config.ProviderClaude)
+	switch config.EffectiveMode(saved, hasCLI, availableModesForCLI(hasCLI)) {
 	case "cli":
 		if hasCLI {
 			return claude.New()
 		}
 	case "api":
-		if key, err := cfg.GetAPIKey(context.Background(), governance.ProviderClaude); err == nil && strings.TrimSpace(key) != "" {
+		if key, err := cfg.GetAPIKey(context.Background(), config.ProviderClaude); err == nil && strings.TrimSpace(key) != "" {
 			return claude.NewWithAPIKey(key)
 		}
 	}
@@ -670,7 +668,7 @@ func claudeByMode(cfg *manage_config.Service) run_flow.Provider {
 // (if installed or API key configured), and any provider resolved according
 // to its effective transport mode (minimax, claude) or API key (gemini).
 // Unset mode machines default to CLI when installed, else API (S5).
-func BuildAvailableProviders(cfg *manage_config.Service) []run_flow.Provider {
+func BuildAvailableProviders(cfg *config.ConfigService) []run_flow.Provider {
 	providers := []run_flow.Provider{mock.New(), antigravity.New()}
 
 	mcodeProv := mcode.New()
@@ -700,7 +698,7 @@ func BuildAvailableProviders(cfg *manage_config.Service) []run_flow.Provider {
 
 	var ollamaMode string
 	if cfg != nil {
-		ollamaMode, _ = cfg.GetProviderMode(context.Background(), governance.ProviderOllama)
+		ollamaMode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOllama)
 	}
 	providers = append(providers, ollama.NewWithConfig(ollamaMode))
 
@@ -713,7 +711,7 @@ func BuildAvailableProviders(cfg *manage_config.Service) []run_flow.Provider {
 			providers = append(providers, p)
 		}
 
-		if key, err := cfg.GetAPIKey(context.Background(), governance.ProviderGemini); err == nil && strings.TrimSpace(key) != "" {
+		if key, err := cfg.GetAPIKey(context.Background(), config.ProviderGemini); err == nil && strings.TrimSpace(key) != "" {
 			providers = append(providers, gemini.New(gemini.NewHTTPAPIStrategy(key)))
 		}
 	}

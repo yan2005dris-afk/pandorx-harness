@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func TestSkillLearnIndexesLocalSkillAndRecordsMemory(t *testing.T) {
@@ -37,7 +37,7 @@ func TestSkillLearnIndexesLocalSkillAndRecordsMemory(t *testing.T) {
 		if err != nil {
 			t.Fatalf("learn: %v\n%s", err, out)
 		}
-		var result struct{ Skill governance.Skill }
+		var result struct{ Skill config.Skill }
 		if err := json.Unmarshal([]byte(out), &result); err != nil {
 			t.Fatal(err)
 		}

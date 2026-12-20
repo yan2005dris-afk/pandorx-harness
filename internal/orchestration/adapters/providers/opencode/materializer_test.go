@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
 )
@@ -59,14 +59,14 @@ func sampleRecords(t *testing.T) *run_flow.CapabilityRecords {
 		t.Fatalf("write skill: %v", err)
 	}
 	return &run_flow.CapabilityRecords{
-		Skills: []governance.Skill{
+		Skills: []config.Skill{
 			{ID: "test-skill", Version: "1.0.0", Path: skillFile},
 		},
-		MCPServers: []governance.MCPServer{
-			{ID: "local-mcp", Version: "1.0.0", Transport: governance.MCPTransportStdio,
+		MCPServers: []config.MCPServer{
+			{ID: "local-mcp", Version: "1.0.0", Transport: config.MCPTransportStdio,
 				Command: []string{"codegraph", "serve", "--mcp"},
 				EnvRefs: map[string]string{"LOCAL_TOKEN": "env://LOCAL_TOKEN_SECRET"}},
-			{ID: "remote-mcp", Version: "1.0.0", Transport: governance.MCPTransportHTTP,
+			{ID: "remote-mcp", Version: "1.0.0", Transport: config.MCPTransportHTTP,
 				URL:     "https://mcp.example.com/mcp",
 				EnvRefs: map[string]string{"REMOTE_TOKEN": "env://REMOTE_TOKEN_SECRET"}},
 		},
@@ -476,7 +476,7 @@ func TestMaterializedSkillsCopiesOnlyRoleSkills(t *testing.T) {
 		t.Fatalf("write skill source: %v", err)
 	}
 	records := &run_flow.CapabilityRecords{
-		Skills: []governance.Skill{
+		Skills: []config.Skill{
 			{ID: "role-skill", Version: "1.0.0", Path: skillSource},
 			{ID: "pathless-skill", Version: "1.0.0"},
 			{ID: "unreadable-skill", Version: "1.0.0", Path: filepath.Join(t.TempDir(), "missing", "SKILL.md")},
@@ -645,7 +645,7 @@ func TestMaterializedSkillsExpandsTheHomeOfACatalogPath(t *testing.T) {
 	defer restore()
 
 	m, err := materializeCapabilities(t.TempDir(), &run_flow.CapabilityRecords{
-		Skills: []governance.Skill{{ID: "from-home", Version: "1.0.0", Path: "~/.agents/skills/from-home/SKILL.md"}},
+		Skills: []config.Skill{{ID: "from-home", Version: "1.0.0", Path: "~/.agents/skills/from-home/SKILL.md"}},
 	})
 	if err != nil {
 		t.Fatalf("materializeCapabilities: %v", err)

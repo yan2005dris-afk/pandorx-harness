@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
@@ -152,9 +152,9 @@ func TestOllamaProviderMaterializesCapabilityRecords(t *testing.T) {
 		Prompt:       "edit",
 		Model:        "qwen2.5-coder:7b",
 		CapabilityRecords: &run_flow.CapabilityRecords{
-			MCPServers: []governance.MCPServer{{
+			MCPServers: []config.MCPServer{{
 				ID:        "pandorx",
-				Transport: governance.MCPTransportStdio,
+				Transport: config.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			}},
 		},

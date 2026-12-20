@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func TestTheApplyPublishesRolesIntoChosenAgentHomes(t *testing.T) {
@@ -19,7 +19,7 @@ func TestTheApplyPublishesRolesIntoChosenAgentHomes(t *testing.T) {
 		nil,
 	)
 
-	service := newTestService(t, home, nil, manifest, nil, governance.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
 
 	report, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -87,7 +87,7 @@ func TestTheApplyRejectsAntigravityRolesWithoutProjectRoot(t *testing.T) {
 	workingDir := t.TempDir()
 	t.Chdir(workingDir)
 	manifest := testManifest([]agents.AgentID{agents.AgentAntigravity}, []string{"implementer"}, nil)
-	service := newTestService(t, t.TempDir(), nil, manifest, nil, governance.BuiltinRoles())
+	service := newTestService(t, t.TempDir(), nil, manifest, nil, config.BuiltinRoles())
 
 	_, err := service.Apply(context.Background(), Request{Scopes: []Scope{ScopeProject}})
 	if err == nil || !strings.Contains(err.Error(), "project root is required") {
@@ -106,7 +106,7 @@ func TestTheApplyRolesIsReversible(t *testing.T) {
 		nil,
 	)
 
-	service := newTestService(t, home, nil, manifest, nil, governance.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
 
 	_, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -153,7 +153,7 @@ func TestTheApplyRolesDoesNotDuplicateOnMultipleRuns(t *testing.T) {
 		nil,
 	)
 
-	service := newTestService(t, home, nil, manifest, nil, governance.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
 
 	report1, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -215,14 +215,14 @@ func TestPublishRolesInjectsResolvedModelFrontmatter(t *testing.T) {
 		{
 			name:             "claude override to inherit omits model",
 			agentID:          agents.AgentClaude,
-			nativeRoleModels: map[string]string{"implementer": governance.NativeTierInherit},
+			nativeRoleModels: map[string]string{"implementer": config.NativeTierInherit},
 			roleID:           "implementer",
 			wantOmitModel:    true,
 		},
 		{
 			name:             "antigravity override to reasoning resolves to pro",
 			agentID:          agents.AgentAntigravity,
-			nativeRoleModels: map[string]string{"implementer": governance.NativeTierReasoning},
+			nativeRoleModels: map[string]string{"implementer": config.NativeTierReasoning},
 			roleID:           "implementer",
 			wantModelLine:    "model: pro\n",
 		},
@@ -233,7 +233,7 @@ func TestPublishRolesInjectsResolvedModelFrontmatter(t *testing.T) {
 			home := t.TempDir()
 			projectDir := t.TempDir()
 			manifest := testManifest([]agents.AgentID{tt.agentID}, []string{tt.roleID}, nil)
-			service := newTestService(t, home, nil, manifest, nil, governance.BuiltinRoles())
+			service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
 
 			_, err := service.Apply(context.Background(), Request{
 				ProjectDir:       projectDir,
@@ -272,14 +272,14 @@ func TestPublishRolesPrefersNativeProviderRoleModels(t *testing.T) {
 	home := t.TempDir()
 	projectDir := t.TempDir()
 	manifest := testManifest([]agents.AgentID{agents.AgentClaude, agents.AgentAntigravity}, []string{"implementer"}, nil)
-	service := newTestService(t, home, nil, manifest, nil, governance.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
 
 	_, err := service.Apply(context.Background(), Request{
 		ProjectDir:       projectDir,
-		NativeRoleModels: map[string]string{"implementer": governance.NativeTierFast},
+		NativeRoleModels: map[string]string{"implementer": config.NativeTierFast},
 		NativeProviderRoleModels: map[string]map[string]string{
 			"claude":      {"implementer": "claude-sonnet-4-6"},
-			"antigravity": {"implementer": governance.NativeTierReasoning},
+			"antigravity": {"implementer": config.NativeTierReasoning},
 		},
 	})
 	if err != nil {

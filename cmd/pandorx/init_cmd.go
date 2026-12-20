@@ -12,8 +12,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	projectfs "github.com/yan2005dris-afk/pandorx/internal/project/adapters/fs"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
@@ -74,11 +73,11 @@ func runInitCommand(cmd *cobra.Command, args []string, opts initOptions) error {
 	if err != nil {
 		return err
 	}
-	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		return fmt.Errorf("the configuration of the machine: %w", err)
 	}
-	service := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS("."))
+	service := config.NewConfigService(machine, config.NewConfigStoreFS("."))
 	if err := service.SetMultiProviderDelegation(context.Background(), enabled); err != nil {
 		return err
 	}
@@ -131,11 +130,11 @@ func runInitCommand(cmd *cobra.Command, args []string, opts initOptions) error {
 			}
 			reply := strings.ToUpper(strings.TrimSpace(ans.Option))
 			allowMulti := reply != "B" && reply != "N"
-			mStore, err := manageconfigfs.NewMachineConfigStoreFS("")
+			mStore, err := config.NewMachineConfigStoreFS("")
 			if err != nil {
 				return fmt.Errorf("the configuration of the machine: %w", err)
 			}
-			cfgSvc := manage_config.NewService(mStore, manageconfigfs.NewConfigStoreFS(dir))
+			cfgSvc := config.NewConfigService(mStore, config.NewConfigStoreFS(dir))
 			if err := cfgSvc.SetMultiProviderDelegation(context.Background(), allowMulti); err != nil {
 				return err
 			}

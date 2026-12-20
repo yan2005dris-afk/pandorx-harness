@@ -3,7 +3,7 @@ package run_flow_test
 import (
 	"context"
 	"fmt"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"sync"
@@ -16,20 +16,20 @@ type profileResolver struct {
 	err   error
 }
 
-func (r *profileResolver) ResolveProfile(_ context.Context, id string) (governance.ResolvedCapabilities, error) {
+func (r *profileResolver) ResolveProfile(_ context.Context, id string) (config.ResolvedCapabilities, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, id)
 	if r.err != nil {
-		return governance.ResolvedCapabilities{}, r.err
+		return config.ResolvedCapabilities{}, r.err
 	}
-	return governance.ResolvedCapabilities{ProfileID: id, ProfileVersion: "1"}, nil
+	return config.ResolvedCapabilities{ProfileID: id, ProfileVersion: "1"}, nil
 }
 
 type capabilityProvider struct {
 	name  string
 	mu    sync.Mutex
-	seen  []governance.ResolvedCapabilities
+	seen  []config.ResolvedCapabilities
 	calls int
 }
 

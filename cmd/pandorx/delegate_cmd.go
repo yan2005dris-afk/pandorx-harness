@@ -11,9 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
@@ -269,11 +267,11 @@ func delegateDBPath(workspace string) string {
 }
 
 func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (orchdelegation.Config, func(), error) {
-	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		return orchdelegation.Config{}, nil, fmt.Errorf("the configuration of the machine: %w", err)
 	}
-	service := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS(workspace))
+	service := config.NewConfigService(machine, config.NewConfigStoreFS(workspace))
 	providers := orchcli.BuildAvailableProviders(service)
 
 	cfg, _, closeSink, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
@@ -287,11 +285,11 @@ func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (orch
 
 // delegationLimits resolves the shared delegation limits of a workspace (workspace over machine over defaults),
 // the same caps every worker of the workspace applies.
-func delegationLimits(ctx context.Context, workspace string) (governance.DelegationLimitsConfig, string, error) {
-	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+func delegationLimits(ctx context.Context, workspace string) (config.DelegationLimitsConfig, string, error) {
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
-		return governance.DelegationLimitsConfig{}, "", fmt.Errorf("the configuration of the machine: %w", err)
+		return config.DelegationLimitsConfig{}, "", fmt.Errorf("the configuration of the machine: %w", err)
 	}
-	service := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS(workspace))
+	service := config.NewConfigService(machine, config.NewConfigStoreFS(workspace))
 	return service.GetDelegationLimitsConfig(ctx)
 }

@@ -3,8 +3,8 @@ package run_flow
 import (
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -52,7 +52,7 @@ func BuildStepRecord(
 		Provider:          ref.Provider,
 		Model:             ref.Model,
 		PromptHash:        promptHash,
-		OutputHash:        governance.HashString(resp.Output),
+		OutputHash:        config.HashString(resp.Output),
 		Output:            resp.Output,
 		TokensIn:          resp.TokensIn,
 		TokensOut:         resp.TokensOut,
@@ -89,7 +89,7 @@ func AttachPromptProvenance(sr *orchestration.StepRecord, pkg *ContextPackage, r
 // the catalog. A reference the catalog does not hold yields no record: the
 // profile resolution already refuses a role that references a capability it
 // does not hold, so an absent one here means the catalog changed underneath.
-func SelectCapabilityRecords(profile governance.AgentProfile, skills []governance.Skill, servers []governance.MCPServer) CapabilityRecords {
+func SelectCapabilityRecords(profile config.AgentProfile, skills []config.Skill, servers []config.MCPServer) CapabilityRecords {
 	records := CapabilityRecords{Profile: profile, ToolAllowlist: append([]string{}, profile.ToolAllowlist...)}
 	for _, id := range profile.SkillIDs {
 		for _, skill := range skills {

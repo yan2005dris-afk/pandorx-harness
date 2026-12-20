@@ -5,13 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // credentialConfig builds a configuration whose machine holds the given key.
-func credentialConfig(t *testing.T, provider, key string) *manage_config.Service {
+func credentialConfig(t *testing.T, provider, key string) *config.ConfigService {
 	withoutBinaries(t)
 	t.Helper()
 	// The environment must not answer for the machine: a test that means to
@@ -22,11 +20,11 @@ func credentialConfig(t *testing.T, provider, key string) *manage_config.Service
 	t.Setenv("GOOGLE_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
 
-	machine, err := manageconfigfs.NewMachineConfigStoreFS(t.TempDir())
+	machine, err := config.NewMachineConfigStoreFS(t.TempDir())
 	if err != nil {
 		t.Fatalf("the store of the machine: %v", err)
 	}
-	svc := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS(t.TempDir()))
+	svc := config.NewConfigService(machine, config.NewConfigStoreFS(t.TempDir()))
 	if key != "" {
 		if err := svc.SetAPIKey(context.Background(), provider, key); err != nil {
 			t.Fatalf("store the credential: %v", err)
@@ -38,7 +36,7 @@ func credentialConfig(t *testing.T, provider, key string) *manage_config.Service
 // TestTheProviderRegistryReadsTheCredential covers S4: the credential that
 // the configuration holds is the one the provider runs with.
 func TestTheProviderRegistryReadsTheCredential(t *testing.T) {
-	cfg := credentialConfig(t, governance.ProviderGemini, "the-machine-key")
+	cfg := credentialConfig(t, config.ProviderGemini, "the-machine-key")
 
 	providers, err := buildProviders("gemini", cfg)
 	if err != nil {
@@ -56,7 +54,7 @@ func TestTheProviderRegistryReadsTheCredential(t *testing.T) {
 // provider that needs a credential and has none is refused before anything
 // runs, and the refusal says how to store one.
 func TestTheProviderRegistryRefusesAProviderWithoutACredential(t *testing.T) {
-	cfg := credentialConfig(t, governance.ProviderGemini, "")
+	cfg := credentialConfig(t, config.ProviderGemini, "")
 
 	_, err := buildProviders("gemini", cfg)
 	if err == nil {
@@ -71,7 +69,7 @@ func TestTheProviderRegistryRefusesAProviderWithoutACredential(t *testing.T) {
 // runs without a credential, so the default path of the command is not
 // blocked by a machine that has no key yet.
 func TestTheProviderRegistryNeedsNoCredentialForTheMock(t *testing.T) {
-	cfg := credentialConfig(t, governance.ProviderGemini, "")
+	cfg := credentialConfig(t, config.ProviderGemini, "")
 
 	providers, err := buildProviders("mock", cfg)
 	if err != nil {

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -41,7 +41,7 @@ func (m *delegatedMaterializer) written() []string {
 // delegatedRole builds a role of a delegated run.
 func delegatedRole(id, ref, provider, model string) run_flow.DelegatedRole {
 	return run_flow.DelegatedRole{
-		Profile: governance.AgentProfile{ID: id, Version: "1.0.0", Provider: provider, Model: model},
+		Profile: config.AgentProfile{ID: id, Version: "1.0.0", Provider: provider, Model: model},
 		Ref:     ref,
 	}
 }

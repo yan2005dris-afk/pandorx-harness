@@ -3,7 +3,7 @@ package tui
 import (
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // moveModelsCursor walks the checklist of the level the screen is on.
@@ -56,15 +56,15 @@ func (m Model) currentAgent() string {
 }
 
 // currentOffer is the agent the cursor is on.
-func (m Model) currentOffer() (governance.AgentOffer, bool) {
+func (m Model) currentOffer() (config.AgentOffer, bool) {
 	if m.Models.Agent < 0 || m.Models.Agent >= len(m.Models.Offers) {
-		return governance.AgentOffer{}, false
+		return config.AgentOffer{}, false
 	}
 	return m.Models.Offers[m.Models.Agent], true
 }
 
 // currentModels are the models of the agent the cursor is on.
-func (m Model) currentModels() []governance.ModelCatalogEntry {
+func (m Model) currentModels() []config.ModelCatalogEntry {
 	offer, ok := m.currentOffer()
 	if !ok {
 		return nil
@@ -141,7 +141,7 @@ func (m Model) selectedModel() string {
 }
 
 // selectedEntry is the entry of the catalog the cursor is on.
-func (m Model) selectedEntry() (governance.ModelCatalogEntry, bool) {
+func (m Model) selectedEntry() (config.ModelCatalogEntry, bool) {
 	if m.Models.Level == modelsLevelEffort {
 		if opt, ok := m.selectedEffort(); ok {
 			return opt.Entry, true
@@ -154,7 +154,7 @@ func (m Model) selectedEntry() (governance.ModelCatalogEntry, bool) {
 	}
 	models := m.currentModels()
 	if m.Models.Model < 0 || m.Models.Model >= len(models) {
-		return governance.ModelCatalogEntry{}, false
+		return config.ModelCatalogEntry{}, false
 	}
 	return models[m.Models.Model], true
 }
@@ -246,7 +246,7 @@ func (m Model) offerHasModel(id string) bool {
 }
 
 // agentHoldsTheRoleModel says whether the agent runs the model the role has.
-func (m Model) agentHoldsTheRoleModel(offer governance.AgentOffer) bool {
+func (m Model) agentHoldsTheRoleModel(offer config.AgentOffer) bool {
 	model := m.Models.Chosen[m.currentRole()]
 	if model == "" {
 		return false
@@ -260,8 +260,8 @@ func (m Model) agentHoldsTheRoleModel(offer governance.AgentOffer) bool {
 }
 
 // chosenAssignments builds the role assignments from the choices.
-func (m Model) chosenAssignments() (governance.RoleAssignments, error) {
-	assignments := governance.RoleAssignments{}
+func (m Model) chosenAssignments() (config.RoleAssignments, error) {
+	assignments := config.RoleAssignments{}
 	for role, chosen := range m.Models.Chosen {
 		switch role {
 		case "orchestrator":
@@ -280,7 +280,7 @@ func (m Model) chosenAssignments() (governance.RoleAssignments, error) {
 }
 
 // chosenModels is the model each role uses, read from the assignments.
-func chosenModels(assignments governance.RoleAssignments) map[string]string {
+func chosenModels(assignments config.RoleAssignments) map[string]string {
 	chosen := map[string]string{}
 	if assignments.OrchestratorModel != "" {
 		chosen["orchestrator"] = assignments.OrchestratorModel

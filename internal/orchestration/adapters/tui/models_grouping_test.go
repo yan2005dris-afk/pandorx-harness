@@ -3,7 +3,7 @@ package tui
 import (
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func TestSplitModelEffort(t *testing.T) {
@@ -33,7 +33,7 @@ func TestSplitModelEffort(t *testing.T) {
 }
 
 func TestGroupModelEntries(t *testing.T) {
-	entries := []governance.ModelCatalogEntry{
+	entries := []config.ModelCatalogEntry{
 		{ID: "claude-sonnet-5", DisplayName: "Claude Sonnet 5"},
 		{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
 		{ID: "gemini-4-neon-xhigh", DisplayName: "Gemini 4 Neon (XHigh)"},

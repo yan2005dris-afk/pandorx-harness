@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // TestTheVerificationFindsNothingWrongInAMachineJustPublished pins that the
@@ -23,7 +23,7 @@ func TestTheVerificationFindsNothingWrongInAMachineJustPublished(t *testing.T) {
 		nil,
 		[]string{"rtk"},
 	)
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -51,7 +51,7 @@ func TestTheVerificationSaysWhenTheBodyWasChangedOutside(t *testing.T) {
 	writeSkill(t, source, "rtk", "the proxy that cuts the output")
 
 	manifest := testManifest([]agents.AgentID{agents.AgentCodex}, nil, []string{"rtk"})
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -85,7 +85,7 @@ func TestTheVerificationSaysWhenTheLinkIsGone(t *testing.T) {
 	writeSkill(t, source, "rtk", "the proxy that cuts the output")
 
 	manifest := testManifest([]agents.AgentID{agents.AgentClaude}, nil, []string{"rtk"})
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 
@@ -122,7 +122,7 @@ func TestTheVerificationSaysWhenTheBodyIsNotASkill(t *testing.T) {
 	}
 
 	manifest := testManifest([]agents.AgentID{agents.AgentCodex}, nil, []string{"rtk"})
-	service := newTestService(t, home, nil, manifest, []governance.Skill{{
+	service := newTestService(t, home, nil, manifest, []config.Skill{{
 		ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 	}}, nil)
 

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
@@ -37,7 +37,7 @@ func (e *ApprovalRevisionError) Unwrap() error { return ErrRunApprovalRevision }
 
 // DelegationDecisionReader names the scope, source and reason of a decision (A40.2).
 type DelegationDecisionReader interface {
-	Decision() (governance.DelegationDecision, error)
+	Decision() (config.DelegationDecision, error)
 }
 
 // ApprovalLister lists the approvals of one task in a state; the SQLite ledger implements it.
@@ -137,21 +137,21 @@ func AuthorizeRun(ctx context.Context, cfg Config, auth RunAuthorization) (proje
 }
 
 // runDelegationDecision reads the effective policy decision and refuses a denial (A40.2).
-func runDelegationDecision(ctx context.Context, cfg Config) (governance.DelegationDecision, error) {
+func runDelegationDecision(ctx context.Context, cfg Config) (config.DelegationDecision, error) {
 	if cfg.Authorization == nil {
-		return governance.DelegationDecision{}, ErrRunNotAuthorized
+		return config.DelegationDecision{}, ErrRunNotAuthorized
 	}
-	decision := governance.DelegationDecision{Allowed: true, Source: "delegation policy"}
+	decision := config.DelegationDecision{Allowed: true, Source: "delegation policy"}
 	if reader, ok := cfg.Authorization.(DelegationDecisionReader); ok {
 		read, err := reader.Decision()
 		if err != nil {
-			return governance.DelegationDecision{}, fmt.Errorf("delegate: read the authorization: %w", err)
+			return config.DelegationDecision{}, fmt.Errorf("delegate: read the authorization: %w", err)
 		}
 		decision = read
 	} else if allowed, err := cfg.Authorization.DelegationAllowed(ctx); err != nil {
-		return governance.DelegationDecision{}, fmt.Errorf("delegate: read the authorization: %w", err)
+		return config.DelegationDecision{}, fmt.Errorf("delegate: read the authorization: %w", err)
 	} else if !allowed {
-		return governance.DelegationDecision{}, ErrRunNotAuthorized
+		return config.DelegationDecision{}, ErrRunNotAuthorized
 	}
 	if !decision.Allowed {
 		return decision, fmt.Errorf("%w: %s", ErrRunNotAuthorized, strings.TrimSpace(decision.Reason))

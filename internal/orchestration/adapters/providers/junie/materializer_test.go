@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -33,16 +33,16 @@ func TestMaterializeCapabilitiesSkillsMCPAndAllowlist(t *testing.T) {
 	}
 
 	mat, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		Profile:       governance.AgentProfile{ID: "implementer", Version: "1.0.0"},
+		Profile:       config.AgentProfile{ID: "implementer", Version: "1.0.0"},
 		ToolAllowlist: []string{"search_memory", "remember_project"},
-		Skills: []governance.Skill{
+		Skills: []config.Skill{
 			{ID: "go-testing", Path: skillSrc, Description: "Fallback", Source: "builtin"},
 			{ID: "pandorx:delegate", Description: "Delegate safely", Source: "builtin"},
 		},
-		MCPServers: []governance.MCPServer{
+		MCPServers: []config.MCPServer{
 			{
 				ID:        "pandorx",
-				Transport: governance.MCPTransportStdio,
+				Transport: config.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 				EnvRefs:   map[string]string{"PANDORX_TOKEN": "env://PANDORX_TOKEN"},
 			},

@@ -10,7 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // stubDetector reports the agents the test wants.
@@ -29,10 +29,10 @@ func (d *stubDetector) Detect(_ context.Context, _ []agents.AgentID) ([]agents.D
 type stubConfig struct {
 	keys             map[string]string
 	modes            map[string]string
-	catalog          []governance.ModelCatalogEntry
+	catalog          []config.ModelCatalogEntry
 	multiProvider    bool
 	multiProviderSet bool
-	assignments      governance.RoleAssignments
+	assignments      config.RoleAssignments
 	written          bool
 }
 
@@ -55,39 +55,39 @@ func (c *stubConfig) GetAPIKey(_ context.Context, provider string) (string, erro
 	return c.keys[provider], nil
 }
 
-func (c *stubConfig) GetRoleAssignments(_ context.Context) (governance.RoleAssignments, error) {
+func (c *stubConfig) GetRoleAssignments(_ context.Context) (config.RoleAssignments, error) {
 	return c.assignments, nil
 }
 
 // GetConfiguredRoleAssignments reads the models the roles were configured
 // with, without the defaults of the roles nobody configured.
-func (c *stubConfig) GetConfiguredRoleAssignments(_ context.Context) (governance.RoleAssignments, error) {
+func (c *stubConfig) GetConfiguredRoleAssignments(_ context.Context) (config.RoleAssignments, error) {
 	return c.assignments, nil
 }
 
-func (c *stubConfig) SetRoleAssignments(_ context.Context, a governance.RoleAssignments) error {
+func (c *stubConfig) SetRoleAssignments(_ context.Context, a config.RoleAssignments) error {
 	c.assignments = a
 	c.written = true
 	return nil
 }
 
 // GetAvailableModels lists the models the machine can use.
-func (c *stubConfig) GetAvailableModels(ctx context.Context) ([]governance.ModelCatalogEntry, error) {
+func (c *stubConfig) GetAvailableModels(ctx context.Context) ([]config.ModelCatalogEntry, error) {
 	return c.GetCombinedCatalog(ctx)
 }
 
 // AddCustomModel registers a model the machine does not know.
-func (c *stubConfig) AddCustomModel(context.Context, governance.ModelCatalogEntry) error {
+func (c *stubConfig) AddCustomModel(context.Context, config.ModelCatalogEntry) error {
 	return nil
 }
 
-func (c *stubConfig) GetCombinedCatalog(_ context.Context) ([]governance.ModelCatalogEntry, error) {
+func (c *stubConfig) GetCombinedCatalog(_ context.Context) ([]config.ModelCatalogEntry, error) {
 	if c.catalog != nil {
 		return c.catalog, nil
 	}
-	return []governance.ModelCatalogEntry{
-		{ID: "model-a", Provider: governance.ProviderGemini},
-		{ID: "model-b", Provider: governance.ProviderClaude},
+	return []config.ModelCatalogEntry{
+		{ID: "model-a", Provider: config.ProviderGemini},
+		{ID: "model-b", Provider: config.ProviderClaude},
 	}, nil
 }
 
@@ -140,12 +140,12 @@ func (a *stubAuth) InForce(_ context.Context) (bool, string, bool, error) {
 
 // stubCatalog reports the roles of the catalog.
 type stubCatalog struct {
-	roles   []governance.AgentProfile
+	roles   []config.AgentProfile
 	seeded  []string
-	updated []governance.AgentProfile
+	updated []config.AgentProfile
 }
 
-func (c *stubCatalog) List(_ context.Context) ([]governance.AgentProfile, error) {
+func (c *stubCatalog) List(_ context.Context) ([]config.AgentProfile, error) {
 	return c.roles, nil
 }
 
@@ -153,7 +153,7 @@ func (c *stubCatalog) Seed(_ context.Context) ([]string, error) {
 	return c.seeded, nil
 }
 
-func (c *stubCatalog) UpdateRole(_ context.Context, profile governance.AgentProfile) error {
+func (c *stubCatalog) UpdateRole(_ context.Context, profile config.AgentProfile) error {
 	c.updated = append(c.updated, profile)
 	return nil
 }
@@ -287,10 +287,10 @@ func TestTheDetectionGoesBackToTheMenu(t *testing.T) {
 }
 
 func TestDelegationModeShowsSavedStateAndDoesNotWriteOnEsc(t *testing.T) {
-	config := &stubConfig{}
+	cfg := &stubConfig{}
 	auth := &stubAuth{allowed: true, decided: true}
 	m := New(nil)
-	m.Config, m.Auth = config, auth
+	m.Config, m.Auth = cfg, auth
 	m.Menu.Picker.Cursor = menuDelegationMode
 	updated, load := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
@@ -301,18 +301,18 @@ func TestDelegationModeShowsSavedStateAndDoesNotWriteOnEsc(t *testing.T) {
 	}
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(Model)
-	if !auth.decided || !auth.allowed || config.multiProviderSet || m.Screen != ScreenMenu {
+	if !auth.decided || !auth.allowed || cfg.multiProviderSet || m.Screen != ScreenMenu {
 		t.Fatal("Esc changed a saved decision or failed to return to the menu")
 	}
 }
 
 func TestDelegationModeWritesBothSettingsWithoutApplying(t *testing.T) {
-	config := &stubConfig{}
+	cfg := &stubConfig{}
 	auth := &stubAuth{}
 	manifest := &stubManifest{}
 	applier := &stubApply{}
 	m := New(nil)
-	m.Config, m.Auth, m.Manifest, m.Apply = config, auth, manifest, applier
+	m.Config, m.Auth, m.Manifest, m.Apply = cfg, auth, manifest, applier
 	m.Menu.Picker.Cursor = menuDelegationMode
 	updated, load := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
@@ -332,7 +332,7 @@ func TestDelegationModeWritesBothSettingsWithoutApplying(t *testing.T) {
 	}
 	updated, _ = m.Update(cmd())
 	m = updated.(Model)
-	if !auth.decided || !auth.allowed || !config.multiProviderSet || !config.multiProvider {
+	if !auth.decided || !auth.allowed || !cfg.multiProviderSet || !cfg.multiProvider {
 		t.Fatal("both the authorization and delegation mode were not persisted")
 	}
 	if m.Screen != ScreenMenu {
@@ -367,10 +367,10 @@ func TestFailedManifestSaveStopsBeforeApply(t *testing.T) {
 }
 
 func TestEscFromDelegationModeDoesNotWriteEitherSetting(t *testing.T) {
-	config := &stubConfig{}
+	cfg := &stubConfig{}
 	auth := &stubAuth{}
 	m := New(nil)
-	m.Config, m.Auth = config, auth
+	m.Config, m.Auth = cfg, auth
 	m.Menu.Picker.Cursor = menuDelegationMode
 	updated, load := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
@@ -378,7 +378,7 @@ func TestEscFromDelegationModeDoesNotWriteEitherSetting(t *testing.T) {
 	m = updated.(Model)
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(Model)
-	if auth.decided || config.multiProviderSet || m.Screen != ScreenMenu {
+	if auth.decided || cfg.multiProviderSet || m.Screen != ScreenMenu {
 		t.Fatal("Esc from delegation mode wrote a setting or failed to return to the menu")
 	}
 }
@@ -387,17 +387,17 @@ func TestEscFromDelegationModeDoesNotWriteEitherSetting(t *testing.T) {
 // of each role: the assignment is written the moment the person chooses, and
 // the screen goes back to the roles.
 func TestTheModelsAreChosenAndWritten(t *testing.T) {
-	config := &stubConfig{}
+	cfg := &stubConfig{}
 	m := New(&stubDetector{})
-	m.Config = config
+	m.Config = cfg
 	m.Screen = ScreenModels
 
-	updated, _ := m.Update(modelsMsg{offers: []governance.AgentOffer{{
-		Agent:       governance.AgentClaude,
+	updated, _ := m.Update(modelsMsg{offers: []config.AgentOffer{{
+		Agent:       config.AgentClaude,
 		DisplayName: "Claude Code",
-		Provider:    governance.ProviderClaude,
-		Models: []governance.ModelCatalogEntry{
-			{ID: "model-a", Provider: governance.ProviderClaude, Agent: governance.AgentClaude},
+		Provider:    config.ProviderClaude,
+		Models: []config.ModelCatalogEntry{
+			{ID: "model-a", Provider: config.ProviderClaude, Agent: config.AgentClaude},
 		},
 	}}})
 	m = updated.(Model)
@@ -418,17 +418,17 @@ func TestTheModelsAreChosenAndWritten(t *testing.T) {
 			m = updated.(Model)
 		}
 	}
-	if !config.written {
+	if !cfg.written {
 		t.Fatal("the assignments were not written")
 	}
-	if config.assignments.OrchestratorModel != "model-a" {
-		t.Errorf("the orchestrator runs %q, want model-a", config.assignments.OrchestratorModel)
+	if cfg.assignments.OrchestratorModel != "model-a" {
+		t.Errorf("the orchestrator runs %q, want model-a", cfg.assignments.OrchestratorModel)
 	}
-	if config.assignments.ReviewerModel != "model-a" {
-		t.Errorf("the reviewer runs %q, want model-a", config.assignments.ReviewerModel)
+	if cfg.assignments.ReviewerModel != "model-a" {
+		t.Errorf("the reviewer runs %q, want model-a", cfg.assignments.ReviewerModel)
 	}
-	if config.assignments.ImplementerModel != "model-a" {
-		t.Errorf("the implementer runs %q, want model-a", config.assignments.ImplementerModel)
+	if cfg.assignments.ImplementerModel != "model-a" {
+		t.Errorf("the implementer runs %q, want model-a", cfg.assignments.ImplementerModel)
 	}
 }
 

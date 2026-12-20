@@ -7,7 +7,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // modelsCmd installs the roles pandorx ships and reads the catalog of the
@@ -17,7 +17,7 @@ import (
 // the roles nobody touched: a role the person never configured is a role she
 // never configured, and marking it would be a claim she did not make.
 func (m Model) modelsCmd() tea.Cmd {
-	config := m.Config
+	cfg := m.Config
 	catalog := m.Catalog
 	return func() tea.Msg {
 		if catalog != nil {
@@ -25,18 +25,18 @@ func (m Model) modelsCmd() tea.Cmd {
 				return modelsMsg{err: err}
 			}
 		}
-		if config == nil {
+		if cfg == nil {
 			return modelsMsg{err: fmt.Errorf("no configuration is available")}
 		}
-		models, err := config.GetAvailableModels(context.Background())
+		models, err := cfg.GetAvailableModels(context.Background())
 		if err != nil {
 			return modelsMsg{err: err}
 		}
-		assignments, err := config.GetConfiguredRoleAssignments(context.Background())
+		assignments, err := cfg.GetConfiguredRoleAssignments(context.Background())
 		if err != nil {
 			return modelsMsg{err: err}
 		}
-		offers := governance.GroupByAgent(models)
+		offers := config.GroupByAgent(models)
 		modes := make(map[string]string)
 		for _, offer := range offers {
 			if _, exists := modes[offer.Provider]; exists {
@@ -45,10 +45,10 @@ func (m Model) modelsCmd() tea.Cmd {
 			hasCLI := cliInstalled(offer.Provider)
 			available := availableModes(hasCLI)
 			saved := ""
-			if s, err := config.GetProviderMode(context.Background(), offer.Provider); err == nil {
+			if s, err := cfg.GetProviderMode(context.Background(), offer.Provider); err == nil {
 				saved = s
 			}
-			modes[offer.Provider] = governance.EffectiveMode(saved, hasCLI, available)
+			modes[offer.Provider] = config.EffectiveMode(saved, hasCLI, available)
 		}
 		return modelsMsg{
 			offers:      offers,
@@ -65,16 +65,16 @@ func (m Model) modelsCmd() tea.Cmd {
 // models the account can use.
 func (m Model) agentModelsCmd(agent, provider string) tea.Cmd {
 	lister := m.ModelLister
-	config := m.Config
+	cfg := m.Config
 	return func() tea.Msg {
 		if lister == nil {
 			return agentModelsMsg{agent: agent, err: fmt.Errorf("no source of models is available")}
 		}
 		credential := ""
-		if config != nil {
-			family, needed := governance.CredentialFor(provider)
+		if cfg != nil {
+			family, needed := config.CredentialFor(provider)
 			if needed {
-				key, err := config.GetAPIKey(context.Background(), family)
+				key, err := cfg.GetAPIKey(context.Background(), family)
 				if err != nil {
 					return agentModelsMsg{agent: agent, err: err}
 				}
@@ -88,24 +88,24 @@ func (m Model) agentModelsCmd(agent, provider string) tea.Cmd {
 
 // saveKeyCmd stores the API key in the configuration store.
 func (m Model) saveKeyCmd(provider, key string) tea.Cmd {
-	config := m.Config
+	cfg := m.Config
 	return func() tea.Msg {
-		if config == nil {
+		if cfg == nil {
 			return keySavedMsg{provider: provider, err: fmt.Errorf("no configuration is available")}
 		}
-		err := config.SetAPIKey(context.Background(), provider, key)
+		err := cfg.SetAPIKey(context.Background(), provider, key)
 		return keySavedMsg{provider: provider, err: err}
 	}
 }
 
 // deleteKeyCmd removes the API key of a provider from the configuration store.
 func (m Model) deleteKeyCmd(provider string) tea.Cmd {
-	config := m.Config
+	cfg := m.Config
 	return func() tea.Msg {
-		if config == nil {
+		if cfg == nil {
 			return keySavedMsg{provider: provider, err: fmt.Errorf("no configuration is available")}
 		}
-		err := config.DeleteAPIKey(context.Background(), provider)
+		err := cfg.DeleteAPIKey(context.Background(), provider)
 		return keySavedMsg{provider: provider, err: err}
 	}
 }
@@ -136,7 +136,7 @@ func (m Model) persistChosen() error {
 //
 // A model the machine already knows needs no record: the migration already
 // leaves it alone.
-func (m Model) registerChosen(entry governance.ModelCatalogEntry) error {
+func (m Model) registerChosen(entry config.ModelCatalogEntry) error {
 	if m.Config == nil {
 		return fmt.Errorf("no configuration is available")
 	}

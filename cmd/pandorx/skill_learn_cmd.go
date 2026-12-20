@@ -9,8 +9,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	govsqlite "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/sqlite"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
@@ -55,7 +54,7 @@ func newSkillLearnCmd() *cobra.Command {
 			if err := decoder.Decode(&in); err != nil {
 				return err
 			}
-			skill := governance.Skill{ID: in.ID, Version: in.Version, Description: in.Description, Source: in.SourceURL}
+			skill := config.Skill{ID: in.ID, Version: in.Version, Description: in.Description, Source: in.SourceURL}
 			if err := skill.Validate(); err != nil {
 				return err
 			}
@@ -97,11 +96,11 @@ func newSkillLearnCmd() *cobra.Command {
 				return err
 			}
 			body := fmt.Sprintf("---\nname: %q\ndescription: %q\n---\n\n%s\n", skill.ID, skill.Description, strings.TrimSpace(in.Procedure))
-			skill.Path, err = filepath.Abs(filepath.Join(filepath.Dir(dbPath), "skills", skill.ID, governance.HashString(body), "SKILL.md"))
+			skill.Path, err = filepath.Abs(filepath.Join(filepath.Dir(dbPath), "skills", skill.ID, config.HashString(body), "SKILL.md"))
 			if err != nil {
 				return err
 			}
-			var existing *governance.Skill
+			var existing *config.Skill
 			for i := range skills {
 				entry := &skills[i]
 				if entry.ID == skill.ID {
@@ -125,7 +124,7 @@ func newSkillLearnCmd() *cobra.Command {
 			if existing == nil {
 				err = catalog.RegisterSkill(cmd.Context(), skill)
 			} else if existing.Version != skill.Version || existing.Path != skill.Path {
-				err = govsqlite.NewCapabilityRepositorySQLite(sink.DB()).ReplaceSkillVersion(cmd.Context(), skill, existing.Version)
+				err = config.NewCapabilityRepositorySQLite(sink.DB()).ReplaceSkillVersion(cmd.Context(), skill, existing.Version)
 			}
 			if err != nil {
 				return err

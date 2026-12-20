@@ -10,8 +10,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
@@ -126,7 +125,7 @@ func collectProjectStatus(ctx context.Context, workspace string, now time.Time) 
 	if err != nil {
 		return projectStatus{}, fmt.Errorf("resolve workspace: %w", err)
 	}
-	machine, err := govfs.NewMachineConfigStoreFS("")
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		return projectStatus{}, err
 	}
@@ -134,24 +133,24 @@ func collectProjectStatus(ctx context.Context, workspace string, now time.Time) 
 	if err != nil {
 		return projectStatus{}, fmt.Errorf("read machine config: %w", err)
 	}
-	projectCfg, err := govfs.NewConfigStoreFS(workspace).LoadReadOnly()
+	projectCfg, err := config.NewConfigStoreFS(workspace).LoadReadOnly()
 	if err != nil {
 		return projectStatus{}, fmt.Errorf("read project config: %w", err)
 	}
 	assignments := machineCfg.RoleAssignments
 	roleConfig := machineCfg
-	if assignments == (governance.RoleAssignments{}) {
+	if assignments == (config.RoleAssignments{}) {
 		assignments = projectCfg.RoleAssignments
 		roleConfig = projectCfg
 	}
 
-	machinePolicyPath, err := govfs.MachineDelegationPolicyPath("")
+	machinePolicyPath, err := config.MachineDelegationPolicyPath("")
 	if err != nil {
 		return projectStatus{}, err
 	}
-	authorizer := govfs.NewDelegationAuthorizerFS(
-		govfs.NewDelegationPolicyStoreFS(machinePolicyPath),
-		govfs.NewDelegationPolicyStoreFS(govfs.ProjectDelegationPolicyPath(workspace)),
+	authorizer := config.NewDelegationAuthorizerFS(
+		config.NewDelegationPolicyStoreFS(machinePolicyPath),
+		config.NewDelegationPolicyStoreFS(config.ProjectDelegationPolicyPath(workspace)),
 	)
 	decision, err := authorizer.Decision()
 	if err != nil {
@@ -251,9 +250,9 @@ func (s statusWorkItems) RecentBoard(ctx context.Context, limit int) ([]worklog.
 	return s.board.RecentBoard(ctx, limit)
 }
 
-type statusRoles struct{ assignments governance.RoleAssignments }
+type statusRoles struct{ assignments config.RoleAssignments }
 
-func (r statusRoles) RoleAssignments(context.Context) (governance.RoleAssignments, error) {
+func (r statusRoles) RoleAssignments(context.Context) (config.RoleAssignments, error) {
 	return r.assignments, nil
 }
 
@@ -269,13 +268,13 @@ func (statusJobLogs) LastActivity(_ context.Context, job project.DelegateJob) (s
 	return delegate_jobs.TailLogInDir(delegate_jobs.JobLogDir(), job.ID, delegate_jobs.DefaultRecentOutputLines)
 }
 
-func effectiveStatusAssignments(r governance.RoleAssignments) governance.RoleAssignments {
-	cfg := governance.NewConfig()
+func effectiveStatusAssignments(r config.RoleAssignments) config.RoleAssignments {
+	cfg := config.NewConfig()
 	cfg.SetRoleAssignments(r)
 	return cfg.EffectiveRoleAssignments()
 }
 
-func statusModelProvider(cfg *governance.Config, modelID string) string {
+func statusModelProvider(cfg *config.Config, modelID string) string {
 	for _, model := range cfg.GetCombinedCatalog() {
 		if model.ID == modelID && model.Provider != "" {
 			return model.Provider

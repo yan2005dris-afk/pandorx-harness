@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -54,12 +54,12 @@ func materializeCapabilities(workspace string, records *run_flow.CapabilityRecor
 		}
 		return result, nil
 	}
-	config := struct {
+	mcpConfig := struct {
 		MCPServers map[string]any `json:"mcpServers"`
 	}{MCPServers: make(map[string]any, len(records.MCPServers))}
 	for _, server := range records.MCPServers {
 		entry := map[string]any{}
-		if server.Transport == governance.MCPTransportStdio {
+		if server.Transport == config.MCPTransportStdio {
 			if len(server.Command) > 0 {
 				entry["command"] = server.Command[0]
 				args := append([]string{}, server.Command[1:]...)
@@ -88,10 +88,10 @@ func materializeCapabilities(workspace string, records *run_flow.CapabilityRecor
 			}
 			entry["env"] = env
 		}
-		config.MCPServers[server.ID] = entry
+		mcpConfig.MCPServers[server.ID] = entry
 	}
 	configPath := filepath.Join(root, "mcp.json")
-	payload, err := json.MarshalIndent(config, "", "  ")
+	payload, err := json.MarshalIndent(mcpConfig, "", "  ")
 	if err != nil {
 		return materializedCapabilities{}, fmt.Errorf("claude: encode MCP config: %w", err)
 	}

@@ -9,13 +9,13 @@ import (
 	"sync"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow/materializer"
 )
 
 // testRecords builds a CapabilityRecords with the given skills and MCP servers.
-func testRecords(skills []governance.Skill, servers []governance.MCPServer) *run_flow.CapabilityRecords {
+func testRecords(skills []config.Skill, servers []config.MCPServer) *run_flow.CapabilityRecords {
 	return &run_flow.CapabilityRecords{
 		Skills:        skills,
 		MCPServers:    servers,
@@ -23,9 +23,9 @@ func testRecords(skills []governance.Skill, servers []governance.MCPServer) *run
 	}
 }
 
-// testSkill returns a governance.Skill with the given ID.
-func testSkill(id string) governance.Skill {
-	return governance.Skill{
+// testSkill returns a config.Skill with the given ID.
+func testSkill(id string) config.Skill {
+	return config.Skill{
 		ID:          id,
 		Version:     "1.0.0",
 		Description: "Test skill " + id,
@@ -33,12 +33,12 @@ func testSkill(id string) governance.Skill {
 	}
 }
 
-// testMCPServer returns a governance.MCPServer with the given ID.
-func testMCPServer(id string) governance.MCPServer {
-	return governance.MCPServer{
+// testMCPServer returns a config.MCPServer with the given ID.
+func testMCPServer(id string) config.MCPServer {
+	return config.MCPServer{
 		ID:        id,
 		Version:   "1.0.0",
-		Transport: governance.MCPTransportStdio,
+		Transport: config.MCPTransportStdio,
 		Command:   []string{"echo", "hello"},
 	}
 }
@@ -163,8 +163,8 @@ func TestClaudeMaterializer_SkillsAndMCP(t *testing.T) {
 	workspace := t.TempDir()
 	m := &materializer.ClaudeMaterializer{}
 	records := testRecords(
-		[]governance.Skill{testSkill("skill-a"), testSkill("skill-b")},
-		[]governance.MCPServer{testMCPServer("pandorx")},
+		[]config.Skill{testSkill("skill-a"), testSkill("skill-b")},
+		[]config.MCPServer{testMCPServer("pandorx")},
 	)
 	result, err := m.Materialize(context.Background(), materializer.MaterializeRequest{
 		Workspace: workspace,
@@ -216,7 +216,7 @@ func TestClaudeMaterializer_SkillsOnly(t *testing.T) {
 	t.Parallel()
 	workspace := t.TempDir()
 	m := &materializer.ClaudeMaterializer{}
-	records := testRecords([]governance.Skill{testSkill("only-skill")}, nil)
+	records := testRecords([]config.Skill{testSkill("only-skill")}, nil)
 	result, err := m.Materialize(context.Background(), materializer.MaterializeRequest{
 		Workspace: workspace,
 		Records:   records,
@@ -236,7 +236,7 @@ func TestClaudeMaterializer_DirectoryPermissions(t *testing.T) {
 	t.Parallel()
 	workspace := t.TempDir()
 	m := &materializer.ClaudeMaterializer{}
-	records := testRecords([]governance.Skill{testSkill("perm-test")}, nil)
+	records := testRecords([]config.Skill{testSkill("perm-test")}, nil)
 	_, err := m.Materialize(context.Background(), materializer.MaterializeRequest{
 		Workspace: workspace,
 		Records:   records,
@@ -281,8 +281,8 @@ func TestJunieMaterializer_SkillsAndCleanup(t *testing.T) {
 	workspace := t.TempDir()
 	m := &materializer.JunieMaterializer{}
 	records := testRecords(
-		[]governance.Skill{testSkill("junie-skill")},
-		[]governance.MCPServer{testMCPServer("test-mcp")},
+		[]config.Skill{testSkill("junie-skill")},
+		[]config.MCPServer{testMCPServer("test-mcp")},
 	)
 	result, err := m.Materialize(context.Background(), materializer.MaterializeRequest{
 		Workspace: workspace,
@@ -339,7 +339,7 @@ func TestJunieMaterializer_SafeSkillDirName(t *testing.T) {
 	workspace := t.TempDir()
 	m := &materializer.JunieMaterializer{}
 	// Skill with colon in ID should be sanitized
-	records := testRecords([]governance.Skill{
+	records := testRecords([]config.Skill{
 		{ID: "skill:with:colons", Version: "1.0.0", Description: "test", Source: "test"},
 		{ID: "", Version: "1.0.0", Description: "empty id", Source: "test"},             // should be skipped
 		{ID: "../escape", Version: "1.0.0", Description: "path escape", Source: "test"}, // should be skipped
@@ -366,8 +366,8 @@ func TestGeminiMaterializer_NoOp(t *testing.T) {
 	m := &materializer.GeminiMaterializer{}
 	workspace := t.TempDir()
 	records := testRecords(
-		[]governance.Skill{testSkill("ignored")},
-		[]governance.MCPServer{testMCPServer("ignored")},
+		[]config.Skill{testSkill("ignored")},
+		[]config.MCPServer{testMCPServer("ignored")},
 	)
 	result, err := m.Materialize(context.Background(), materializer.MaterializeRequest{
 		Workspace: workspace,
@@ -407,8 +407,8 @@ func TestGenericPromptMaterializer_Fallback(t *testing.T) {
 	t.Parallel()
 	m := &materializer.GenericPromptMaterializer{}
 	records := testRecords(
-		[]governance.Skill{testSkill("generic-skill")},
-		[]governance.MCPServer{testMCPServer("generic-mcp")},
+		[]config.Skill{testSkill("generic-skill")},
+		[]config.MCPServer{testMCPServer("generic-mcp")},
 	)
 	result, err := m.Materialize(context.Background(), materializer.MaterializeRequest{
 		Workspace: t.TempDir(),
@@ -455,7 +455,7 @@ func TestEdgeCases_EmptyWorkspace(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			records := testRecords([]governance.Skill{testSkill("edge")}, nil)
+			records := testRecords([]config.Skill{testSkill("edge")}, nil)
 			_, err := tc.materializer.Materialize(context.Background(), materializer.MaterializeRequest{
 				Workspace: "",
 				Records:   records,
@@ -488,15 +488,15 @@ func TestEdgeCases_MCPWithEnvRefs(t *testing.T) {
 	t.Parallel()
 	workspace := t.TempDir()
 	m := &materializer.ClaudeMaterializer{}
-	server := governance.MCPServer{
+	server := config.MCPServer{
 		ID:        "env-server",
-		Transport: governance.MCPTransportStdio,
+		Transport: config.MCPTransportStdio,
 		Command:   []string{"my-tool"},
 		EnvRefs: map[string]string{
 			"API_KEY": "MY_API_KEY",
 		},
 	}
-	records := testRecords(nil, []governance.MCPServer{server})
+	records := testRecords(nil, []config.MCPServer{server})
 	result, err := m.Materialize(context.Background(), materializer.MaterializeRequest{
 		Workspace: workspace,
 		Records:   records,
@@ -533,12 +533,12 @@ func TestEdgeCases_MCPWithHTTPTransport(t *testing.T) {
 	t.Parallel()
 	workspace := t.TempDir()
 	m := &materializer.ClaudeMaterializer{}
-	server := governance.MCPServer{
+	server := config.MCPServer{
 		ID:        "http-server",
-		Transport: governance.MCPTransportHTTP,
+		Transport: config.MCPTransportHTTP,
 		URL:       "https://example.com/mcp",
 	}
-	records := testRecords(nil, []governance.MCPServer{server})
+	records := testRecords(nil, []config.MCPServer{server})
 	_, err := m.Materialize(context.Background(), materializer.MaterializeRequest{
 		Workspace: workspace,
 		Records:   records,

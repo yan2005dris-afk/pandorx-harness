@@ -6,9 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	orchfs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/fs"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
@@ -86,23 +84,23 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		return orchdelegation.Config{}, nil, nil, err
 	}
 
-	machinePolicy := (*govfs.DelegationPolicyStoreFS)(nil)
-	machinePolicyPath, err := govfs.MachineDelegationPolicyPath("")
+	machinePolicy := (*config.DelegationPolicyStoreFS)(nil)
+	machinePolicyPath, err := config.MachineDelegationPolicyPath("")
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s: the machine delegation policy is not available: %v\n", opts.WarnPrefix, err)
 	} else {
-		machinePolicy = govfs.NewDelegationPolicyStoreFS(machinePolicyPath)
+		machinePolicy = config.NewDelegationPolicyStoreFS(machinePolicyPath)
 	}
 	// The policy of the project belongs to the workspace the base belongs
 	// to: reading it from the working directory would let any directory
 	// decide whether a delegation is authorized.
-	projectPolicy := govfs.NewDelegationPolicyStoreFS(govfs.ProjectDelegationPolicyPath(workspaceDir))
+	projectPolicy := config.NewDelegationPolicyStoreFS(config.ProjectDelegationPolicyPath(workspaceDir))
 
 	allowOverride := false
-	roleAssignments := governance.RoleAssignments{}
+	roleAssignments := config.RoleAssignments{}
 	modelProviders := map[string]string{}
-	scheduling := governance.DefaultSchedulingConfig()
-	schedulingSource := governance.SchedulingSourceDefault
+	scheduling := config.DefaultSchedulingConfig()
+	schedulingSource := config.SchedulingSourceDefault
 	var nativeAgents map[string]map[string]string
 	if cfgSvc := configService(workspaceDir); cfgSvc != nil {
 		if agents, err := cfgSvc.NativeAgents(cmd.Context()); err == nil {
@@ -165,7 +163,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 			Mirror:       pddsqlite.NewBoardStoreSQLite(workspaceSink.DB()),
 			WorkspaceDir: workspaceDir,
 		},
-		Authorization: govfs.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),
+		Authorization: config.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),
 		ClaimHandoff:  projectRepo.ClaimHandoff,
 		Board:         worklog.NewService(projectRepo),
 		Jobs:          projectsqlite.NewDelegateJobRepositorySQLite(workspaceSink.DB().DB),
@@ -174,9 +172,9 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		// only when the project allowed it (.pandorx/native-overflow.json).
 		NativeOverflow: native_fallback.Overflow{
 			Service: native_fallback.Service{Store: orchsqlite.NativeFallbackSQLite{DB: workspaceSink.DB().DB}},
-			Policy: govfs.NewNativeOverflowPolicyFS(govfs.NewDelegationPolicyStoreFS(
-				govfs.ProjectNativeOverflowPolicyPath(workspaceDir))),
-			AgentFor: (&governance.Config{NativeAgents: nativeAgents}).NativeAgentFor,
+			Policy: config.NewNativeOverflowPolicyFS(config.NewDelegationPolicyStoreFS(
+				config.ProjectNativeOverflowPolicyPath(workspaceDir))),
+			AgentFor: (&config.Config{NativeAgents: nativeAgents}).NativeAgentFor,
 		},
 		Observer:           orchfs.WorkspaceObserverFS{},
 		AllowModelOverride: allowOverride,
@@ -197,12 +195,12 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 	return cfg, workspaceSink, closeFn, nil
 }
 
-func openLayeredCatalogForDelegation(cmd *cobra.Command, workspaceSink *orchsqlite.BoltSink, warnPrefix string) (manage_capabilities.CatalogReader, error) {
+func openLayeredCatalogForDelegation(cmd *cobra.Command, workspaceSink *orchsqlite.BoltSink, warnPrefix string) (config.CatalogReader, error) {
 	probe, err := orchsqlite.OpenGlobalCatalog("")
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s: the global catalog is not available: %v\n", warnPrefix, err)
-		return manage_capabilities.NewLayeredCatalog(workspaceSink, workspaceSink)
+		return config.NewLayeredCatalog(workspaceSink, workspaceSink)
 	}
 	_ = probe.Close()
-	return manage_capabilities.NewLayeredCatalog(workspaceSink, orchsqlite.NewGlobalCatalogReader(""))
+	return config.NewLayeredCatalog(workspaceSink, orchsqlite.NewGlobalCatalogReader(""))
 }

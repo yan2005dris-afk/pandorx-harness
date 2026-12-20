@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/devin"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -240,9 +240,9 @@ func TestCompleteMaterializesCapabilities(t *testing.T) {
 		Prompt:       "hello",
 		WorkspaceDir: workspace,
 		CapabilityRecords: &run_flow.CapabilityRecords{
-			Skills: []governance.Skill{{ID: "review", Description: "Review"}},
-			MCPServers: []governance.MCPServer{{
-				ID: "tools", Transport: governance.MCPTransportStdio, Command: []string{"mcp-tool"},
+			Skills: []config.Skill{{ID: "review", Description: "Review"}},
+			MCPServers: []config.MCPServer{{
+				ID: "tools", Transport: config.MCPTransportStdio, Command: []string{"mcp-tool"},
 			}},
 		},
 	})

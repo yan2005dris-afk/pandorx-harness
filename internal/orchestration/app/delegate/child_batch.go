@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -76,7 +76,7 @@ type ChildBatchAdmission struct {
 // ValidateChildBatch decides admission of one batch before any mutation: depth of the children it would create,
 // units of the proposal, whole subtree below the parent, and queue capacity of the units still to dispatch.
 // Zero limits fall back to the conservative defaults, exactly as the configuration resolution does.
-func ValidateChildBatch(parent *project.DelegateJob, proposal project.ChildDelegationProposal, limits governance.DelegationLimitsConfig, admission ChildBatchAdmission) error {
+func ValidateChildBatch(parent *project.DelegateJob, proposal project.ChildDelegationProposal, limits config.DelegationLimitsConfig, admission ChildBatchAdmission) error {
 	if parent == nil {
 		return fmt.Errorf("delegate: child batch needs a parent job")
 	}
@@ -86,7 +86,7 @@ func ValidateChildBatch(parent *project.DelegateJob, proposal project.ChildDeleg
 	if err := limits.Validate(); err != nil {
 		return err
 	}
-	limits = governance.DefaultDelegationLimitsConfig().Merge(limits)
+	limits = config.DefaultDelegationLimitsConfig().Merge(limits)
 	if !admission.Decided {
 		if admission.Truncated || admission.CyclicParent {
 			return &ChildBatchRejectedError{Limit: ChildBatchLimitCycle}

@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/apply_hooks"
+	"github.com/yan2005dris-afk/pandorx/internal/config/hooks"
 )
 
 // newHookGuardCmd returns the lightweight CLI entry point that runs compiled
@@ -54,7 +54,7 @@ func newHookGuardPrePushCmd() *cobra.Command {
 					return fmt.Errorf("cannot determine working directory: %w", err)
 				}
 			}
-			svc := apply_hooks.NewService()
+			svc := hooks.NewService()
 			if err := svc.GuardPrePush(ws); err != nil {
 				fmt.Fprintln(os.Stderr, "ERROR:", err)
 				os.Exit(1)
@@ -77,7 +77,7 @@ func newHookGuardCommitMsgCmd() *cobra.Command {
 			if file == "" {
 				return fmt.Errorf("--file is required")
 			}
-			svc := apply_hooks.NewService()
+			svc := hooks.NewService()
 			if err := svc.GuardCommitMsg(file); err != nil {
 				fmt.Fprintln(os.Stderr, "ERROR:", err)
 				os.Exit(1)
@@ -100,7 +100,7 @@ func newHookGuardPreToolCmd() *cobra.Command {
 			if command == "" {
 				return fmt.Errorf("--cmd is required")
 			}
-			svc := apply_hooks.NewService()
+			svc := hooks.NewService()
 			if err := svc.GuardPreTool(command); err != nil {
 				fmt.Fprintln(os.Stderr, "BLOCKED:", err)
 				os.Exit(1)

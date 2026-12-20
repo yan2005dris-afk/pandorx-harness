@@ -8,7 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // NativeAgentsConfigurator reads and writes which host-native subagent fulfils
@@ -82,10 +82,10 @@ func (m Model) updateNativeAgents(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		hosts := slices.Clone(m.NativeAgentsConfig.NativeAgentHosts())
 		sort.Strings(hosts)
-		cfg := &governance.Config{NativeAgents: msg.saved}
-		rows := make([]nativeAgentRow, 0, len(hosts)*len(governance.NativeAgentRoles))
+		cfg := &config.Config{NativeAgents: msg.saved}
+		rows := make([]nativeAgentRow, 0, len(hosts)*len(config.NativeAgentRoles))
 		for _, host := range hosts {
-			for _, role := range governance.NativeAgentRoles {
+			for _, role := range config.NativeAgentRoles {
 				rows = append(rows, nativeAgentRow{host: host, role: role, agent: cfg.NativeAgentFor(host, role)})
 			}
 		}

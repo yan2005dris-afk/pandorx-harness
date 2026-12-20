@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // The sources of the models of the agents.
@@ -140,24 +140,24 @@ func New(home string) *Lister {
 //
 // An error means the source did not answer: the caller falls back to the
 // catalog of pandorx and says so.
-func (l *Lister) List(ctx context.Context, agent, credential string) ([]governance.ModelOffer, governance.ModelSource, error) {
+func (l *Lister) List(ctx context.Context, agent, credential string) ([]config.ModelOffer, config.ModelSource, error) {
 	switch agent {
-	case governance.AgentClaude:
+	case config.AgentClaude:
 		return l.listAPI(ctx, SourceAnthropic, l.anthropicURL(), credential, anthropicHeaders, anthropicQuery)
-	case governance.AgentMCode:
+	case config.AgentMCode:
 		return l.listAPI(ctx, SourceMiniMax, l.minimaxURL(), credential, bearerHeaders, "")
-	case governance.AgentAntigravity:
+	case config.AgentAntigravity:
 		return l.listAntigravity(ctx)
-	case governance.AgentCodex:
+	case config.AgentCodex:
 		return l.listCodexCache()
-	case governance.AgentOpenCode:
+	case config.AgentOpenCode:
 		return l.listOpenCode(ctx, credential)
-	case governance.AgentJunie:
+	case config.AgentJunie:
 		return l.listJunie(ctx, credential)
-	case governance.AgentOllama:
+	case config.AgentOllama:
 		return l.listOllama(ctx)
 	}
-	return nil, governance.ModelSource{}, fmt.Errorf("the agent %q has no source of models", agent)
+	return nil, config.ModelSource{}, fmt.Errorf("the agent %q has no source of models", agent)
 }
 
 // listAPI asks a provider which models it offers.
@@ -171,20 +171,20 @@ func (l *Lister) List(ctx context.Context, agent, credential string) ([]governan
 // A source that answers without models did not answer: the screen offers the
 // catalog of pandorx and says why, instead of an empty list that looks like
 // the truth.
-func (l *Lister) listAPI(ctx context.Context, source, endpoint, credential string, headers func(string) http.Header, query string) ([]governance.ModelOffer, governance.ModelSource, error) {
+func (l *Lister) listAPI(ctx context.Context, source, endpoint, credential string, headers func(string) http.Header, query string) ([]config.ModelOffer, config.ModelSource, error) {
 	if strings.TrimSpace(credential) == "" {
-		return nil, governance.ModelSource{}, fmt.Errorf("the query to %s needs a credential", source)
+		return nil, config.ModelSource{}, fmt.Errorf("the query to %s needs a credential", source)
 	}
 	target := endpoint
 	if query != "" {
 		target += "?" + query
 	}
-	models := []governance.ModelOffer{}
+	models := []config.ModelOffer{}
 	after := ""
 	for page := 0; page < maxPages; page++ {
 		answer, err := l.queryPage(ctx, source, target, credential, headers, after)
 		if err != nil {
-			return nil, governance.ModelSource{}, err
+			return nil, config.ModelSource{}, err
 		}
 		models = append(models, answer.models...)
 		if !answer.hasMore || answer.lastID == "" || answer.lastID == after {
@@ -193,14 +193,14 @@ func (l *Lister) listAPI(ctx context.Context, source, endpoint, credential strin
 		after = answer.lastID
 	}
 	if len(models) == 0 {
-		return nil, governance.ModelSource{}, fmt.Errorf("the source %s answered without models", source)
+		return nil, config.ModelSource{}, fmt.Errorf("the source %s answered without models", source)
 	}
 	return models, sourceOf(source), nil
 }
 
 // modelPage is one page of the answer of a provider.
 type modelPage struct {
-	models  []governance.ModelOffer
+	models  []config.ModelOffer
 	hasMore bool
 	lastID  string
 }
@@ -252,7 +252,7 @@ func (l *Lister) queryPage(ctx context.Context, source, endpoint, credential str
 		if lifecycle := entry.ModelInfo.Lifecycle; lifecycle != "" && lifecycle != "active" {
 			continue
 		}
-		page.models = append(page.models, governance.ModelOffer{ID: entry.ID, DisplayName: entry.DisplayName})
+		page.models = append(page.models, config.ModelOffer{ID: entry.ID, DisplayName: entry.DisplayName})
 	}
 	return page, nil
 }
@@ -264,15 +264,15 @@ func (l *Lister) queryPage(ctx context.Context, source, endpoint, credential str
 //
 // The query has a deadline: an agent that does not answer cannot leave the
 // screen waiting forever.
-func (l *Lister) listAntigravity(ctx context.Context) ([]governance.ModelOffer, governance.ModelSource, error) {
+func (l *Lister) listAntigravity(ctx context.Context) ([]config.ModelOffer, config.ModelSource, error) {
 	ctx, cancel := context.WithTimeout(ctx, cliTimeout)
 	defer cancel()
 	runner := l.runner()
 	out, err := runner(ctx, "agy", "models")
 	if err != nil {
-		return nil, governance.ModelSource{}, fmt.Errorf("the agent Antigravity did not answer: %w", err)
+		return nil, config.ModelSource{}, fmt.Errorf("the agent Antigravity did not answer: %w", err)
 	}
-	models := []governance.ModelOffer{}
+	models := []config.ModelOffer{}
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -285,10 +285,10 @@ func (l *Lister) listAntigravity(ctx context.Context) ([]governance.ModelOffer, 
 		if id == "" || strings.ContainsAny(id, " \t") {
 			continue
 		}
-		models = append(models, governance.ModelOffer{ID: id, DisplayName: strings.TrimSpace(name)})
+		models = append(models, config.ModelOffer{ID: id, DisplayName: strings.TrimSpace(name)})
 	}
 	if len(models) == 0 {
-		return nil, governance.ModelSource{}, fmt.Errorf("the agent Antigravity answered without models")
+		return nil, config.ModelSource{}, fmt.Errorf("the agent Antigravity answered without models")
 	}
 	return models, sourceOf(SourceAntigravity), nil
 }
@@ -299,11 +299,11 @@ func (l *Lister) listAntigravity(ctx context.Context) ([]governance.ModelOffer, 
 // The file is the agent's own answer: it says which models the account can
 // run and which ones are hidden. It is read only — pandorx never writes in
 // the home of an agent.
-func (l *Lister) listCodexCache() ([]governance.ModelOffer, governance.ModelSource, error) {
+func (l *Lister) listCodexCache() ([]config.ModelOffer, config.ModelSource, error) {
 	path := filepath.Join(l.codexHome(), "models_cache.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, governance.ModelSource{}, fmt.Errorf("read the model cache of Codex: %w", err)
+		return nil, config.ModelSource{}, fmt.Errorf("read the model cache of Codex: %w", err)
 	}
 	var body struct {
 		Models []struct {
@@ -313,17 +313,17 @@ func (l *Lister) listCodexCache() ([]governance.ModelOffer, governance.ModelSour
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
-		return nil, governance.ModelSource{}, fmt.Errorf("the model cache of Codex is not a list of models: %w", err)
+		return nil, config.ModelSource{}, fmt.Errorf("the model cache of Codex is not a list of models: %w", err)
 	}
-	models := []governance.ModelOffer{}
+	models := []config.ModelOffer{}
 	for _, entry := range body.Models {
 		if entry.Slug == "" || !codexLists(entry.Visibility) {
 			continue
 		}
-		models = append(models, governance.ModelOffer{ID: entry.Slug, DisplayName: entry.DisplayName})
+		models = append(models, config.ModelOffer{ID: entry.Slug, DisplayName: entry.DisplayName})
 	}
 	if len(models) == 0 {
-		return nil, governance.ModelSource{}, fmt.Errorf("the model cache of Codex holds no visible model")
+		return nil, config.ModelSource{}, fmt.Errorf("the model cache of Codex holds no visible model")
 	}
 	return models, sourceOf(SourceCodex), nil
 }
@@ -370,24 +370,24 @@ func (l *Lister) opencodeURL() string {
 // Zen models without requiring an API key), and falls back to the OpenCode
 // Zen HTTP API when a credential is available. Free models are tagged with
 // "(Gratis)" and sorted first.
-func (l *Lister) listOpenCode(ctx context.Context, credential string) ([]governance.ModelOffer, governance.ModelSource, error) {
+func (l *Lister) listOpenCode(ctx context.Context, credential string) ([]config.ModelOffer, config.ModelSource, error) {
 	if models, err := l.listOpenCodeCLI(ctx); err == nil && len(models) > 0 {
 		return models, sourceOf(SourceOpenCodeCLI), nil
 	}
 	if strings.TrimSpace(credential) != "" {
 		models, src, err := l.listAPI(ctx, SourceOpenCodeAPI, l.opencodeURL(), credential, bearerHeaders, "")
 		if err != nil {
-			return nil, governance.ModelSource{}, err
+			return nil, config.ModelSource{}, err
 		}
 		return prioritizeFreeOpenCodeModels(models, nil), src, nil
 	}
-	return nil, governance.ModelSource{}, fmt.Errorf("the agent OpenCode did not answer and no API credential is configured")
+	return nil, config.ModelSource{}, fmt.Errorf("the agent OpenCode did not answer and no API credential is configured")
 }
 
 // listOpenCodeCLI executes `opencode models --verbose` (falling back to
 // `opencode models`) and extracts model IDs, detecting free models ($0.00 /
 // -free / opencode/ Zen free models) and placing them first.
-func (l *Lister) listOpenCodeCLI(ctx context.Context) ([]governance.ModelOffer, error) {
+func (l *Lister) listOpenCodeCLI(ctx context.Context) ([]config.ModelOffer, error) {
 	cliCtx, cancel := context.WithTimeout(ctx, cliTimeout)
 	defer cancel()
 	runner := l.runner()
@@ -409,8 +409,8 @@ func (l *Lister) listOpenCodeCLI(ctx context.Context) ([]governance.ModelOffer, 
 // `opencode models`. Lines matching `<provider>/<model>` start a model block;
 // subsequent indented or metadata lines in `--verbose` mode are inspected for
 // zero-cost indicators (`$0.00`, `"input": 0`, `"cost": 0`, `free`).
-func parseOpenCodeCLIOutput(raw string) []governance.ModelOffer {
-	var rawModels []governance.ModelOffer
+func parseOpenCodeCLIOutput(raw string) []config.ModelOffer {
+	var rawModels []config.ModelOffer
 	freeByMetadata := map[string]bool{}
 	var currentID string
 
@@ -425,7 +425,7 @@ func parseOpenCodeCLIOutput(raw string) []governance.ModelOffer {
 				id = "opencode/" + strings.TrimPrefix(id, "opencode-")
 			}
 			currentID = id
-			rawModels = append(rawModels, governance.ModelOffer{ID: id})
+			rawModels = append(rawModels, config.ModelOffer{ID: id})
 			continue
 		}
 		if currentID != "" && lineIndicatesFreeCost(trimmed) {
@@ -477,8 +477,8 @@ func isKnownFreeOpenCodeModel(id string, freeMeta map[string]bool) bool {
 	return false
 }
 
-func prioritizeFreeOpenCodeModels(models []governance.ModelOffer, freeMeta map[string]bool) []governance.ModelOffer {
-	var freeList, paidList []governance.ModelOffer
+func prioritizeFreeOpenCodeModels(models []config.ModelOffer, freeMeta map[string]bool) []config.ModelOffer {
+	var freeList, paidList []config.ModelOffer
 	seen := map[string]bool{}
 	for _, m := range models {
 		id := strings.TrimSpace(m.ID)
@@ -495,9 +495,9 @@ func prioritizeFreeOpenCodeModels(models []governance.ModelOffer, freeMeta map[s
 			} else if !strings.Contains(strings.ToLower(name), "gratis") {
 				name = name + " (Gratis)"
 			}
-			freeList = append(freeList, governance.ModelOffer{ID: id, DisplayName: name})
+			freeList = append(freeList, config.ModelOffer{ID: id, DisplayName: name})
 		} else {
-			paidList = append(paidList, governance.ModelOffer{ID: id, DisplayName: name})
+			paidList = append(paidList, config.ModelOffer{ID: id, DisplayName: name})
 		}
 	}
 	return append(freeList, paidList...)
@@ -542,12 +542,12 @@ func (l *Lister) runner() Runner {
 }
 
 // sourceOf is the source of a list of models.
-func sourceOf(id string) governance.ModelSource {
+func sourceOf(id string) config.ModelSource {
 	label, ok := sourceLabels[id]
 	if !ok {
 		label = id
 	}
-	return governance.ModelSource{ID: id, Label: label, Live: true}
+	return config.ModelSource{ID: id, Label: label, Live: true}
 }
 
 // anthropicHeaders are the headers of the API of Anthropic.
@@ -600,11 +600,11 @@ func (l *Lister) ollamaURL() string {
 	return "http://127.0.0.1:11434"
 }
 
-func (l *Lister) listOllama(ctx context.Context) ([]governance.ModelOffer, governance.ModelSource, error) {
+func (l *Lister) listOllama(ctx context.Context) ([]config.ModelOffer, config.ModelSource, error) {
 	url := l.ollamaURL() + "/api/tags"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, governance.ModelSource{}, err
+		return nil, config.ModelSource{}, err
 	}
 	resp, err := l.client().Do(req)
 	if err != nil {
@@ -620,12 +620,12 @@ func (l *Lister) listOllama(ctx context.Context) ([]governance.ModelOffer, gover
 		} `json:"models"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return nil, governance.ModelSource{}, fmt.Errorf("the answer of Ollama is not a list of models: %w", err)
+		return nil, config.ModelSource{}, fmt.Errorf("the answer of Ollama is not a list of models: %w", err)
 	}
-	offers := make([]governance.ModelOffer, 0, len(body.Models))
+	offers := make([]config.ModelOffer, 0, len(body.Models))
 	for _, m := range body.Models {
 		if m.Name != "" {
-			offers = append(offers, governance.ModelOffer{ID: m.Name})
+			offers = append(offers, config.ModelOffer{ID: m.Name})
 		}
 	}
 	if len(offers) == 0 {
@@ -634,13 +634,13 @@ func (l *Lister) listOllama(ctx context.Context) ([]governance.ModelOffer, gover
 	return offers, sourceOf(SourceOllama), nil
 }
 
-func (l *Lister) listOllamaFallback(ctx context.Context) ([]governance.ModelOffer, governance.ModelSource, error) {
+func (l *Lister) listOllamaFallback(ctx context.Context) ([]config.ModelOffer, config.ModelSource, error) {
 	runner := l.runner()
 	out, err := runner(ctx, "ollama", "list")
 	if err != nil {
-		return nil, governance.ModelSource{}, fmt.Errorf("the agent Ollama did not answer: %w", err)
+		return nil, config.ModelSource{}, fmt.Errorf("the agent Ollama did not answer: %w", err)
 	}
-	var offers []governance.ModelOffer
+	var offers []config.ModelOffer
 	lines := strings.Split(string(out), "\n")
 	for i, line := range lines {
 		if i == 0 || strings.TrimSpace(line) == "" {
@@ -648,11 +648,11 @@ func (l *Lister) listOllamaFallback(ctx context.Context) ([]governance.ModelOffe
 		}
 		fields := strings.Fields(line)
 		if len(fields) > 0 && fields[0] != "" {
-			offers = append(offers, governance.ModelOffer{ID: fields[0]})
+			offers = append(offers, config.ModelOffer{ID: fields[0]})
 		}
 	}
 	if len(offers) == 0 {
-		return nil, governance.ModelSource{}, fmt.Errorf("the agent Ollama answered without models")
+		return nil, config.ModelSource{}, fmt.Errorf("the agent Ollama answered without models")
 	}
 	return offers, sourceOf(SourceOllama), nil
 }
@@ -660,7 +660,7 @@ func (l *Lister) listOllamaFallback(ctx context.Context) ([]governance.ModelOffe
 // listJunie runs `junie list-models` (optionally passing --auth=<token>),
 // strips any startup log banner before the JSON object, and returns model
 // offers normalized with the "junie/" prefix.
-func (l *Lister) listJunie(ctx context.Context, credential string) ([]governance.ModelOffer, governance.ModelSource, error) {
+func (l *Lister) listJunie(ctx context.Context, credential string) ([]config.ModelOffer, config.ModelSource, error) {
 	cliCtx, cancel := context.WithTimeout(ctx, cliTimeout)
 	defer cancel()
 
@@ -671,13 +671,13 @@ func (l *Lister) listJunie(ctx context.Context, credential string) ([]governance
 
 	out, err := l.runner()(cliCtx, "junie", args...)
 	if err != nil {
-		return nil, governance.ModelSource{}, fmt.Errorf("the agent Junie did not answer: %w", err)
+		return nil, config.ModelSource{}, fmt.Errorf("the agent Junie did not answer: %w", err)
 	}
 
 	raw := string(out)
 	idx := strings.IndexByte(raw, '{')
 	if idx < 0 {
-		return nil, governance.ModelSource{}, fmt.Errorf("the answer of Junie is not JSON")
+		return nil, config.ModelSource{}, fmt.Errorf("the answer of Junie is not JSON")
 	}
 
 	var body struct {
@@ -687,10 +687,10 @@ func (l *Lister) listJunie(ctx context.Context, credential string) ([]governance
 		} `json:"models"`
 	}
 	if err := json.Unmarshal([]byte(raw[idx:]), &body); err != nil {
-		return nil, governance.ModelSource{}, fmt.Errorf("the answer of Junie is not a list of models: %w", err)
+		return nil, config.ModelSource{}, fmt.Errorf("the answer of Junie is not a list of models: %w", err)
 	}
 
-	offers := make([]governance.ModelOffer, 0, len(body.Models))
+	offers := make([]config.ModelOffer, 0, len(body.Models))
 	seen := make(map[string]bool, len(body.Models))
 	for _, entry := range body.Models {
 		id := strings.TrimSpace(entry.ID)
@@ -708,13 +708,13 @@ func (l *Lister) listJunie(ctx context.Context, credential string) ([]governance
 		if displayName != "" && !strings.HasPrefix(strings.ToLower(displayName), "junie") {
 			displayName = "Junie " + displayName
 		}
-		offers = append(offers, governance.ModelOffer{
+		offers = append(offers, config.ModelOffer{
 			ID:          id,
 			DisplayName: displayName,
 		})
 	}
 	if len(offers) == 0 {
-		return nil, governance.ModelSource{}, fmt.Errorf("the agent Junie answered without models")
+		return nil, config.ModelSource{}, fmt.Errorf("the agent Junie answered without models")
 	}
 	return offers, sourceOf(SourceJunie), nil
 }

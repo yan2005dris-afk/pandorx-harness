@@ -10,7 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
@@ -486,10 +486,10 @@ func TestChatRequirementStillStartsTheFormalFlow(t *testing.T) {
 func TestTheChatStartsWhenNoRoleNeedsACredential(t *testing.T) {
 	runner := &testRequirementRunner{result: RequirementResult{LineageID: "lineage-1", State: "approved"}}
 	stub := &checklistStub{
-		available: []governance.ModelCatalogEntry{
-			{ID: "gemini-4-argon-high", Provider: governance.ProviderAntigravity, Agent: governance.AgentAntigravity},
+		available: []config.ModelCatalogEntry{
+			{ID: "gemini-4-argon-high", Provider: config.ProviderAntigravity, Agent: config.AgentAntigravity},
 		},
-		configured: governance.RoleAssignments{
+		configured: config.RoleAssignments{
 			OrchestratorModel: "gemini-4-argon-high",
 			PlannerModel:      "gemini-4-argon-high",
 			ImplementerModel:  "gemini-4-argon-high",
@@ -523,11 +523,11 @@ func TestTheChatStartsWhenNoRoleNeedsACredential(t *testing.T) {
 func TestTheChatSaysWhichApiKeyIsMissing(t *testing.T) {
 	runner := &testRequirementRunner{}
 	stub := &checklistStub{
-		available: []governance.ModelCatalogEntry{
-			{ID: "claude-opus-4-8", Provider: governance.ProviderClaude, Agent: governance.AgentClaude},
-			{ID: "gemini-4-argon-high", Provider: governance.ProviderAntigravity, Agent: governance.AgentAntigravity},
+		available: []config.ModelCatalogEntry{
+			{ID: "claude-opus-4-8", Provider: config.ProviderClaude, Agent: config.AgentClaude},
+			{ID: "gemini-4-argon-high", Provider: config.ProviderAntigravity, Agent: config.AgentAntigravity},
 		},
-		configured: governance.RoleAssignments{
+		configured: config.RoleAssignments{
 			OrchestratorModel: "claude-opus-4-8",
 			PlannerModel:      "claude-opus-4-8",
 			ImplementerModel:  "gemini-4-argon-high",
@@ -572,10 +572,10 @@ func TestTheChatSaysWhichApiKeyIsMissing(t *testing.T) {
 func TestTheChatSaysWhichRoleHasAnUnknownModel(t *testing.T) {
 	runner := &testRequirementRunner{}
 	stub := &checklistStub{
-		available: []governance.ModelCatalogEntry{
-			{ID: "gemini-4-argon-high", Provider: governance.ProviderAntigravity, Agent: governance.AgentAntigravity},
+		available: []config.ModelCatalogEntry{
+			{ID: "gemini-4-argon-high", Provider: config.ProviderAntigravity, Agent: config.AgentAntigravity},
 		},
-		configured: governance.RoleAssignments{
+		configured: config.RoleAssignments{
 			OrchestratorModel: "gemini-4-argon-high",
 			PlannerModel:      "gemini-4-argon-high",
 			ImplementerModel:  "claude-opus-5-5-low",
@@ -617,11 +617,11 @@ func TestTheChatSaysWhichRoleHasAnUnknownModel(t *testing.T) {
 func TestTheChatSaysThatARuntimeWithoutAnAdapterCannotRun(t *testing.T) {
 	runner := &testRequirementRunner{}
 	stub := &checklistStub{
-		available: []governance.ModelCatalogEntry{
-			{ID: "gpt-4o", Provider: governance.ProviderOpenAI, Agent: "openai"},
-			{ID: "gemini-4-argon-high", Provider: governance.ProviderAntigravity, Agent: governance.AgentAntigravity},
+		available: []config.ModelCatalogEntry{
+			{ID: "gpt-4o", Provider: config.ProviderOpenAI, Agent: "openai"},
+			{ID: "gemini-4-argon-high", Provider: config.ProviderAntigravity, Agent: config.AgentAntigravity},
 		},
-		configured: governance.RoleAssignments{
+		configured: config.RoleAssignments{
 			OrchestratorModel: "gemini-4-argon-high",
 			PlannerModel:      "gemini-4-argon-high",
 			ImplementerModel:  "gpt-4o",
@@ -1696,12 +1696,12 @@ func TestADecidedPlanStopsWaiting(t *testing.T) {
 
 func TestChatSyncRoleAgentsDisplaysDynamicModelsAndModes(t *testing.T) {
 	stub := &stubConfig{
-		assignments: governance.RoleAssignments{
+		assignments: config.RoleAssignments{
 			OrchestratorModel: "claude-3-7-sonnet",
 			ImplementerModel:  "gemini-2.0-flash",
 			ReviewerModel:     "minimax-m2.7",
 		},
-		catalog: []governance.ModelCatalogEntry{
+		catalog: []config.ModelCatalogEntry{
 			{ID: "claude-3-7-sonnet", DisplayName: "Claude 3.7 Sonnet", Provider: "claude"},
 			{ID: "gemini-2.0-flash", DisplayName: "Gemini 2.0 Flash", Provider: "antigravity"},
 			{ID: "minimax-m2.7", DisplayName: "MiniMax M2.7", Provider: "minimax"},

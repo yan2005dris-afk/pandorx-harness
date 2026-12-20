@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
@@ -20,7 +20,7 @@ import (
 // Implementations live outside run_flow so this port does not depend on a
 // capability-management application package.
 type CapabilityResolver interface {
-	ResolveProfile(context.Context, string) (governance.ResolvedCapabilities, error)
+	ResolveProfile(context.Context, string) (config.ResolvedCapabilities, error)
 }
 
 // WorkLogRecorder records a unit of work in the project memory.
@@ -107,9 +107,9 @@ const (
 // resolvers. It lets providers receive full records without changing domain
 // provenance or requiring providers to access storage directly.
 type CapabilityCatalog interface {
-	GetAgentProfile(context.Context, string) (governance.AgentProfile, error)
-	ListSkills(context.Context) ([]governance.Skill, error)
-	ListMCPServers(context.Context) ([]governance.MCPServer, error)
+	GetAgentProfile(context.Context, string) (config.AgentProfile, error)
+	ListSkills(context.Context) ([]config.Skill, error)
+	ListMCPServers(context.Context) ([]config.MCPServer, error)
 }
 
 type Provider interface {
@@ -224,7 +224,7 @@ type ProviderRequest struct {
 	WorkspaceDir string
 	// Capabilities contains the resolved profile selected by the flow ref.
 	// It is empty when no profile was configured.
-	Capabilities governance.ResolvedCapabilities
+	Capabilities config.ResolvedCapabilities
 	// Lens is the lens tag attached to the request when the step is a
 	// reviewer step. Empty for orchestrator/implementer/correction steps.
 	Lens orchestration.Lens

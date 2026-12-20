@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // TestTheApplyPublishesAllModularPandorxSkills verifies S3 and S4: the 5
@@ -37,7 +37,7 @@ func TestTheApplyPublishesAllModularPandorxSkills(t *testing.T) {
 	}
 
 	manifest := testManifest(targetAgents, nil, modularIDs)
-	service := newTestService(t, home, nil, manifest, governance.BuiltinSkills(), governance.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, config.BuiltinSkills(), config.BuiltinRoles())
 
 	// 1. First Apply: all 6 skills written across all 3 agents.
 	report, err := service.Apply(context.Background(), Request{})

@@ -3,7 +3,7 @@ package tui
 import (
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // effortSuffixes defines standard reasoning / thinking effort suffixes in lowercase.
@@ -17,7 +17,7 @@ var effortSuffixes = []string{
 // EffortOption represents a specific effort level variant of a base model.
 type EffortOption struct {
 	Level string // e.g., "low", "medium", "high", "xhigh"
-	Entry governance.ModelCatalogEntry
+	Entry config.ModelCatalogEntry
 }
 
 // GroupedModel represents a base model entry that may contain multiple effort variants.
@@ -25,7 +25,7 @@ type GroupedModel struct {
 	BaseID      string
 	DisplayName string
 	Efforts     []EffortOption
-	Entry       governance.ModelCatalogEntry
+	Entry       config.ModelCatalogEntry
 }
 
 // HasEfforts returns true if the grouped model has multiple effort options.
@@ -64,7 +64,7 @@ func cleanDisplayName(name string) string {
 // groupModelEntries groups a flat slice of ModelCatalogEntry by base model ID
 // when entries share the same base and differ only by effort suffixes (-low, -medium, -high, -xhigh).
 // It preserves original ordering of the base models.
-func groupModelEntries(entries []governance.ModelCatalogEntry) []GroupedModel {
+func groupModelEntries(entries []config.ModelCatalogEntry) []GroupedModel {
 	var result []GroupedModel
 	indexMap := make(map[string]int)
 

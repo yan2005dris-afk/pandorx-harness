@@ -9,7 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // NativeProviderRoleModelsConfigurator reads and writes per-(provider, role)
@@ -61,7 +61,7 @@ type NativeRoleModelsScreen struct {
 	modelPicker      Picker
 	perProvider      map[string]map[string]string
 	globalTiers      map[string]string
-	catalog          []governance.ModelCatalogEntry
+	catalog          []config.ModelCatalogEntry
 	statusMsg        string
 	err              error
 }
@@ -77,7 +77,7 @@ type nativeRoleModelsLoadedMsg struct {
 	providers   []nativeProviderOption
 	perProvider map[string]map[string]string
 	globalTiers map[string]string
-	catalog     []governance.ModelCatalogEntry
+	catalog     []config.ModelCatalogEntry
 	err         error
 }
 
@@ -107,18 +107,18 @@ func (m Model) loadNativeRoleModelsCmd() tea.Cmd {
 			perProvider = clonePerProviderModels(loaded)
 		}
 
-		globalTiers := governance.DefaultNativeRoleModels()
+		globalTiers := config.DefaultNativeRoleModels()
 		if rc, ok := providerCfg.(NativeRoleModelsConfigurator); ok {
 			if loaded, err := rc.NativeRoleModels(ctx); err == nil && len(loaded) > 0 {
-				globalTiers = (&governance.Config{NativeRoleModels: loaded}).EffectiveNativeRoleModels()
+				globalTiers = (&config.Config{NativeRoleModels: loaded}).EffectiveNativeRoleModels()
 			}
 		} else if rc, ok := roleCfg.(NativeRoleModelsConfigurator); ok {
 			if loaded, err := rc.NativeRoleModels(ctx); err == nil && len(loaded) > 0 {
-				globalTiers = (&governance.Config{NativeRoleModels: loaded}).EffectiveNativeRoleModels()
+				globalTiers = (&config.Config{NativeRoleModels: loaded}).EffectiveNativeRoleModels()
 			}
 		}
 
-		catalog := governance.DefaultModelCatalog()
+		catalog := config.DefaultModelCatalog()
 		if cfg != nil {
 			if combined, err := cfg.GetCombinedCatalog(ctx); err == nil && len(combined) > 0 {
 				catalog = combined
@@ -180,7 +180,7 @@ func clonePerProviderModels(src map[string]map[string]string) map[string]map[str
 	return out
 }
 
-func buildNativeProviderOptions(installed map[string]bool, catalog []governance.ModelCatalogEntry) []nativeProviderOption {
+func buildNativeProviderOptions(installed map[string]bool, catalog []config.ModelCatalogEntry) []nativeProviderOption {
 	seen := map[string]bool{}
 	var orderedIDs []string
 
@@ -193,7 +193,7 @@ func buildNativeProviderOptions(installed map[string]bool, catalog []governance.
 		}
 	}
 	// Include any additional agent IDs present in the model catalog.
-	for _, offer := range governance.GroupByAgent(catalog) {
+	for _, offer := range config.GroupByAgent(catalog) {
 		if offer.Agent != "" && !seen[offer.Agent] {
 			seen[offer.Agent] = true
 			orderedIDs = append(orderedIDs, offer.Agent)
@@ -204,7 +204,7 @@ func buildNativeProviderOptions(installed map[string]bool, catalog []governance.
 	for _, id := range orderedIDs {
 		opt := nativeProviderOption{
 			ID:        id,
-			Name:      governance.AgentName(id),
+			Name:      config.AgentName(id),
 			Installed: installed[id],
 		}
 		if opt.Installed {
@@ -216,7 +216,7 @@ func buildNativeProviderOptions(installed map[string]bool, catalog []governance.
 	return append(instOpts, restOpts...)
 }
 
-func providerNativeModelOptions(provider string, catalog []governance.ModelCatalogEntry, current string) []nativeModelOption {
+func providerNativeModelOptions(provider string, catalog []config.ModelCatalogEntry, current string) []nativeModelOption {
 	var opts []nativeModelOption
 	seen := map[string]bool{}
 	add := func(id, note string) {
@@ -234,12 +234,12 @@ func providerNativeModelOptions(provider string, catalog []governance.ModelCatal
 		add("flash_lite", "nativo · tier lite")
 		add("flash", "nativo · tier fast")
 		add("pro", "nativo · tier reasoning")
-		add(governance.NativeTierInherit, "heredar del orquestador")
+		add(config.NativeTierInherit, "heredar del orquestador")
 	case "claude", "claude-code":
 		add("haiku", "nativo · tier lite")
 		add("sonnet", "nativo · tier fast")
 		add("opus", "nativo · tier reasoning")
-		add(governance.NativeTierInherit, "heredar del orquestador")
+		add(config.NativeTierInherit, "heredar del orquestador")
 	}
 
 	for _, entry := range catalog {
@@ -257,7 +257,7 @@ func providerNativeModelOptions(provider string, catalog []governance.ModelCatal
 	}
 
 	if p != "antigravity" && p != "claude" && p != "claude-code" {
-		add(governance.NativeTierInherit, "heredar del orquestador")
+		add(config.NativeTierInherit, "heredar del orquestador")
 	}
 
 	if cur := strings.TrimSpace(current); cur != "" && !seen[cur] {
@@ -276,7 +276,7 @@ func (s *NativeRoleModelsScreen) syncProviderPicker() {
 		customCount := len(s.perProvider[p.ID])
 		summary := "por defecto"
 		if customCount > 0 {
-			summary = fmt.Sprintf("%d/%d pers.", customCount, len(governance.NativeSubagentRoles))
+			summary = fmt.Sprintf("%d/%d pers.", customCount, len(config.NativeSubagentRoles))
 		}
 		opts = append(opts, fmt.Sprintf("%-16s (%s)%s · %s", p.Name, p.ID, tag, summary))
 	}
@@ -285,13 +285,13 @@ func (s *NativeRoleModelsScreen) syncProviderPicker() {
 }
 
 func (s *NativeRoleModelsScreen) syncRolePicker() {
-	opts := make([]string, 0, len(governance.NativeSubagentRoles))
-	for _, role := range governance.NativeSubagentRoles {
+	opts := make([]string, 0, len(config.NativeSubagentRoles))
+	for _, role := range config.NativeSubagentRoles {
 		explicit := ""
 		if roles, ok := s.perProvider[s.selectedProvider]; ok {
 			explicit = strings.TrimSpace(roles[role])
 		}
-		resolved := governance.ResolveProviderNativeModel(s.selectedProvider, role, s.perProvider, s.globalTiers)
+		resolved := config.ResolveProviderNativeModel(s.selectedProvider, role, s.perProvider, s.globalTiers)
 		var detail string
 		if explicit != "" {
 			if explicit != resolved {
@@ -318,7 +318,7 @@ func (s *NativeRoleModelsScreen) syncModelPicker() {
 	if roles, ok := s.perProvider[s.selectedProvider]; ok {
 		explicit = strings.TrimSpace(roles[s.selectedRole])
 	}
-	resolved := governance.ResolveProviderNativeModel(s.selectedProvider, s.selectedRole, s.perProvider, s.globalTiers)
+	resolved := config.ResolveProviderNativeModel(s.selectedProvider, s.selectedRole, s.perProvider, s.globalTiers)
 	active := explicit
 	if active == "" {
 		active = resolved
@@ -423,11 +423,11 @@ func (m Model) updateNativeRoleModels(msg tea.Msg) (tea.Model, tea.Cmd) {
 				s.statusMsg = ""
 				s.rolePicker.Move(1)
 			case "enter":
-				if s.rolePicker.Cursor >= len(governance.NativeSubagentRoles) {
+				if s.rolePicker.Cursor >= len(config.NativeSubagentRoles) {
 					return m, nil
 				}
 				s.statusMsg = ""
-				s.selectedRole = governance.NativeSubagentRoles[s.rolePicker.Cursor]
+				s.selectedRole = config.NativeSubagentRoles[s.rolePicker.Cursor]
 				s.step = nativeModelsStepModels
 				s.syncModelPicker()
 			}
@@ -470,7 +470,7 @@ func (m Model) viewNativeRoleModels() string {
 
 	switch s.step {
 	case nativeModelsStepRoles:
-		providerLabel := fmt.Sprintf("%s (%s)", governance.AgentName(s.selectedProvider), s.selectedProvider)
+		providerLabel := fmt.Sprintf("%s (%s)", config.AgentName(s.selectedProvider), s.selectedProvider)
 		maxVis := listMaxVisible(m.Height, 11)
 		listView := renderScrollableList(s.rolePicker, maxVis, m.Width)
 		parts := []string{
@@ -490,7 +490,7 @@ func (m Model) viewNativeRoleModels() string {
 		return renderShell(titleText, m.breadcrumbs(s.selectedProvider), join(parts...), footer, m.Width)
 
 	case nativeModelsStepModels:
-		providerLabel := fmt.Sprintf("%s (%s)", governance.AgentName(s.selectedProvider), s.selectedProvider)
+		providerLabel := fmt.Sprintf("%s (%s)", config.AgentName(s.selectedProvider), s.selectedProvider)
 		maxVis := listMaxVisible(m.Height, 11)
 		var body string
 		if s.saving {

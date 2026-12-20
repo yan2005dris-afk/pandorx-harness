@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -27,20 +27,20 @@ func (allowedAuthorization) DelegationAllowed(context.Context) (bool, error) {
 
 type unusedCatalog struct{}
 
-func (unusedCatalog) ListSkills(context.Context) ([]governance.Skill, error) {
+func (unusedCatalog) ListSkills(context.Context) ([]config.Skill, error) {
 	return nil, nil
 }
 
-func (unusedCatalog) ListMCPServers(context.Context) ([]governance.MCPServer, error) {
+func (unusedCatalog) ListMCPServers(context.Context) ([]config.MCPServer, error) {
 	return nil, nil
 }
 
-func (unusedCatalog) ListAgentProfiles(context.Context) ([]governance.AgentProfile, error) {
+func (unusedCatalog) ListAgentProfiles(context.Context) ([]config.AgentProfile, error) {
 	return nil, nil
 }
 
-func (unusedCatalog) GetAgentProfile(context.Context, string) (governance.AgentProfile, error) {
-	return governance.AgentProfile{}, nil
+func (unusedCatalog) GetAgentProfile(context.Context, string) (config.AgentProfile, error) {
+	return config.AgentProfile{}, nil
 }
 
 type unusedLineageSink struct{}
@@ -145,24 +145,24 @@ func TestServiceExecuteDenialStopsBeforeOtherPorts(t *testing.T) {
 
 type recordingCatalog struct{ calls int }
 
-func (c *recordingCatalog) ListSkills(context.Context) ([]governance.Skill, error) {
+func (c *recordingCatalog) ListSkills(context.Context) ([]config.Skill, error) {
 	c.calls++
 	return nil, nil
 }
 
-func (c *recordingCatalog) ListMCPServers(context.Context) ([]governance.MCPServer, error) {
+func (c *recordingCatalog) ListMCPServers(context.Context) ([]config.MCPServer, error) {
 	c.calls++
 	return nil, nil
 }
 
-func (c *recordingCatalog) ListAgentProfiles(context.Context) ([]governance.AgentProfile, error) {
+func (c *recordingCatalog) ListAgentProfiles(context.Context) ([]config.AgentProfile, error) {
 	c.calls++
 	return nil, nil
 }
 
-func (c *recordingCatalog) GetAgentProfile(context.Context, string) (governance.AgentProfile, error) {
+func (c *recordingCatalog) GetAgentProfile(context.Context, string) (config.AgentProfile, error) {
 	c.calls++
-	return governance.AgentProfile{}, nil
+	return config.AgentProfile{}, nil
 }
 
 type recordingLineageSink struct{ loads, saves int }
@@ -179,20 +179,20 @@ func (s *recordingLineageSink) Load(context.Context, string) (*orchdomain.Lineag
 
 type queuedLimitCatalog struct{}
 
-func (queuedLimitCatalog) ListSkills(context.Context) ([]governance.Skill, error) {
+func (queuedLimitCatalog) ListSkills(context.Context) ([]config.Skill, error) {
 	return nil, nil
 }
 
-func (queuedLimitCatalog) ListMCPServers(context.Context) ([]governance.MCPServer, error) {
+func (queuedLimitCatalog) ListMCPServers(context.Context) ([]config.MCPServer, error) {
 	return nil, nil
 }
 
-func (queuedLimitCatalog) ListAgentProfiles(context.Context) ([]governance.AgentProfile, error) {
-	return []governance.AgentProfile{{ID: "implementer", Provider: "fake", Model: "test"}}, nil
+func (queuedLimitCatalog) ListAgentProfiles(context.Context) ([]config.AgentProfile, error) {
+	return []config.AgentProfile{{ID: "implementer", Provider: "fake", Model: "test"}}, nil
 }
 
-func (queuedLimitCatalog) GetAgentProfile(context.Context, string) (governance.AgentProfile, error) {
-	return governance.AgentProfile{ID: "implementer", Provider: "fake", Model: "test"}, nil
+func (queuedLimitCatalog) GetAgentProfile(context.Context, string) (config.AgentProfile, error) {
+	return config.AgentProfile{ID: "implementer", Provider: "fake", Model: "test"}, nil
 }
 
 type queuedLimitProvider struct{}

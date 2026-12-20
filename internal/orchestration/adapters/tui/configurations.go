@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // Configurations is the state of the screen that shows the roles that are
@@ -18,51 +18,51 @@ import (
 // level - what they write is a report, and a report is always complete.
 type Configurations struct {
 	// Roles are the roles the catalog holds.
-	Roles []governance.AgentProfile
+	Roles []config.AgentProfile
 
 	// Level is the radio of the levels: the cursor is the choice.
 	Level Picker
 
 	// Choice is the level the cursor is on.
-	Choice governance.ExplanationLevel
+	Choice config.ExplanationLevel
 
 	// Err is the failure of the last read or write.
 	Err error
 }
 
 // explanationLevels are the levels of the scale, from the least to the most.
-var explanationLevels = []governance.ExplanationLevel{
-	governance.ExplanationWhy,
-	governance.ExplanationContext,
-	governance.ExplanationDetailed,
+var explanationLevels = []config.ExplanationLevel{
+	config.ExplanationWhy,
+	config.ExplanationContext,
+	config.ExplanationDetailed,
 }
 
 // levelLabels are the names of the levels, the way the person reads them.
-var levelLabels = map[governance.ExplanationLevel]string{
-	governance.ExplanationWhy:      "el porque",
-	governance.ExplanationContext:  "con contexto",
-	governance.ExplanationDetailed: "detallado",
+var levelLabels = map[config.ExplanationLevel]string{
+	config.ExplanationWhy:      "el porque",
+	config.ExplanationContext:  "con contexto",
+	config.ExplanationDetailed: "detallado",
 }
 
 // levelMeanings say what each level means, for the person that does not know
 // the orchestration. The bottom of the scale is still an explanation: the reason of
 // a decision, never silence.
-var levelMeanings = map[governance.ExplanationLevel]string{
-	governance.ExplanationWhy:      "la decision y el motivo, sin las definiciones",
-	governance.ExplanationContext:  "la decision, el motivo y la definicion cuando aporta",
-	governance.ExplanationDetailed: "todo lo relevante, paso a paso",
+var levelMeanings = map[config.ExplanationLevel]string{
+	config.ExplanationWhy:      "la decision y el motivo, sin las definiciones",
+	config.ExplanationContext:  "la decision, el motivo y la definicion cuando aporta",
+	config.ExplanationDetailed: "todo lo relevante, paso a paso",
 }
 
 // audienceLabels say who each role explains to: the person, or the agent that
 // delegated the work.
-var audienceLabels = map[governance.Audience]string{
-	governance.AudiencePerson: "habla con la persona",
-	governance.AudienceAgent:  "reporta al orquestador",
+var audienceLabels = map[config.Audience]string{
+	config.AudiencePerson: "habla con la persona",
+	config.AudienceAgent:  "reporta al orquestador",
 }
 
 // configurationsMsg carries the roles to the screen.
 type configurationsMsg struct {
-	roles []governance.AgentProfile
+	roles []config.AgentProfile
 	err   error
 }
 
@@ -88,8 +88,8 @@ func (m Model) configurationsCmd() tea.Cmd {
 // The catalog hands the roles in the order it stores them, which is the
 // alphabetical one: a screen that showed the implementer before the
 // orchestrator would hide the order the roles run in.
-func orderedRoles(roles []governance.AgentProfile) []governance.AgentProfile {
-	ordered := make([]governance.AgentProfile, 0, len(roles))
+func orderedRoles(roles []config.AgentProfile) []config.AgentProfile {
+	ordered := make([]config.AgentProfile, 0, len(roles))
 	for _, id := range modelRoles {
 		for _, role := range roles {
 			if role.ID == id {
@@ -127,13 +127,13 @@ func levelOptions() []string {
 
 // defaultChoice is the level the radio starts on: the one the roles that
 // talk to the person already have.
-func (c Configurations) defaultChoice() governance.ExplanationLevel {
+func (c Configurations) defaultChoice() config.ExplanationLevel {
 	for _, role := range c.Roles {
-		if role.EffectiveAudience() == governance.AudiencePerson {
+		if role.EffectiveAudience() == config.AudiencePerson {
 			return role.EffectiveExplanation()
 		}
 	}
-	return governance.DefaultExplanationLevel
+	return config.DefaultExplanationLevel
 }
 
 // moveChoice moves the radio along the scale.
@@ -157,7 +157,7 @@ func (m Model) saveChoice() error {
 		return fmt.Errorf("no catalog is available")
 	}
 	for _, role := range m.Configurations.Roles {
-		if role.EffectiveAudience() != governance.AudiencePerson {
+		if role.EffectiveAudience() != config.AudiencePerson {
 			continue
 		}
 		if m.Configurations.Choice == role.EffectiveExplanation() {

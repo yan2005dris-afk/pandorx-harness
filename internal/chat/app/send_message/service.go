@@ -8,7 +8,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/compact_context"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
@@ -111,7 +111,7 @@ type SendRequest struct {
 	// otherwise: the chat never invents a task identity.
 	TaskID          string
 	FlowPath        string
-	RoleAssignments governance.RoleAssignments
+	RoleAssignments config.RoleAssignments
 	WorkspaceDir    string
 	Providers       []run_flow.Provider
 	Sink            run_flow.LineageSink
@@ -123,7 +123,7 @@ type SendRequest struct {
 	// role of the dispatched flow is bounded by its own model (ADR 0045 D5).
 	ModelContextWindows map[string]int
 	// CompactionThresholdRatio overrides the trigger ratio. Zero uses
-	// governance.DefaultCompactionThresholdRatio.
+	// config.DefaultCompactionThresholdRatio.
 	CompactionThresholdRatio float64
 	// OnCompaction, when non-nil, receives the compaction event/result.
 	OnCompaction func(compact_context.CompactionResult)
@@ -146,7 +146,7 @@ func resolveMaxContextTokens(modelID string, override int) int {
 	if override > 0 {
 		return override
 	}
-	for _, e := range governance.DefaultModelCatalog() {
+	for _, e := range config.DefaultModelCatalog() {
 		if e.ID == modelID && e.MaxContextTokens > 0 {
 			return e.MaxContextTokens
 		}
@@ -160,7 +160,7 @@ func resolveMaxContextTokens(modelID string, override int) int {
 func (s *Service) maybeCompact(ctx context.Context, req SendRequest) (*compact_context.CompactionResult, bool, error) {
 	ratio := req.CompactionThresholdRatio
 	if ratio <= 0 {
-		ratio = governance.DefaultCompactionThresholdRatio
+		ratio = config.DefaultCompactionThresholdRatio
 	}
 	maxTokens := resolveMaxContextTokens(req.RoleAssignments.OrchestratorModel, req.MaxContextTokens)
 	manual := compact_context.IsCompactCommand(req.Content)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // RoleBlock says what keeps a role from running.
@@ -47,7 +47,7 @@ func (m *Model) syncRoleAgents() {
 	if err != nil {
 		return
 	}
-	known := make(map[string]governance.ModelCatalogEntry, len(catalog))
+	known := make(map[string]config.ModelCatalogEntry, len(catalog))
 	for _, entry := range catalog {
 		known[entry.ID] = entry
 	}
@@ -108,7 +108,7 @@ func (m Model) roleBlocks() []RoleBlock {
 	if err != nil {
 		return nil
 	}
-	known := make(map[string]governance.ModelCatalogEntry, len(catalog))
+	known := make(map[string]config.ModelCatalogEntry, len(catalog))
 	for _, entry := range catalog {
 		known[entry.ID] = entry
 	}
@@ -127,7 +127,7 @@ func (m Model) roleBlocks() []RoleBlock {
 			blocks = append(blocks, RoleBlock{Role: item.role, Model: item.model, Reason: BlockUnknownModel})
 			continue
 		}
-		if !governance.RuntimeHasAdapter(entry.Provider) {
+		if !config.RuntimeHasAdapter(entry.Provider) {
 			// A runtime without an adapter cannot run, with a key or
 			// without one: the key would change nothing.
 			blocks = append(blocks, RoleBlock{
@@ -138,7 +138,7 @@ func (m Model) roleBlocks() []RoleBlock {
 			})
 			continue
 		}
-		credential, needed := governance.CredentialFor(entry.Provider)
+		credential, needed := config.CredentialFor(entry.Provider)
 		if !needed {
 			continue
 		}

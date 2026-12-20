@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // TestKnownProvidersCLIOnly reports cli when the binary is on PATH and no key is saved.
@@ -139,4 +139,4 @@ func contains(modes []string, mode string) bool {
 	return false
 }
 
-var _ = governance.ProviderClaude
+var _ = config.ProviderClaude

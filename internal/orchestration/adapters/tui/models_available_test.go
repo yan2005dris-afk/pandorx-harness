@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // availableStub is a configuration that knows two catalogs: the one the
 // machine knows and the one it can pay for.
 type availableStub struct {
-	known     []governance.ModelCatalogEntry
-	available []governance.ModelCatalogEntry
+	known     []config.ModelCatalogEntry
+	available []config.ModelCatalogEntry
 }
 
 func (s *availableStub) SetAPIKey(context.Context, string, string) error { return nil }
@@ -22,28 +22,28 @@ func (s *availableStub) DeleteAPIKey(context.Context, string) error { return nil
 func (s *availableStub) GetAPIKey(context.Context, string) (string, error)        { return "", nil }
 func (s *availableStub) GetMultiProviderDelegation(context.Context) (bool, error) { return true, nil }
 func (s *availableStub) SetMultiProviderDelegation(context.Context, bool) error   { return nil }
-func (s *availableStub) GetRoleAssignments(context.Context) (governance.RoleAssignments, error) {
-	return governance.RoleAssignments{}, nil
+func (s *availableStub) GetRoleAssignments(context.Context) (config.RoleAssignments, error) {
+	return config.RoleAssignments{}, nil
 }
 
-func (s *availableStub) GetConfiguredRoleAssignments(context.Context) (governance.RoleAssignments, error) {
-	return governance.RoleAssignments{}, nil
+func (s *availableStub) GetConfiguredRoleAssignments(context.Context) (config.RoleAssignments, error) {
+	return config.RoleAssignments{}, nil
 }
 
-func (s *availableStub) SetRoleAssignments(context.Context, governance.RoleAssignments) error {
+func (s *availableStub) SetRoleAssignments(context.Context, config.RoleAssignments) error {
 	return nil
 }
 
-func (s *availableStub) GetCombinedCatalog(context.Context) ([]governance.ModelCatalogEntry, error) {
+func (s *availableStub) GetCombinedCatalog(context.Context) ([]config.ModelCatalogEntry, error) {
 	return s.known, nil
 }
 
-func (s *availableStub) GetAvailableModels(context.Context) ([]governance.ModelCatalogEntry, error) {
+func (s *availableStub) GetAvailableModels(context.Context) ([]config.ModelCatalogEntry, error) {
 	return s.available, nil
 }
 
 // AddCustomModel registers a model the machine does not know.
-func (s *availableStub) AddCustomModel(context.Context, governance.ModelCatalogEntry) error {
+func (s *availableStub) AddCustomModel(context.Context, config.ModelCatalogEntry) error {
 	return nil
 }
 
@@ -58,12 +58,12 @@ func (s *availableStub) SetProviderMode(context.Context, string, string) error  
 func TestTheModelsScreenOffersOnlyTheModelsTheMachineCanPayFor(t *testing.T) {
 	m := New(nil)
 	m.Config = &availableStub{
-		known: []governance.ModelCatalogEntry{
-			{ID: "gpt-4o", Provider: governance.ProviderOpenAI},
-			{ID: "claude-opus-4-8", Provider: governance.ProviderClaude, Agent: governance.AgentClaude},
+		known: []config.ModelCatalogEntry{
+			{ID: "gpt-4o", Provider: config.ProviderOpenAI},
+			{ID: "claude-opus-4-8", Provider: config.ProviderClaude, Agent: config.AgentClaude},
 		},
-		available: []governance.ModelCatalogEntry{
-			{ID: "claude-opus-4-8", Provider: governance.ProviderClaude, Agent: governance.AgentClaude},
+		available: []config.ModelCatalogEntry{
+			{ID: "claude-opus-4-8", Provider: config.ProviderClaude, Agent: config.AgentClaude},
 		},
 	}
 	m.Screen = ScreenModels
@@ -73,8 +73,8 @@ func TestTheModelsScreenOffersOnlyTheModelsTheMachineCanPayFor(t *testing.T) {
 		t.Fatalf("the screen offers %d agents, want 1", len(got.Models.Offers))
 	}
 	offer := got.Models.Offers[0]
-	if offer.Agent != governance.AgentClaude {
-		t.Fatalf("the screen offers the agent %q, want %q", offer.Agent, governance.AgentClaude)
+	if offer.Agent != config.AgentClaude {
+		t.Fatalf("the screen offers the agent %q, want %q", offer.Agent, config.AgentClaude)
 	}
 	if len(offer.Models) != 1 || offer.Models[0].ID != "claude-opus-4-8" {
 		t.Fatalf("the screen offered %v, want only the models the machine can pay for", offer.Models)

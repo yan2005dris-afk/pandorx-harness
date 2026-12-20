@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // antigravityMCPConfig represents the JSON schema of Antigravity's mcp_config.json
@@ -52,7 +52,7 @@ type mcpTarget struct {
 // person. The scope of the project is the file of the agent in the project:
 // the one the client reads with the context of the project, so the server it
 // starts is started with the working directory of the project.
-func (s *Service) publishMCPServers(req Request, agentID agents.AgentID, plan agentPlan, servers []governance.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, []Skipped, error) {
+func (s *Service) publishMCPServers(req Request, agentID agents.AgentID, plan agentPlan, servers []config.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, []Skipped, error) {
 	if len(serverIDs) == 0 {
 		return nil, nil, nil
 	}
@@ -146,7 +146,7 @@ func (s *Service) mcpTargets(req Request, plan agentPlan) ([]mcpTarget, []Skippe
 
 // publishMCPServersIn publishes the chosen MCP servers in one file, in the
 // format the agent expects in it.
-func (s *Service) publishMCPServersIn(req Request, agentID agents.AgentID, plan agentPlan, target mcpTarget, servers []governance.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, error) {
+func (s *Service) publishMCPServersIn(req Request, agentID agents.AgentID, plan agentPlan, target mcpTarget, servers []config.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, error) {
 	switch target.Format {
 	case mcpFormatJSONServers:
 		return s.publishMCPServersJSONServers(req, agentID, plan, target, servers, serverIDs, undo)
@@ -166,7 +166,7 @@ func (s *Service) publishMCPServersIn(req Request, agentID agents.AgentID, plan 
 // other one, and it would leak the layout of the machine into a file that is
 // shared. The command is published by its name, which is what the agent
 // looks up in the PATH.
-func entryCommand(srv governance.MCPServer, scope Scope) []string {
+func entryCommand(srv config.MCPServer, scope Scope) []string {
 	if scope != ScopeProject || len(srv.Command) == 0 {
 		return srv.Command
 	}
@@ -192,7 +192,7 @@ func (s *Service) assertWritableMCP(plan agentPlan, target mcpTarget) error {
 // publishMCPServersJSONServers writes MCP servers as JSON with key "mcpServers",
 // where command is a string and type is a discriminant (e.g. "stdio").
 // This format is used by Claude Code, Antigravity and mcode.
-func (s *Service) publishMCPServersJSONServers(req Request, agentID agents.AgentID, plan agentPlan, target mcpTarget, servers []governance.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, error) {
+func (s *Service) publishMCPServersJSONServers(req Request, agentID agents.AgentID, plan agentPlan, target mcpTarget, servers []config.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, error) {
 	targetPath := target.Path
 	if err := s.assertWritableMCP(plan, target); err != nil {
 		return nil, err
@@ -213,7 +213,7 @@ func (s *Service) publishMCPServersJSONServers(req Request, agentID agents.Agent
 		existingServers = make(map[string]any)
 	}
 
-	serverMap := make(map[string]governance.MCPServer, len(servers))
+	serverMap := make(map[string]config.MCPServer, len(servers))
 	for _, srv := range servers {
 		serverMap[srv.ID] = srv
 	}
@@ -229,7 +229,7 @@ func (s *Service) publishMCPServersJSONServers(req Request, agentID agents.Agent
 
 		entry := mcpServerEntry{}
 		switch srv.Transport {
-		case governance.MCPTransportStdio:
+		case config.MCPTransportStdio:
 			command := entryCommand(srv, target.Scope)
 			if len(command) > 0 {
 				entry.Command = command[0]
@@ -238,7 +238,7 @@ func (s *Service) publishMCPServersJSONServers(req Request, agentID agents.Agent
 				}
 				entry.Type = "stdio"
 			}
-		case governance.MCPTransportHTTP, governance.MCPTransportSSE:
+		case config.MCPTransportHTTP, config.MCPTransportSSE:
 			entry.URL = srv.URL
 			entry.Type = string(srv.Transport)
 		}
@@ -289,7 +289,7 @@ func (s *Service) publishMCPServersJSONServers(req Request, agentID agents.Agent
 
 // publishMCPServersJSONMCP writes MCP servers as JSON with key "mcp",
 // where command is an array and type is "local" or "remote" (e.g. OpenCode).
-func (s *Service) publishMCPServersJSONMCP(req Request, agentID agents.AgentID, plan agentPlan, target mcpTarget, servers []governance.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, error) {
+func (s *Service) publishMCPServersJSONMCP(req Request, agentID agents.AgentID, plan agentPlan, target mcpTarget, servers []config.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, error) {
 	targetPath := target.Path
 	if err := s.assertWritableMCP(plan, target); err != nil {
 		return nil, err
@@ -312,7 +312,7 @@ func (s *Service) publishMCPServersJSONMCP(req Request, agentID agents.AgentID, 
 		}
 	}
 
-	serverMap := make(map[string]governance.MCPServer, len(servers))
+	serverMap := make(map[string]config.MCPServer, len(servers))
 	for _, srv := range servers {
 		serverMap[srv.ID] = srv
 	}
@@ -328,14 +328,14 @@ func (s *Service) publishMCPServersJSONMCP(req Request, agentID agents.AgentID, 
 
 		entry := map[string]any{}
 		switch srv.Transport {
-		case governance.MCPTransportStdio:
+		case config.MCPTransportStdio:
 			command := entryCommand(srv, target.Scope)
 			if len(command) > 0 {
 				entry["type"] = "local"
 				entry["command"] = command
 				entry["enabled"] = true
 			}
-		case governance.MCPTransportHTTP, governance.MCPTransportSSE:
+		case config.MCPTransportHTTP, config.MCPTransportSSE:
 			entry["type"] = "remote"
 			entry["url"] = srv.URL
 			entry["enabled"] = true
@@ -419,7 +419,7 @@ func opencodeMCPEntriesEqual(existing, new map[string]any) bool {
 // (e.g. Codex) through the block writer in the fs adapter drawer. No new TOML
 // library is used: the writer replaces one block and leaves the rest of the
 // file byte for byte intact.
-func (s *Service) publishMCPServersCodexTOML(req Request, agentID agents.AgentID, plan agentPlan, target mcpTarget, servers []governance.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, error) {
+func (s *Service) publishMCPServersCodexTOML(req Request, agentID agents.AgentID, plan agentPlan, target mcpTarget, servers []config.MCPServer, serverIDs []string, undo *undoList) ([]PublicationMCP, error) {
 	targetPath := target.Path
 	if err := s.assertWritableMCP(plan, target); err != nil {
 		return nil, err
@@ -429,7 +429,7 @@ func (s *Service) publishMCPServersCodexTOML(req Request, agentID agents.AgentID
 	created := os.IsNotExist(fileErr)
 	original, _ := os.ReadFile(targetPath)
 
-	serverMap := make(map[string]governance.MCPServer, len(servers))
+	serverMap := make(map[string]config.MCPServer, len(servers))
 	for _, srv := range servers {
 		serverMap[srv.ID] = srv
 	}
@@ -503,10 +503,10 @@ func (s *Service) publishMCPServersCodexTOML(req Request, agentID agents.AgentID
 // Stdio is command (string) plus args (array); remote is url only. No token
 // or environment secret is ever published (S7): the catalog entry carries no
 // secret and EnvRefs are not written to the agent file.
-func codexTOMLEntries(srv governance.MCPServer, scope Scope) map[string]string {
+func codexTOMLEntries(srv config.MCPServer, scope Scope) map[string]string {
 	entries := map[string]string{}
 	switch srv.Transport {
-	case governance.MCPTransportStdio:
+	case config.MCPTransportStdio:
 		command := entryCommand(srv, scope)
 		if len(command) > 0 {
 			entries["command"] = command[0]
@@ -514,7 +514,7 @@ func codexTOMLEntries(srv governance.MCPServer, scope Scope) map[string]string {
 				entries["args"] = tomlStringArray(command[1:])
 			}
 		}
-	case governance.MCPTransportHTTP, governance.MCPTransportSSE:
+	case config.MCPTransportHTTP, config.MCPTransportSSE:
 		if srv.URL != "" {
 			entries["url"] = srv.URL
 		}

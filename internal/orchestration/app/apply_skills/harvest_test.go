@@ -8,20 +8,20 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // fakeRegistrar is the skill catalog the harvest writes to, in memory.
-type fakeRegistrar struct{ registered map[string]governance.Skill }
+type fakeRegistrar struct{ registered map[string]config.Skill }
 
-func (r *fakeRegistrar) ListSkills(context.Context) ([]governance.Skill, error) { return nil, nil }
+func (r *fakeRegistrar) ListSkills(context.Context) ([]config.Skill, error) { return nil, nil }
 
-func (r *fakeRegistrar) RegisterSkill(_ context.Context, s governance.Skill) error {
+func (r *fakeRegistrar) RegisterSkill(_ context.Context, s config.Skill) error {
 	r.registered[s.ID] = s
 	return nil
 }
 
-func (r *fakeRegistrar) UpdateSkill(ctx context.Context, s governance.Skill) error {
+func (r *fakeRegistrar) UpdateSkill(ctx context.Context, s config.Skill) error {
 	return r.RegisterSkill(ctx, s)
 }
 
@@ -41,7 +41,7 @@ func TestHarvestHonorsTheOnlyAllowList(t *testing.T) {
 			home := t.TempDir()
 			writeSkill(t, filepath.Join(home, ".codex", "skills", "alpha", "SKILL.md"), "alpha", "first")
 			writeSkill(t, filepath.Join(home, ".codex", "skills", "beta", "SKILL.md"), "beta", "second")
-			reg := &fakeRegistrar{registered: map[string]governance.Skill{}}
+			reg := &fakeRegistrar{registered: map[string]config.Skill{}}
 			service := NewService(&fakeManifest{}, fakeCatalog{}, fakeEnvironment{home: home}, agents.Registry())
 
 			report, err := service.Harvest(context.Background(), reg, HarvestRequest{Only: tc.only})
@@ -79,7 +79,7 @@ func TestHarvestHonorsTheOnlyAllowList(t *testing.T) {
 func TestHarvestDryRunWritesNothing(t *testing.T) {
 	home := t.TempDir()
 	writeSkill(t, filepath.Join(home, ".codex", "skills", "alpha", "SKILL.md"), "alpha", "first")
-	reg := &fakeRegistrar{registered: map[string]governance.Skill{}}
+	reg := &fakeRegistrar{registered: map[string]config.Skill{}}
 	service := NewService(&fakeManifest{}, fakeCatalog{}, fakeEnvironment{home: home}, agents.Registry())
 
 	report, err := service.Harvest(context.Background(), reg, HarvestRequest{DryRun: true})
@@ -110,7 +110,7 @@ func TestHarvestReportsAlreadySymlinkedSkills(t *testing.T) {
 	}
 	service := NewService(&fakeManifest{}, fakeCatalog{}, fakeEnvironment{home: home}, agents.Registry())
 
-	report, err := service.Harvest(context.Background(), &fakeRegistrar{registered: map[string]governance.Skill{}}, HarvestRequest{})
+	report, err := service.Harvest(context.Background(), &fakeRegistrar{registered: map[string]config.Skill{}}, HarvestRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestHarvestSkipsBrokenSymlinks(t *testing.T) {
 	}
 	service := NewService(&fakeManifest{}, fakeCatalog{}, fakeEnvironment{home: home}, agents.Registry())
 
-	report, err := service.Harvest(context.Background(), &fakeRegistrar{registered: map[string]governance.Skill{}}, HarvestRequest{})
+	report, err := service.Harvest(context.Background(), &fakeRegistrar{registered: map[string]config.Skill{}}, HarvestRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestHarvestReplacesPhysicalSkillDirectoryWithSymlink(t *testing.T) {
 	writeSkill(t, filepath.Join(sourceDir, "SKILL.md"), "physical", "first")
 	service := NewService(&fakeManifest{}, fakeCatalog{}, fakeEnvironment{home: home}, agents.Registry())
 
-	report, err := service.Harvest(context.Background(), &fakeRegistrar{registered: map[string]governance.Skill{}}, HarvestRequest{})
+	report, err := service.Harvest(context.Background(), &fakeRegistrar{registered: map[string]config.Skill{}}, HarvestRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

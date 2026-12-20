@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // TestTheAnthropicAPIAnswersWithItsModels proves that the API of a provider
@@ -28,7 +28,7 @@ func TestTheAnthropicAPIAnswersWithItsModels(t *testing.T) {
 
 	lister := &Lister{HTTPClient: server.Client(), AnthropicURL: server.URL}
 
-	models, source, err := lister.List(context.Background(), governance.AgentClaude, "sk-ant-test")
+	models, source, err := lister.List(context.Background(), config.AgentClaude, "sk-ant-test")
 	if err != nil {
 		t.Fatalf("the API did not answer: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestTheMiniMaxAPIAnswersWithItsModels(t *testing.T) {
 	defer server.Close()
 
 	lister := &Lister{HTTPClient: server.Client(), MiniMaxURL: server.URL}
-	models, source, err := lister.List(context.Background(), governance.AgentMCode, "the-key")
+	models, source, err := lister.List(context.Background(), config.AgentMCode, "the-key")
 	if err != nil {
 		t.Fatalf("the API did not answer: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestTheAntigravityCLIAnswersWithItsModels(t *testing.T) {
 		},
 	}
 
-	models, source, err := lister.List(context.Background(), governance.AgentAntigravity, "")
+	models, source, err := lister.List(context.Background(), config.AgentAntigravity, "")
 	if err != nil {
 		t.Fatalf("the agent did not answer: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestTheCodexCacheAnswersWithItsVisibleModels(t *testing.T) {
 	}
 
 	lister := &Lister{Home: home}
-	models, source, err := lister.List(context.Background(), governance.AgentCodex, "")
+	models, source, err := lister.List(context.Background(), config.AgentCodex, "")
 	if err != nil {
 		t.Fatalf("the cache did not answer: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestTheCodexHomeFollowsItsEnvironmentVariable(t *testing.T) {
 	t.Setenv("CODEX_HOME", codex)
 
 	lister := &Lister{Home: home}
-	models, _, err := lister.List(context.Background(), governance.AgentCodex, "")
+	models, _, err := lister.List(context.Background(), config.AgentCodex, "")
 	if err != nil {
 		t.Fatalf("the cache did not answer: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestASourceWithoutACredentialDoesNotAnswer(t *testing.T) {
 	defer server.Close()
 
 	lister := &Lister{HTTPClient: server.Client(), MiniMaxURL: server.URL}
-	_, _, err := lister.List(context.Background(), governance.AgentMCode, "  ")
+	_, _, err := lister.List(context.Background(), config.AgentMCode, "  ")
 	if err == nil {
 		t.Fatal("the query without a credential was made")
 	}
@@ -205,7 +205,7 @@ func TestTheCLIIsAskedWithADeadline(t *testing.T) {
 			return []byte("gemini-3.8-flash\tGemini 3.8 Flash\n"), nil
 		},
 	}
-	if _, _, err := lister.List(context.Background(), governance.AgentAntigravity, ""); err != nil {
+	if _, _, err := lister.List(context.Background(), config.AgentAntigravity, ""); err != nil {
 		t.Fatalf("the agent did not answer: %v", err)
 	}
 	if !hasDeadline {
@@ -244,7 +244,7 @@ func TestThePaginationOfTheProviderIsFollowed(t *testing.T) {
 	defer server.Close()
 
 	lister := &Lister{HTTPClient: server.Client(), AnthropicURL: server.URL}
-	models, _, err := lister.List(context.Background(), governance.AgentClaude, "sk-ant-test")
+	models, _, err := lister.List(context.Background(), config.AgentClaude, "sk-ant-test")
 	if err != nil {
 		t.Fatalf("the API did not answer: %v", err)
 	}
@@ -272,7 +272,7 @@ func TestTheCodexCacheHidesWhatTheCLIHides(t *testing.T) {
 	}
 
 	lister := &Lister{Home: home}
-	models, _, err := lister.List(context.Background(), governance.AgentCodex, "")
+	models, _, err := lister.List(context.Background(), config.AgentCodex, "")
 	if err != nil {
 		t.Fatalf("the cache did not answer: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestASourceThatAnswersWithoutModelsDoesNotAnswer(t *testing.T) {
 	defer server.Close()
 
 	lister := &Lister{HTTPClient: server.Client(), MiniMaxURL: server.URL}
-	models, _, err := lister.List(context.Background(), governance.AgentMCode, "the-key")
+	models, _, err := lister.List(context.Background(), config.AgentMCode, "the-key")
 	if err == nil {
 		t.Fatalf("the empty answer was taken as an answer: %v", models)
 	}
@@ -321,7 +321,7 @@ func TestTheDeprecatedModelsAreNotOffered(t *testing.T) {
 	defer server.Close()
 
 	lister := &Lister{HTTPClient: server.Client(), AnthropicURL: server.URL}
-	models, _, err := lister.List(context.Background(), governance.AgentClaude, "sk-ant-test")
+	models, _, err := lister.List(context.Background(), config.AgentClaude, "sk-ant-test")
 	if err != nil {
 		t.Fatalf("the API did not answer: %v", err)
 	}
@@ -373,7 +373,7 @@ func TestTheOpenCodeCLIAnswersAndPrioritizesFreeModels(t *testing.T) {
 		},
 	}
 
-	models, source, err := lister.List(context.Background(), governance.AgentOpenCode, "")
+	models, source, err := lister.List(context.Background(), config.AgentOpenCode, "")
 	if err != nil {
 		t.Fatalf("the OpenCode CLI did not answer: %v", err)
 	}
@@ -415,7 +415,7 @@ func TestTheOpenCodeAPIFallbackAnswersWhenCLIIsUnavailable(t *testing.T) {
 		},
 	}
 
-	models, source, err := lister.List(context.Background(), governance.AgentOpenCode, "sk-opencode-zen")
+	models, source, err := lister.List(context.Background(), config.AgentOpenCode, "sk-opencode-zen")
 	if err != nil {
 		t.Fatalf("the OpenCode API fallback did not answer: %v", err)
 	}
@@ -450,7 +450,7 @@ func TestTheOllamaAPIAnswersWithItsModels(t *testing.T) {
 		OllamaURL:  server.URL,
 	}
 
-	models, source, err := lister.List(context.Background(), governance.AgentOllama, "")
+	models, source, err := lister.List(context.Background(), config.AgentOllama, "")
 	if err != nil {
 		t.Fatalf("the Ollama API did not answer: %v", err)
 	}
@@ -478,7 +478,7 @@ func TestTheOllamaFallbackAnswersWhenDaemonFails(t *testing.T) {
 		OllamaURL:  "http://127.0.0.1:54321", // non-existent server
 	}
 
-	models, source, err := lister.List(context.Background(), governance.AgentOllama, "")
+	models, source, err := lister.List(context.Background(), config.AgentOllama, "")
 	if err != nil {
 		t.Fatalf("the Ollama fallback did not answer: %v", err)
 	}
@@ -504,7 +504,7 @@ func TestTheJunieCLIAnswersWithNormalizedModelsAfterBanner(t *testing.T) {
 		},
 	}
 
-	models, source, err := lister.List(context.Background(), governance.AgentJunie, "tok-junie")
+	models, source, err := lister.List(context.Background(), config.AgentJunie, "tok-junie")
 	if err != nil {
 		t.Fatalf("the Junie CLI did not answer: %v", err)
 	}

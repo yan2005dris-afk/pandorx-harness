@@ -4,19 +4,19 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func TestApplyRoleAssignmentWinsOverTheCatalogProfile(t *testing.T) {
 	cfg := Config{
-		RoleAssignments: governance.RoleAssignments{
+		RoleAssignments: config.RoleAssignments{
 			ReviewerModel: "opencode/nemotron-3.5-lightning-free",
 		},
 		ModelProviders: map[string]string{
 			"opencode/nemotron-3.5-lightning-free": "opencode",
 		},
 	}
-	profile := governance.AgentProfile{ID: "reviewer", Provider: "minimax", Model: "MiniMax-M3"}
+	profile := config.AgentProfile{ID: "reviewer", Provider: "minimax", Model: "MiniMax-M3"}
 
 	got := applyRoleAssignment(cfg, profile, "reviewer")
 
@@ -30,12 +30,12 @@ func TestApplyRoleAssignmentWinsOverTheCatalogProfile(t *testing.T) {
 
 func TestApplyRoleAssignmentKeepsTheProfileWhenTheRoleWasNotConfigured(t *testing.T) {
 	cfg := Config{
-		RoleAssignments: governance.RoleAssignments{},
+		RoleAssignments: config.RoleAssignments{},
 		ModelProviders: map[string]string{
 			"claude-opus-4-8": "claude",
 		},
 	}
-	profile := governance.AgentProfile{ID: "implementer", Provider: "junie", Model: "junie/junie-lite"}
+	profile := config.AgentProfile{ID: "implementer", Provider: "junie", Model: "junie/junie-lite"}
 
 	got := applyRoleAssignment(cfg, profile, "implementer")
 
@@ -47,11 +47,11 @@ func TestApplyRoleAssignmentKeepsTheProfileWhenTheRoleWasNotConfigured(t *testin
 func TestApplyRoleAssignmentWarnsAndKeepsTheProfileForAnUnknownModel(t *testing.T) {
 	var warnings []string
 	cfg := Config{
-		RoleAssignments: governance.RoleAssignments{ImplementerModel: "model-that-no-longer-exists"},
+		RoleAssignments: config.RoleAssignments{ImplementerModel: "model-that-no-longer-exists"},
 		ModelProviders:  map[string]string{"junie/junie-lite": "junie"},
 		Warn:            func(message string) { warnings = append(warnings, message) },
 	}
-	profile := governance.AgentProfile{ID: "implementer", Provider: "junie", Model: "junie/junie-lite"}
+	profile := config.AgentProfile{ID: "implementer", Provider: "junie", Model: "junie/junie-lite"}
 
 	got := applyRoleAssignment(cfg, profile, "implementer")
 
@@ -64,7 +64,7 @@ func TestApplyRoleAssignmentWarnsAndKeepsTheProfileForAnUnknownModel(t *testing.
 }
 
 func TestAssignedModelForRoleIgnoresRolesWithoutAnAssignment(t *testing.T) {
-	assignments := governance.RoleAssignments{OrchestratorModel: "claude-opus-4-8"}
+	assignments := config.RoleAssignments{OrchestratorModel: "claude-opus-4-8"}
 
 	if got := assignedModelForRole(assignments, "orchestrator"); got != "claude-opus-4-8" {
 		t.Fatalf("orchestrator model = %q", got)

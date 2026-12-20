@@ -6,8 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func newConfigCmd() *cobra.Command {
@@ -44,12 +43,12 @@ func newSetKeyCmd() *cobra.Command {
 					scope, machineConfigHint())
 			}
 
-			machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+			machine, err := config.NewMachineConfigStoreFS("")
 			if err != nil {
 				return err
 			}
-			project := manageconfigfs.NewConfigStoreFS(".")
-			svc := manage_config.NewService(machine, project)
+			project := config.NewConfigStoreFS(".")
+			svc := config.NewConfigService(machine, project)
 
 			if err := svc.SetAPIKey(context.Background(), provider, key); err != nil {
 				return err
@@ -71,12 +70,12 @@ func newUnsetKeyCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			provider := args[0]
-			machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+			machine, err := config.NewMachineConfigStoreFS("")
 			if err != nil {
 				return err
 			}
-			project := manageconfigfs.NewConfigStoreFS(".")
-			svc := manage_config.NewService(machine, project)
+			project := config.NewConfigStoreFS(".")
+			svc := config.NewConfigService(machine, project)
 
 			if err := svc.DeleteAPIKey(context.Background(), provider); err != nil {
 				return err
@@ -92,7 +91,7 @@ func newUnsetKeyCmd() *cobra.Command {
 // machineConfigHint says where the configuration of the machine lives, for
 // the messages that have to point at it.
 func machineConfigHint() string {
-	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		return "~/.pandorx/config.json"
 	}
@@ -106,12 +105,12 @@ func newListModelsCmd() *cobra.Command {
 		Short: "List all supported models, token pricing, and recommended roles",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+			machine, err := config.NewMachineConfigStoreFS("")
 			if err != nil {
 				return err
 			}
-			project := manageconfigfs.NewConfigStoreFS(workspaceDir)
-			svc := manage_config.NewService(machine, project)
+			project := config.NewConfigStoreFS(workspaceDir)
+			svc := config.NewConfigService(machine, project)
 
 			// The merged catalog: the models of the project first, then
 			// the models of the machine, then the official ones. A model

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mcode"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/minimax"
@@ -115,9 +115,9 @@ func TestBuildAvailableProvidersMiniMaxModes(t *testing.T) {
 			} else {
 				withoutBinaries(t)
 			}
-			cfg := probeSvc(t, governance.ProviderMiniMax, tc.key)
+			cfg := probeSvc(t, config.ProviderMiniMax, tc.key)
 			if tc.savedMode != "" {
-				if err := cfg.SetProviderMode(context.Background(), governance.ProviderMiniMax, tc.savedMode); err != nil {
+				if err := cfg.SetProviderMode(context.Background(), config.ProviderMiniMax, tc.savedMode); err != nil {
 					t.Fatalf("set provider mode: %v", err)
 				}
 			}
@@ -209,9 +209,9 @@ func TestBuildAvailableProvidersClaudeModesAndUnsetDefaults(t *testing.T) {
 			} else {
 				withoutBinaries(t)
 			}
-			cfg := probeSvc(t, governance.ProviderClaude, tc.key)
+			cfg := probeSvc(t, config.ProviderClaude, tc.key)
 			if tc.savedMode != "" {
-				if err := cfg.SetProviderMode(context.Background(), governance.ProviderClaude, tc.savedMode); err != nil {
+				if err := cfg.SetProviderMode(context.Background(), config.ProviderClaude, tc.savedMode); err != nil {
 					t.Fatalf("set provider mode: %v", err)
 				}
 			}
@@ -250,8 +250,8 @@ func TestBuildAvailableProvidersFindsMCodeOutsidePATH(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	writeExecutable(t, filepath.Join(home, ".minimax-code", "bin"), "mcode")
 
-	cfg := probeSvc(t, governance.ProviderMiniMax, "")
-	if err := cfg.SetProviderMode(context.Background(), governance.ProviderMiniMax, "cli"); err != nil {
+	cfg := probeSvc(t, config.ProviderMiniMax, "")
+	if err := cfg.SetProviderMode(context.Background(), config.ProviderMiniMax, "cli"); err != nil {
 		t.Fatalf("set provider mode: %v", err)
 	}
 

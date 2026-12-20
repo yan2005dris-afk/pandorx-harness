@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 type fakeNativeProviderRoleModels struct {
@@ -49,7 +49,7 @@ func (f *fakeNativeProviderRoleModels) SetNativeProviderRoleModel(_ context.Cont
 
 func (f *fakeNativeProviderRoleModels) NativeRoleModels(context.Context) (map[string]string, error) {
 	if f.globalTiers == nil {
-		return governance.DefaultNativeRoleModels(), nil
+		return config.DefaultNativeRoleModels(), nil
 	}
 	return maps.Clone(f.globalTiers), nil
 }
@@ -191,7 +191,7 @@ func TestNativeRoleModelsProviderOptionsAndWidth(t *testing.T) {
 		},
 	}
 
-	catalog := governance.DefaultModelCatalog()
+	catalog := config.DefaultModelCatalog()
 	for _, tt := range tests {
 		t.Run(tt.provider, func(t *testing.T) {
 			opts := providerNativeModelOptions(tt.provider, catalog, "")

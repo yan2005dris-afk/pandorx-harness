@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -33,11 +33,11 @@ func TestMaterializeCapabilities(t *testing.T) {
 	write(t, filepath.Join(workspace, "AGENTS.md"), agentsBody)
 
 	got, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		Skills: []governance.Skill{{ID: "review", Path: skillSource}},
-		MCPServers: []governance.MCPServer{
-			{ID: "tools", Transport: governance.MCPTransportStdio,
+		Skills: []config.Skill{{ID: "review", Path: skillSource}},
+		MCPServers: []config.MCPServer{
+			{ID: "tools", Transport: config.MCPTransportStdio,
 				Command: []string{"mcp-tool", "--safe"}, EnvRefs: map[string]string{"TOKEN": "env://SECRET_REF"}},
-			{ID: "remote", Transport: governance.MCPTransportHTTP, URL: "https://mcp.example.com/mcp"},
+			{ID: "remote", Transport: config.MCPTransportHTTP, URL: "https://mcp.example.com/mcp"},
 		},
 	})
 	if err != nil {
@@ -125,8 +125,8 @@ func TestMaterializeCarriesToolAllowlist(t *testing.T) {
 	workspace := t.TempDir()
 	_, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
 		ToolAllowlist: []string{"search_memory", "remember_project"},
-		MCPServers: []governance.MCPServer{{
-			ID: "pandorx", Transport: governance.MCPTransportStdio,
+		MCPServers: []config.MCPServer{{
+			ID: "pandorx", Transport: config.MCPTransportStdio,
 			Command: []string{"pandorx", "mcp", "stdio"},
 		}},
 	})
@@ -164,9 +164,9 @@ func TestMaterializePermissions(t *testing.T) {
 	}
 	workspace := t.TempDir()
 	if _, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		Skills: []governance.Skill{{ID: "review"}},
-		MCPServers: []governance.MCPServer{{
-			ID: "tools", Transport: governance.MCPTransportStdio, Command: []string{"mcp-tool"},
+		Skills: []config.Skill{{ID: "review"}},
+		MCPServers: []config.MCPServer{{
+			ID: "tools", Transport: config.MCPTransportStdio, Command: []string{"mcp-tool"},
 		}},
 	}); err != nil {
 		t.Fatalf("materialize: %v", err)
@@ -206,7 +206,7 @@ func TestMaterializeKeepsExistingProjectConfig(t *testing.T) {
 	write(t, existing, body)
 
 	got, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		MCPServers: []governance.MCPServer{{ID: "tools", Transport: governance.MCPTransportStdio, Command: []string{"mcp-tool"}}},
+		MCPServers: []config.MCPServer{{ID: "tools", Transport: config.MCPTransportStdio, Command: []string{"mcp-tool"}}},
 	})
 	if err != nil {
 		t.Fatalf("materialize: %v", err)
@@ -224,7 +224,7 @@ func TestMaterializeWithoutWorkspace(t *testing.T) {
 	t.Chdir(dir)
 
 	got, err := materializeCapabilities("", &run_flow.CapabilityRecords{
-		Skills: []governance.Skill{{ID: "review", Description: "Review"}},
+		Skills: []config.Skill{{ID: "review", Description: "Review"}},
 	})
 	if err != nil {
 		t.Fatalf("materialize: %v", err)
@@ -245,7 +245,7 @@ func TestMaterializeWithoutWorkspace(t *testing.T) {
 func TestMaterializeSkipsUnsafeSkillIDs(t *testing.T) {
 	workspace := t.TempDir()
 	_, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		Skills: []governance.Skill{
+		Skills: []config.Skill{
 			{ID: "../escape"}, {ID: "a/b"}, {ID: ".."}, {ID: "."}, {ID: ""}, {ID: "ok"},
 		},
 	})

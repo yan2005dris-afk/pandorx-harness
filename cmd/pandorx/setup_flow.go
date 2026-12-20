@@ -7,9 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
@@ -23,7 +21,7 @@ import (
 )
 
 type setupFlowRunner struct {
-	config    *manage_config.Service
+	config    *config.ConfigService
 	workspace string
 	dbPath    string
 }
@@ -56,7 +54,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 		if !ok {
 			return tui.RequirementResult{}, fmt.Errorf("role %s references unknown model %q", item.role, item.model)
 		}
-		if !governance.RuntimeHasAdapter(model.Provider) {
+		if !config.RuntimeHasAdapter(model.Provider) {
 			return tui.RequirementResult{}, fmt.Errorf("the selected %s model %q has no run_flow adapter yet", model.Provider, model.ID)
 		}
 		providersByRole[item.role] = model.Provider
@@ -77,7 +75,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 		return tui.RequirementResult{}, fmt.Errorf("open lineage store: %w", err)
 	}
 	defer sink.Close()
-	capabilities, err := manage_capabilities.NewService(sink)
+	capabilities, err := config.NewCapabilityService(sink)
 	if err != nil {
 		return tui.RequirementResult{}, err
 	}
@@ -226,11 +224,11 @@ func setupFlowDBPath(workspace string) string {
 }
 
 // lookupModel finds a model of the catalog by its id.
-func lookupModel(catalog []governance.ModelCatalogEntry, id string) (governance.ModelCatalogEntry, bool) {
+func lookupModel(catalog []config.ModelCatalogEntry, id string) (config.ModelCatalogEntry, bool) {
 	for _, entry := range catalog {
 		if entry.ID == id {
 			return entry, true
 		}
 	}
-	return governance.ModelCatalogEntry{}, false
+	return config.ModelCatalogEntry{}, false
 }

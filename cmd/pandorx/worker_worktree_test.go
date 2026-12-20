@@ -15,7 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
@@ -313,7 +313,7 @@ func TestWorkerExecuteJobWithoutGitWorkspaceKeepsTheWorkInTheWorkspace(t *testin
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, governance.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -452,7 +452,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, governance.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		if slug != "" {
 			_, err = pddsqlite.NewBoardStoreSQLite(sink.DB()).UpsertTask(ctx, board.Task{
@@ -610,7 +610,7 @@ func TestWorkerExecuteJobPreservesWorktreeOnFailure(t *testing.T) {
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, governance.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -718,7 +718,7 @@ func TestWorkerTicketJobRetainsWorktreeAfterSuccess(t *testing.T) {
 					t.Fatalf("open: %v", err)
 				}
 				for _, id := range []string{"implementer", "reviewer"} {
-					if err := sink.RegisterAgentProfile(ctx, governance.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"}); err != nil {
+					if err := sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"}); err != nil {
 						t.Fatalf("register %s: %v", id, err)
 					}
 				}
@@ -802,7 +802,7 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, governance.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -913,7 +913,7 @@ func TestWorkerHonorsQueuedReviewApproval(t *testing.T) {
 					t.Fatalf("open: %v", err)
 				}
 				for _, id := range []string{"implementer", "reviewer"} {
-					_ = sink.RegisterAgentProfile(ctx, governance.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+					_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 				}
 				_ = sink.Close()
 			}
@@ -1114,7 +1114,7 @@ func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"implementer", "reviewer"} {
-		if err := sink.RegisterAgentProfile(ctx, governance.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test"}); err != nil {
+		if err := sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test"}); err != nil {
 			t.Fatal(err)
 		}
 	}

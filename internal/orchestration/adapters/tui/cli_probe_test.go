@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
 )
 
@@ -24,12 +24,12 @@ func TestDefaultCLIInstalledUsesTheResolutionOfTheAdapter(t *testing.T) {
 		binary   string // path relative to the home directory
 		want     bool
 	}{
-		{name: "mcode in its home folder", provider: governance.ProviderMiniMax, binary: filepath.Join(".minimax-code", "bin", "mcode"), want: true},
-		{name: "mcode absent", provider: governance.ProviderMiniMax, want: false},
-		{name: "opencode in its home folder", provider: governance.ProviderOpenCode, binary: filepath.Join(".opencode", "bin", "opencode"), want: true},
-		{name: "opencode absent", provider: governance.ProviderOpenCode, want: false},
-		{name: "junie in its local bin folder", provider: governance.ProviderJunie, binary: filepath.Join(".local", "bin", "junie"), want: true},
-		{name: "junie absent", provider: governance.ProviderJunie, want: false},
+		{name: "mcode in its home folder", provider: config.ProviderMiniMax, binary: filepath.Join(".minimax-code", "bin", "mcode"), want: true},
+		{name: "mcode absent", provider: config.ProviderMiniMax, want: false},
+		{name: "opencode in its home folder", provider: config.ProviderOpenCode, binary: filepath.Join(".opencode", "bin", "opencode"), want: true},
+		{name: "opencode absent", provider: config.ProviderOpenCode, want: false},
+		{name: "junie in its local bin folder", provider: config.ProviderJunie, binary: filepath.Join(".local", "bin", "junie"), want: true},
+		{name: "junie absent", provider: config.ProviderJunie, want: false},
 		{name: "a provider with no CLI is never installed", provider: "unknown", want: false},
 	}
 	for _, tc := range tests {
@@ -55,11 +55,11 @@ func TestDefaultCLIInstalledLooksUpTheRestInPATH(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	if defaultCLIInstalled(governance.ProviderClaude) {
+	if defaultCLIInstalled(config.ProviderClaude) {
 		t.Fatal("claude reported installed with an empty PATH")
 	}
 	writeFakeBinary(t, dir, "claude")
-	if !defaultCLIInstalled(governance.ProviderClaude) {
+	if !defaultCLIInstalled(config.ProviderClaude) {
 		t.Error("claude reported absent although it is in PATH")
 	}
 }

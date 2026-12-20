@@ -8,19 +8,19 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // cpCatalog is the catalog of the screen of the configurations, as the
 // verification drives it.
 type cpCatalog struct {
-	roles   []governance.AgentProfile
-	updated []governance.AgentProfile
+	roles   []config.AgentProfile
+	updated []config.AgentProfile
 }
 
-func (c *cpCatalog) List(_ context.Context) ([]governance.AgentProfile, error) { return c.roles, nil }
-func (c *cpCatalog) Seed(_ context.Context) ([]string, error)                  { return nil, nil }
-func (c *cpCatalog) UpdateRole(_ context.Context, p governance.AgentProfile) error {
+func (c *cpCatalog) List(_ context.Context) ([]config.AgentProfile, error) { return c.roles, nil }
+func (c *cpCatalog) Seed(_ context.Context) ([]string, error)              { return nil, nil }
+func (c *cpCatalog) UpdateRole(_ context.Context, p config.AgentProfile) error {
 	c.updated = append(c.updated, p)
 	return nil
 }
@@ -28,15 +28,15 @@ func (c *cpCatalog) UpdateRole(_ context.Context, p governance.AgentProfile) err
 // cpCapabilities is the catalog of the MCP servers and the skills, as the
 // verification drives it.
 type cpCapabilities struct {
-	servers []governance.MCPServer
-	skills  []governance.Skill
+	servers []config.MCPServer
+	skills  []config.Skill
 }
 
-func (c *cpCapabilities) ListMCPServers(_ context.Context) ([]governance.MCPServer, error) {
+func (c *cpCapabilities) ListMCPServers(_ context.Context) ([]config.MCPServer, error) {
 	return c.servers, nil
 }
 func (c *cpCapabilities) SeedMCPServers(_ context.Context) error { return nil }
-func (c *cpCapabilities) ListSkills(_ context.Context) ([]governance.Skill, error) {
+func (c *cpCapabilities) ListSkills(_ context.Context) ([]config.Skill, error) {
 	return c.skills, nil
 }
 func (c *cpCapabilities) SeedSkills(_ context.Context) error { return nil }
@@ -51,28 +51,28 @@ func (d *cpDetector) Detect(_ context.Context, _ []agents.AgentID) ([]agents.Det
 }
 
 // cpRoles are the roles of the machine.
-func cpRoles() []governance.AgentProfile {
-	return []governance.AgentProfile{
+func cpRoles() []config.AgentProfile {
+	return []config.AgentProfile{
 		{
 			ID:          "orchestrator",
 			Version:     "1.0.0",
 			Description: "Plans the work.",
-			Explanation: governance.ExplanationContext,
-			Audience:    governance.AudiencePerson,
+			Explanation: config.ExplanationContext,
+			Audience:    config.AudiencePerson,
 		},
 		{
 			ID:          "implementer",
 			Version:     "1.0.0",
 			Description: "Writes the code.",
-			Explanation: governance.ExplanationDetailed,
-			Audience:    governance.AudienceAgent,
+			Explanation: config.ExplanationDetailed,
+			Audience:    config.AudienceAgent,
 		},
 		{
 			ID:          "reviewer",
 			Version:     "1.0.0",
 			Description: "Reviews the work.",
-			Explanation: governance.ExplanationDetailed,
-			Audience:    governance.AudienceAgent,
+			Explanation: config.ExplanationDetailed,
+			Audience:    config.AudienceAgent,
 		},
 	}
 }
@@ -134,19 +134,19 @@ func TestProbeTheConfigurationsShowTheRolesTheirAudienceAndTheirLevel(t *testing
 func TestProbeTheRadioMovesWithUpDownAndJK(t *testing.T) {
 	m, _ := cpDrive(t)
 	m = cpKey(m, tea.KeyMsg{Type: tea.KeyDown})
-	if got := m.Configurations.Choice; got != governance.ExplanationDetailed {
+	if got := m.Configurations.Choice; got != config.ExplanationDetailed {
 		t.Fatalf("after down the choice is %q", got)
 	}
 	m = cpKey(m, tea.KeyMsg{Type: tea.KeyUp})
-	if got := m.Configurations.Choice; got != governance.ExplanationContext {
+	if got := m.Configurations.Choice; got != config.ExplanationContext {
 		t.Fatalf("after up the choice is %q", got)
 	}
 	m = cpKey(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
-	if got := m.Configurations.Choice; got != governance.ExplanationDetailed {
+	if got := m.Configurations.Choice; got != config.ExplanationDetailed {
 		t.Fatalf("after j the choice is %q", got)
 	}
 	m = cpKey(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
-	if got := m.Configurations.Choice; got != governance.ExplanationContext {
+	if got := m.Configurations.Choice; got != config.ExplanationContext {
 		t.Fatalf("after k the choice is %q", got)
 	}
 }
@@ -158,7 +158,7 @@ func TestProbeTheFloorOfTheScaleIsStillAnExplanation(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		m = cpKey(m, tea.KeyMsg{Type: tea.KeyUp})
 	}
-	if got := m.Configurations.Choice; got != governance.ExplanationWhy {
+	if got := m.Configurations.Choice; got != config.ExplanationWhy {
 		t.Fatalf("the floor of the scale is %q", got)
 	}
 	if !strings.Contains(m.View(), "el porque") {
@@ -177,7 +177,7 @@ func TestProbeTheChosenLevelIsWrittenAndTheOthersAreNot(t *testing.T) {
 		t.Fatalf("the catalog received %d roles, want 1", len(catalog.updated))
 	}
 	if catalog.updated[0].ID != "orchestrator" ||
-		catalog.updated[0].Explanation != governance.ExplanationDetailed {
+		catalog.updated[0].Explanation != config.ExplanationDetailed {
 		t.Errorf("the role written is %+v", catalog.updated[0])
 	}
 }

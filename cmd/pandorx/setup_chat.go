@@ -7,8 +7,7 @@ import (
 	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/compact_context"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
@@ -26,7 +25,7 @@ const orchestratorRoleID = "orchestrator"
 // change the role's model from the chat itself, and the next turn has to
 // answer with the new one.
 type setupOrchestrator struct {
-	config       *manage_config.Service
+	config       *config.ConfigService
 	catalog      tui.Roles
 	capabilities tui.Capabilities
 	workspace    string
@@ -46,7 +45,7 @@ func (o setupOrchestrator) Complete(ctx context.Context, req run_flow.ProviderRe
 	if !found {
 		return tui.OrchestratorTurn{}, fmt.Errorf("the orchestrator role references unknown model %q", assignments.OrchestratorModel)
 	}
-	if !governance.RuntimeHasAdapter(model.Provider) {
+	if !config.RuntimeHasAdapter(model.Provider) {
 		return tui.OrchestratorTurn{}, fmt.Errorf("the selected %s model %q has no run_flow adapter yet", model.Provider, model.ID)
 	}
 	providers, err := orchcli.BuildProviders(model.Provider+":"+orchestratorRoleID, o.config)
@@ -120,7 +119,7 @@ func (o setupOrchestrator) capabilityRecords(ctx context.Context) (run_flow.Capa
 	if err != nil {
 		return run_flow.CapabilityRecords{}, fmt.Errorf("read the role catalog: %w", err)
 	}
-	var profile governance.AgentProfile
+	var profile config.AgentProfile
 	for _, candidate := range profiles {
 		if candidate.ID == orchestratorRoleID {
 			profile = candidate

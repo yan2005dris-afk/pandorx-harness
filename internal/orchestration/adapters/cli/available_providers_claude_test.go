@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
@@ -45,9 +45,9 @@ func TestBuildAvailableProvidersRunsClaudeThroughTheLocalBinaryInCLIMode(t *test
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := probeSvc(t, governance.ProviderClaude, tc.key)
+			cfg := probeSvc(t, config.ProviderClaude, tc.key)
 			if tc.mode != "" {
-				if err := cfg.SetProviderMode(context.Background(), governance.ProviderClaude, tc.mode); err != nil {
+				if err := cfg.SetProviderMode(context.Background(), config.ProviderClaude, tc.mode); err != nil {
 					t.Fatalf("set the mode: %v", err)
 				}
 			}

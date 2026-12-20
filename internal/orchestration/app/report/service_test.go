@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/verify"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -438,8 +438,8 @@ func mkStep(t *testing.T, lineage *orchestration.Lineage, parent string, seq int
 		Lens:         lens,
 		Provider:     "claude",
 		Model:        "claude-opus",
-		PromptHash:   governance.HashString("prompt"),
-		OutputHash:   governance.HashString(output),
+		PromptHash:   config.HashString("prompt"),
+		OutputHash:   config.HashString(output),
 		Output:       output,
 		TokensIn:     12,
 		TokensOut:    34,

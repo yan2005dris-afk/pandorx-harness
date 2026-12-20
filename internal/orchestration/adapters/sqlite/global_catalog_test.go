@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 func TestGlobalCatalogPath(t *testing.T) {
@@ -81,7 +81,7 @@ func TestGlobalCatalogHoldsCapabilities(t *testing.T) {
 	}
 	defer sink.Close()
 
-	profile := governance.AgentProfile{
+	profile := config.AgentProfile{
 		ID:       "implementer",
 		Version:  "1.0.0",
 		Provider: "antigravity",
@@ -125,7 +125,7 @@ func TestGlobalCatalogIsSeparateFromTheWorkspaceCatalog(t *testing.T) {
 	}
 	defer workspace.Close()
 
-	profile := governance.AgentProfile{ID: "implementer", Version: "1.0.0"}
+	profile := config.AgentProfile{ID: "implementer", Version: "1.0.0"}
 	if err := global.RegisterAgentProfile(ctx, profile); err != nil {
 		t.Fatalf("register in the global catalog: %v", err)
 	}

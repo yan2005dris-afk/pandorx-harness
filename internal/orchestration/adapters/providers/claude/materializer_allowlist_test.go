@@ -7,17 +7,17 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
 func TestMaterializeCarriesToolAllowlist(t *testing.T) {
 	workspace := t.TempDir()
 	_, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		Profile:       governance.AgentProfile{ID: "implementer", Version: "1.0.0", ToolAllowlist: []string{"search_memory", "remember_project"}},
+		Profile:       config.AgentProfile{ID: "implementer", Version: "1.0.0", ToolAllowlist: []string{"search_memory", "remember_project"}},
 		ToolAllowlist: []string{"search_memory", "remember_project"},
-		MCPServers: []governance.MCPServer{{
-			ID: "pandorx", Transport: governance.MCPTransportStdio,
+		MCPServers: []config.MCPServer{{
+			ID: "pandorx", Transport: config.MCPTransportStdio,
 			Command: []string{"pandorx", "mcp", "stdio"},
 		}},
 	})

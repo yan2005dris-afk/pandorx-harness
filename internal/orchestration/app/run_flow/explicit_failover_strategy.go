@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
@@ -17,8 +17,8 @@ type FallbackCandidate struct {
 
 // ResolveStepFailover returns a step's strategy from the shared policy; off
 // (the default) keeps the strict strategy and an explicit chain is validated.
-func ResolveStepFailover(policy governance.SchedulingConfig, role, provider string, providers []Provider, required []string, allowModelOverride bool) (FailoverStrategy, error) {
-	if policy.FallbackMode != governance.SchedulingFallbackExplicit {
+func ResolveStepFailover(policy config.SchedulingConfig, role, provider string, providers []Provider, required []string, allowModelOverride bool) (FailoverStrategy, error) {
+	if policy.FallbackMode != config.SchedulingFallbackExplicit {
 		return StrictFailoverStrategy{}, nil
 	}
 	chain := policy.FallbackChains[role]
@@ -61,7 +61,7 @@ func parseFallbackCandidates(entries []string) ([]FallbackCandidate, error) {
 	out := make([]FallbackCandidate, 0, len(entries))
 	seen := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
-		provider, model, err := governance.ParseFallbackTarget(entry)
+		provider, model, err := config.ParseFallbackTarget(entry)
 		if err != nil {
 			return nil, err
 		}

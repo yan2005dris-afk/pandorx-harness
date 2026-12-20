@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 )
 
@@ -30,13 +30,13 @@ func (l *loaderManifest) SaveTargets(_ context.Context, t agents.ManifestTargets
 	return nil
 }
 
-type stubSkillsCaps struct{ skills []governance.Skill }
+type stubSkillsCaps struct{ skills []config.Skill }
 
-func (c *stubSkillsCaps) ListMCPServers(context.Context) ([]governance.MCPServer, error) {
+func (c *stubSkillsCaps) ListMCPServers(context.Context) ([]config.MCPServer, error) {
 	return nil, nil
 }
 func (c *stubSkillsCaps) SeedMCPServers(context.Context) error { return nil }
-func (c *stubSkillsCaps) ListSkills(context.Context) ([]governance.Skill, error) {
+func (c *stubSkillsCaps) ListSkills(context.Context) ([]config.Skill, error) {
 	return c.skills, nil
 }
 func (c *stubSkillsCaps) SeedSkills(context.Context) error { return nil }
@@ -95,7 +95,7 @@ func testSkillsModel(manifest *loaderManifest, harvester Harvester, caps *stubSk
 }
 
 func twoSkills() *stubSkillsCaps {
-	return &stubSkillsCaps{skills: []governance.Skill{{ID: "go-testing"}, {ID: "a-very-long-skill-name"}}}
+	return &stubSkillsCaps{skills: []config.Skill{{ID: "go-testing"}, {ID: "a-very-long-skill-name"}}}
 }
 
 func key(m Model, k tea.KeyMsg) (Model, tea.Cmd) {
@@ -393,7 +393,7 @@ func TestAgentSkillsEscWarnsBeforeDiscarding(t *testing.T) {
 func TestLongSkillListsScrollWithConstantRowWidth(t *testing.T) {
 	caps := &stubSkillsCaps{}
 	for i := 0; i < 100; i++ {
-		caps.skills = append(caps.skills, governance.Skill{ID: fmt.Sprintf("skill-%d-%s", i, strings.Repeat("x", i%7))})
+		caps.skills = append(caps.skills, config.Skill{ID: fmt.Sprintf("skill-%d-%s", i, strings.Repeat("x", i%7))})
 	}
 	m := agentsScreen(t, &loaderManifest{targets: agents.ManifestTargets{
 		AgentSkills: map[agents.AgentID][]string{agents.AgentClaude: {"skill-3-xxx"}},

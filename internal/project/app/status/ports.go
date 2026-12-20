@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
@@ -30,7 +30,7 @@ type JobReader interface {
 }
 
 type RoleReader interface {
-	RoleAssignments(context.Context) (governance.RoleAssignments, error)
+	RoleAssignments(context.Context) (config.RoleAssignments, error)
 }
 
 type WorkspaceReader interface {
@@ -71,9 +71,9 @@ type WorkItem struct {
 
 // Report is the stable status payload. JSON field tags are part of the CLI contract.
 type Report struct {
-	Schema    string                     `json:"schema"`
-	WorkItems []WorkItem                 `json:"work_items"`
-	Jobs      []Job                      `json:"jobs"`
-	Roles     governance.RoleAssignments `json:"roles"`
-	Workspace Workspace                  `json:"workspace"`
+	Schema    string                 `json:"schema"`
+	WorkItems []WorkItem             `json:"work_items"`
+	Jobs      []Job                  `json:"jobs"`
+	Roles     config.RoleAssignments `json:"roles"`
+	Workspace Workspace              `json:"workspace"`
 }

@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 )
@@ -48,20 +48,20 @@ func TestProbeTheChosenLevelLandsInTheProfileOfTheMachine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the roles of the machine: %v", err)
 	}
-	byID := map[string]governance.AgentProfile{}
+	byID := map[string]config.AgentProfile{}
 	for _, p := range profiles {
 		byID[p.ID] = p
 	}
-	if byID["orchestrator"].Explanation != governance.ExplanationDetailed {
+	if byID["orchestrator"].Explanation != config.ExplanationDetailed {
 		t.Errorf("the level of the orchestrator is %q", byID["orchestrator"].Explanation)
 	}
-	if byID["orchestrator"].Audience != governance.AudiencePerson {
+	if byID["orchestrator"].Audience != config.AudiencePerson {
 		t.Errorf("the audience of the orchestrator is %q", byID["orchestrator"].Audience)
 	}
-	if byID["implementer"].Explanation != governance.ExplanationDetailed {
+	if byID["implementer"].Explanation != config.ExplanationDetailed {
 		t.Errorf("the level of the implementer is %q", byID["implementer"].Explanation)
 	}
-	if byID["implementer"].Audience != governance.AudienceAgent {
+	if byID["implementer"].Audience != config.AudienceAgent {
 		t.Errorf("the audience of the implementer is %q", byID["implementer"].Audience)
 	}
 }

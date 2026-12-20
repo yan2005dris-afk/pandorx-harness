@@ -9,7 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // ---------- stubs (independent of the stubs of the committed tests) ----------
@@ -28,7 +28,7 @@ func (d *vtDetector) Detect(_ context.Context, _ []agents.AgentID) ([]agents.Det
 type vtConfig struct {
 	keys        map[string]string
 	modes       map[string]string
-	assignments governance.RoleAssignments
+	assignments config.RoleAssignments
 	written     int
 }
 
@@ -50,32 +50,32 @@ func (c *vtConfig) GetAPIKey(_ context.Context, p string) (string, error) { retu
 
 // GetConfiguredRoleAssignments reads the models the roles were configured
 // with, without the defaults of the roles nobody configured.
-func (c *vtConfig) GetConfiguredRoleAssignments(_ context.Context) (governance.RoleAssignments, error) {
+func (c *vtConfig) GetConfiguredRoleAssignments(_ context.Context) (config.RoleAssignments, error) {
 	return c.assignments, nil
 }
 
-func (c *vtConfig) GetRoleAssignments(_ context.Context) (governance.RoleAssignments, error) {
+func (c *vtConfig) GetRoleAssignments(_ context.Context) (config.RoleAssignments, error) {
 	return c.assignments, nil
 }
-func (c *vtConfig) SetRoleAssignments(_ context.Context, a governance.RoleAssignments) error {
+func (c *vtConfig) SetRoleAssignments(_ context.Context, a config.RoleAssignments) error {
 	c.assignments = a
 	c.written++
 	return nil
 }
 
-func (c *vtConfig) GetCombinedCatalog(_ context.Context) ([]governance.ModelCatalogEntry, error) {
-	return []governance.ModelCatalogEntry{{ID: "model-alpha"}, {ID: "model-beta"}, {ID: "model-gamma"}}, nil
+func (c *vtConfig) GetCombinedCatalog(_ context.Context) ([]config.ModelCatalogEntry, error) {
+	return []config.ModelCatalogEntry{{ID: "model-alpha"}, {ID: "model-beta"}, {ID: "model-gamma"}}, nil
 }
 
 // GetAvailableModels lists the models the machine can pay for. The fake
 // cannot know the credentials of the machine, so it offers the same three
 // models the combined catalog holds.
-func (c *vtConfig) GetAvailableModels(_ context.Context) ([]governance.ModelCatalogEntry, error) {
-	return []governance.ModelCatalogEntry{{ID: "model-alpha"}, {ID: "model-beta"}, {ID: "model-gamma"}}, nil
+func (c *vtConfig) GetAvailableModels(_ context.Context) ([]config.ModelCatalogEntry, error) {
+	return []config.ModelCatalogEntry{{ID: "model-alpha"}, {ID: "model-beta"}, {ID: "model-gamma"}}, nil
 }
 
 // AddCustomModel registers a model the machine does not know.
-func (c *vtConfig) AddCustomModel(context.Context, governance.ModelCatalogEntry) error {
+func (c *vtConfig) AddCustomModel(context.Context, config.ModelCatalogEntry) error {
 	return nil
 }
 
@@ -103,12 +103,12 @@ func (c *vtConfig) SetProviderMode(_ context.Context, provider, mode string) err
 
 type vtCatalog struct {
 	seeds   int
-	updated []governance.AgentProfile
+	updated []config.AgentProfile
 }
 
-func (c *vtCatalog) List(_ context.Context) ([]governance.AgentProfile, error) { return nil, nil }
-func (c *vtCatalog) Seed(_ context.Context) ([]string, error)                  { c.seeds++; return nil, nil }
-func (c *vtCatalog) UpdateRole(_ context.Context, profile governance.AgentProfile) error {
+func (c *vtCatalog) List(_ context.Context) ([]config.AgentProfile, error) { return nil, nil }
+func (c *vtCatalog) Seed(_ context.Context) ([]string, error)              { c.seeds++; return nil, nil }
+func (c *vtCatalog) UpdateRole(_ context.Context, profile config.AgentProfile) error {
 	c.updated = append(c.updated, profile)
 	return nil
 }
@@ -125,15 +125,15 @@ func (a *vtAuth) InForce(_ context.Context) (bool, string, bool, error) {
 
 // vtCapabilities is the catalog of the MCP servers and the skills.
 type vtCapabilities struct {
-	servers []governance.MCPServer
-	skills  []governance.Skill
+	servers []config.MCPServer
+	skills  []config.Skill
 }
 
-func (c *vtCapabilities) ListMCPServers(_ context.Context) ([]governance.MCPServer, error) {
+func (c *vtCapabilities) ListMCPServers(_ context.Context) ([]config.MCPServer, error) {
 	return c.servers, nil
 }
 func (c *vtCapabilities) SeedMCPServers(_ context.Context) error { return nil }
-func (c *vtCapabilities) ListSkills(_ context.Context) ([]governance.Skill, error) {
+func (c *vtCapabilities) ListSkills(_ context.Context) ([]config.Skill, error) {
 	return c.skills, nil
 }
 func (c *vtCapabilities) SeedSkills(_ context.Context) error { return nil }
@@ -284,11 +284,11 @@ func TestVerifyTheModelsAreWrittenAndThePersonGoesBackToTheMenu(t *testing.T) {
 	m := New(&vtDetector{})
 	m.Config = cfg
 	m.Screen = ScreenModels
-	up, _ := m.Update(modelsMsg{offers: []governance.AgentOffer{{
-		Agent:       governance.AgentClaude,
+	up, _ := m.Update(modelsMsg{offers: []config.AgentOffer{{
+		Agent:       config.AgentClaude,
 		DisplayName: "Claude Code",
-		Provider:    governance.ProviderClaude,
-		Models: []governance.ModelCatalogEntry{
+		Provider:    config.ProviderClaude,
+		Models: []config.ModelCatalogEntry{
 			{ID: "model-alpha"}, {ID: "model-beta"}, {ID: "model-gamma"}, {ID: "model-delta"},
 		},
 	}}})

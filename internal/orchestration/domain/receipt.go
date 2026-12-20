@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -327,24 +327,24 @@ func (lr LensResult) CountsFindings() (total, critical, major, minor, info int) 
 // SchemaReceipt. LegacySchemaReceipt remains decodable and validatable so
 // persisted historical lineages can still be inspected.
 type Receipt struct {
-	Schema               string                            `json:"schema"`
-	LineageID            string                            `json:"lineage_id"`
-	Generation           int                               `json:"generation"`
-	PathsDigest          string                            `json:"paths_digest"`
-	FixDeltaHash         string                            `json:"fix_delta_hash"`
-	PolicyHash           string                            `json:"policy_hash"`
-	LedgerHash           string                            `json:"ledger_hash"`
-	EvidenceHash         string                            `json:"evidence_hash"`
-	Counters             Counters                          `json:"counters"`
-	RiskLevel            RiskLevel                         `json:"risk_level,omitempty"`
-	SelectedLenses       []string                          `json:"selected_lenses,omitempty"`
-	LensResults          []LensResult                      `json:"lens_results,omitempty"`
-	ResolvedCapabilities []governance.ResolvedCapabilities `json:"resolved_capabilities,omitempty"`
-	TerminalState        state.State                       `json:"terminal_state"`
-	CorrectionAttempts   int                               `json:"correction_attempts"`
-	ChangedLines         int                               `json:"changed_lines,omitempty"`
-	PracticeRefs         []PracticeRef                     `json:"practice_refs,omitempty"`
-	PracticesDigest      string                            `json:"practices_digest"`
+	Schema               string                        `json:"schema"`
+	LineageID            string                        `json:"lineage_id"`
+	Generation           int                           `json:"generation"`
+	PathsDigest          string                        `json:"paths_digest"`
+	FixDeltaHash         string                        `json:"fix_delta_hash"`
+	PolicyHash           string                        `json:"policy_hash"`
+	LedgerHash           string                        `json:"ledger_hash"`
+	EvidenceHash         string                        `json:"evidence_hash"`
+	Counters             Counters                      `json:"counters"`
+	RiskLevel            RiskLevel                     `json:"risk_level,omitempty"`
+	SelectedLenses       []string                      `json:"selected_lenses,omitempty"`
+	LensResults          []LensResult                  `json:"lens_results,omitempty"`
+	ResolvedCapabilities []config.ResolvedCapabilities `json:"resolved_capabilities,omitempty"`
+	TerminalState        state.State                   `json:"terminal_state"`
+	CorrectionAttempts   int                           `json:"correction_attempts"`
+	ChangedLines         int                           `json:"changed_lines,omitempty"`
+	PracticeRefs         []PracticeRef                 `json:"practice_refs,omitempty"`
+	PracticesDigest      string                        `json:"practices_digest"`
 	// OrchestratorCostUSD is the cumulative cost (USD) of orchestrator steps
 	// across the flow. It mirrors Counters.OrchestratorCostUSD for quick
 	// access in the terminal artifact.

@@ -12,7 +12,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/compact_context"
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/send_message"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -121,8 +121,8 @@ func TestServiceSendInvokesRunnerAndStoresLineageID(t *testing.T) {
 		Kind:       orchestration.StepKindOrchestrator,
 		Provider:   "mock",
 		Model:      "mock-default",
-		PromptHash: governance.HashString("p"),
-		OutputHash: governance.HashString("o"),
+		PromptHash: config.HashString("p"),
+		OutputHash: config.HashString("o"),
 		Output:     "the plan",
 		StartedAt:  lineage.StartedAt,
 	})
@@ -145,7 +145,7 @@ func TestServiceSendInvokesRunnerAndStoresLineageID(t *testing.T) {
 		WorkspaceDir: "/tmp/work",
 		Providers:    []run_flow.Provider{},
 		Sink:         sink,
-		RoleAssignments: governance.RoleAssignments{
+		RoleAssignments: config.RoleAssignments{
 			DirectFulfillment: true,
 		},
 	})

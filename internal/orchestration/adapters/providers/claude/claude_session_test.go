@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
@@ -275,7 +275,7 @@ func TestCompleteMaterializesCapabilitiesInSessionMode(t *testing.T) {
 		Provider: "claude", Model: "opus-4", Prompt: "say hi",
 		WorkspaceDir: workspace,
 		CapabilityRecords: &run_flow.CapabilityRecords{
-			Skills: []governance.Skill{{ID: "review", Description: "Review carefully", Source: "catalog"}},
+			Skills: []config.Skill{{ID: "review", Description: "Review carefully", Source: "catalog"}},
 		},
 	})
 	if err != nil {

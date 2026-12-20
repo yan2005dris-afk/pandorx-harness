@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -25,7 +25,7 @@ func TestMaterializeCapabilities_NilRecords(t *testing.T) {
 func TestMaterializeCapabilities_SkillsOnly(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		Skills: []governance.Skill{
+		Skills: []config.Skill{
 			{ID: "review", Description: "Review carefully", Source: "catalog"},
 		},
 	})
@@ -46,10 +46,10 @@ func TestMaterializeCapabilities_SkillsOnly(t *testing.T) {
 func TestMaterializeCapabilities_MCPServers(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &run_flow.CapabilityRecords{
-		MCPServers: []governance.MCPServer{
+		MCPServers: []config.MCPServer{
 			{
 				ID:        "pandorx",
-				Transport: governance.MCPTransportStdio,
+				Transport: config.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			},
 		},

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -35,7 +35,7 @@ func rejectLimit(t *testing.T, err error) ChildBatchLimit {
 
 func TestValidateChildBatchZeroLimitsAreTheDefaults(t *testing.T) {
 	parent := &project.DelegateJob{ID: "parent"}
-	var zero governance.DelegationLimitsConfig
+	var zero config.DelegationLimitsConfig
 	if err := ValidateChildBatch(parent, childBatchProposal(8, "pandorx"), zero, ChildBatchAdmission{Pending: 8}); err != nil {
 		t.Fatalf("eight units under defaults: %v", err)
 	}
@@ -52,7 +52,7 @@ func TestValidateChildBatchZeroLimitsAreTheDefaults(t *testing.T) {
 
 func TestValidateChildBatchAppliesEveryConfiguredLimit(t *testing.T) {
 	parent := &project.DelegateJob{ID: "parent"}
-	limits := governance.DelegationLimitsConfig{MaxDepth: 2, MaxChildrenPerJob: 3, MaxDescendantsTotal: 5}
+	limits := config.DelegationLimitsConfig{MaxDepth: 2, MaxChildrenPerJob: 3, MaxDescendantsTotal: 5}
 	tests := []struct {
 		name      string
 		units     int
@@ -89,7 +89,7 @@ func TestValidateChildBatchRejectsCyclesBeforeTrustingDepth(t *testing.T) {
 		"cyclic ancestors":  {ParentDepth: 1, Pending: 1, CyclicParent: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := rejectLimit(t, ValidateChildBatch(parent, childBatchProposal(1, "pandorx"), governance.DefaultDelegationLimitsConfig(), admission)); got != ChildBatchLimitCycle {
+			if got := rejectLimit(t, ValidateChildBatch(parent, childBatchProposal(1, "pandorx"), config.DefaultDelegationLimitsConfig(), admission)); got != ChildBatchLimitCycle {
 				t.Fatalf("rejected by %s, want acyclicity", got)
 			}
 		})
@@ -98,7 +98,7 @@ func TestValidateChildBatchRejectsCyclesBeforeTrustingDepth(t *testing.T) {
 
 func TestValidateChildBatchQueuePreflight(t *testing.T) {
 	parent := &project.DelegateJob{ID: "parent"}
-	limits := governance.DefaultDelegationLimitsConfig()
+	limits := config.DefaultDelegationLimitsConfig()
 	if err := ValidateChildBatch(parent, childBatchProposal(2, "pandorx"), limits, ChildBatchAdmission{Pending: 2, Queued: 1, MaxQueued: 3}); err != nil {
 		t.Fatalf("two units in two free slots: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestValidateChildBatchQueuePreflight(t *testing.T) {
 
 func TestValidateChildBatchDecidedBatchIsNotReauthorized(t *testing.T) {
 	parent := &project.DelegateJob{ID: "parent"}
-	limits := governance.DelegationLimitsConfig{MaxDepth: 1, MaxChildrenPerJob: 1, MaxDescendantsTotal: 1}
+	limits := config.DelegationLimitsConfig{MaxDepth: 1, MaxChildrenPerJob: 1, MaxDescendantsTotal: 1}
 	admission := ChildBatchAdmission{Decided: true, ParentDepth: 5, Descendants: 9, Pending: 1, Truncated: true}
 	if err := ValidateChildBatch(parent, childBatchProposal(3, "pandorx"), limits, admission); err != nil {
 		t.Fatalf("decided batch blocked by a later limit: %v", err)

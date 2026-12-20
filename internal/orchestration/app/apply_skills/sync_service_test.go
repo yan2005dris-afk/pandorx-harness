@@ -11,7 +11,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // testManifestWithPublished builds a manifest where the given agents were
@@ -62,9 +62,9 @@ func TestTheSyncUpdatesOnlyInstalledAgents(t *testing.T) {
 	store := &fakeManifest{manifest: manifest}
 	service := NewSyncService(
 		store,
-		fakeCatalog{skills: []governance.Skill{{
+		fakeCatalog{skills: []config.Skill{{
 			ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
-		}}, roles: []governance.AgentProfile{{ID: "implementer"}}},
+		}}, roles: []config.AgentProfile{{ID: "implementer"}}},
 		fakeEnvironment{home: home, env: nil},
 		agents.Registry(),
 	)
@@ -127,7 +127,7 @@ func TestTheSyncOmitsNeverInstalledAgents(t *testing.T) {
 	)
 	service := NewSyncService(
 		&fakeManifest{manifest: manifest},
-		fakeCatalog{skills: []governance.Skill{{
+		fakeCatalog{skills: []config.Skill{{
 			ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 		}}},
 		fakeEnvironment{home: home, env: nil},
@@ -166,7 +166,7 @@ func TestTheSyncIsIdempotent(t *testing.T) {
 	)
 	service := NewSyncService(
 		&fakeManifest{manifest: manifest},
-		fakeCatalog{skills: []governance.Skill{{
+		fakeCatalog{skills: []config.Skill{{
 			ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 		}}},
 		fakeEnvironment{home: home, env: nil},
@@ -212,7 +212,7 @@ func TestTheSyncDryRunWritesNothing(t *testing.T) {
 	)
 	service := NewSyncService(
 		&fakeManifest{manifest: manifest},
-		fakeCatalog{skills: []governance.Skill{{
+		fakeCatalog{skills: []config.Skill{{
 			ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 		}}},
 		fakeEnvironment{home: home, env: nil},
@@ -257,7 +257,7 @@ func TestTheSyncPreservesSetupTargets(t *testing.T) {
 	fm := &fakeManifest{manifest: manifest}
 	service := NewSyncService(
 		fm,
-		fakeCatalog{skills: []governance.Skill{{
+		fakeCatalog{skills: []config.Skill{{
 			ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 		}}},
 		fakeEnvironment{home: home, env: nil},
@@ -291,7 +291,7 @@ func TestTheSyncPropagatesCatalogChanges(t *testing.T) {
 		[]string{"implementer"},
 		nil,
 	)
-	roles := []governance.AgentProfile{{
+	roles := []config.AgentProfile{{
 		ID:       "implementer",
 		Version:  "1.0.0",
 		SkillIDs: []string{"impeccable"},
@@ -299,7 +299,7 @@ func TestTheSyncPropagatesCatalogChanges(t *testing.T) {
 	service := NewSyncService(
 		&fakeManifest{manifest: manifest},
 		fakeCatalog{
-			skills: []governance.Skill{{
+			skills: []config.Skill{{
 				ID: "impeccable", Version: "4.1.1", Source: "local:" + source, Path: source,
 			}},
 			roles: roles,
@@ -345,7 +345,7 @@ func TestTheSyncLeavesPersonOwnedFilesIntact(t *testing.T) {
 	)
 	service := NewSyncService(
 		&fakeManifest{manifest: manifest},
-		fakeCatalog{skills: []governance.Skill{{
+		fakeCatalog{skills: []config.Skill{{
 			ID: "rtk", Version: "1.0", Source: "local:" + source, Path: source,
 		}}},
 		fakeEnvironment{home: home, env: nil},
@@ -423,7 +423,7 @@ func TestSyncAdoptionGuards(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			skills := governance.BuiltinSkills()
+			skills := config.BuiltinSkills()
 			if tc.custom {
 				source := filepath.Join(home, "source", "SKILL.md")
 				writeSkill(t, source, tc.id, "current")
@@ -431,7 +431,7 @@ func TestSyncAdoptionGuards(t *testing.T) {
 				if tc.local {
 					sourceID = "local:" + source
 				}
-				skills = append(skills, governance.Skill{ID: tc.id, Source: sourceID, Path: source})
+				skills = append(skills, config.Skill{ID: tc.id, Source: sourceID, Path: source})
 			}
 			selected := []string{tc.id}
 			if tc.notSelected {
@@ -491,13 +491,13 @@ func TestSyncAdoptsBuiltinPandorxSkillSafely(t *testing.T) {
 	}
 	agentIDs := []agents.AgentID{agents.AgentClaude, agents.AgentCodex, agents.AgentAntigravity}
 	fm := &fakeManifest{manifest: pandorxManifest(agentIDs, []string{id})}
-	service := pandorxSyncService(home, fm, []governance.Skill{builtinPandorxSkill(id)})
+	service := pandorxSyncService(home, fm, []config.Skill{builtinPandorxSkill(id)})
 
 	report, err := service.Sync(context.Background(), Request{AdoptPandorxSkills: true})
 	if err != nil {
 		t.Fatalf("adopt sync: %v", err)
 	}
-	want, _ := governance.BuiltinSkillBodyForMode(id, true)
+	want, _ := config.BuiltinSkillBodyForMode(id, true)
 	if got, err := os.ReadFile(canonical); err != nil || string(got) != string(want) {
 		t.Fatalf("canonical body = %q, err %v", got, err)
 	}
@@ -535,7 +535,7 @@ func TestSyncAdoptsBuiltinPandorxSkillSafely(t *testing.T) {
 		t.Errorf("second sync = %+v, want unchanged and no writes", second)
 	}
 
-	apply := NewService(fm, fakeCatalog{skills: []governance.Skill{builtinPandorxSkill(id)}}, fakeEnvironment{home: home}, agents.Registry())
+	apply := NewService(fm, fakeCatalog{skills: []config.Skill{builtinPandorxSkill(id)}}, fakeEnvironment{home: home}, agents.Registry())
 	if _, err := apply.Revert(context.Background(), Request{}); err != nil {
 		t.Fatalf("revert adopted skill: %v", err)
 	}
@@ -587,7 +587,7 @@ func TestSyncAdoptionRollsBackOnWriteFailuresAndReportsRollbackErrors(t *testing
 			id, old, canonical := prepareLegacyPandorxSkill(t, home)
 			base := &fakeManifest{manifest: pandorxManifest([]agents.AgentID{agents.AgentClaude}, []string{id})}
 			manifest := tc.prepare(t, home, canonical, base)
-			service := pandorxSyncService(home, manifest, []governance.Skill{builtinPandorxSkill(id)})
+			service := pandorxSyncService(home, manifest, []config.Skill{builtinPandorxSkill(id)})
 			_, err := service.Sync(context.Background(), Request{AdoptPandorxSkills: true})
 			if err == nil {
 				t.Fatal("sync succeeded, want injected write failure")
@@ -626,7 +626,7 @@ func TestRevertAdoptedSkillPreservesUnrecoverableState(t *testing.T) {
 			home := t.TempDir()
 			id, old, canonical := prepareLegacyPandorxSkill(t, home)
 			fm := &fakeManifest{manifest: pandorxManifest([]agents.AgentID{agents.AgentClaude}, []string{id})}
-			service := pandorxSyncService(home, fm, []governance.Skill{builtinPandorxSkill(id)})
+			service := pandorxSyncService(home, fm, []config.Skill{builtinPandorxSkill(id)})
 			if _, err := service.Sync(context.Background(), Request{AdoptPandorxSkills: true}); err != nil {
 				t.Fatal(err)
 			}
@@ -667,7 +667,7 @@ func TestRevertRejectsAdoptedCanonicalPathOutsideLayer(t *testing.T) {
 	home := t.TempDir()
 	id := "pandorx:delegate"
 	old := []byte("---\nname: pandorx:delegate\ndescription: legacy\n---\n\n# Legacy\n")
-	managed, _ := governance.BuiltinSkillBodyForMode(id, true)
+	managed, _ := config.BuiltinSkillBodyForMode(id, true)
 	outside := filepath.Join(home, "outside.md")
 	if err := os.WriteFile(outside, managed, 0o600); err != nil {
 		t.Fatal(err)

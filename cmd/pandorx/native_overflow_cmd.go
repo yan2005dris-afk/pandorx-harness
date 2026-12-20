@@ -7,13 +7,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // projectNativeOverflowStore is the store of the project's native overflow decision.
-func projectNativeOverflowStore(workspace string) *govfs.DelegationPolicyStoreFS {
-	return govfs.NewDelegationPolicyStoreFS(govfs.ProjectNativeOverflowPolicyPath(workspace))
+func projectNativeOverflowStore(workspace string) *config.DelegationPolicyStoreFS {
+	return config.NewDelegationPolicyStoreFS(config.ProjectNativeOverflowPolicyPath(workspace))
 }
 
 // newNativeOverflowCmd returns `pandorx delegation native-overflow`: whether a
@@ -36,7 +35,7 @@ func newNativeOverflowCmd() *cobra.Command {
 					return errors.New("native-overflow: --reason is required")
 				}
 				store := projectNativeOverflowStore(".")
-				if err := store.Save(governance.DelegationPolicy{Allowed: allowed, Reason: strings.TrimSpace(reason), Source: "pandorx delegation native-overflow"}); err != nil {
+				if err := store.Save(config.DelegationPolicy{Allowed: allowed, Reason: strings.TrimSpace(reason), Source: "pandorx delegation native-overflow"}); err != nil {
 					return err
 				}
 				return writeJSON(cmd, map[string]any{"allowed": allowed, "path": store.Path()})

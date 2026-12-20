@@ -7,8 +7,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 )
 
@@ -153,11 +152,11 @@ func TestSyncCmdPassesNativeProviderRoleModels(t *testing.T) {
 	t.Setenv("PANDORX_HOME", "")
 	t.Chdir(t.TempDir())
 
-	store, err := manageconfigfs.NewMachineConfigStoreFS(home)
+	store, err := config.NewMachineConfigStoreFS(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := governance.NewConfig()
+	cfg := config.NewConfig()
 	if err := cfg.SetNativeProviderRoleModel("claude", "implementer", "claude-sonnet-4-6"); err != nil {
 		t.Fatal(err)
 	}

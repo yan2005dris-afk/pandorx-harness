@@ -8,8 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -34,21 +33,21 @@ func newDelegationCmd() *cobra.Command {
 }
 
 // machineDelegationStore returns the store of the machine policy.
-func machineDelegationStore() (*govfs.DelegationPolicyStoreFS, error) {
-	path, err := govfs.MachineDelegationPolicyPath("")
+func machineDelegationStore() (*config.DelegationPolicyStoreFS, error) {
+	path, err := config.MachineDelegationPolicyPath("")
 	if err != nil {
 		return nil, err
 	}
-	return govfs.NewDelegationPolicyStoreFS(path), nil
+	return config.NewDelegationPolicyStoreFS(path), nil
 }
 
 // projectDelegationStore returns the store of the policy of the project.
-func projectDelegationStore() *govfs.DelegationPolicyStoreFS {
-	return govfs.NewDelegationPolicyStoreFS(govfs.ProjectDelegationPolicyPath("."))
+func projectDelegationStore() *config.DelegationPolicyStoreFS {
+	return config.NewDelegationPolicyStoreFS(config.ProjectDelegationPolicyPath("."))
 }
 
 // delegationStores returns the machine store and the project store.
-func delegationStores() (*govfs.DelegationPolicyStoreFS, *govfs.DelegationPolicyStoreFS, error) {
+func delegationStores() (*config.DelegationPolicyStoreFS, *config.DelegationPolicyStoreFS, error) {
 	machine, err := machineDelegationStore()
 	if err != nil {
 		return nil, nil, err
@@ -57,7 +56,7 @@ func delegationStores() (*govfs.DelegationPolicyStoreFS, *govfs.DelegationPolicy
 }
 
 // delegationStoreForScope returns the store the command writes to.
-func delegationStoreForScope(cmd *cobra.Command) (*govfs.DelegationPolicyStoreFS, governance.DelegationScope, error) {
+func delegationStoreForScope(cmd *cobra.Command) (*config.DelegationPolicyStoreFS, config.DelegationScope, error) {
 	global, err := cmd.Flags().GetBool("global")
 	if err != nil {
 		return nil, "", err
@@ -67,9 +66,9 @@ func delegationStoreForScope(cmd *cobra.Command) (*govfs.DelegationPolicyStoreFS
 		return nil, "", err
 	}
 	if global {
-		return machine, governance.ScopeGlobal, nil
+		return machine, config.ScopeGlobal, nil
 	}
-	return project, governance.ScopeProject, nil
+	return project, config.ScopeProject, nil
 }
 
 func newDelegationAllowCmd() *cobra.Command {
@@ -87,10 +86,10 @@ func newDelegationAllowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if autoReview && scope != governance.ScopeGlobal {
+			if autoReview && scope != config.ScopeGlobal {
 				return fmt.Errorf("delegation allow: --auto-review is a decision of the machine; pass --global")
 			}
-			policy := governance.DelegationPolicy{Allowed: true, Reason: reason, Source: source, AutoReview: autoReview}
+			policy := config.DelegationPolicy{Allowed: true, Reason: reason, Source: source, AutoReview: autoReview}
 			if err := store.Save(policy); err != nil {
 				return err
 			}
@@ -122,7 +121,7 @@ func newDelegationDenyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			policy := governance.DelegationPolicy{Allowed: false, Reason: reason, Source: source}
+			policy := config.DelegationPolicy{Allowed: false, Reason: reason, Source: source}
 			if err := store.Save(policy); err != nil {
 				return err
 			}
@@ -158,7 +157,7 @@ func newDelegationStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			authorizer := govfs.NewDelegationAuthorizerFS(machine, project)
+			authorizer := config.NewDelegationAuthorizerFS(machine, project)
 			decision, err := authorizer.Decision()
 			if err != nil {
 				return err

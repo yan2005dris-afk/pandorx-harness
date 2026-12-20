@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // roleTargetDir returns the directory where custom agent / subagent definitions
@@ -38,10 +38,10 @@ func (s *Service) roleTargetDir(plan agentPlan) (string, bool) {
 }
 
 // formatRoleFile generates the file content for a role according to the agent's expected format.
-func formatRoleFile(agentID agents.AgentID, role governance.AgentProfile, nativeProviderRoleModels map[string]map[string]string, nativeRoleModels map[string]string) (filename string, content []byte) {
+func formatRoleFile(agentID agents.AgentID, role config.AgentProfile, nativeProviderRoleModels map[string]map[string]string, nativeRoleModels map[string]string) (filename string, content []byte) {
 	expl := string(role.EffectiveExplanation())
 	aud := string(role.EffectiveAudience())
-	resolvedModel := governance.ResolveProviderNativeModel(string(agentID), role.ID, nativeProviderRoleModels, nativeRoleModels)
+	resolvedModel := config.ResolveProviderNativeModel(string(agentID), role.ID, nativeProviderRoleModels, nativeRoleModels)
 
 	switch agentID {
 	case agents.AgentCodex:
@@ -66,7 +66,7 @@ func formatRoleFile(agentID agents.AgentID, role governance.AgentProfile, native
 		buf.WriteString("---\n")
 		buf.WriteString(fmt.Sprintf("name: %s\n", role.ID))
 		buf.WriteString(fmt.Sprintf("description: %s\n", role.Description))
-		if resolvedModel != "" && resolvedModel != governance.NativeTierInherit {
+		if resolvedModel != "" && resolvedModel != config.NativeTierInherit {
 			buf.WriteString(fmt.Sprintf("model: %s\n", resolvedModel))
 		}
 		buf.WriteString("---\n\n")
@@ -87,7 +87,7 @@ func (s *Service) publishRoles(
 	id agents.AgentID,
 	targetDir string,
 	hasTargetDir bool,
-	allRoles []governance.AgentProfile,
+	allRoles []config.AgentProfile,
 	chosenRoleIDs []string,
 	previous *agents.PublishedAgent,
 	undo *undoList,

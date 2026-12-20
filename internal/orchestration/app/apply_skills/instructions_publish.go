@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // instructionsTarget describes where operating instructions are written for an agent.
@@ -119,11 +119,11 @@ func (s *Service) publishOperatingInstructions(
 	}
 
 	targets := s.resolveInstructionsTargets(req, id, plan, hasPandorx)
-	body := governance.OperatingInstructionsBody()
+	body := config.OperatingInstructionsBody()
 	if len(body) == 0 {
 		return nil
 	}
-	if section := governance.RenderNativeRoleModelsSectionForProvider(string(id), req.NativeProviderRoleModels, req.NativeRoleModels); section != "" {
+	if section := config.RenderNativeRoleModelsSectionForProvider(string(id), req.NativeProviderRoleModels, req.NativeRoleModels); section != "" {
 		trimmed := strings.TrimRight(string(body), "\n")
 		body = []byte(trimmed + "\n\n" + strings.TrimSpace(section))
 	}

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/minimax"
@@ -30,10 +30,10 @@ func TestRequiredCapabilitiesAreValidatedAgainstAdapter(t *testing.T) {
 // capability-compatible candidates only, strict model by default.
 func TestResolveStepFailoverValidatesDeclaredChain(t *testing.T) {
 	providers := []run_flow.Provider{claude.New(), minimax.NewProvider(""), antigravity.New()}
-	policy := func(chain ...string) governance.SchedulingConfig {
-		return governance.SchedulingConfig{FallbackMode: governance.SchedulingFallbackExplicit, FallbackChains: map[string][]string{"implementer": chain}}
+	policy := func(chain ...string) config.SchedulingConfig {
+		return config.SchedulingConfig{FallbackMode: config.SchedulingFallbackExplicit, FallbackChains: map[string][]string{"implementer": chain}}
 	}
-	strategy, err := run_flow.ResolveStepFailover(governance.DefaultSchedulingConfig(), "implementer", "claude", providers, nil, false)
+	strategy, err := run_flow.ResolveStepFailover(config.DefaultSchedulingConfig(), "implementer", "claude", providers, nil, false)
 	if _, strict := strategy.(run_flow.StrictFailoverStrategy); err != nil || !strict {
 		t.Fatalf("off = %T, %v; want strict", strategy, err)
 	}
@@ -62,8 +62,8 @@ func TestExplicitFailoverRejectsCandidateWithoutCapability(t *testing.T) {
 		&scriptedProvider{name: "worker", capabilities: &live},
 		&scriptedProvider{name: "weak", capabilities: &none},
 	}
-	policy := governance.SchedulingConfig{
-		FallbackMode:   governance.SchedulingFallbackExplicit,
+	policy := config.SchedulingConfig{
+		FallbackMode:   config.SchedulingFallbackExplicit,
 		FallbackChains: map[string][]string{"implementer": {"weak"}},
 	}
 	_, err := run_flow.ResolveStepFailover(policy, "implementer", "worker", providers, []string{run_flow.ProviderCapabilityLiveOutput}, false)
@@ -80,8 +80,8 @@ func TestExplicitFailoverPicksCapableCandidate(t *testing.T) {
 		&scriptedProvider{name: "worker", capabilities: &live},
 		&scriptedProvider{name: "strong", capabilities: &live},
 	}
-	policy := governance.SchedulingConfig{
-		FallbackMode:   governance.SchedulingFallbackExplicit,
+	policy := config.SchedulingConfig{
+		FallbackMode:   config.SchedulingFallbackExplicit,
 		FallbackChains: map[string][]string{"implementer": {"strong"}},
 	}
 	strategy, err := run_flow.ResolveStepFailover(policy, "implementer", "worker", providers, []string{run_flow.ProviderCapabilityLiveOutput}, false)

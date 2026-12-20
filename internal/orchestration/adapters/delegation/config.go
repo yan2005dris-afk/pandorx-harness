@@ -2,8 +2,7 @@ package delegation
 
 import (
 	"context"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
@@ -52,12 +51,12 @@ type Config struct {
 
 	// Catalog resolves the roles. It is optional: without it the server has no
 	// roles to describe.
-	Catalog manage_capabilities.CatalogReader
+	Catalog config.CatalogReader
 
 	// WorkspaceCatalog is the catalog of the workspace, without the global
 	// floor. It is optional: with it the server can say which layer every
 	// role came from.
-	WorkspaceCatalog manage_capabilities.CatalogReader
+	WorkspaceCatalog config.CatalogReader
 
 	// Sink persists the lineage of every delegation. A lineage belongs to one
 	// workspace, so this is the workspace sink.
@@ -173,7 +172,7 @@ type Config struct {
 	// RoleAssignments is the machine's model choice per role. The delegation
 	// resolves the effective provider and model from it, not from the catalog
 	// profile, so changing a role in the setup changes what runs.
-	RoleAssignments governance.RoleAssignments
+	RoleAssignments config.RoleAssignments
 
 	// ModelProviders maps a catalog model id to the provider that serves it.
 	ModelProviders map[string]string
@@ -190,7 +189,7 @@ type Config struct {
 	// SchedulingPolicy is the effective scheduling section resolved from the
 	// shared workspace configuration. Global limits come only from it: the
 	// worker flags govern local slots and cannot raise them.
-	SchedulingPolicy governance.SchedulingConfig
+	SchedulingPolicy config.SchedulingConfig
 
 	// SchedulingSource names the configuration layer that set the policy
 	// ("workspace", "machine" or "default"). It is recorded with the policy.

@@ -5,7 +5,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // modelRoles are the roles whose model the setup picks, in the order of the
@@ -73,7 +73,7 @@ type Models struct {
 
 	// Offers are the agents the catalog offers, with the models each one
 	// runs.
-	Offers []governance.AgentOffer
+	Offers []config.AgentOffer
 
 	// Chosen is the model each role uses.
 	Chosen map[string]string
@@ -82,7 +82,7 @@ type Models struct {
 	Modes map[string]string
 
 	// Source says where the models of the agent on screen came from.
-	Source governance.ModelSource
+	Source config.ModelSource
 
 	// SourceErr is why the source did not answer. The list on screen is
 	// the catalog of pandorx, and the screen says so.
@@ -115,8 +115,8 @@ type Models struct {
 
 // modelsMsg carries the catalog of models and the assignments of the roles.
 type modelsMsg struct {
-	offers      []governance.AgentOffer
-	assignments governance.RoleAssignments
+	offers      []config.AgentOffer
+	assignments config.RoleAssignments
 	modes       map[string]string
 	err         error
 }
@@ -127,8 +127,8 @@ type modelsMsg struct {
 // and went back to another agent does not get the list of the one she left.
 type agentModelsMsg struct {
 	agent  string
-	models []governance.ModelOffer
-	source governance.ModelSource
+	models []config.ModelOffer
+	source config.ModelSource
 	err    error
 }
 
@@ -160,7 +160,7 @@ func (m Model) updateModels(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The list on screen is the catalog of pandorx now, and the
 		// origin says so: an origin that still named the API would be
 		// naming a list that is not on the screen.
-		m.Models.Source = governance.ModelSource{ID: "pandorx", Label: "catálogo de pandorx"}
+		m.Models.Source = config.ModelSource{ID: "pandorx", Label: "catálogo de pandorx"}
 		m.Models.SourceErr = nil
 		m.Models.Consulting = false
 		return m, nil
@@ -175,7 +175,7 @@ func (m Model) updateModels(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			// The source did not answer: the list on screen is the
 			// catalog of pandorx, and the screen says so.
-			m.Models.Source = governance.ModelSource{ID: "pandorx", Label: "catálogo de pandorx"}
+			m.Models.Source = config.ModelSource{ID: "pandorx", Label: "catálogo de pandorx"}
 			m.Models.SourceErr = msg.err
 			return m, nil
 		}
@@ -185,7 +185,7 @@ func (m Model) updateModels(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if offer.Agent != msg.agent {
 				continue
 			}
-			m.Models.Offers[i].Models = governance.MergeOffers(offer, msg.models)
+			m.Models.Offers[i].Models = config.MergeOffers(offer, msg.models)
 		}
 		// The list that arrived can be shorter than the one that was
 		// there: the cursor is clamped to what arrived, or it would
@@ -299,7 +299,7 @@ func (m Model) updateModels(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			// A runtime that carries its own session has no credential
 			// to remove: there is nothing to delete.
-			if _, needed := governance.CredentialFor(provider); !needed {
+			if _, needed := config.CredentialFor(provider); !needed {
 				return m, nil
 			}
 			return m, m.deleteKeyCmd(provider)
@@ -375,7 +375,7 @@ func (m Model) chooseModel() (tea.Model, tea.Cmd) {
 		m.Models.Filter.Prompt = "/ "
 		m.Models.Model = m.modelOfRole()
 		m.Models.ModelOffset, _, _ = window(m.Models.Model, 0, len(m.filteredGroupedModels()), m.modelsVisibleRows())
-		m.Models.Source = governance.ModelSource{}
+		m.Models.Source = config.ModelSource{}
 		m.Models.SourceErr = nil
 		m.Models.Consulting = true
 		return m, m.agentModelsCmd(offer.Agent, offer.Provider)
@@ -401,7 +401,7 @@ func (m Model) chooseModel() (tea.Model, tea.Cmd) {
 }
 
 // confirmChosenModel persists the selected model for the active role and returns to roles.
-func (m Model) confirmChosenModel(model string, entry governance.ModelCatalogEntry) (tea.Model, tea.Cmd) {
+func (m Model) confirmChosenModel(model string, entry config.ModelCatalogEntry) (tea.Model, tea.Cmd) {
 	if model == "" {
 		return m, nil
 	}

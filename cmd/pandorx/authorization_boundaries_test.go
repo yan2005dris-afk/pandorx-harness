@@ -6,8 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
 
@@ -68,23 +67,23 @@ func TestAutoReviewNeedsAnExplicitMachineDecision(t *testing.T) {
 	}
 
 	machinePath := filepath.Join(home, ".pandorx", "delegation.json")
-	machine := govfs.NewDelegationPolicyStoreFS(machinePath)
-	if err := machine.Save(governance.DelegationPolicy{Allowed: true, Reason: "trusted"}); err != nil {
+	machine := config.NewDelegationPolicyStoreFS(machinePath)
+	if err := machine.Save(config.DelegationPolicy{Allowed: true, Reason: "trusted"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := requireAutoReviewAuthorization(work); err == nil {
 		t.Fatal("auto-review was authorized by a machine policy that did not decide it")
 	}
 
-	project := govfs.NewDelegationPolicyStoreFS(govfs.ProjectDelegationPolicyPath(work))
-	if err := project.Save(governance.DelegationPolicy{Allowed: true, AutoReview: true}); err != nil {
+	project := config.NewDelegationPolicyStoreFS(config.ProjectDelegationPolicyPath(work))
+	if err := project.Save(config.DelegationPolicy{Allowed: true, AutoReview: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := requireAutoReviewAuthorization(work); err == nil {
 		t.Fatal("the project policy lifted the human review checkpoint")
 	}
 
-	if err := machine.Save(governance.DelegationPolicy{Allowed: true, AutoReview: true, Reason: "review runs automatically"}); err != nil {
+	if err := machine.Save(config.DelegationPolicy{Allowed: true, AutoReview: true, Reason: "review runs automatically"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := requireAutoReviewAuthorization(work); err != nil {
@@ -103,7 +102,7 @@ func TestAutoReviewFlagIsMachineScoped(t *testing.T) {
 	if _, err := executeCapability(t, "delegation", "allow", "--auto-review"); err == nil || !strings.Contains(err.Error(), "--global") {
 		t.Fatalf("a project write accepted --auto-review: %v", err)
 	}
-	if _, err := os.Stat(govfs.ProjectDelegationPolicyPath(work)); !os.IsNotExist(err) {
+	if _, err := os.Stat(config.ProjectDelegationPolicyPath(work)); !os.IsNotExist(err) {
 		t.Fatalf("the refused project write still wrote the policy: %v", err)
 	}
 

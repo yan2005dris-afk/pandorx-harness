@@ -11,10 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	manageconfig "github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
@@ -92,12 +89,12 @@ func TestBuildDelegationConfigUnavailableGlobalCatalogFallsBackWithoutAuthorizin
 			if err != nil {
 				t.Fatalf("open initial sink: %v", err)
 			}
-			svc, err := manage_capabilities.NewService(initialSink)
+			svc, err := config.NewCapabilityService(initialSink)
 			if err != nil {
 				t.Fatalf("manage capabilities service: %v", err)
 			}
 			for _, id := range []string{"implementer", "reviewer"} {
-				if err := svc.RegisterAgentProfile(context.Background(), governance.AgentProfile{
+				if err := svc.RegisterAgentProfile(context.Background(), config.AgentProfile{
 					ID: id, Version: "1.0.0", Description: id + " work", Provider: "mock", Model: "a-model",
 				}); err != nil {
 					t.Fatalf("register agent profile %q: %v", id, err)
@@ -105,8 +102,8 @@ func TestBuildDelegationConfigUnavailableGlobalCatalogFallsBackWithoutAuthorizin
 			}
 			_ = initialSink.Close()
 
-			projectPolicyStore := govfs.NewDelegationPolicyStoreFS(govfs.ProjectDelegationPolicyPath("."))
-			if err := projectPolicyStore.Save(governance.DelegationPolicy{Allowed: true, Reason: "trusted in project"}); err != nil {
+			projectPolicyStore := config.NewDelegationPolicyStoreFS(config.ProjectDelegationPolicyPath("."))
+			if err := projectPolicyStore.Save(config.DelegationPolicy{Allowed: true, Reason: "trusted in project"}); err != nil {
 				t.Fatalf("save project policy: %v", err)
 			}
 
@@ -160,12 +157,12 @@ func TestBuildDelegationConfigReadsTheRoleAssignments(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	machine, err := govfs.NewMachineConfigStoreFS("")
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		t.Fatalf("machine config store: %v", err)
 	}
-	config := manageconfig.NewService(machine, govfs.NewConfigStoreFS(work))
-	if err := config.SetMachineRoleAssignments(context.Background(), governance.RoleAssignments{
+	service := config.NewConfigService(machine, config.NewConfigStoreFS(work))
+	if err := service.SetMachineRoleAssignments(context.Background(), config.RoleAssignments{
 		ReviewerModel: "junie/junie-lite",
 	}); err != nil {
 		t.Fatalf("set role assignments: %v", err)

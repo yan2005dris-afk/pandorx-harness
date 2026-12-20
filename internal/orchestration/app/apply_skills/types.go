@@ -3,7 +3,7 @@ package apply_skills
 import (
 	"errors"
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // ErrNoAgentChosen is returned when there is no agent to publish to.
@@ -46,7 +46,7 @@ const (
 // Request is what the person asked the apply to do.
 type Request struct {
 	// Preset replaces the global capability selection for this apply.
-	Preset governance.CapabilityPreset
+	Preset config.CapabilityPreset
 
 	// DryRun reports what would happen without writing anything.
 	DryRun bool
@@ -76,7 +76,7 @@ type Request struct {
 	NativeAgents map[string]map[string]string
 
 	// NativeRoleModels maps each Pandorx role to a canonical tier or model id
-	// for native host subagents. Empty defaults to governance.DefaultNativeRoleModels().
+	// for native host subagents. Empty defaults to config.DefaultNativeRoleModels().
 	NativeRoleModels map[string]string
 
 	// NativeProviderRoleModels maps per-(provider, role) overrides for native

@@ -3,8 +3,7 @@ package delegation
 import (
 	"context"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"sort"
 )
 
@@ -63,10 +62,10 @@ func ListRoles(ctx context.Context, cfg *Config) (ListRolesOutput, error) {
 // itself is not reimplemented here: the layered catalog already resolves the
 // role, and this only says where it was found.
 func RoleLayers(ctx context.Context, cfg *Config) ([]RoleInfo, error) {
-	var profiles []governance.AgentProfile
+	var profiles []config.AgentProfile
 	var workspace map[string]bool
 	var err error
-	if layered, ok := cfg.Catalog.(*manage_capabilities.LayeredCatalog); ok {
+	if layered, ok := cfg.Catalog.(*config.LayeredCatalog); ok {
 		profiles, workspace, err = layered.ListAgentProfilesWithSources(ctx)
 	} else {
 		profiles, err = cfg.Catalog.ListAgentProfiles(ctx)
@@ -124,7 +123,7 @@ func workspaceRoleIDs(ctx context.Context, cfg *Config) (map[string]bool, error)
 
 // isMinimalWorkspaceProfile reports whether the profile is a minimal
 // Provider/Model override with no meaningful project specialization.
-func isMinimalWorkspaceProfile(p governance.AgentProfile) bool {
+func isMinimalWorkspaceProfile(p config.AgentProfile) bool {
 	return p.SkillIDs == nil &&
 		p.MCPServerIDs == nil &&
 		p.ToolAllowlist == nil &&

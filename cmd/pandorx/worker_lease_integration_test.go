@@ -16,7 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/cliexec"
@@ -653,7 +653,7 @@ func newWorkerLeaseFixture(t *testing.T, provider run_flow.Provider) (orchdelega
 		t.Fatalf("open profiles database: %v", err)
 	}
 	for _, id := range []string{"implementer", "reviewer"} {
-		if err := profiles.RegisterAgentProfile(ctx, governance.AgentProfile{
+		if err := profiles.RegisterAgentProfile(ctx, config.AgentProfile{
 			ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "lease integration fixture",
 		}); err != nil {
 			_ = profiles.Close()

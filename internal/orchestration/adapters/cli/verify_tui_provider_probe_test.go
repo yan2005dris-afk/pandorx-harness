@@ -6,18 +6,17 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 )
 
-// scopeConfigurator wraps the real manage_config.Service so it satisfies the
+// scopeConfigurator wraps the real config.ConfigService so it satisfies the
 // tui.Configurator port, routing reads and writes to the requested layer.
 type scopeConfigurator struct {
-	svc *manage_config.Service
+	svc *config.ConfigService
 }
 
-func newScopeConfigurator(svc *manage_config.Service) *scopeConfigurator {
+func newScopeConfigurator(svc *config.ConfigService) *scopeConfigurator {
 	return &scopeConfigurator{svc: svc}
 }
 
@@ -30,22 +29,22 @@ func (c *scopeConfigurator) DeleteAPIKey(ctx context.Context, provider string) e
 func (c *scopeConfigurator) GetAPIKey(ctx context.Context, provider string) (string, error) {
 	return c.svc.GetAPIKey(ctx, provider)
 }
-func (c *scopeConfigurator) GetRoleAssignments(ctx context.Context) (governance.RoleAssignments, error) {
+func (c *scopeConfigurator) GetRoleAssignments(ctx context.Context) (config.RoleAssignments, error) {
 	return c.svc.GetRoleAssignments(ctx)
 }
-func (c *scopeConfigurator) GetConfiguredRoleAssignments(ctx context.Context) (governance.RoleAssignments, error) {
+func (c *scopeConfigurator) GetConfiguredRoleAssignments(ctx context.Context) (config.RoleAssignments, error) {
 	return c.svc.GetConfiguredRoleAssignments(ctx)
 }
-func (c *scopeConfigurator) SetRoleAssignments(ctx context.Context, assignments governance.RoleAssignments) error {
+func (c *scopeConfigurator) SetRoleAssignments(ctx context.Context, assignments config.RoleAssignments) error {
 	return c.svc.SetMachineRoleAssignments(ctx, assignments)
 }
-func (c *scopeConfigurator) GetAvailableModels(ctx context.Context) ([]governance.ModelCatalogEntry, error) {
+func (c *scopeConfigurator) GetAvailableModels(ctx context.Context) ([]config.ModelCatalogEntry, error) {
 	return c.svc.GetAvailableModels(ctx)
 }
-func (c *scopeConfigurator) AddCustomModel(ctx context.Context, entry governance.ModelCatalogEntry) error {
+func (c *scopeConfigurator) AddCustomModel(ctx context.Context, entry config.ModelCatalogEntry) error {
 	return c.svc.AddCustomModel(ctx, entry)
 }
-func (c *scopeConfigurator) GetCombinedCatalog(ctx context.Context) ([]governance.ModelCatalogEntry, error) {
+func (c *scopeConfigurator) GetCombinedCatalog(ctx context.Context) ([]config.ModelCatalogEntry, error) {
 	return c.svc.GetCombinedCatalog(ctx)
 }
 func (c *scopeConfigurator) GetProviderMode(ctx context.Context, provider string) (string, error) {

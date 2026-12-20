@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 const claudeProviderName = "claude"
@@ -64,12 +64,12 @@ func (m *ClaudeMaterializer) Materialize(_ context.Context, req MaterializeReque
 		return MaterializeResult{Args: args}, nil
 	}
 
-	config := struct {
+	mcpConfig := struct {
 		MCPServers map[string]any `json:"mcpServers"`
 	}{MCPServers: make(map[string]any, len(req.Records.MCPServers))}
 	for _, server := range req.Records.MCPServers {
 		entry := map[string]any{}
-		if server.Transport == governance.MCPTransportStdio {
+		if server.Transport == config.MCPTransportStdio {
 			if len(server.Command) > 0 {
 				entry["command"] = server.Command[0]
 				srvArgs := append([]string{}, server.Command[1:]...)
@@ -95,10 +95,10 @@ func (m *ClaudeMaterializer) Materialize(_ context.Context, req MaterializeReque
 			}
 			entry["env"] = env
 		}
-		config.MCPServers[server.ID] = entry
+		mcpConfig.MCPServers[server.ID] = entry
 	}
 	configPath := filepath.Join(root, "mcp.json")
-	payload, err := json.MarshalIndent(config, "", "  ")
+	payload, err := json.MarshalIndent(mcpConfig, "", "  ")
 	if err != nil {
 		return MaterializeResult{}, fmt.Errorf("claude: encode MCP config: %w", err)
 	}

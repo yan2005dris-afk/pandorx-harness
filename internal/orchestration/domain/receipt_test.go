@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -28,8 +28,8 @@ func mkStep(t *testing.T, lineageID, parent string, seq int, kind StepKind) *Ste
 		Kind:         kind,
 		Provider:     "claude",
 		Model:        "m",
-		PromptHash:   governance.HashString("prompt"),
-		OutputHash:   governance.HashString("out"),
+		PromptHash:   config.HashString("prompt"),
+		OutputHash:   config.HashString("out"),
 		Output:       "out",
 		DurationMs:   10,
 		StartedAt:    time.Now().UTC(),
@@ -68,8 +68,8 @@ func TestStepRecordSealDeterministic(t *testing.T) {
 			Kind:         StepKindOrchestrator,
 			Provider:     "claude",
 			Model:        "m",
-			PromptHash:   governance.HashString("prompt"),
-			OutputHash:   governance.HashString("out"),
+			PromptHash:   config.HashString("prompt"),
+			OutputHash:   config.HashString("out"),
 			Output:       "out",
 			DurationMs:   10,
 			StartedAt:    fixed,
@@ -88,7 +88,7 @@ func TestStepRecordLegacyIdentityStillVerifies(t *testing.T) {
 	s := &StepRecord{
 		Schema: SchemaStepRecord, StepID: "s_legacy", LineageID: "lin-legacy",
 		Sequence: 0, Kind: StepKindOrchestrator, Provider: "claude", Model: "m",
-		PromptHash: governance.HashString("prompt"), OutputHash: governance.HashString("out"),
+		PromptHash: config.HashString("prompt"), OutputHash: config.HashString("out"),
 		Output: "out", DurationMs: 10, StartedAt: fixed,
 	}
 	// This is the pre-telemetry canonical preimage used by persisted receipts.
@@ -110,7 +110,7 @@ func TestStepRecordLegacyJSONDecodesWithoutMeasurementFlags(t *testing.T) {
 	legacy := &StepRecord{
 		Schema: SchemaStepRecord, StepID: "s_legacy_json", LineageID: "lin-legacy-json",
 		Sequence: 0, Kind: StepKindOrchestrator, Provider: "claude", Model: "m",
-		PromptHash: governance.HashString("prompt"), OutputHash: governance.HashString("out"),
+		PromptHash: config.HashString("prompt"), OutputHash: config.HashString("out"),
 		Output: "out", TokensIn: 12, TokensOut: 4, CostUSD: 0.25, DurationMs: 10, StartedAt: fixed,
 	}
 	legacy.Seal() // No provenance flags: this is the legacy identity preimage.
@@ -145,7 +145,7 @@ func TestStepRecordMeasuredIdentityIsDeterministic(t *testing.T) {
 		s := &StepRecord{
 			Schema: SchemaStepRecord, StepID: "s_measured", LineageID: "lin-measured",
 			Sequence: 0, Kind: StepKindOrchestrator, Provider: "claude", Model: "m",
-			PromptHash: governance.HashString("prompt"), OutputHash: governance.HashString("out"),
+			PromptHash: config.HashString("prompt"), OutputHash: config.HashString("out"),
 			Output: "out", DurationMs: 10, StartedAt: fixed,
 			TokensInMeasured: &in, TokensOutMeasured: &out, CostMeasured: &cost,
 		}

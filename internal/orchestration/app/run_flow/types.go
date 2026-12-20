@@ -3,7 +3,7 @@ package run_flow
 import (
 	"io"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -139,9 +139,9 @@ type RunFlowRequest struct {
 // It is deliberately outside domain so catalog storage and provenance remain
 // provider-neutral and unchanged.
 type CapabilityRecords struct {
-	Profile    governance.AgentProfile
-	Skills     []governance.Skill
-	MCPServers []governance.MCPServer
+	Profile    config.AgentProfile
+	Skills     []config.Skill
+	MCPServers []config.MCPServer
 	// ToolAllowlist mirrors the profile allowlist so materializers can
 	// hand it to the MCP servers of the role. Empty means unrestricted.
 	ToolAllowlist []string

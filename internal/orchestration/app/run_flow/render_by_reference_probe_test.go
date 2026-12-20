@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -214,7 +214,7 @@ func TestTheProbeRenderByReferenceSealBindsTheReference(t *testing.T) {
 	}
 	orchStep := res.Lineage.Steps[0]
 	implStep := res.Lineage.Steps[1]
-	if implStep.PromptHash == governance.HashString(refProbeOrchMarker) {
+	if implStep.PromptHash == config.HashString(refProbeOrchMarker) {
 		t.Error("the sealed implementer attests the content of the previous step")
 	}
 	implPkg := b.pkgs[0]
@@ -230,7 +230,7 @@ func TestTheProbeRenderByReferenceSealBindsTheReference(t *testing.T) {
 	if orchStep.PromptHash != run_flow.HashPrompt(a.promptAt(t, 0)) {
 		t.Errorf("the orchestrator attests %s, want the hash of the prompt it sent", orchStep.PromptHash)
 	}
-	if orchStep.PromptHash == governance.HashString("the task") {
+	if orchStep.PromptHash == config.HashString("the task") {
 		t.Error("the orchestrator still attests the task instead of the prompt")
 	}
 	for _, s := range res.Lineage.StepsList() {

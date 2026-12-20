@@ -11,9 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/provisioner"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
@@ -21,7 +19,7 @@ import (
 // newCapabilityCmd exposes the persistent capability catalog through the CLI.
 // The command deliberately decodes directly into domain types so their YAML and
 // JSON tags remain the single description of the file format. Validation is
-// owned by manage_capabilities.Service.
+// owned by config.CapabilityService.
 func newCapabilityCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "capability",
@@ -29,9 +27,9 @@ func newCapabilityCmd() *cobra.Command {
 	}
 	cmd.PersistentFlags().String("db", storageProjectDBPath(), "path to the SQLite capability database")
 	cmd.PersistentFlags().Bool("global", false, "operate on the machine-scoped catalog instead of the workspace one")
-	profileCmd := newCapabilityKindCmd("profile", "agent profiles", registerProfile, listProfiles, getProfile, func() capabilityValue { return &governance.AgentProfile{} })
+	profileCmd := newCapabilityKindCmd("profile", "agent profiles", registerProfile, listProfiles, getProfile, func() capabilityValue { return &config.AgentProfile{} })
 	profileCmd.AddCommand(newCapabilitySeedCmd())
-	skillKind := newCapabilityKindCmd("skill", "skills", registerSkill, listSkills, getSkill, func() capabilityValue { return &governance.Skill{} })
+	skillKind := newCapabilityKindCmd("skill", "skills", registerSkill, listSkills, getSkill, func() capabilityValue { return &config.Skill{} })
 	skillKind.AddCommand(newSkillHarvestCmd(), newSkillAssignCmd(true), newSkillAssignCmd(false), newCapabilitySkillAddCmd(), newSkillLearnCmd())
 	cmd.AddCommand(
 		skillKind,
@@ -111,8 +109,8 @@ func newCapabilityInstallCmd() *cobra.Command {
 
 // NewProvisionerService creates a provisioner service backed by a real
 // command runner that executes commands on the host.
-func NewProvisionerService(_ context.Context) *provisioner.Service {
-	return provisioner.NewService(hostCommandRunner{})
+func NewProvisionerService(_ context.Context) *config.ProvisionerService {
+	return config.NewProvisionerService(hostCommandRunner{})
 }
 
 // hostCommandRunner runs commands on the host OS.
@@ -125,7 +123,7 @@ func (hostCommandRunner) Run(ctx context.Context, name string, args ...string) e
 	return cmd.Run()
 }
 
-func writeCheckTable(cmd *cobra.Command, statuses []provisioner.ToolStatus) error {
+func writeCheckTable(cmd *cobra.Command, statuses []config.ToolStatus) error {
 	out := cmd.OutOrStdout()
 	fmt.Fprintf(out, "%-28s %-14s %-12s %s\n", "ID", "KIND", "STATUS", "INSTALL COMMAND")
 	fmt.Fprintf(out, "%-28s %-14s %-12s %s\n", strings.Repeat("-", 28), strings.Repeat("-", 14), strings.Repeat("-", 12), strings.Repeat("-", 40))
@@ -196,10 +194,10 @@ func newCapabilitySeedCmd() *cobra.Command {
 }
 
 type capabilityValue any
-type registerCapability func(context.Context, *manage_capabilities.Service, capabilityValue) error
-type listCapabilities func(context.Context, *manage_capabilities.Service) (capabilityValue, error)
-type getCapability func(context.Context, *manage_capabilities.Service, string) (capabilityValue, error)
-type deleteCapability func(context.Context, *manage_capabilities.Service, string) error
+type registerCapability func(context.Context, *config.CapabilityService, capabilityValue) error
+type listCapabilities func(context.Context, *config.CapabilityService) (capabilityValue, error)
+type getCapability func(context.Context, *config.CapabilityService, string) (capabilityValue, error)
+type deleteCapability func(context.Context, *config.CapabilityService, string) error
 
 type capabilityDestination func() capabilityValue
 
@@ -286,11 +284,11 @@ func filepathExt(path string) string {
 
 func dereferenceCapability(value capabilityValue) capabilityValue {
 	switch v := value.(type) {
-	case *governance.Skill:
+	case *config.Skill:
 		return *v
-	case *governance.MCPServer:
+	case *config.MCPServer:
 		return *v
-	case *governance.AgentProfile:
+	case *config.AgentProfile:
 		return *v
 	default:
 		return value
@@ -369,7 +367,7 @@ func newCapabilityShowCmd(get getCapability) *cobra.Command {
 // and the same file is never open twice. The path of the global catalog is
 // not configurable: it is the home of the user, and a catalog that can be
 // pointed anywhere is not the trust of the machine.
-func openCapabilityService(cmd *cobra.Command) (*orchsqlite.BoltSink, *manage_capabilities.Service, error) {
+func openCapabilityService(cmd *cobra.Command) (*orchsqlite.BoltSink, *config.CapabilityService, error) {
 	global, err := cmd.Flags().GetBool("global")
 	if err != nil {
 		return nil, nil, err
@@ -387,7 +385,7 @@ func openCapabilityService(cmd *cobra.Command) (*orchsqlite.BoltSink, *manage_ca
 		if err != nil {
 			return nil, nil, err
 		}
-		service, err := manage_capabilities.NewService(sink)
+		service, err := config.NewCapabilityService(sink)
 		if err != nil {
 			sink.Close()
 			return nil, nil, err
@@ -401,7 +399,7 @@ func openCapabilityService(cmd *cobra.Command) (*orchsqlite.BoltSink, *manage_ca
 	if err != nil {
 		return nil, nil, err
 	}
-	service, err := manage_capabilities.NewService(sink)
+	service, err := config.NewCapabilityService(sink)
 	if err != nil {
 		sink.Close()
 		return nil, nil, err
@@ -428,46 +426,46 @@ func writeJSON(cmd *cobra.Command, value any) error {
 	return err
 }
 
-func registerSkill(ctx context.Context, service *manage_capabilities.Service, value capabilityValue) error {
-	return service.RegisterSkill(ctx, value.(governance.Skill))
+func registerSkill(ctx context.Context, service *config.CapabilityService, value capabilityValue) error {
+	return service.RegisterSkill(ctx, value.(config.Skill))
 }
-func registerProfile(ctx context.Context, service *manage_capabilities.Service, value capabilityValue) error {
-	return service.RegisterAgentProfile(ctx, value.(governance.AgentProfile))
+func registerProfile(ctx context.Context, service *config.CapabilityService, value capabilityValue) error {
+	return service.RegisterAgentProfile(ctx, value.(config.AgentProfile))
 }
 func updateFor(kind string) registerCapability {
 	switch kind {
 	case "skill":
-		return func(ctx context.Context, s *manage_capabilities.Service, v capabilityValue) error {
-			return s.UpdateSkill(ctx, v.(governance.Skill))
+		return func(ctx context.Context, s *config.CapabilityService, v capabilityValue) error {
+			return s.UpdateSkill(ctx, v.(config.Skill))
 		}
 	default:
-		return func(ctx context.Context, s *manage_capabilities.Service, v capabilityValue) error {
-			return s.UpdateAgentProfile(ctx, v.(governance.AgentProfile))
+		return func(ctx context.Context, s *config.CapabilityService, v capabilityValue) error {
+			return s.UpdateAgentProfile(ctx, v.(config.AgentProfile))
 		}
 	}
 }
 func deleteFor(kind string) deleteCapability {
 	switch kind {
 	case "skill":
-		return func(ctx context.Context, s *manage_capabilities.Service, id string) error {
+		return func(ctx context.Context, s *config.CapabilityService, id string) error {
 			return s.DeleteSkill(ctx, id)
 		}
 	default:
-		return func(ctx context.Context, s *manage_capabilities.Service, id string) error {
+		return func(ctx context.Context, s *config.CapabilityService, id string) error {
 			return s.DeleteAgentProfile(ctx, id)
 		}
 	}
 }
-func listSkills(ctx context.Context, service *manage_capabilities.Service) (capabilityValue, error) {
+func listSkills(ctx context.Context, service *config.CapabilityService) (capabilityValue, error) {
 	return service.ListSkills(ctx)
 }
-func listProfiles(ctx context.Context, service *manage_capabilities.Service) (capabilityValue, error) {
+func listProfiles(ctx context.Context, service *config.CapabilityService) (capabilityValue, error) {
 	return service.ListAgentProfiles(ctx)
 }
-func getSkill(ctx context.Context, service *manage_capabilities.Service, id string) (capabilityValue, error) {
+func getSkill(ctx context.Context, service *config.CapabilityService, id string) (capabilityValue, error) {
 	return service.GetSkill(ctx, id)
 }
-func getProfile(ctx context.Context, service *manage_capabilities.Service, id string) (capabilityValue, error) {
+func getProfile(ctx context.Context, service *config.CapabilityService, id string) (capabilityValue, error) {
 	return service.GetAgentProfile(ctx, id)
 }
 

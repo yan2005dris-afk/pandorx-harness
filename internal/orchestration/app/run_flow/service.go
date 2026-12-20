@@ -14,8 +14,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
@@ -1294,7 +1294,7 @@ func (s *Service) failClosed(
 // runOrchestrator executes the single orchestrator step while the lineage
 // is still in StatePlanning. The orchestrator's output becomes the
 // implementer's input.
-func capabilityRecords(records map[string]CapabilityRecords, resolved governance.ResolvedCapabilities) *CapabilityRecords {
+func capabilityRecords(records map[string]CapabilityRecords, resolved config.ResolvedCapabilities) *CapabilityRecords {
 	if resolved.ProfileID == "" {
 		return nil
 	}
@@ -1340,7 +1340,7 @@ func (s *Service) runOrchestrator(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]governance.ResolvedCapabilities,
+	capabilities map[string]config.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -1428,7 +1428,7 @@ func (s *Service) runPlanner(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]governance.ResolvedCapabilities,
+	capabilities map[string]config.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -1622,7 +1622,7 @@ func (s *Service) awaitPlanApproval(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]governance.ResolvedCapabilities,
+	capabilities map[string]config.ResolvedCapabilities,
 	stepsExecuted int,
 ) (*RunFlowResult, error) {
 	plan := lineage.Last()
@@ -1671,7 +1671,7 @@ func (s *Service) runPlanReview(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]governance.ResolvedCapabilities,
+	capabilities map[string]config.ResolvedCapabilities,
 	planOutput string,
 	parentStepID string,
 	stepsExecuted *int,
@@ -1922,7 +1922,7 @@ func (s *Service) runImplementer(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]governance.ResolvedCapabilities,
+	capabilities map[string]config.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -2049,7 +2049,7 @@ func (s *Service) runReviewer(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]governance.ResolvedCapabilities,
+	capabilities map[string]config.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -2112,7 +2112,7 @@ func (s *Service) runCorrection(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]governance.ResolvedCapabilities,
+	capabilities map[string]config.ResolvedCapabilities,
 	implStep orchestration.StepSpec,
 	rc renderContext,
 	previousOutput, parentStepID string,
@@ -2365,8 +2365,8 @@ func implementerIndex(spec *orchestration.FlowSpec, reviewerName string) int {
 }
 
 type resolvedProfiles struct {
-	byRef   map[string]governance.ResolvedCapabilities
-	ordered []governance.ResolvedCapabilities
+	byRef   map[string]config.ResolvedCapabilities
+	ordered []config.ResolvedCapabilities
 	records map[string]CapabilityRecords
 }
 
@@ -2374,14 +2374,14 @@ type resolvedProfiles struct {
 // lineage creation or any provider invocation. A profile is resolved once even
 // when multiple provider references select it.
 func resolveProfiles(ctx context.Context, req RunFlowRequest) (resolvedProfiles, error) {
-	out := resolvedProfiles{byRef: make(map[string]governance.ResolvedCapabilities), records: make(map[string]CapabilityRecords)}
+	out := resolvedProfiles{byRef: make(map[string]config.ResolvedCapabilities), records: make(map[string]CapabilityRecords)}
 	used := make(map[string]bool)
 	for _, step := range req.FlowSpec.Steps {
 		if ref := lookupProviderRef(req.FlowSpec, step.ProviderRef); ref != nil && ref.ProfileID != "" {
 			used[ref.Name] = true
 		}
 	}
-	cache := make(map[string]governance.ResolvedCapabilities)
+	cache := make(map[string]config.ResolvedCapabilities)
 	for _, ref := range req.FlowSpec.Providers {
 		if ref.ProfileID == "" || !used[ref.Name] {
 			continue

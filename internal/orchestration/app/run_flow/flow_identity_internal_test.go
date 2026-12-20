@@ -3,7 +3,7 @@ package run_flow
 import (
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
@@ -21,11 +21,11 @@ func TestDelegatedFlowSpecDeclaresAVersionedIdentity(t *testing.T) {
 		LineageName: "delegate:implementer",
 		Worker: DelegatedRole{
 			Ref:     "worker",
-			Profile: governance.AgentProfile{ID: "implementer", Version: "1", Provider: "claude", Model: "sonnet-4"},
+			Profile: config.AgentProfile{ID: "implementer", Version: "1", Provider: "claude", Model: "sonnet-4"},
 		},
 		Reviewer: DelegatedRole{
 			Ref:     "reviewer",
-			Profile: governance.AgentProfile{ID: "reviewer", Version: "1", Provider: "claude", Model: "opus-4"},
+			Profile: config.AgentProfile{ID: "reviewer", Version: "1", Provider: "claude", Model: "opus-4"},
 		},
 		CorrectionPromptTemplate: "fix {{task}}",
 		ReviewPromptTemplate:     "review {{task}} through {{lens}}",

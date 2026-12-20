@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // modeChecklistStub extends checklistStub to allow setting provider modes.
@@ -33,17 +33,17 @@ func (s *modeChecklistStub) SetProviderMode(_ context.Context, provider, mode st
 func TestAgentOfferLineShowsModeBadgeOnlyForAlternativeTransports(t *testing.T) {
 	tests := []struct {
 		name          string
-		offer         governance.AgentOffer
+		offer         config.AgentOffer
 		mode          string
 		wantLabel     string
 		dontWantLabel string
 	}{
 		{
 			name: "claude in cli mode shows [CLI]",
-			offer: governance.AgentOffer{
-				Agent:       governance.AgentClaude,
+			offer: config.AgentOffer{
+				Agent:       config.AgentClaude,
 				DisplayName: "Claude Code",
-				Provider:    governance.ProviderClaude,
+				Provider:    config.ProviderClaude,
 			},
 			mode:          "cli",
 			wantLabel:     "[CLI]",
@@ -51,10 +51,10 @@ func TestAgentOfferLineShowsModeBadgeOnlyForAlternativeTransports(t *testing.T) 
 		},
 		{
 			name: "claude in api mode shows [API]",
-			offer: governance.AgentOffer{
-				Agent:       governance.AgentClaude,
+			offer: config.AgentOffer{
+				Agent:       config.AgentClaude,
 				DisplayName: "Claude Code",
-				Provider:    governance.ProviderClaude,
+				Provider:    config.ProviderClaude,
 			},
 			mode:          "api",
 			wantLabel:     "[API]",
@@ -62,10 +62,10 @@ func TestAgentOfferLineShowsModeBadgeOnlyForAlternativeTransports(t *testing.T) 
 		},
 		{
 			name: "minimax in cli mode shows [CLI]",
-			offer: governance.AgentOffer{
-				Agent:       governance.AgentMCode,
+			offer: config.AgentOffer{
+				Agent:       config.AgentMCode,
 				DisplayName: "MiniMax Code",
-				Provider:    governance.ProviderMiniMax,
+				Provider:    config.ProviderMiniMax,
 			},
 			mode:          "cli",
 			wantLabel:     "[CLI]",
@@ -73,10 +73,10 @@ func TestAgentOfferLineShowsModeBadgeOnlyForAlternativeTransports(t *testing.T) 
 		},
 		{
 			name: "minimax in api mode shows [API]",
-			offer: governance.AgentOffer{
-				Agent:       governance.AgentMCode,
+			offer: config.AgentOffer{
+				Agent:       config.AgentMCode,
 				DisplayName: "MiniMax Code",
-				Provider:    governance.ProviderMiniMax,
+				Provider:    config.ProviderMiniMax,
 			},
 			mode:          "api",
 			wantLabel:     "[API]",
@@ -84,10 +84,10 @@ func TestAgentOfferLineShowsModeBadgeOnlyForAlternativeTransports(t *testing.T) 
 		},
 		{
 			name: "codex has no alternative and shows neither badge",
-			offer: governance.AgentOffer{
-				Agent:       governance.AgentCodex,
+			offer: config.AgentOffer{
+				Agent:       config.AgentCodex,
 				DisplayName: "Codex CLI",
-				Provider:    governance.ProviderCodex,
+				Provider:    config.ProviderCodex,
 			},
 			mode:          "cli",
 			wantLabel:     "",
@@ -95,10 +95,10 @@ func TestAgentOfferLineShowsModeBadgeOnlyForAlternativeTransports(t *testing.T) 
 		},
 		{
 			name: "antigravity has no alternative and shows neither badge",
-			offer: governance.AgentOffer{
-				Agent:       governance.AgentAntigravity,
+			offer: config.AgentOffer{
+				Agent:       config.AgentAntigravity,
 				DisplayName: "Antigravity CLI",
-				Provider:    governance.ProviderAntigravity,
+				Provider:    config.ProviderAntigravity,
 			},
 			mode:          "cli",
 			wantLabel:     "",

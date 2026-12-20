@@ -9,8 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/provisioner"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // Skills is the state of the screen that offers the skills.
@@ -28,7 +27,7 @@ import (
 type Skills struct {
 	manageOnly bool
 	// Skills are the skills the catalog holds, in the order they are shown.
-	Skills []governance.Skill
+	Skills []config.Skill
 
 	// Groups are the same skills, grouped by the role that brings them, in
 	// the order they are shown.
@@ -53,7 +52,7 @@ type Skills struct {
 	// InstallStatus holds the installation status of each skill, keyed by
 	// skill id. It is filled when the catalog answers and is refreshed
 	// after an installation.
-	InstallStatus map[string]provisioner.ToolStatus
+	InstallStatus map[string]config.ToolStatus
 
 	// InstallingID is the id of the skill currently being installed. While
 	// it matches a skill id, that row shows a spinner instead of its badge.
@@ -81,13 +80,13 @@ type SkillGroup struct {
 	Title string
 
 	// Skills are the skills of the group, in the order they are shown.
-	Skills []governance.Skill
+	Skills []config.Skill
 }
 
 // skillsMsg carries the skills to the screen.
 type skillsMsg struct {
-	skills []governance.Skill
-	roles  []governance.AgentProfile
+	skills []config.Skill
+	roles  []config.AgentProfile
 	err    error
 }
 
@@ -110,7 +109,7 @@ func (m Model) skillsCmd() tea.Cmd {
 		if err != nil {
 			return skillsMsg{err: err}
 		}
-		var roles []governance.AgentProfile
+		var roles []config.AgentProfile
 		if catalog != nil {
 			roles, err = catalog.List(context.Background())
 			if err != nil {
@@ -145,8 +144,8 @@ func (m Model) skillsLoaded(msg skillsMsg) (tea.Model, tea.Cmd) {
 	}
 	// Check the installation status of every skill so the screen can show
 	// badges next to each one.
-	installStatus := make(map[string]provisioner.ToolStatus)
-	for _, st := range provisioner.NewService(&capturingCommandRunner{}).CheckStatus(context.Background(), nil, msg.skills) {
+	installStatus := make(map[string]config.ToolStatus)
+	for _, st := range config.NewProvisionerService(&capturingCommandRunner{}).CheckStatus(context.Background(), nil, msg.skills) {
 		installStatus[st.ID] = st
 	}
 	m.Skills.InstallStatus = installStatus
@@ -272,7 +271,7 @@ func (m Model) installAllSelectedSkillsCmd() tea.Cmd {
 	if m.Skills.InstallStatus == nil {
 		return nil
 	}
-	var allSkills []governance.Skill
+	var allSkills []config.Skill
 	for _, group := range m.Skills.Groups {
 		for _, skill := range group.Skills {
 			allSkills = append(allSkills, skill)
@@ -284,7 +283,7 @@ func (m Model) installAllSelectedSkillsCmd() tea.Cmd {
 			continue
 		}
 		st, ok := m.Skills.InstallStatus[skill.ID]
-		if ok && st.Status == provisioner.StatusInstalled {
+		if ok && st.Status == config.StatusInstalled {
 			continue
 		}
 		items = append(items, BatchItem{
@@ -301,7 +300,7 @@ func (m Model) installAllSelectedSkillsCmd() tea.Cmd {
 }
 
 // skillsBatchInstallStepCmd installs one skill at a time, chaining to the next.
-func (m Model) skillsBatchInstallStepCmd(index int, allSkills []governance.Skill) tea.Cmd {
+func (m Model) skillsBatchInstallStepCmd(index int, allSkills []config.Skill) tea.Cmd {
 	if index >= len(m.Skills.BatchProgress) {
 		return func() tea.Msg {
 			return skillsBatchProgressMsg{items: m.Skills.BatchProgress, done: true}
@@ -313,12 +312,12 @@ func (m Model) skillsBatchInstallStepCmd(index int, allSkills []governance.Skill
 	}
 	return func() tea.Msg {
 		runner := &capturingCommandRunner{}
-		svc := provisioner.NewService(runner)
+		svc := config.NewProvisionerService(runner)
 		// Check current status
 		statuses := svc.CheckStatus(context.Background(), nil, allSkills)
 		for _, ts := range statuses {
 			if ts.ID == item.ID {
-				if ts.Status == provisioner.StatusInstalled {
+				if ts.Status == config.StatusInstalled {
 					m.Skills.BatchProgress[index].Status = BatchDone
 					next := m.skillsBatchInstallStepCmd(index+1, allSkills)
 					return skillsBatchProgressMsg{items: m.Skills.BatchProgress, done: false, next: next}
@@ -373,7 +372,7 @@ func (m Model) startApplying() (tea.Model, tea.Cmd) {
 				continue
 			}
 			st, ok := m.MCPServers.InstallStatus[server.ID]
-			if ok && (st.Status == provisioner.StatusInstalled || st.Status == provisioner.StatusRemote) {
+			if ok && (st.Status == config.StatusInstalled || st.Status == config.StatusRemote) {
 				batchItems = append(batchItems, BatchItem{
 					ID:     server.ID,
 					Kind:   "mcp_server",
@@ -392,7 +391,7 @@ func (m Model) startApplying() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	var allSkills []governance.Skill
+	var allSkills []config.Skill
 	for _, group := range m.Skills.Groups {
 		for _, skill := range group.Skills {
 			allSkills = append(allSkills, skill)
@@ -404,7 +403,7 @@ func (m Model) startApplying() (tea.Model, tea.Cmd) {
 				continue
 			}
 			st, ok := m.Skills.InstallStatus[skill.ID]
-			if ok && st.Status == provisioner.StatusInstalled {
+			if ok && st.Status == config.StatusInstalled {
 				batchItems = append(batchItems, BatchItem{
 					ID:     skill.ID,
 					Kind:   "skill",
@@ -626,8 +625,8 @@ func (m Model) viewSkillsBatchProgress() string {
 // A skill that two roles bring appears once, in the group of the first role
 // that declares it: the checklist walks the groups, and a name that appears
 // twice is a name the person cannot tell apart.
-func skillGroups(roles []governance.AgentProfile, skills []governance.Skill) []SkillGroup {
-	byID := map[string]governance.Skill{}
+func skillGroups(roles []config.AgentProfile, skills []config.Skill) []SkillGroup {
+	byID := map[string]config.Skill{}
 	for _, skill := range skills {
 		byID[skill.ID] = skill
 	}
@@ -668,7 +667,7 @@ func skillGroups(roles []governance.AgentProfile, skills []governance.Skill) []S
 // seeded before the flag existed stores nothing to read.
 func recommendedSkills() map[string]bool {
 	recommended := make(map[string]bool)
-	for _, skill := range governance.BuiltinSkills() {
+	for _, skill := range config.BuiltinSkills() {
 		recommended[skill.ID] = skill.Recommended
 	}
 	return recommended
@@ -710,7 +709,7 @@ func (m Model) SelectedSkills() []string {
 // installSkillCmd installs the skill under the cursor if it is missing.
 func (m Model) installSkillCmd() tea.Cmd {
 	var skillID string
-	var allSkills []governance.Skill
+	var allSkills []config.Skill
 	for _, group := range m.Skills.Groups {
 		for _, skill := range group.Skills {
 			allSkills = append(allSkills, skill)
@@ -721,13 +720,13 @@ func (m Model) installSkillCmd() tea.Cmd {
 	}
 	skill := allSkills[m.Skills.Checklist.Cursor]
 	skillID = skill.ID
-	if st, ok := m.Skills.InstallStatus[skillID]; ok && st.Status == provisioner.StatusInstalled {
+	if st, ok := m.Skills.InstallStatus[skillID]; ok && st.Status == config.StatusInstalled {
 		return nil
 	}
 	return func() tea.Msg {
 		_ = skillID
 		runner := &capturingCommandRunner{}
-		svc := provisioner.NewService(runner)
+		svc := config.NewProvisionerService(runner)
 		// Rebuild the full server list for context (empty here since we only
 		// install skills).
 		if err := svc.InstallTool(context.Background(), skillID, nil, allSkills); err != nil {

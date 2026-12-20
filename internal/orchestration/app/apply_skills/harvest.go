@@ -8,18 +8,18 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // SkillRegistrar defines the contract for reading and writing skills
 // from an external catalog or registry.
 type SkillRegistrar interface {
 	// ListSkills returns the skills the catalog/registry holds.
-	ListSkills(ctx context.Context) ([]governance.Skill, error)
+	ListSkills(ctx context.Context) ([]config.Skill, error)
 	// RegisterSkill registers a new skill in the catalog/registry.
-	RegisterSkill(ctx context.Context, skill governance.Skill) error
+	RegisterSkill(ctx context.Context, skill config.Skill) error
 	// UpdateSkill updates an existing skill in the catalog/registry.
-	UpdateSkill(ctx context.Context, skill governance.Skill) error
+	UpdateSkill(ctx context.Context, skill config.Skill) error
 }
 
 // HarvestRequest is what the person asks the harvest to do.
@@ -429,7 +429,7 @@ func (s *Service) Harvest(ctx context.Context, registrar SkillRegistrar, req Har
 				if sk.ID == id {
 					found = true
 					// Update existing skill with description from frontmatter
-					if err := registrar.UpdateSkill(ctx, governance.Skill{
+					if err := registrar.UpdateSkill(ctx, config.Skill{
 						ID:          id,
 						Version:     "1.0.0",
 						Description: desc,
@@ -442,7 +442,7 @@ func (s *Service) Harvest(ctx context.Context, registrar SkillRegistrar, req Har
 				}
 			}
 			if !found {
-				if err := registrar.RegisterSkill(ctx, governance.Skill{
+				if err := registrar.RegisterSkill(ctx, config.Skill{
 					ID:          id,
 					Version:     "1.0.0",
 					Description: desc,

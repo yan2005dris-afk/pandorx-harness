@@ -14,7 +14,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 )
@@ -391,16 +391,16 @@ func TestProbeTheSetupFromTheHomeDirectory(t *testing.T) {
 // configuration is one the machine could pay for.
 func probeModelIsOnOffer(t *testing.T, raw string) bool {
 	t.Helper()
-	for _, entry := range governance.DefaultModelCatalog() {
+	for _, entry := range config.DefaultModelCatalog() {
 		if !strings.Contains(raw, `"orchestrator_model": "`+entry.ID+`"`) {
 			continue
 		}
-		if binary, ok := governance.CLIBinaryFor[entry.Provider]; ok && binary != "" {
+		if binary, ok := config.CLIBinaryFor[entry.Provider]; ok && binary != "" {
 			if _, err := exec.LookPath(binary); err == nil {
 				return true
 			}
 		}
-		_, needed := governance.CredentialFor(entry.Provider)
+		_, needed := config.CredentialFor(entry.Provider)
 		return !needed
 	}
 	return false

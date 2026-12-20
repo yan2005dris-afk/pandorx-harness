@@ -8,18 +8,18 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // checklistStub is a configuration that offers the models of four agents and
 // records what the screen writes.
 type checklistStub struct {
-	available  []governance.ModelCatalogEntry
-	configured governance.RoleAssignments
-	written    []governance.RoleAssignments
+	available  []config.ModelCatalogEntry
+	configured config.RoleAssignments
+	written    []config.RoleAssignments
 	writeErr   error
 	lister     *checklistLister
-	registered []governance.ModelCatalogEntry
+	registered []config.ModelCatalogEntry
 }
 
 func (s *checklistStub) SetAPIKey(context.Context, string, string) error { return nil }
@@ -28,15 +28,15 @@ func (s *checklistStub) DeleteAPIKey(context.Context, string) error { return nil
 
 func (s *checklistStub) GetAPIKey(context.Context, string) (string, error) { return "", nil }
 
-func (s *checklistStub) GetRoleAssignments(context.Context) (governance.RoleAssignments, error) {
+func (s *checklistStub) GetRoleAssignments(context.Context) (config.RoleAssignments, error) {
 	return s.configured, nil
 }
 
-func (s *checklistStub) GetConfiguredRoleAssignments(context.Context) (governance.RoleAssignments, error) {
+func (s *checklistStub) GetConfiguredRoleAssignments(context.Context) (config.RoleAssignments, error) {
 	return s.configured, nil
 }
 
-func (s *checklistStub) SetRoleAssignments(_ context.Context, a governance.RoleAssignments) error {
+func (s *checklistStub) SetRoleAssignments(_ context.Context, a config.RoleAssignments) error {
 	if s.writeErr != nil {
 		return s.writeErr
 	}
@@ -45,16 +45,16 @@ func (s *checklistStub) SetRoleAssignments(_ context.Context, a governance.RoleA
 	return nil
 }
 
-func (s *checklistStub) GetCombinedCatalog(context.Context) ([]governance.ModelCatalogEntry, error) {
+func (s *checklistStub) GetCombinedCatalog(context.Context) ([]config.ModelCatalogEntry, error) {
 	return s.available, nil
 }
 
-func (s *checklistStub) GetAvailableModels(context.Context) ([]governance.ModelCatalogEntry, error) {
+func (s *checklistStub) GetAvailableModels(context.Context) ([]config.ModelCatalogEntry, error) {
 	return s.available, nil
 }
 
 // AddCustomModel registers a model the machine does not know.
-func (s *checklistStub) AddCustomModel(_ context.Context, entry governance.ModelCatalogEntry) error {
+func (s *checklistStub) AddCustomModel(_ context.Context, entry config.ModelCatalogEntry) error {
 	s.registered = append(s.registered, entry)
 	return nil
 }
@@ -67,23 +67,23 @@ func (s *checklistStub) GetMultiProviderDelegation(context.Context) (bool, error
 func (s *checklistStub) SetMultiProviderDelegation(context.Context, bool) error   { return nil }
 
 // The screen asks the source of the agent when the person opens its models.
-func (s *checklistStub) List(_ context.Context, agent string, _ string) ([]governance.ModelOffer, governance.ModelSource, error) {
+func (s *checklistStub) List(_ context.Context, agent string, _ string) ([]config.ModelOffer, config.ModelSource, error) {
 	if s.lister == nil {
-		return nil, governance.ModelSource{}, fmt.Errorf("no source of models is available")
+		return nil, config.ModelSource{}, fmt.Errorf("no source of models is available")
 	}
 	return s.lister.List(context.Background(), agent, "")
 }
 
 // checklistLister answers with the models an agent offers.
 type checklistLister struct {
-	models map[string][]governance.ModelOffer
-	source governance.ModelSource
+	models map[string][]config.ModelOffer
+	source config.ModelSource
 	err    error
 }
 
-func (l *checklistLister) List(_ context.Context, agent string, _ string) ([]governance.ModelOffer, governance.ModelSource, error) {
+func (l *checklistLister) List(_ context.Context, agent string, _ string) ([]config.ModelOffer, config.ModelSource, error) {
 	if l.err != nil {
-		return nil, governance.ModelSource{}, l.err
+		return nil, config.ModelSource{}, l.err
 	}
 	if models, ok := l.models[agent]; ok {
 		return models, l.source, nil
@@ -94,8 +94,8 @@ func (l *checklistLister) List(_ context.Context, agent string, _ string) ([]gov
 // checklistLister answers with the same models the catalog offers.
 func defaultLister() *checklistLister {
 	return &checklistLister{
-		source: governance.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
-		models: map[string][]governance.ModelOffer{
+		source: config.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
+		models: map[string][]config.ModelOffer{
 			"*": {
 				{ID: "claude-opus-4-8"},
 				{ID: "gpt-6.1-sol"},
@@ -120,13 +120,13 @@ func modelsAnswered(t *testing.T, m Model) Model {
 
 // checklistCatalog is the catalog the tests offer: one model per agent, and
 // a second one for MiniMax Code.
-func checklistCatalog() []governance.ModelCatalogEntry {
-	return []governance.ModelCatalogEntry{
-		{ID: "claude-opus-4-8", Provider: governance.ProviderClaude, Agent: governance.AgentClaude},
-		{ID: "gpt-6.1-sol", Provider: governance.ProviderCodex, Agent: governance.AgentCodex},
-		{ID: "gemini-3.1-pro", Provider: governance.ProviderAntigravity, Agent: governance.AgentAntigravity},
-		{ID: "minimax-m3", Provider: governance.ProviderMiniMax, Agent: governance.AgentMCode},
-		{ID: "MiniMax-M3.1-Flash", Provider: governance.ProviderMiniMax, Agent: governance.AgentMCode},
+func checklistCatalog() []config.ModelCatalogEntry {
+	return []config.ModelCatalogEntry{
+		{ID: "claude-opus-4-8", Provider: config.ProviderClaude, Agent: config.AgentClaude},
+		{ID: "gpt-6.1-sol", Provider: config.ProviderCodex, Agent: config.AgentCodex},
+		{ID: "gemini-3.1-pro", Provider: config.ProviderAntigravity, Agent: config.AgentAntigravity},
+		{ID: "minimax-m3", Provider: config.ProviderMiniMax, Agent: config.AgentMCode},
+		{ID: "MiniMax-M3.1-Flash", Provider: config.ProviderMiniMax, Agent: config.AgentMCode},
 	}
 }
 
@@ -268,7 +268,7 @@ func TestChoosingAModelWritesTheAssignment(t *testing.T) {
 func TestTheScreenShowsTheModelTheRoleAlreadyHas(t *testing.T) {
 	stub := &checklistStub{
 		available:  checklistCatalog(),
-		configured: governance.RoleAssignments{OrchestratorModel: "claude-opus-4-8"},
+		configured: config.RoleAssignments{OrchestratorModel: "claude-opus-4-8"},
 	}
 	m := New(nil)
 	m.Config = stub
@@ -404,7 +404,7 @@ func TestTheCredentialOfAModelIsOnlyRemovedFromTheLevelOfTheModels(t *testing.T)
 func TestARoleWhoseModelIsNotOnOfferIsShownWithoutIt(t *testing.T) {
 	stub := &checklistStub{
 		available:  checklistCatalog(),
-		configured: governance.RoleAssignments{OrchestratorModel: "claude-opus-4-8"},
+		configured: config.RoleAssignments{OrchestratorModel: "claude-opus-4-8"},
 	}
 	m := New(nil)
 	m.Config = stub
@@ -412,8 +412,8 @@ func TestARoleWhoseModelIsNotOnOfferIsShownWithoutIt(t *testing.T) {
 	m = modelsLoaded(t, m)
 
 	// The credential behind the model is gone: the model is not on offer.
-	stub.available = []governance.ModelCatalogEntry{
-		{ID: "minimax-m3", Provider: governance.ProviderMiniMax, Agent: governance.AgentMCode},
+	stub.available = []config.ModelCatalogEntry{
+		{ID: "minimax-m3", Provider: config.ProviderMiniMax, Agent: config.AgentMCode},
 	}
 	m = modelsLoaded(t, m)
 
@@ -492,8 +492,8 @@ func TestTheFailureIsShownWithTheKeysOfTheLevel(t *testing.T) {
 // knowing. OpenAI is selectable in the catalog and has no run_flow adapter.
 func TestTheAgentsWithoutAnAdapterSayIt(t *testing.T) {
 	m := New(nil)
-	m.Config = &checklistStub{available: []governance.ModelCatalogEntry{
-		{ID: "gpt-4o", Provider: governance.ProviderOpenAI, Agent: "openai"},
+	m.Config = &checklistStub{available: []config.ModelCatalogEntry{
+		{ID: "gpt-4o", Provider: config.ProviderOpenAI, Agent: "openai"},
 	}}
 	m.Screen = ScreenModels
 	m = modelsLoaded(t, m)
@@ -517,9 +517,9 @@ func TestTheLiveListWinsOverTheCuratedOne(t *testing.T) {
 	stub := &checklistStub{
 		available: checklistCatalog(),
 		lister: &checklistLister{
-			source: governance.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
-			models: map[string][]governance.ModelOffer{
-				governance.AgentMCode: {{ID: "MiniMax-M3"}, {ID: "MiniMax-M2.7-highspeed"}},
+			source: config.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
+			models: map[string][]config.ModelOffer{
+				config.AgentMCode: {{ID: "MiniMax-M3"}, {ID: "MiniMax-M2.7-highspeed"}},
 			},
 		},
 	}
@@ -588,8 +588,8 @@ func TestTheFallbackSaysWhereTheListCameFrom(t *testing.T) {
 // `manage_config`.
 func TestTheScreenOffersTheAgentsTheMachineCanPayFor(t *testing.T) {
 	stub := &checklistStub{
-		available: []governance.ModelCatalogEntry{
-			{ID: "gemini-3.1-pro", Provider: governance.ProviderAntigravity, Agent: governance.AgentAntigravity},
+		available: []config.ModelCatalogEntry{
+			{ID: "gemini-3.1-pro", Provider: config.ProviderAntigravity, Agent: config.AgentAntigravity},
 		},
 		lister: defaultLister(),
 	}
@@ -633,7 +633,7 @@ func TestTheAnswerOfAnotherAgentDoesNotStopTheConsultation(t *testing.T) {
 	// The answer of another agent arrives late.
 	up, _ := m.Update(agentModelsMsg{
 		agent:  "otro-agente",
-		source: governance.ModelSource{ID: "otro", Label: "otra fuente", Live: true},
+		source: config.ModelSource{ID: "otro", Label: "otra fuente", Live: true},
 	})
 	m = up.(Model)
 
@@ -655,9 +655,9 @@ func TestTheCursorStaysInsideTheListThatArrived(t *testing.T) {
 	stub := &checklistStub{
 		available: checklistCatalog(),
 		lister: &checklistLister{
-			source: governance.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
-			models: map[string][]governance.ModelOffer{
-				governance.AgentMCode: {{ID: "MiniMax-M3"}},
+			source: config.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
+			models: map[string][]config.ModelOffer{
+				config.AgentMCode: {{ID: "MiniMax-M3"}},
 			},
 		},
 	}
@@ -700,9 +700,9 @@ func TestTheModelThePersonChoseIsTheModelThatRuns(t *testing.T) {
 	stub := &checklistStub{
 		available: checklistCatalog(),
 		lister: &checklistLister{
-			source: governance.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
-			models: map[string][]governance.ModelOffer{
-				governance.AgentClaude: {{ID: "claude-3-5-haiku-20241022"}},
+			source: config.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
+			models: map[string][]config.ModelOffer{
+				config.AgentClaude: {{ID: "claude-3-5-haiku-20241022"}},
 			},
 		},
 	}
@@ -725,7 +725,7 @@ func TestTheModelThePersonChoseIsTheModelThatRuns(t *testing.T) {
 	if stub.registered[0].ID != "claude-3-5-haiku-20241022" {
 		t.Fatalf("the machine registered %q", stub.registered[0].ID)
 	}
-	if stub.registered[0].Agent != governance.AgentClaude {
+	if stub.registered[0].Agent != config.AgentClaude {
 		t.Errorf("the registered model has no agent: %+v", stub.registered[0])
 	}
 	if m.Models.Chosen["orchestrator"] != "claude-3-5-haiku-20241022" {
@@ -733,7 +733,7 @@ func TestTheModelThePersonChoseIsTheModelThatRuns(t *testing.T) {
 	}
 	// And the machine runs the model the person chose: the read of the
 	// configuration gives back the same id.
-	machine := governance.Config{
+	machine := config.Config{
 		RoleAssignments: stub.written[0],
 		CustomModels:    stub.registered,
 	}
@@ -752,9 +752,9 @@ func TestTheModelTheMachineAlreadyKnowsIsNotRegisteredAgain(t *testing.T) {
 	stub := &checklistStub{
 		available: checklistCatalog(),
 		lister: &checklistLister{
-			source: governance.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
-			models: map[string][]governance.ModelOffer{
-				governance.AgentClaude: {{ID: "claude-opus-4-8"}},
+			source: config.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
+			models: map[string][]config.ModelOffer{
+				config.AgentClaude: {{ID: "claude-opus-4-8"}},
 			},
 		},
 	}
@@ -785,9 +785,9 @@ func TestTheChosenLiveIdIsRegisteredInTheMachine(t *testing.T) {
 	stub := &checklistStub{
 		available: checklistCatalog(),
 		lister: &checklistLister{
-			source: governance.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
-			models: map[string][]governance.ModelOffer{
-				governance.AgentAntigravity: {{ID: "gemini-4-argon-high", DisplayName: "Gemini 4 Argon (High)"}},
+			source: config.ModelSource{ID: "prueba", Label: "la fuente de la prueba", Live: true},
+			models: map[string][]config.ModelOffer{
+				config.AgentAntigravity: {{ID: "gemini-4-argon-high", DisplayName: "Gemini 4 Argon (High)"}},
 			},
 		},
 	}
@@ -812,10 +812,10 @@ func TestTheChosenLiveIdIsRegisteredInTheMachine(t *testing.T) {
 	if stub.registered[0].ID != "gemini-4-argon-high" {
 		t.Fatalf("the machine registered %q", stub.registered[0].ID)
 	}
-	if stub.registered[0].Provider != governance.ProviderAntigravity {
+	if stub.registered[0].Provider != config.ProviderAntigravity {
 		t.Errorf("the registered model has no runtime: %+v", stub.registered[0])
 	}
-	if stub.registered[0].Agent != governance.AgentAntigravity {
+	if stub.registered[0].Agent != config.AgentAntigravity {
 		t.Errorf("the registered model has no agent: %+v", stub.registered[0])
 	}
 	if stub.registered[0].DisplayName != "Gemini 4 Argon (High)" {
@@ -861,7 +861,7 @@ func TestTheOriginAfterAReloadSaysTheCatalog(t *testing.T) {
 }
 
 // checklistOffers are the offers the screen had before the reload.
-func checklistOffers(t *testing.T, m Model) []governance.AgentOffer {
+func checklistOffers(t *testing.T, m Model) []config.AgentOffer {
 	t.Helper()
 	return m.Models.Offers
 }
@@ -903,23 +903,23 @@ func TestModelsScreenToggleAllowModelOverride(t *testing.T) {
 }
 
 func TestModelsScreenScrollsLongModelListsWithoutOverflowing(t *testing.T) {
-	var catalog []governance.ModelCatalogEntry
-	var offers []governance.ModelOffer
+	var catalog []config.ModelCatalogEntry
+	var offers []config.ModelOffer
 	for i := 1; i <= 25; i++ {
 		id := fmt.Sprintf("junie/model-%02d", i)
-		catalog = append(catalog, governance.ModelCatalogEntry{
+		catalog = append(catalog, config.ModelCatalogEntry{
 			ID:       id,
-			Provider: governance.ProviderJunie,
-			Agent:    governance.AgentJunie,
+			Provider: config.ProviderJunie,
+			Agent:    config.AgentJunie,
 		})
-		offers = append(offers, governance.ModelOffer{ID: id})
+		offers = append(offers, config.ModelOffer{ID: id})
 	}
 
 	stub := &checklistStub{
 		available: catalog,
 		lister: &checklistLister{
-			source: governance.ModelSource{ID: "junie", Label: "el CLI de Junie", Live: true},
-			models: map[string][]governance.ModelOffer{governance.AgentJunie: offers},
+			source: config.ModelSource{ID: "junie", Label: "el CLI de Junie", Live: true},
+			models: map[string][]config.ModelOffer{config.AgentJunie: offers},
 		},
 	}
 	m := New(nil)

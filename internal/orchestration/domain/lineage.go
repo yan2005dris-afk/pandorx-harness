@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -108,7 +108,7 @@ type Lineage struct {
 
 	// ResolvedCapabilities records each profile used by the flow in provider
 	// declaration order. It is provenance, not a mutable runtime configuration.
-	ResolvedCapabilities []governance.ResolvedCapabilities `json:"resolved_capabilities,omitempty"`
+	ResolvedCapabilities []config.ResolvedCapabilities `json:"resolved_capabilities,omitempty"`
 
 	// CurrentStep represents the step currently executing, before being sealed into Steps.
 	CurrentStep *CurrentStep `json:"current_step,omitempty"`
@@ -455,13 +455,13 @@ func (l *Lineage) PinFlow(spec FlowSpec) (adopted bool, err error) {
 
 // RegisterResolvedCapabilities records the profiles selected for this run.
 // The caller supplies them in stable flow declaration order.
-func (l *Lineage) RegisterResolvedCapabilities(capabilities []governance.ResolvedCapabilities) {
+func (l *Lineage) RegisterResolvedCapabilities(capabilities []config.ResolvedCapabilities) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.ResolvedCapabilities) != 0 {
 		panic("lineage: RegisterResolvedCapabilities called twice")
 	}
-	l.ResolvedCapabilities = append([]governance.ResolvedCapabilities(nil), capabilities...)
+	l.ResolvedCapabilities = append([]config.ResolvedCapabilities(nil), capabilities...)
 }
 
 // RecordPracticeRefs records the practices used in this run.
@@ -773,7 +773,7 @@ func (l *Lineage) buildReceiptLocked() Receipt {
 		RiskLevel:             deriveRiskLevel(l.Counters),
 		SelectedLenses:        lensStrings,
 		LensResults:           append([]LensResult(nil), l.LensResults...),
-		ResolvedCapabilities:  append([]governance.ResolvedCapabilities(nil), l.ResolvedCapabilities...),
+		ResolvedCapabilities:  append([]config.ResolvedCapabilities(nil), l.ResolvedCapabilities...),
 		TerminalState:         l.State,
 		CorrectionAttempts:    l.CorrectionAttempts,
 		ChangedLines:          l.CorrectionChangedLines,

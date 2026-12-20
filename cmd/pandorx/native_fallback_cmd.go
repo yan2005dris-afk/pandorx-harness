@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/native_fallback"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -129,7 +129,7 @@ func runNativeFallback(cmd *cobra.Command, action string) error {
 		if err != nil {
 			return err
 		}
-		policyAllowed, err = govfs.NewDelegationAuthorizerFS(machine, project).DelegationAllowed(cmd.Context())
+		policyAllowed, err = config.NewDelegationAuthorizerFS(machine, project).DelegationAllowed(cmd.Context())
 		if err != nil {
 			return err
 		}

@@ -7,44 +7,44 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // stubLevels is the catalog of the screen of the configurations: it holds
 // the roles and remembers the ones the person changed.
 type stubLevels struct {
-	roles   []governance.AgentProfile
-	updated []governance.AgentProfile
+	roles   []config.AgentProfile
+	updated []config.AgentProfile
 }
 
-func (c *stubLevels) List(_ context.Context) ([]governance.AgentProfile, error) {
+func (c *stubLevels) List(_ context.Context) ([]config.AgentProfile, error) {
 	return c.roles, nil
 }
 
 func (c *stubLevels) Seed(_ context.Context) ([]string, error) { return nil, nil }
 
-func (c *stubLevels) UpdateRole(_ context.Context, profile governance.AgentProfile) error {
+func (c *stubLevels) UpdateRole(_ context.Context, profile config.AgentProfile) error {
 	c.updated = append(c.updated, profile)
 	return nil
 }
 
 // levelRoles are the roles the screen shows: one that answers to the person
 // and one that reports to the orchestrator.
-func levelRoles() []governance.AgentProfile {
-	return []governance.AgentProfile{
+func levelRoles() []config.AgentProfile {
+	return []config.AgentProfile{
 		{
 			ID:          "orchestrator",
 			Version:     "1.0.0",
 			Description: "Plans the work and delegates it.",
-			Explanation: governance.ExplanationContext,
-			Audience:    governance.AudiencePerson,
+			Explanation: config.ExplanationContext,
+			Audience:    config.AudiencePerson,
 		},
 		{
 			ID:          "implementer",
 			Version:     "1.0.0",
 			Description: "Writes the code.",
-			Explanation: governance.ExplanationDetailed,
-			Audience:    governance.AudienceAgent,
+			Explanation: config.ExplanationDetailed,
+			Audience:    config.AudienceAgent,
 		},
 	}
 }
@@ -88,8 +88,8 @@ func TestTheConfigurationsScreenShowsTheRolesAndWhoTheyExplainTo(t *testing.T) {
 // person chose.
 func TestTheRadioStartsOnTheLevelThePersonAlreadyHas(t *testing.T) {
 	m := levelScreen(t, &stubLevels{roles: levelRoles()})
-	if m.Configurations.Choice != governance.ExplanationContext {
-		t.Fatalf("the radio is on %q, want %q", m.Configurations.Choice, governance.ExplanationContext)
+	if m.Configurations.Choice != config.ExplanationContext {
+		t.Fatalf("the radio is on %q, want %q", m.Configurations.Choice, config.ExplanationContext)
 	}
 }
 
@@ -99,19 +99,19 @@ func TestTheRadioMovesAlongTheScale(t *testing.T) {
 	m := levelScreen(t, &stubLevels{roles: levelRoles()})
 
 	m = levelKey(m, tea.KeyMsg{Type: tea.KeyDown})
-	if got := m.Configurations.Choice; got != governance.ExplanationDetailed {
-		t.Errorf("the choice is %q, want %q", got, governance.ExplanationDetailed)
+	if got := m.Configurations.Choice; got != config.ExplanationDetailed {
+		t.Errorf("the choice is %q, want %q", got, config.ExplanationDetailed)
 	}
 	m = levelKey(m, tea.KeyMsg{Type: tea.KeyUp})
-	if got := m.Configurations.Choice; got != governance.ExplanationContext {
-		t.Errorf("the choice is %q, want %q", got, governance.ExplanationContext)
+	if got := m.Configurations.Choice; got != config.ExplanationContext {
+		t.Errorf("the choice is %q, want %q", got, config.ExplanationContext)
 	}
 	m = levelKey(m, tea.KeyMsg{Type: tea.KeyUp})
-	if got := m.Configurations.Choice; got != governance.ExplanationWhy {
-		t.Errorf("the choice is %q, want %q", got, governance.ExplanationWhy)
+	if got := m.Configurations.Choice; got != config.ExplanationWhy {
+		t.Errorf("the choice is %q, want %q", got, config.ExplanationWhy)
 	}
 	m = levelKey(m, tea.KeyMsg{Type: tea.KeyUp})
-	if got := m.Configurations.Choice; got != governance.ExplanationWhy {
+	if got := m.Configurations.Choice; got != config.ExplanationWhy {
 		t.Errorf("the choice went under the floor: %q", got)
 	}
 }
@@ -133,8 +133,8 @@ func TestTheChosenLevelIsWrittenInTheProfileOfTheRoleThatTalksToThePerson(t *tes
 	if written.ID != "orchestrator" {
 		t.Errorf("the role written is %q, want the orchestrator", written.ID)
 	}
-	if written.Explanation != governance.ExplanationDetailed {
-		t.Errorf("the level written is %q, want %q", written.Explanation, governance.ExplanationDetailed)
+	if written.Explanation != config.ExplanationDetailed {
+		t.Errorf("the level written is %q, want %q", written.Explanation, config.ExplanationDetailed)
 	}
 }
 
@@ -202,7 +202,7 @@ func TestTheDetectionContinuesToTheConfigurations(t *testing.T) {
 // catalog hands them in the order it stores them, and the screen shows them
 // in the order the flow runs them.
 func TestTheRolesAreShownInTheOrderTheyRunIn(t *testing.T) {
-	catalog := &stubLevels{roles: []governance.AgentProfile{
+	catalog := &stubLevels{roles: []config.AgentProfile{
 		{ID: "reviewer", Version: "1.0.0"},
 		{ID: "implementer", Version: "1.0.0"},
 		{ID: "orchestrator", Version: "1.0.0"},

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -28,7 +28,7 @@ import (
 type delegateInput = Request
 type delegateOutput = Result
 
-func delegateUnavailable(profile governance.AgentProfile, available []string) (DelegateOutput, error) {
+func delegateUnavailable(profile config.AgentProfile, available []string) (DelegateOutput, error) {
 	out := DelegateOutput{
 		Role: profile.ID, Provider: profile.Provider, Model: profile.Model,
 		State: string(project.DelegateJobFailed), ResultCode: orchdomain.NativeCauseUnavailable,
@@ -38,7 +38,7 @@ func delegateUnavailable(profile governance.AgentProfile, available []string) (D
 	return out, errors.New(out.Output)
 }
 
-func delegatePDDGateFailure(result *run_flow.DelegatedRunResult, err error, profile governance.AgentProfile) (DelegateOutput, bool) {
+func delegatePDDGateFailure(result *run_flow.DelegatedRunResult, err error, profile config.AgentProfile) (DelegateOutput, bool) {
 	if result == nil || result.Lineage == nil {
 		return DelegateOutput{}, false
 	}
@@ -117,7 +117,7 @@ func ticketBaseBranch(in DelegateInput) string {
 
 // frozenDispatchConfig captures the resolved configuration of a dispatch as
 // the canonical snapshot consumed by the run and persisted in the lineage (ADR 0040 D2).
-func frozenDispatchConfig(profile governance.AgentProfile, required []string, budget int, executionTimeout int64,
+func frozenDispatchConfig(profile config.AgentProfile, required []string, budget int, executionTimeout int64,
 	executionBudget state.ExecutionBudget,
 	policy *orchdomain.PDDGatePolicy, requireApproval bool, baseBranch string) orchdomain.FrozenConfig {
 	lenses := make([]string, 0, len(orchdomain.NativeLenses()))
@@ -725,7 +725,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		Materializer:             materializer,
 		LearningsSink:            cfg.LearningsSink,
 		LearningsSlug:            learningsSlug,
-		Capabilities: map[string]governance.ResolvedCapabilities{
+		Capabilities: map[string]config.ResolvedCapabilities{
 			workerRef:   resolved,
 			reviewerRef: reviewerResolved,
 		},
@@ -1030,7 +1030,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 		Events:                   cfg.Events,
 		Materializer:             materializer,
 		Observer:                 cfg.Observer,
-		Capabilities: map[string]governance.ResolvedCapabilities{
+		Capabilities: map[string]config.ResolvedCapabilities{
 			workerRef:   resolved,
 			reviewerRef: reviewerResolved,
 		},
@@ -1068,7 +1068,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 // delegatedFailure maps a delegated run error to the durable result the
 // worker persists: budget exhaustion is escalated with its own code and the
 // preserved lineage, every other failure keeps its behavior (ADR 0046 D5).
-func delegatedFailure(result *run_flow.DelegatedRunResult, profile governance.AgentProfile, err error) (DelegateOutput, error) {
+func delegatedFailure(result *run_flow.DelegatedRunResult, profile config.AgentProfile, err error) (DelegateOutput, error) {
 	var exceeded *state.ErrExecutionBudgetExceeded
 	if result != nil && result.Lineage != nil && errors.As(err, &exceeded) {
 		return DelegateOutput{
@@ -1109,10 +1109,10 @@ func updateRecoveryJob(ctx context.Context, jobs JobStore, lineage *orchdomain.L
 
 // resolveProfile reads the role from the catalog and applies the model the
 // machine assigned to it.
-func resolveProfile(ctx context.Context, cfg Config, role string) (governance.AgentProfile, error) {
+func resolveProfile(ctx context.Context, cfg Config, role string) (config.AgentProfile, error) {
 	profile, err := cfg.Catalog.GetAgentProfile(ctx, role)
 	if err != nil {
-		return governance.AgentProfile{}, err
+		return config.AgentProfile{}, err
 	}
 	return applyRoleAssignment(cfg, profile, role), nil
 }
@@ -1122,7 +1122,7 @@ func resolveProfile(ctx context.Context, cfg Config, role string) (governance.Ag
 // The catalog profile still carries the skills, permissions and MCP servers of
 // the role. The assignment is the single source of truth for what runs, so a
 // role changed in the setup changes what the delegation executes.
-func applyRoleAssignment(cfg Config, profile governance.AgentProfile, role string) governance.AgentProfile {
+func applyRoleAssignment(cfg Config, profile config.AgentProfile, role string) config.AgentProfile {
 	model := assignedModelForRole(cfg.RoleAssignments, role)
 	if model == "" {
 		return profile
@@ -1147,7 +1147,7 @@ func applyRoleAssignment(cfg Config, profile governance.AgentProfile, role strin
 }
 
 // assignedModelForRole returns the model the machine assigned to a role.
-func assignedModelForRole(assignments governance.RoleAssignments, role string) string {
+func assignedModelForRole(assignments config.RoleAssignments, role string) string {
 	switch role {
 	case "orchestrator":
 		return strings.TrimSpace(assignments.OrchestratorModel)
@@ -1201,16 +1201,16 @@ func delegatedCapabilityRecords(
 // reviewed. And the catalog must hold the reviewer: a delegation without a
 // reviewer is refused instead of going unchecked, because the delegation
 // exists to hand work over to somebody else.
-func reviewerRole(ctx context.Context, cfg Config, workerID string) (governance.AgentProfile, error) {
+func reviewerRole(ctx context.Context, cfg Config, workerID string) (config.AgentProfile, error) {
 	if workerID == reviewerRoleID {
-		return governance.AgentProfile{}, fmt.Errorf("delegate: the role %q cannot review its own work", workerID)
+		return config.AgentProfile{}, fmt.Errorf("delegate: the role %q cannot review its own work", workerID)
 	}
 	profile, err := resolveProfile(ctx, cfg, reviewerRoleID)
 	if err != nil {
-		return governance.AgentProfile{}, fmt.Errorf("delegate: the catalog holds no %q role to review the work with: %w", reviewerRoleID, err)
+		return config.AgentProfile{}, fmt.Errorf("delegate: the catalog holds no %q role to review the work with: %w", reviewerRoleID, err)
 	}
 	if _, ok := cfg.Providers[profile.Provider]; !ok {
-		return governance.AgentProfile{}, fmt.Errorf("delegate: the %q role names the provider %q, which this server does not run; it runs: %s",
+		return config.AgentProfile{}, fmt.Errorf("delegate: the %q role names the provider %q, which this server does not run; it runs: %s",
 			reviewerRoleID, profile.Provider, strings.Join(providerNames(cfg), ", "))
 	}
 	return profile, nil
@@ -1508,7 +1508,7 @@ func projectContextSection(files WorkspaceFiles, workspaceDir string) string {
 const delegatedExecutionInstructions = "Execute your assigned role and report evidence or blockers to the parent orchestrator. The parent coordinates additional agents and owns worker processes."
 
 // delegatePrompt renders the work of a delegation.
-func delegatePrompt(profile governance.AgentProfile, task string, ticketPath string, workspaceDir string, files WorkspaceFiles) string {
+func delegatePrompt(profile config.AgentProfile, task string, ticketPath string, workspaceDir string, files WorkspaceFiles) string {
 	parts := []string{delegatedExecutionInstructions}
 	if strings.TrimSpace(profile.Description) != "" {
 		parts = append(parts, profile.Description)
@@ -1639,18 +1639,18 @@ func delegateCorrectionPrompt(ticketPath string) string {
 }
 
 // capabilities resolves the capabilities the role references.
-func capabilities(ctx context.Context, cfg Config, profile governance.AgentProfile) (run_flow.CapabilityRecords, governance.ResolvedCapabilities, error) {
+func capabilities(ctx context.Context, cfg Config, profile config.AgentProfile) (run_flow.CapabilityRecords, config.ResolvedCapabilities, error) {
 	skills, err := cfg.Catalog.ListSkills(ctx)
 	if err != nil {
-		return run_flow.CapabilityRecords{}, governance.ResolvedCapabilities{}, fmt.Errorf("delegate: list the skills: %w", err)
+		return run_flow.CapabilityRecords{}, config.ResolvedCapabilities{}, fmt.Errorf("delegate: list the skills: %w", err)
 	}
 	servers, err := cfg.Catalog.ListMCPServers(ctx)
 	if err != nil {
-		return run_flow.CapabilityRecords{}, governance.ResolvedCapabilities{}, fmt.Errorf("delegate: list the MCP servers: %w", err)
+		return run_flow.CapabilityRecords{}, config.ResolvedCapabilities{}, fmt.Errorf("delegate: list the MCP servers: %w", err)
 	}
 	resolved, err := profile.Resolve(skills, servers)
 	if err != nil {
-		return run_flow.CapabilityRecords{}, governance.ResolvedCapabilities{}, fmt.Errorf("delegate: resolve the role %q: %w", profile.ID, err)
+		return run_flow.CapabilityRecords{}, config.ResolvedCapabilities{}, fmt.Errorf("delegate: resolve the role %q: %w", profile.ID, err)
 	}
 	return run_flow.SelectCapabilityRecords(profile, skills, servers), resolved, nil
 }
@@ -1756,7 +1756,7 @@ func requiredCapabilities(in Request) ([]string, error) {
 
 // validateAdapterCapabilities checks the required capabilities against the
 // adapter that will run the request; provider availability has its own error.
-func validateAdapterCapabilities(cfg Config, profile governance.AgentProfile, required []string) error {
+func validateAdapterCapabilities(cfg Config, profile config.AgentProfile, required []string) error {
 	provider, ok := cfg.Providers[profile.Provider]
 	if !ok {
 		return nil
@@ -1766,7 +1766,7 @@ func validateAdapterCapabilities(cfg Config, profile governance.AgentProfile, re
 
 // capabilityUnavailable reports a missing capability with the sanitized code
 // a worker persists, and never with a substitute provider.
-func capabilityUnavailable(profile governance.AgentProfile, err error) (DelegateOutput, error) {
+func capabilityUnavailable(profile config.AgentProfile, err error) (DelegateOutput, error) {
 	out := DelegateOutput{
 		Role: profile.ID, Provider: profile.Provider, Model: profile.Model,
 		State: string(project.DelegateJobFailed), ResultCode: run_flow.ProviderCapabilityUnavailable,
@@ -1793,7 +1793,7 @@ func stepFailover(cfg Config, role, provider string, required []string) (run_flo
 }
 
 // applyModelOverride validates and applies an optional dynamic model override to a role profile.
-func applyModelOverride(cfg Config, profile *governance.AgentProfile, modelOverride string) error {
+func applyModelOverride(cfg Config, profile *config.AgentProfile, modelOverride string) error {
 	trimmed := strings.TrimSpace(modelOverride)
 	if trimmed == "" {
 		return nil

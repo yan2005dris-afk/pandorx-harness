@@ -13,9 +13,7 @@ import (
 	"io"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
-	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 
@@ -42,7 +40,7 @@ var buildSyncService syncServiceBuilder = defaultBuildSyncService
 // when possible so legacy MCP server or skill definitions are updated.
 func defaultBuildSyncService() (syncService, error) {
 	if sink, err := orchsqlite.OpenGlobalCatalog(""); err == nil {
-		if svc, err := manage_capabilities.NewService(sink); err == nil {
+		if svc, err := config.NewCapabilityService(sink); err == nil {
 			_, _ = svc.RetireMCPServers(context.Background())
 			_, _ = svc.SeedBuiltinSkills(context.Background())
 		}
@@ -119,11 +117,11 @@ func runSyncWithOptions(ctx context.Context, out, errOut io.Writer, dryRun, adop
 // machineDelegationMode reads the delegation mode, native subagent map, and
 // native role model tiers/overrides of the machine.
 func machineDelegationMode() (bool, map[string]map[string]string, map[string]string, map[string]map[string]string, error) {
-	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		return false, nil, nil, nil, fmt.Errorf("the configuration of the machine: %w", err)
 	}
-	service := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS("."))
+	service := config.NewConfigService(machine, config.NewConfigStoreFS("."))
 	enabled, err := service.IsMultiProviderDelegationEnabled(context.Background())
 	if err != nil {
 		return false, nil, nil, nil, err
@@ -143,11 +141,11 @@ func machineDelegationMode() (bool, map[string]map[string]string, map[string]str
 // multiProviderEnabled reads the saved multi-provider delegation decision
 // from the machine configuration. Absent means enabled.
 func multiProviderEnabled() (bool, error) {
-	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
+	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		return false, fmt.Errorf("the configuration of the machine: %w", err)
 	}
-	service := manage_config.NewService(machine, manageconfigfs.NewConfigStoreFS("."))
+	service := config.NewConfigService(machine, config.NewConfigStoreFS("."))
 	return service.IsMultiProviderDelegationEnabled(context.Background())
 }
 

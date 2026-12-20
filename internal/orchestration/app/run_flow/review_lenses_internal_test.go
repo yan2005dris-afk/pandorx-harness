@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -112,8 +112,8 @@ func makeTestProviders(reviewer Provider) map[string]Provider {
 }
 
 // makeTestCapabilities returns an empty capabilities map.
-func makeTestCapabilities() map[string]governance.ResolvedCapabilities {
-	return map[string]governance.ResolvedCapabilities{}
+func makeTestCapabilities() map[string]config.ResolvedCapabilities {
+	return map[string]config.ResolvedCapabilities{}
 }
 
 // TestRunReviewerLenses_preservesLensOrder verifies lenses execute in FlowSpec order.

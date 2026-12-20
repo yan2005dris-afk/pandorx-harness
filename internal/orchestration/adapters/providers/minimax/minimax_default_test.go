@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/minimax"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 )
@@ -51,7 +51,7 @@ func TestTheDefaultModelIsAModelTheCatalogKnows(t *testing.T) {
 		t.Fatal("the adapter did not send a model")
 	}
 	known := false
-	for _, entry := range governance.DefaultModelCatalog() {
+	for _, entry := range config.DefaultModelCatalog() {
 		if entry.ID == body.Model {
 			known = true
 			break
