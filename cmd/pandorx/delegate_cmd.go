@@ -269,6 +269,12 @@ func delegateDBPath(workspace string) string {
 }
 
 func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (orchdelegation.Config, func(), error) {
+	return commandDelegationConfigWithDB(cmd, workspace, delegateDBPath(workspace), prefix)
+}
+
+// commandDelegationConfigWithDB is commandDelegationConfig for a caller that
+// already pinned the database path, like a broker session that resolved it once.
+func commandDelegationConfigWithDB(cmd *cobra.Command, workspace, dbPath, prefix string) (orchdelegation.Config, func(), error) {
 	machine, err := manageconfigfs.NewMachineConfigStoreFS("")
 	if err != nil {
 		return orchdelegation.Config{}, nil, fmt.Errorf("the configuration of the machine: %w", err)
@@ -277,7 +283,7 @@ func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (orch
 	providers := orchcli.BuildAvailableProviders(service)
 
 	cfg, _, closeSink, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath:       delegateDBPath(workspace),
+		DBPath:       dbPath,
 		WorkspaceDir: workspace,
 		Providers:    providers,
 		WarnPrefix:   prefix,

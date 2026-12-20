@@ -81,8 +81,9 @@ Un flujo mínimo demostrable (crear→autorizar→ejecutar→responder→revisar
 - **Pruebas:** broker real con base temporal; DTO con su `schema`; error tipado `task_not_found`; cliente falso en `pkg/ipc`.
 - **Estimación:** 350-450 líneas (WU2a: lectura de Task; WU2b: Run y conversación).
 
-### WU3 - Autorizar y ejecutar (S3, S4)
+### WU3 - Autorizar y ejecutar (S3, S4) - entregada
 - **Alcance:** crear/aprobar tarea e iniciar el run por el caso de uso existente; guarda dentro del caso de uso.
+- **Salida:** el broker sirve `runs/authorize` (aditivo al protocolo v1): compone la delegación del workspace, ejecuta el caso de uso existente (`delegate.Service.Execute`, que consume la revisión aprobada y llama a `AuthorizeRun`) y devuelve la proyección A46 `pandorx.studio.run/v1`. `pkg/ipc` añade `RunAuthorizationRequest` y `Session.AuthorizeRun`. El rol del pedido es el perfil de ejecución del trabajo, no la identidad del llamante: esa sigue rechazándose con `unauthorized` dentro del caso de uso.
 - **Pruebas:** rol delegado rechazado; tarea no aprobada no inicia; run idempotente.
 - **Estimación:** 350-450 líneas.
 
