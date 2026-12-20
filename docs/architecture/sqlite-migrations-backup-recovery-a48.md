@@ -26,6 +26,8 @@ Solo lectura sobre el motor SQLite, sus migraciones y su respaldo. No se abrió 
 - **No existe comando de restore** en el harness: ni en `cmd/pandorx` ni en `internal/shared/platform/sqlite` (verificado por búsqueda de `restore`). La restauración es manual.
 - **Verificación de integridad al restaurar:** no existe (G1). Ningún camino ejecuta `PRAGMA integrity_check` sobre un backup antes de usarlo.
 - **Prueba mínima (A48.1a):** se migra una base de versión anterior, se localiza el backup pre-migración y se restaura sobre una copia verificando `integrity_check` y los datos; un backup corrupto se detecta y no se usa. Ver `TestWorkspaceMigrationBackupRestoresWithIntegrity`.
+- **Matriz de versiones (A48.2):** para cada marcador 1..21 se migra, se preservan datos e integridad y el backup restaura. Para el fallo inyectado, si el punto de backup no es escribible la apertura falla sin tocar la base, y al restablecerlo migra bien (`TestWorkspaceVersionMarkerMatrixMigratesAndRestores`, `TestWorkspaceMigrationAbortsWhenTheBackupFails`).
+- **Límite real de recuperación:** un fallo a mitad de migración no se revierte automáticamente; el backup pre-migración es la vía de restauración (§5). La matriz fija el marcador sobre el esquema actual: no hay fixtures de esquemas históricos.
 
 ## 5. Procedimiento de restauración seguro (documentado)
 
@@ -48,5 +50,5 @@ La migración no emite eventos: `delegation_group_events` deriva de transiciones
 
 ## 8. Unidades propuestas
 
-- **A48.1a (esta entrega):** procedimiento de restore seguro con WAL (§5) y prueba de migración→backup→restore con `integrity_check` y datos preservados, más detección de backup corrupto.
-- **A48.2 (siguiente):** validación integral sobre las versiones soportadas con fallos inyectados y límites de recuperación documentados.
+- **A48.1a (entregada):** procedimiento de restore seguro con WAL (§5) y prueba de migración→backup→restore con `integrity_check` y datos preservados, más detección de backup corrupto.
+- **A48.2 (entregada):** matriz de marcadores 1..21 con migración, integridad, datos y restore, más fallo inyectado en el punto de backup (fail-closed) y límites de recuperación documentados.
