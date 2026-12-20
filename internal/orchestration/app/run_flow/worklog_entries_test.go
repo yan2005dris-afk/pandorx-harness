@@ -11,7 +11,7 @@ import (
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // workLogCall is one entry the service asked the recorder to append.
@@ -75,17 +75,17 @@ func captureStderr(t *testing.T, fn func()) string {
 // onto a status the work-log contract accepts: the lineage vocabulary is not
 // the work-log vocabulary.
 func TestWorkLogStatusIsAlwaysAContractStatus(t *testing.T) {
-	states := []sdomain.State{
-		sdomain.StatePlanning,
-		sdomain.StateAwaitingPlanApproval,
-		sdomain.StateImplementing,
-		sdomain.StateReviewing,
-		sdomain.StateCorrectionRequired,
-		sdomain.StateApproved,
-		sdomain.StateEscalated,
-		sdomain.StateInvalidated,
-		sdomain.StateAwaitingReviewApproval,
-		sdomain.StateNeedsInput,
+	states := []state.State{
+		state.StatePlanning,
+		state.StateAwaitingPlanApproval,
+		state.StateImplementing,
+		state.StateReviewing,
+		state.StateCorrectionRequired,
+		state.StateApproved,
+		state.StateEscalated,
+		state.StateInvalidated,
+		state.StateAwaitingReviewApproval,
+		state.StateNeedsInput,
 	}
 	for _, state := range states {
 		status := workLogStatus(state)
@@ -105,16 +105,16 @@ func TestWorkLogStatusIsAlwaysAContractStatus(t *testing.T) {
 // a later session: an approved run is done, and a failed one is not.
 func TestWorkLogStatusKeepsTheTerminalMeaning(t *testing.T) {
 	cases := []struct {
-		state sdomain.State
+		state state.State
 		want  project.WorkStatus
 	}{
-		{sdomain.StateApproved, project.WorkStatusDone},
-		{sdomain.StateEscalated, project.WorkStatusBlocked},
-		{sdomain.StateInvalidated, project.WorkStatusBlocked},
-		{sdomain.StateAwaitingPlanApproval, project.WorkStatusBlocked},
-		{sdomain.StatePlanning, project.WorkStatusOpen},
-		{sdomain.StateImplementing, project.WorkStatusInProgress},
-		{sdomain.StateReviewing, project.WorkStatusInProgress},
+		{state.StateApproved, project.WorkStatusDone},
+		{state.StateEscalated, project.WorkStatusBlocked},
+		{state.StateInvalidated, project.WorkStatusBlocked},
+		{state.StateAwaitingPlanApproval, project.WorkStatusBlocked},
+		{state.StatePlanning, project.WorkStatusOpen},
+		{state.StateImplementing, project.WorkStatusInProgress},
+		{state.StateReviewing, project.WorkStatusInProgress},
 	}
 	for _, tc := range cases {
 		if got := workLogStatus(tc.state); got != tc.want {
@@ -129,7 +129,7 @@ func TestRecordWorkEmitsEntriesTheContractAccepts(t *testing.T) {
 	recorder := &strictWorkLog{}
 	svc := &Service{workLog: recorder}
 
-	svc.recordWork(context.Background(), RunFlowRequest{Task: "ship the fix"}, sdomain.StateApproved, orchestration.Counters{
+	svc.recordWork(context.Background(), RunFlowRequest{Task: "ship the fix"}, state.StateApproved, orchestration.Counters{
 		OrchestratorTokensIn:  120,
 		OrchestratorTokensOut: 30,
 		OrchestratorCostUSD:   0.0042,
@@ -168,7 +168,7 @@ func TestRecordWorkWithoutCountersSkipsTheCostEntry(t *testing.T) {
 	recorder := &strictWorkLog{}
 	svc := &Service{workLog: recorder}
 
-	svc.recordWork(context.Background(), RunFlowRequest{Task: "small run"}, sdomain.StateImplementing, orchestration.Counters{})
+	svc.recordWork(context.Background(), RunFlowRequest{Task: "small run"}, state.StateImplementing, orchestration.Counters{})
 
 	calls := recorder.recorded()
 	if len(calls) != 1 {
@@ -186,7 +186,7 @@ func TestRecordWorkReportsARejectedEntry(t *testing.T) {
 	svc := &Service{workLog: recorder}
 
 	out := captureStderr(t, func() {
-		svc.recordWork(context.Background(), RunFlowRequest{Task: "rejected"}, sdomain.StateApproved, orchestration.Counters{OrchestratorCostUSD: 1})
+		svc.recordWork(context.Background(), RunFlowRequest{Task: "rejected"}, state.StateApproved, orchestration.Counters{OrchestratorCostUSD: 1})
 	})
 
 	for _, want := range []string{"task", "orchestrator cost", "unknown status"} {

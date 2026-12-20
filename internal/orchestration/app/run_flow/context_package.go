@@ -11,7 +11,7 @@ import (
 	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // ContextPackageSchema is the versioned envelope of one provider call's
@@ -33,7 +33,7 @@ var ErrContextManifestMissing = errors.New("run_flow: context manifest missing")
 // returns the opaque reference identifying the stored bytes. It is an
 // optional capability of a LineageSink.
 type ContextManifestStore interface {
-	SaveContextManifest(ctx context.Context, pkg *ContextPackage) (sdomain.ArtifactRef, error)
+	SaveContextManifest(ctx context.Context, pkg *ContextPackage) (state.ArtifactRef, error)
 }
 
 // CounterID identifies the estimator and is part of package identity.
@@ -326,7 +326,7 @@ func freezePackage(lineage *orchestration.Lineage, ref *orchestration.ProviderRe
 type frozenCall struct {
 	Package *ContextPackage
 	Prompt  string
-	Ref     *sdomain.ArtifactRef
+	Ref     *state.ArtifactRef
 }
 
 // freezeCall freezes the manifest of one call and persists it by reference
@@ -353,7 +353,7 @@ func freezeCall(ctx context.Context, sink LineageSink, lineage *orchestration.Li
 // ContextManifestOf reads the manifest a step ran with and checks it against
 // the step seal: same package id and same prompt hash. Absence is a typed
 // error, never an empty manifest.
-func ContextManifestOf(ctx context.Context, registry *sdomain.ArtifactResolverRegistry, step *orchestration.StepRecord) (*ContextPackage, error) {
+func ContextManifestOf(ctx context.Context, registry *state.ArtifactResolverRegistry, step *orchestration.StepRecord) (*ContextPackage, error) {
 	if step == nil {
 		return nil, fmt.Errorf("%w: nil step", ErrContextManifestMissing)
 	}
@@ -369,10 +369,10 @@ func ContextManifestOf(ctx context.Context, registry *sdomain.ArtifactResolverRe
 	}
 	var pkg ContextPackage
 	if err := json.Unmarshal(content, &pkg); err != nil {
-		return nil, fmt.Errorf("%w: decode manifest %s: %w", sdomain.ErrArtifactCorrupt, step.PackageID, err)
+		return nil, fmt.Errorf("%w: decode manifest %s: %w", state.ErrArtifactCorrupt, step.PackageID, err)
 	}
 	if pkg.PackageID != step.PackageID || pkg.PromptHash != step.PromptHash {
-		return nil, fmt.Errorf("%w: manifest %s does not match the seal of step %s", sdomain.ErrArtifactCorrupt, step.PackageID, step.StepID)
+		return nil, fmt.Errorf("%w: manifest %s does not match the seal of step %s", state.ErrArtifactCorrupt, step.PackageID, step.StepID)
 	}
 	return &pkg, nil
 }

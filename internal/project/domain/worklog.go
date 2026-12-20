@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // workRolePattern is the shape of the role an entry names: the identifiers
@@ -168,7 +168,7 @@ type WorkLogEntry struct {
 	// ExecutionBudget caps tokens, cost and turns of a delegated run of this
 	// work. It can only tighten the budget the request declares; zero
 	// disables each limit (ADR 0046 D1).
-	ExecutionBudget sdomain.ExecutionBudget `json:"execution_budget,omitempty" yaml:"execution_budget,omitempty"`
+	ExecutionBudget state.ExecutionBudget `json:"execution_budget,omitempty" yaml:"execution_budget,omitempty"`
 
 	// Role is the role that should do the work: orchestrator, implementer,
 	// reviewer, or one of the roles the catalog defines. It says what kind of

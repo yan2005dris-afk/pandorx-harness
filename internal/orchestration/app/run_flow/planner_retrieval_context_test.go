@@ -7,7 +7,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type staticRetriever struct {
@@ -86,7 +86,7 @@ func TestThePlannerReceivesTheRetrievedContext(t *testing.T) {
 		t.Fatalf("svc.Run: %v", err)
 	}
 
-	if res.TerminalState != sdomain.StateAwaitingPlanApproval {
+	if res.TerminalState != state.StateAwaitingPlanApproval {
 		t.Fatalf("expected state awaiting_plan_approval, got %s", res.TerminalState)
 	}
 
@@ -255,7 +255,7 @@ func TestAFailingRetrieverDoesNotFailTheFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected flow to succeed despite retriever failure, got err: %v", err)
 	}
-	if res.TerminalState != sdomain.StateAwaitingPlanApproval {
+	if res.TerminalState != state.StateAwaitingPlanApproval {
 		t.Errorf("expected StateAwaitingPlanApproval, got %s", res.TerminalState)
 	}
 }

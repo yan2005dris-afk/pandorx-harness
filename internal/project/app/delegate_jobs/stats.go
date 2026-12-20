@@ -7,7 +7,7 @@ import (
 	"time"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // UnknownText marks a dimension that was not recorded.
@@ -190,8 +190,8 @@ func addStepUsage(usage *Usage, step StepUsage) {
 
 // ExecutionEntry is the ledger contribution of one sealed step: the own
 // estimate and the provider cost only when it was measured.
-func (s StepUsage) ExecutionEntry() sdomain.ExecutionEntry {
-	return sdomain.ExecutionEntry{
+func (s StepUsage) ExecutionEntry() state.ExecutionEntry {
+	return state.ExecutionEntry{
 		StepID:          s.StepID,
 		EstimatedTokens: s.EstimatedTokens,
 		CostUSD:         s.CostUSD,
@@ -202,8 +202,8 @@ func (s StepUsage) ExecutionEntry() sdomain.ExecutionEntry {
 // ExecutionUsage projects the Job aggregate onto the ledger's view: turns are
 // sealed steps, tokens the own estimates and cost the measured one. What no
 // step measured stays unknown, never a claimed zero (ADR 0046 D2/D3).
-func (u Usage) ExecutionUsage() sdomain.ExecutionUsage {
-	out := sdomain.ExecutionUsage{
+func (u Usage) ExecutionUsage() state.ExecutionUsage {
+	out := state.ExecutionUsage{
 		Turns:        int(u.Count),
 		Unverified:   int(u.Count - u.EstimatedCount),
 		CostMeasured: int(u.CostMeasured),
@@ -316,7 +316,7 @@ type JobStats struct {
 	// ExecutionBudget is the additive execution view of the Job: the durable
 	// budget, the ledger consumption and the remaining caps, with measured,
 	// estimated and unknown kept apart (ADR 0046 D7).
-	ExecutionBudget sdomain.ExecutionReport `json:"execution_budget"`
+	ExecutionBudget state.ExecutionReport `json:"execution_budget"`
 
 	// Steps are the durable rows Usage was projected from, kept out of the
 	// report so the next attempt can seed its ledger with them.
@@ -435,7 +435,7 @@ func ProjectJobStats(in StatsInput) JobStats {
 	}
 	jobUsage, attemptUsages, attemptAmbiguous := attributeUsage(in.Steps, in.Attempts, asOf)
 	stats.Usage = jobUsage
-	stats.ExecutionBudget = sdomain.NewExecutionReport(job.ExecutionBudget(), jobUsage.ExecutionUsage())
+	stats.ExecutionBudget = state.NewExecutionReport(job.ExecutionBudget(), jobUsage.ExecutionUsage())
 	stats.Steps = append([]StepUsage(nil), in.Steps...)
 	var queues, executions []IntMetric
 	for i := range in.Attempts {

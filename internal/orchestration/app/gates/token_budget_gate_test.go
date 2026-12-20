@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestEvaluateTokenBudget(t *testing.T) {
@@ -85,14 +85,14 @@ func TestEvaluateTokenBudget(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := EvaluateExecutionBudget(tt.steps, nil, sdomain.ExecutionBudget{MaxTokens: tt.maxTokens, MaxCostUSD: tt.maxCostUSD}, 0)
+			err := EvaluateExecutionBudget(tt.steps, nil, state.ExecutionBudget{MaxTokens: tt.maxTokens, MaxCostUSD: tt.maxCostUSD}, 0)
 			if !tt.wantExceed {
 				if err != nil {
 					t.Fatalf("EvaluateTokenBudget unexpected error: %v", err)
 				}
 				return
 			}
-			var budgetErr *sdomain.ErrExecutionBudgetExceeded
+			var budgetErr *state.ErrExecutionBudgetExceeded
 			if !errors.As(err, &budgetErr) || budgetErr.Used.Unverified == 0 {
 				t.Fatalf("expected an unverified *ErrExecutionBudgetExceeded, got %T (%v)", err, err)
 			}

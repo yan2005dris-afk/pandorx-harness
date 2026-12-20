@@ -15,9 +15,9 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // refinementLedgerSchemaVersion is the workspace schema that added the ledger.
@@ -216,7 +216,7 @@ func proposalDecided(ctx context.Context, lineages *orchs.LineageStoreSQLite, ap
 	if current := lineage.EnsureReviewRevision(); current > approval.Proposal.Revision {
 		return true, fmt.Sprintf("review revision %d was superseded by %d", approval.Proposal.Revision, current), nil
 	}
-	if lineage.State != sdomain.StateAwaitingReviewApproval {
+	if lineage.State != state.StateAwaitingReviewApproval {
 		return true, "the lineage left awaiting_review_approval in state " + string(lineage.State), nil
 	}
 	return false, "", nil

@@ -17,7 +17,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type fakeRunner struct {
@@ -126,11 +126,11 @@ func TestServiceSendInvokesRunnerAndStoresLineageID(t *testing.T) {
 		Output:     "the plan",
 		StartedAt:  lineage.StartedAt,
 	})
-	lineage.Transition(sdomain.StateApproved)
+	lineage.Transition(state.StateApproved)
 	runner.result = &run_flow.RunFlowResult{
 		Lineage:       lineage,
 		StepsExecuted: 1,
-		TerminalState: sdomain.StateApproved,
+		TerminalState: state.StateApproved,
 	}
 
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
@@ -176,8 +176,8 @@ func TestServiceSendInjectsRecalledMemoryAndRecordsUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	lineage := orchestration.NewLineage("lin-recall", "f", "task")
-	lineage.Transition(sdomain.StateApproved)
-	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: sdomain.StateApproved}
+	lineage.Transition(state.StateApproved)
+	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
 	if err := writeFlow(t, flowPath); err != nil {
 		t.Fatal(err)
@@ -227,8 +227,8 @@ func TestServiceSendContinuesWithExplicitNoticeWhenRecallFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	lineage := orchestration.NewLineage("lin-recall-error", "f", "task")
-	lineage.Transition(sdomain.StateApproved)
-	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: sdomain.StateApproved}
+	lineage.Transition(state.StateApproved)
+	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
 	if err := writeFlow(t, flowPath); err != nil {
 		t.Fatal(err)
@@ -257,8 +257,8 @@ func TestServiceSendRecordsRecallNoticeInLineage(t *testing.T) {
 		t.Fatal(err)
 	}
 	lineage := orchestration.NewLineage("lin-recall-notice", "f", "task")
-	lineage.Transition(sdomain.StateApproved)
-	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: sdomain.StateApproved}
+	lineage.Transition(state.StateApproved)
+	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
 	if err := writeFlow(t, flowPath); err != nil {
 		t.Fatal(err)
@@ -288,8 +288,8 @@ func TestServiceSendRecordsUsageWriteFailureInLineage(t *testing.T) {
 		t.Fatal(err)
 	}
 	lineage := orchestration.NewLineage("lin-recall-write-failure", "f", "task")
-	lineage.Transition(sdomain.StateApproved)
-	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: sdomain.StateApproved}
+	lineage.Transition(state.StateApproved)
+	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
 	if err := writeFlow(t, flowPath); err != nil {
 		t.Fatal(err)

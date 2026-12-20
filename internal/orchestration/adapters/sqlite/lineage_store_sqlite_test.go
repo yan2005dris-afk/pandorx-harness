@@ -8,8 +8,8 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func newTestLineageStore(t *testing.T) (*orchsqlite.LineageStoreSQLite, *platsqlite.DB) {
@@ -119,7 +119,7 @@ func TestLineageStoreOverwriteAndList(t *testing.T) {
 
 	// Overwrite state
 	lA := orchestration.NewLineage("a", "f", "t")
-	if err := lA.Transition(sdomain.StateImplementing); err != nil {
+	if err := lA.Transition(state.StateImplementing); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Save(ctx, lA); err != nil {
@@ -130,7 +130,7 @@ func TestLineageStoreOverwriteAndList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotA.State != sdomain.StateImplementing {
+	if gotA.State != state.StateImplementing {
 		t.Fatalf("state = %q, want implementing", gotA.State)
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"os"
 	"path/filepath"
 	"strings"
@@ -242,7 +242,7 @@ func TestJobWatchCmdAlreadyTerminalExitsImmediately(t *testing.T) {
 }
 
 func TestWatchQuestionRequiresExplicitConfirmation(t *testing.T) {
-	q := sdomain.InputQuestion{Question: "Choose", Options: []sdomain.QuestionOption{{Label: "A,B", Recommended: true}, {Label: "C"}}, MultiSelect: true}
+	q := state.InputQuestion{Question: "Choose", Options: []state.QuestionOption{{Label: "A,B", Recommended: true}, {Label: "C"}}, MultiSelect: true}
 	for _, tc := range []struct {
 		input, want string
 		invalid     bool
@@ -287,7 +287,7 @@ func TestWatchQuestionWithoutTerminal(t *testing.T) {
 		if err := cmd.Execute(); err != nil {
 			t.Fatal(err)
 		}
-		var q sdomain.InputQuestion
+		var q state.InputQuestion
 		if err := json.Unmarshal(out.Bytes(), &q); err != nil || q.Question != "Choose" || len(q.Options) != 1 {
 			t.Fatalf("bad question: %s, %v", out.String(), err)
 		}

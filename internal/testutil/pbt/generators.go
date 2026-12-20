@@ -5,7 +5,7 @@ import (
 	"time"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"pgregory.net/rapid"
 )
 
@@ -30,12 +30,12 @@ func GenValidLineage(t *rapid.T) *orchestration.Lineage {
 		parentID = step.StepID
 	}
 
-	_ = l.Transition(sdomain.StateImplementing)
-	_ = l.Transition(sdomain.StateReviewing)
-	terminal := rapid.SampledFrom([]sdomain.State{
-		sdomain.StateApproved,
-		sdomain.StateEscalated,
-		sdomain.StateInvalidated,
+	_ = l.Transition(state.StateImplementing)
+	_ = l.Transition(state.StateReviewing)
+	terminal := rapid.SampledFrom([]state.State{
+		state.StateApproved,
+		state.StateEscalated,
+		state.StateInvalidated,
 	}).Draw(t, "terminal_state")
 	_ = l.Transition(terminal)
 
@@ -64,7 +64,7 @@ func genStepRecordForLineage(t *rapid.T, lineageID, parentStepID string, seq int
 
 	changedLines := 0
 	if kind == orchestration.StepKindCorrection {
-		changedLines = rapid.IntRange(1, sdomain.MaxCorrectionChangedLines).Draw(t, "changed_lines")
+		changedLines = rapid.IntRange(1, state.MaxCorrectionChangedLines).Draw(t, "changed_lines")
 	}
 
 	step := &orchestration.StepRecord{
@@ -110,8 +110,8 @@ func GenBudgetRange(t *rapid.T) int {
 	return rapid.OneOf(
 		rapid.IntRange(-100, -1),
 		rapid.Just(0),
-		rapid.IntRange(1, sdomain.MaxCorrectionChangedLines),
-		rapid.IntRange(sdomain.MaxCorrectionChangedLines+1, sdomain.MaxCorrectionChangedLines*2),
+		rapid.IntRange(1, state.MaxCorrectionChangedLines),
+		rapid.IntRange(state.MaxCorrectionChangedLines+1, state.MaxCorrectionChangedLines*2),
 		rapid.Just(math.MaxInt32),
 		rapid.Just(math.MinInt32),
 	).Draw(t, "budget")
@@ -120,10 +120,10 @@ func GenBudgetRange(t *rapid.T) int {
 // GenReceipt generates a structurally valid orchestration.Receipt that
 // satisfies Receipt.Validate().
 func GenReceipt(t *rapid.T) *orchestration.Receipt {
-	terminal := rapid.SampledFrom([]sdomain.State{
-		sdomain.StateApproved,
-		sdomain.StateEscalated,
-		sdomain.StateInvalidated,
+	terminal := rapid.SampledFrom([]state.State{
+		state.StateApproved,
+		state.StateEscalated,
+		state.StateInvalidated,
 	}).Draw(t, "terminal_state")
 
 	risk := rapid.SampledFrom([]orchestration.RiskLevel{

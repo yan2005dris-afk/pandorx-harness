@@ -7,7 +7,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // The re-review exists because a reviewer that failed leaves a lineage with
@@ -85,10 +85,10 @@ func TestReviewLineage_SuccessApproved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReviewLineage: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q want approved", res.TerminalState)
 	}
-	if res.Lineage.State != sdomain.StateApproved {
+	if res.Lineage.State != state.StateApproved {
 		t.Fatalf("the lineage state = %q want approved", res.Lineage.State)
 	}
 
@@ -131,7 +131,7 @@ func TestReviewLineage_SuccessApproved(t *testing.T) {
 	if err := res.Receipt.Validate(); err != nil {
 		t.Errorf("the receipt does not validate: %v", err)
 	}
-	if res.Receipt.TerminalState != sdomain.StateApproved {
+	if res.Receipt.TerminalState != state.StateApproved {
 		t.Errorf("the receipt terminal state = %q want approved", res.Receipt.TerminalState)
 	}
 }
@@ -202,7 +202,7 @@ func TestReviewLineage_EscalatesOnCriticalFindings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReviewLineage: %v", err)
 	}
-	if res.TerminalState != sdomain.StateEscalated {
+	if res.TerminalState != state.StateEscalated {
 		t.Fatalf("terminal = %q want escalated", res.TerminalState)
 	}
 
@@ -219,7 +219,7 @@ func TestReviewLineage_EscalatesOnCriticalFindings(t *testing.T) {
 	if err := res.Receipt.Validate(); err != nil {
 		t.Errorf("the receipt does not validate: %v", err)
 	}
-	if res.Receipt.TerminalState != sdomain.StateEscalated {
+	if res.Receipt.TerminalState != state.StateEscalated {
 		t.Errorf("the receipt terminal state = %q want escalated", res.Receipt.TerminalState)
 	}
 }
@@ -248,7 +248,7 @@ func TestReviewLineage_EscalatesWhenTheFindingsNeedACorrection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReviewLineage: %v", err)
 	}
-	if res.TerminalState != sdomain.StateEscalated {
+	if res.TerminalState != state.StateEscalated {
 		t.Fatalf("terminal = %q want escalated", res.TerminalState)
 	}
 	if !res.NeedsCorrection {
@@ -328,7 +328,7 @@ func TestReviewLineage_InvalidatesWhenTheReviewerFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected the failure of the reviewer to be reported")
 	}
-	if lineage.State != sdomain.StateInvalidated {
+	if lineage.State != state.StateInvalidated {
 		t.Errorf("the lineage state = %q want invalidated", lineage.State)
 	}
 	if lineage.Status != orchestration.StatusInvalidated {
@@ -365,7 +365,7 @@ func TestReviewLineage_EmitsEvents(t *testing.T) {
 			// The terminal event closes the lineage; it is not a lens.
 			continue
 		}
-		if event.State != string(sdomain.StateReviewing) {
+		if event.State != string(state.StateReviewing) {
 			t.Errorf("the event state = %q want reviewing", event.State)
 		}
 		switch event.Phase {

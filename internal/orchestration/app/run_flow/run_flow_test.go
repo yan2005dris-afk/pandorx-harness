@@ -11,7 +11,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // scriptedProvider returns a fixed response per call. The resp slice is
@@ -200,7 +200,7 @@ func TestRunFlowHappyPathAllLensesPass(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q want approved", res.TerminalState)
 	}
 	if res.Receipt.Schema != orchestration.SchemaReceipt {
@@ -256,7 +256,7 @@ func TestRunFlowCriticalFindingEscalates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateEscalated {
+	if res.TerminalState != state.StateEscalated {
 		t.Fatalf("terminal = %q want escalated", res.TerminalState)
 	}
 	if res.Receipt.RiskLevel != orchestration.RiskLevelCritical {
@@ -294,7 +294,7 @@ func TestRunFlowRequiredInconclusiveGateEscalates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateEscalated {
+	if res.TerminalState != state.StateEscalated {
 		t.Fatalf("terminal = %q want escalated", res.TerminalState)
 	}
 	if len(pB.requests) != 1 {
@@ -345,7 +345,7 @@ func TestRunFlowMajorFindingTriggersCorrection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q want approved (correction resolved)", res.TerminalState)
 	}
 	if res.Receipt.CorrectionAttempts != 1 {
@@ -401,7 +401,7 @@ func TestRunFlowBudgetExhaustionEscalates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v (pC.calls=%d)", err, pC.CallCount())
 	}
-	if res.TerminalState != sdomain.StateEscalated {
+	if res.TerminalState != state.StateEscalated {
 		t.Fatalf("terminal = %q want escalated (pC.calls=%d)", res.TerminalState, pC.CallCount())
 	}
 }
@@ -449,7 +449,7 @@ func TestRunFlowReceiptUsesPandorxSchema(t *testing.T) {
 	if r.Schema != orchestration.SchemaReceipt {
 		t.Fatalf("schema = %q want %q", r.Schema, orchestration.SchemaReceipt)
 	}
-	if r.TerminalState != sdomain.StateApproved {
+	if r.TerminalState != state.StateApproved {
 		t.Fatalf("terminal_state = %q", r.TerminalState)
 	}
 	if r.PathsDigest == "" || !strings.HasPrefix(r.PathsDigest, "sha256:") {
@@ -577,7 +577,7 @@ func TestRunFlowE2EPlannerCheckpointImplementerReviewer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("phase 2 (approve+implement+review): %v", err)
 	}
-	if completed.TerminalState != sdomain.StateApproved {
+	if completed.TerminalState != state.StateApproved {
 		t.Fatalf("phase 2: terminal = %q, want approved", completed.TerminalState)
 	}
 	if pImpl.CallCount() != 1 {
@@ -634,7 +634,7 @@ func TestRunFlowImplementerOutputMissingApplyMDSectionsSynthesizesFallback(t *te
 	if err != nil {
 		t.Fatalf("expected flow to continue with synthesized fallback, got: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved", res.TerminalState)
 	}
 	// The reviewer must have run (the flow did not stop before review).
@@ -714,7 +714,7 @@ func TestRunFlowImplementerReportsPlanIncoherenteReturnsToPlanning(t *testing.T)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateAwaitingPlanApproval {
+	if res.TerminalState != state.StateAwaitingPlanApproval {
 		t.Fatalf("terminal = %q, want StateAwaitingPlanApproval (plan incoherente)", res.TerminalState)
 	}
 	if !res.AwaitingPlanApproval {

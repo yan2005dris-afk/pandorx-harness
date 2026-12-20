@@ -12,9 +12,9 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // newBoundedLineageStore opens a lineage database whose payloads are bounded
@@ -79,7 +79,7 @@ func TestLineageStoreBoundsLargeOutputsAndResolvesThem(t *testing.T) {
 	if stored.OutputRef == nil || stored.OutputSummary == nil || !stored.OutputSummary.Truncated {
 		t.Fatalf("the step payload does not declare the cut: ref=%v summary=%+v", stored.OutputRef, stored.OutputSummary)
 	}
-	if stored.OutputSummary.SourceBytes != len(full) || stored.OutputSummary.SourceHash != sdomain.ArtifactHash([]byte(full)) {
+	if stored.OutputSummary.SourceBytes != len(full) || stored.OutputSummary.SourceHash != state.ArtifactHash([]byte(full)) {
 		t.Fatalf("summary = %+v, want the identity of the %d-byte source", stored.OutputSummary, len(full))
 	}
 
@@ -202,7 +202,7 @@ func TestLineageStoreBrokenOutputReferenceIsTyped(t *testing.T) {
 	}
 
 	_, err = s.Load(ctx, "lin-broken")
-	if !errors.Is(err, sdomain.ErrArtifactNotFound) {
+	if !errors.Is(err, state.ErrArtifactNotFound) {
 		t.Fatalf("Load error = %v, want ErrArtifactNotFound", err)
 	}
 }

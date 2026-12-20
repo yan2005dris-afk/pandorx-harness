@@ -7,12 +7,12 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // seedSessionLineage stores one lineage with one step that keeps sessionID,
 // leaving it in state.
-func seedSessionLineage(t *testing.T, store *orchsqlite.LineageStoreSQLite, id, sessionID string, state sdomain.State) {
+func seedSessionLineage(t *testing.T, store *orchsqlite.LineageStoreSQLite, id, sessionID string, state state.State) {
 	t.Helper()
 	l := orchestration.NewLineage(id, "flow", "task")
 	step := &orchestration.StepRecord{
@@ -41,10 +41,10 @@ func TestLineageProviderSessionOwners(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 
-	seedSessionLineage(t, store, "lin-live", "session-live", sdomain.StateImplementing)
-	seedSessionLineage(t, store, "lin-terminal", "session-terminal", sdomain.StateApproved)
-	seedSessionLineage(t, store, "lin-nojob", "session-nojob", sdomain.StateImplementing)
-	seedSessionLineage(t, store, "lin-failed", "session-failed", sdomain.StateImplementing)
+	seedSessionLineage(t, store, "lin-live", "session-live", state.StateImplementing)
+	seedSessionLineage(t, store, "lin-terminal", "session-terminal", state.StateApproved)
+	seedSessionLineage(t, store, "lin-nojob", "session-nojob", state.StateImplementing)
+	seedSessionLineage(t, store, "lin-failed", "session-failed", state.StateImplementing)
 
 	for seq, job := range []struct{ id, state, lineage string }{
 		{"job-live", "running", "lin-live"},
@@ -62,7 +62,7 @@ func TestLineageProviderSessionOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	type facts struct {
-		state       sdomain.State
+		state       state.State
 		jobID       string
 		jobState    string
 		jobTerminal bool

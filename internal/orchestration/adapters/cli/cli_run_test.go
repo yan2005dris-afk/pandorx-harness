@@ -13,7 +13,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/ollama"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestNamedProviderDelegatesCapabilities(t *testing.T) {
@@ -125,7 +125,7 @@ func TestMarshalReceiptUsesPandorxSchemaAndIncludesDigest(t *testing.T) {
 	receipt := orchestration.Receipt{
 		Schema:         orchestration.SchemaReceipt,
 		LineageID:      "lin-cli-receipt",
-		TerminalState:  sdomain.StateApproved,
+		TerminalState:  state.StateApproved,
 		SelectedLenses: []string{string(orchestration.LensSpecsContract)},
 		LensResults: []orchestration.LensResult{{
 			Lens: orchestration.LensSpecsContract,

@@ -11,8 +11,8 @@ import (
 	projectorchestrator "github.com/yan2005dris-afk/pandorx/internal/project/adapters/orchestrator"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // rawWorkPayload reads the stored v1 payload of one work-log entry, so a test
@@ -72,7 +72,7 @@ func TestRunAppendsValidWorkLogEntriesAndKeepsTheOldOnes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved", res.TerminalState)
 	}
 

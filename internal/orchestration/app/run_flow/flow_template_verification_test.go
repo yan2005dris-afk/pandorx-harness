@@ -13,7 +13,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // The governed PDD flow has a plan checkpoint and five review lenses, so it
@@ -186,7 +186,7 @@ func TestPinnedInstanceNeverSwitchesVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resume the v1 instance while v2 is published: %v", err)
 	}
-	if completed.TerminalState != sdomain.StateApproved {
+	if completed.TerminalState != state.StateApproved {
 		t.Fatalf("terminal state = %q, want approved", completed.TerminalState)
 	}
 	if pin, _ := completed.Lineage.PinnedTemplate(); pin != pin1 {

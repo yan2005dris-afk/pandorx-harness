@@ -7,7 +7,7 @@ import (
 	"time"
 
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // TestTaskStatus_LineageCompleted verifica un linaje local aprobado.
@@ -16,7 +16,7 @@ func TestTaskStatus_LineageCompleted(t *testing.T) {
 	sink.Save(context.Background(), &orchdomain.Lineage{
 		ID:     "lin_001",
 		Task:   "Implement /ping endpoint",
-		State:  domain.StateApproved,
+		State:  state.StateApproved,
 		Status: orchdomain.StatusApproved,
 		Steps: []*orchdomain.StepRecord{
 			{StepID: "step_1", Kind: orchdomain.StepKindImplementer, Output: "wrote hello.go"},
@@ -56,7 +56,7 @@ func TestTaskStatus_LineageInProgress(t *testing.T) {
 	lin := &orchdomain.Lineage{
 		ID:     "lin_002",
 		Task:   "Refactor auth module",
-		State:  domain.StateImplementing,
+		State:  state.StateImplementing,
 		Status: orchdomain.StatusInProgress,
 	}
 	lin.SetCurrentStep("s_curr", orchdomain.StepKindImplementer, "", time.Now().UTC())

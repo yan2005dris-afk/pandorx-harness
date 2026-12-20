@@ -8,7 +8,7 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // testScriptedProvider returns pre-recorded responses sequentially.
@@ -134,7 +134,7 @@ func TestRunReviewerLenses_preservesLensOrder(t *testing.T) {
 	req := makeTestReq(spec, reviewer, sink)
 
 	lineage := orchestration.NewLineage("lineage-001", "review-flow", "task")
-	lineage.State = sdomain.StateReviewing
+	lineage.State = state.StateReviewing
 	lineage.RegisterLenses(func() []orchestration.Lens {
 		out := make([]orchestration.Lens, len(lenses))
 		for i, l := range lenses {
@@ -204,7 +204,7 @@ func TestRunReviewerLenses_emitsEvents(t *testing.T) {
 	req := makeTestReq(spec, reviewer, sink)
 
 	lineage := orchestration.NewLineage("lineage-002", "review-flow", "task")
-	lineage.State = sdomain.StateReviewing
+	lineage.State = state.StateReviewing
 	lineage.RegisterLenses(func() []orchestration.Lens {
 		out := make([]orchestration.Lens, len(lenses))
 		for i, l := range lenses {
@@ -271,7 +271,7 @@ func TestRunReviewerLenses_noEmitter_skipsEvents(t *testing.T) {
 	req := makeTestReq(spec, reviewer, sink)
 
 	lineage := orchestration.NewLineage("lineage-003", "review-flow", "task")
-	lineage.State = sdomain.StateReviewing
+	lineage.State = state.StateReviewing
 	lineage.RegisterLenses([]orchestration.Lens{orchestration.LensSpecsContract})
 
 	providers := makeTestProviders(reviewer)
@@ -308,7 +308,7 @@ func TestRunReviewerLenses_providerError_propagates(t *testing.T) {
 	req := RunFlowRequest{FlowSpec: spec, Providers: []Provider{reviewer}, Sink: sink}
 
 	lineage := orchestration.NewLineage("lineage-004", "review-flow", "task")
-	lineage.State = sdomain.StateReviewing
+	lineage.State = state.StateReviewing
 
 	providers := makeTestProviders(reviewer)
 	capabilities := makeTestCapabilities()
@@ -347,7 +347,7 @@ func TestRunReviewerLenses_stopReason_propagates(t *testing.T) {
 	req := RunFlowRequest{FlowSpec: spec, Providers: []Provider{reviewer}, Sink: sink}
 
 	lineage := orchestration.NewLineage("lineage-005", "review-flow", "task")
-	lineage.State = sdomain.StateReviewing
+	lineage.State = state.StateReviewing
 
 	providers := makeTestProviders(reviewer)
 	capabilities := makeTestCapabilities()
@@ -382,7 +382,7 @@ func TestRunReviewerLenses_failedAttempts_records(t *testing.T) {
 	req := makeTestReq(spec, reviewer, sink)
 
 	lineage := orchestration.NewLineage("lineage-006", "review-flow", "task")
-	lineage.State = sdomain.StateReviewing
+	lineage.State = state.StateReviewing
 	lineage.RegisterLenses([]orchestration.Lens{orchestration.LensSpecsContract})
 
 	providers := makeTestProviders(reviewer)
@@ -443,7 +443,7 @@ func TestRunReviewerLenses_combinedLensResult(t *testing.T) {
 	req := makeTestReq(spec, reviewer, sink)
 
 	lineage := orchestration.NewLineage("lineage-007", "review-flow", "task")
-	lineage.State = sdomain.StateReviewing
+	lineage.State = state.StateReviewing
 	lineage.RegisterLenses(func() []orchestration.Lens {
 		out := make([]orchestration.Lens, len(lenses))
 		for i, l := range lenses {

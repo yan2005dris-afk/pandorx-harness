@@ -74,14 +74,14 @@ Sec.
 
 | # | Archivo | Cambio |
 |---|---|---|
-| 1 | ` + "`internal/shared/domain/state.go`" + ` | add states |
+| 1 | ` + "`internal/state/state.go`" + ` | add states |
 | 2 | ` + "`internal/chat/service.go`" + ` | adapt |
 `
 
 	files := ExtractDeclaredFiles(planWithTable)
 	expected := []string{
 		"internal/chat/service.go",
-		"internal/shared/domain/state.go",
+		"internal/state/state.go",
 	}
 
 	if len(files) != len(expected) {

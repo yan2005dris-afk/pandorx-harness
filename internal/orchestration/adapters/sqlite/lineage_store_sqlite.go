@@ -10,9 +10,9 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 var (
@@ -191,7 +191,7 @@ func (s *LineageStoreSQLite) boundStep(step *orchestration.StepRecord) (*orchest
 	}
 	projected := *step
 	changed := false
-	if preview, summary := sdomain.BoundOutput(projected.Output, sdomain.DefaultPreviewBytes); summary.Truncated {
+	if preview, summary := state.BoundOutput(projected.Output, state.DefaultPreviewBytes); summary.Truncated {
 		ref, err := s.artifacts.Write(LineageOutputMediaType, []byte(projected.Output))
 		if err != nil {
 			return nil, false, fmt.Errorf("storage: store the output of step %q: %w", step.StepID, err)
@@ -200,7 +200,7 @@ func (s *LineageStoreSQLite) boundStep(step *orchestration.StepRecord) (*orchest
 		changed = true
 	}
 	if ws := projected.ReviewWorkspace; ws != nil {
-		if _, summary := sdomain.BoundOutput(ws.Baseline, sdomain.DefaultPreviewBytes); summary.Truncated {
+		if _, summary := state.BoundOutput(ws.Baseline, state.DefaultPreviewBytes); summary.Truncated {
 			ref, err := s.artifacts.Write(LineageOutputMediaType, []byte(ws.Baseline))
 			if err != nil {
 				return nil, false, fmt.Errorf("storage: store the review baseline of step %q: %w", step.StepID, err)
@@ -268,8 +268,8 @@ func (s *LineageStoreSQLite) hydrate(ctx context.Context, l *orchestration.Linea
 			if err != nil {
 				return fmt.Errorf("storage: resolve the output of step %q: %w", step.StepID, err)
 			}
-			if step.OutputSummary != nil && sdomain.ArtifactHash(content) != step.OutputSummary.SourceHash {
-				return fmt.Errorf("%w: the output of step %q does not match its summary", sdomain.ErrArtifactCorrupt, step.StepID)
+			if step.OutputSummary != nil && state.ArtifactHash(content) != step.OutputSummary.SourceHash {
+				return fmt.Errorf("%w: the output of step %q does not match its summary", state.ErrArtifactCorrupt, step.StepID)
 			}
 			step.Output = string(content)
 		}

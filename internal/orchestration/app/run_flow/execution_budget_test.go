@@ -7,11 +7,11 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func isBudgetExceeded(err error) bool {
-	var budget *sdomain.ErrExecutionBudgetExceeded
+	var budget *state.ErrExecutionBudgetExceeded
 	return errors.As(err, &budget)
 }
 
@@ -28,7 +28,7 @@ func TestRunStopsByTurnsBeforeTheNextStep(t *testing.T) {
 	res, err := run_flow.NewService().Run(context.Background(), run_flow.RunFlowRequest{
 		FlowSpec: spec, Task: "task", Providers: []run_flow.Provider{pA, pB, pC}, Sink: newMemorySink(),
 	})
-	if !isBudgetExceeded(err) || res == nil || res.TerminalState != sdomain.StateEscalated || pB.CallCount() != 0 {
+	if !isBudgetExceeded(err) || res == nil || res.TerminalState != state.StateEscalated || pB.CallCount() != 0 {
 		t.Fatalf("err = %v, state = %v, implementer calls = %d; want the gate before the implementer", err, res, pB.CallCount())
 	}
 }
@@ -52,7 +52,7 @@ func TestInitialDesignStopsBeforeTheOrchestrator(t *testing.T) {
 		WorkspaceDir: root, FlowSpec: spec, Task: "Quiero construir un proyecto nuevo",
 		Providers: []run_flow.Provider{design, implementer, reviewer}, Sink: newMemorySink(),
 	})
-	if !isBudgetExceeded(err) || res == nil || res.TerminalState != sdomain.StateEscalated || design.CallCount() != 0 {
+	if !isBudgetExceeded(err) || res == nil || res.TerminalState != state.StateEscalated || design.CallCount() != 0 {
 		t.Fatalf("err = %v, state = %v, design calls = %d; want the gate before the orchestrator", err, res, design.CallCount())
 	}
 }
@@ -78,7 +78,7 @@ func TestPlanResumeStopsBeforeThePlanner(t *testing.T) {
 		FlowSpec: spec, Task: "feature", LineageID: pending.Lineage.ID, PlanDecision: "request_changes",
 		PlanRevision: 1, PlanFeedback: "revise", Providers: providers, Sink: sink,
 	})
-	if !isBudgetExceeded(err) || res == nil || res.TerminalState != sdomain.StateEscalated || planner.CallCount() != 1 {
+	if !isBudgetExceeded(err) || res == nil || res.TerminalState != state.StateEscalated || planner.CallCount() != 1 {
 		t.Fatalf("err = %v, state = %v, planner calls = %d; want only the first plan", err, res, planner.CallCount())
 	}
 }
@@ -96,7 +96,7 @@ func TestCorrectionStopsByTurns(t *testing.T) {
 	res, err := run_flow.NewService().Run(context.Background(), run_flow.RunFlowRequest{
 		FlowSpec: spec, Task: "task", Providers: []run_flow.Provider{pA, pB, pC}, Sink: newMemorySink(),
 	})
-	if !isBudgetExceeded(err) || res == nil || res.TerminalState != sdomain.StateEscalated || pB.workCalls != 1 {
+	if !isBudgetExceeded(err) || res == nil || res.TerminalState != state.StateEscalated || pB.workCalls != 1 {
 		t.Fatalf("err = %v, state = %v, work calls = %d; want the turn cap to stop the correction escalated", err, res, pB.workCalls)
 	}
 }
@@ -112,22 +112,22 @@ func TestDelegatedRetryEnforcesTheSeededLedger(t *testing.T) {
 	first, err := run_flow.NewService().RunDelegated(context.Background(), delegatedRequest(
 		&scriptedProvider{name: "mock", resp: []run_flow.ProviderResponse{{Output: work}}},
 		&scriptedProvider{name: "mock", resp: blanks}, sink, materializer))
-	if err != nil || first.TerminalState != sdomain.StateApproved {
+	if err != nil || first.TerminalState != state.StateApproved {
 		t.Fatalf("first attempt = %+v, err = %v", first, err)
 	}
-	seed := make([]sdomain.ExecutionEntry, 0, len(first.Lineage.StepsList()))
+	seed := make([]state.ExecutionEntry, 0, len(first.Lineage.StepsList()))
 	for _, step := range first.Lineage.StepsList() {
 		if step.EstimatedTokens == 0 {
 			t.Fatalf("step %s was sealed without the own estimate", step.StepID)
 		}
-		seed = append(seed, sdomain.ExecutionEntry{StepID: step.StepID, EstimatedTokens: step.EstimatedTokens, CostUSD: step.CostUSD, CostMeasured: true})
+		seed = append(seed, state.ExecutionEntry{StepID: step.StepID, EstimatedTokens: step.EstimatedTokens, CostUSD: step.CostUSD, CostMeasured: true})
 	}
 
 	worker := &scriptedProvider{name: "mock", resp: []run_flow.ProviderResponse{{Output: work}}}
 	retry := delegatedRequest(worker, &scriptedProvider{name: "mock"}, sink, materializer)
-	retry.ExecutionBudget = sdomain.ExecutionBudget{MaxTurns: len(seed)}
+	retry.ExecutionBudget = state.ExecutionBudget{MaxTurns: len(seed)}
 	retry.ExecutionSeed = seed
-	if res, err := run_flow.NewService().RunDelegated(context.Background(), retry); !isBudgetExceeded(err) || res == nil || res.TerminalState != sdomain.StateEscalated || worker.CallCount() != 0 {
+	if res, err := run_flow.NewService().RunDelegated(context.Background(), retry); !isBudgetExceeded(err) || res == nil || res.TerminalState != state.StateEscalated || worker.CallCount() != 0 {
 		t.Fatalf("err = %v, state = %v, worker calls = %d; want the seeded ledger to stop the retry escalated", err, res, worker.CallCount())
 	}
 }

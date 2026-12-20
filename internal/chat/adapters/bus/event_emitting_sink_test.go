@@ -8,7 +8,7 @@ import (
 
 	chatbus "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/bus"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type recordingBus struct {
@@ -24,7 +24,7 @@ type stepEvent struct {
 
 type completedEvent struct {
 	LineageID string
-	State     sdomain.State
+	State     state.State
 }
 
 func (b *recordingBus) StepRecorded(lineageID string, step *orchestration.StepRecord) {
@@ -33,7 +33,7 @@ func (b *recordingBus) StepRecorded(lineageID string, step *orchestration.StepRe
 	})
 }
 
-func (b *recordingBus) LineageCompleted(lineageID string, state sdomain.State) {
+func (b *recordingBus) LineageCompleted(lineageID string, state state.State) {
 	b.completedEvts = append(b.completedEvts, completedEvent{LineageID: lineageID, State: state})
 }
 
@@ -124,13 +124,13 @@ func TestEventEmittingSinkFiresCompletedOnTerminal(t *testing.T) {
 	if err := lineage.AppendStep(step); err != nil {
 		t.Fatal(err)
 	}
-	if err := lineage.Transition(sdomain.StateApproved); err != nil {
+	if err := lineage.Transition(state.StateApproved); err != nil {
 		t.Fatal(err)
 	}
 	if err := wrapper.Save(context.Background(), lineage); err != nil {
 		t.Fatal(err)
 	}
-	if len(bus.completedEvts) != 1 || bus.completedEvts[0].State != sdomain.StateApproved {
+	if len(bus.completedEvts) != 1 || bus.completedEvts[0].State != state.StateApproved {
 		t.Fatalf("completed events = %+v", bus.completedEvts)
 	}
 

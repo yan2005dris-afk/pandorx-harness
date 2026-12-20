@@ -6,7 +6,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 const reviewCheckpointFlowYAML = `
@@ -69,8 +69,8 @@ func TestRunFlowPausesAtReviewApprovalCheckpoint(t *testing.T) {
 	if !res.AwaitingReviewApproval {
 		t.Fatalf("expected AwaitingReviewApproval=true, got false")
 	}
-	if res.TerminalState != sdomain.StateAwaitingReviewApproval {
-		t.Fatalf("expected TerminalState=%s, got %s", sdomain.StateAwaitingReviewApproval, res.TerminalState)
+	if res.TerminalState != state.StateAwaitingReviewApproval {
+		t.Fatalf("expected TerminalState=%s, got %s", state.StateAwaitingReviewApproval, res.TerminalState)
 	}
 	if reviewer.CallCount() != 0 {
 		t.Fatalf("expected 0 reviewer calls before approval, got %d", reviewer.CallCount())
@@ -123,8 +123,8 @@ func TestRunFlowResumesFromReviewApprovalCheckpoint(t *testing.T) {
 	if res2.AwaitingReviewApproval {
 		t.Fatalf("expected completed flow, got AwaitingReviewApproval=true")
 	}
-	if res2.TerminalState != sdomain.StateApproved {
-		t.Fatalf("expected TerminalState=%s, got %s", sdomain.StateApproved, res2.TerminalState)
+	if res2.TerminalState != state.StateApproved {
+		t.Fatalf("expected TerminalState=%s, got %s", state.StateApproved, res2.TerminalState)
 	}
 	if reviewer.CallCount() == 0 {
 		t.Fatalf("expected reviewer calls after approval, got 0")

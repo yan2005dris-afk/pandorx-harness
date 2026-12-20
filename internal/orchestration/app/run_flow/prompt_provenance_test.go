@@ -10,8 +10,8 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // manifestSink persists context manifests in a real content-addressed
@@ -29,15 +29,15 @@ func newManifestSink(t *testing.T) *manifestSink {
 	return &manifestSink{memorySink: newMemorySink(), store: store}
 }
 
-func (s *manifestSink) SaveContextManifest(_ context.Context, pkg *run_flow.ContextPackage) (sdomain.ArtifactRef, error) {
+func (s *manifestSink) SaveContextManifest(_ context.Context, pkg *run_flow.ContextPackage) (state.ArtifactRef, error) {
 	raw, err := json.Marshal(pkg)
 	if err != nil {
-		return sdomain.ArtifactRef{}, err
+		return state.ArtifactRef{}, err
 	}
 	return s.store.Write(run_flow.ContextManifestMediaType, raw)
 }
 
-func (s *manifestSink) Resolve(ctx context.Context, ref sdomain.ArtifactRef) ([]byte, error) {
+func (s *manifestSink) Resolve(ctx context.Context, ref state.ArtifactRef) ([]byte, error) {
 	return s.store.Resolve(ctx, ref)
 }
 
@@ -63,7 +63,7 @@ func refProbeRun(t *testing.T, sink run_flow.LineageSink, task string) (*run_flo
 // without one records the hash of the prompt it sent, never of its input.
 func TestTheStepSealsTheManifestItSent(t *testing.T) {
 	sink := newManifestSink(t)
-	registry := sdomain.NewArtifactResolverRegistry()
+	registry := state.NewArtifactResolverRegistry()
 	if err := registry.Register(run_flow.ContextManifestOwner, sink); err != nil {
 		t.Fatalf("register manifest owner: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestTheStepSealsTheManifestItSent(t *testing.T) {
 // TestTheMissingManifestIsATypedError pins that absence is a typed error,
 // never an empty manifest.
 func TestTheMissingManifestIsATypedError(t *testing.T) {
-	registry := sdomain.NewArtifactResolverRegistry()
+	registry := state.NewArtifactResolverRegistry()
 	if err := registry.Register(run_flow.ContextManifestOwner, newManifestSink(t)); err != nil {
 		t.Fatalf("register manifest owner: %v", err)
 	}
@@ -136,12 +136,12 @@ func TestTheMissingManifestIsATypedError(t *testing.T) {
 	if _, err := run_flow.ContextManifestOf(context.Background(), registry, legacy); !errors.Is(err, run_flow.ErrContextManifestMissing) {
 		t.Errorf("legacy step error = %v, want ErrContextManifestMissing", err)
 	}
-	gone, err := sdomain.NewArtifactRef(run_flow.ContextManifestOwner, run_flow.ContextManifestMediaType, []byte("never stored"), time.Now().UTC())
+	gone, err := state.NewArtifactRef(run_flow.ContextManifestOwner, run_flow.ContextManifestMediaType, []byte("never stored"), time.Now().UTC())
 	if err != nil {
 		t.Fatalf("build reference: %v", err)
 	}
 	broken := &orchestration.StepRecord{StepID: "s_broken", PackageID: "pkg_broken", PackageRef: &gone}
-	if _, err := run_flow.ContextManifestOf(context.Background(), registry, broken); !errors.Is(err, sdomain.ErrArtifactNotFound) {
+	if _, err := run_flow.ContextManifestOf(context.Background(), registry, broken); !errors.Is(err, state.ErrArtifactNotFound) {
 		t.Errorf("missing artifact error = %v, want ErrArtifactNotFound", err)
 	}
 }

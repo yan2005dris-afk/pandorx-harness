@@ -94,7 +94,7 @@ func SelectReviewStrategy(p ReviewProfile) ReviewStrategy {
 // The rules are, in order:
 //   - the pure types of a bounded context: a path segment named "domain"
 //     (e.g. "internal/orchestration/domain/lineage.go");
-//   - the state machine of the shared context: "internal/shared/domain/";
+//   - the state machine of the shared context: "internal/state/";
 //   - the dependency surface: "go.mod" or "go.sum" at the root;
 //   - the storage schema: a path ending in ".sql";
 //   - the architectural decisions: a path under "docs/decisions/".
@@ -113,7 +113,7 @@ func IsArchitectureSensitivePath(p string) bool {
 		}
 	}
 
-	if strings.HasPrefix(norm, "internal/shared/domain/") {
+	if strings.HasPrefix(norm, "internal/state/") {
 		return true
 	}
 	if norm == "go.mod" || norm == "go.sum" {

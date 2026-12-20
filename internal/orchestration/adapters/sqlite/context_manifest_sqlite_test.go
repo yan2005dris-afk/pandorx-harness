@@ -8,7 +8,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestBoltSinkStoresContextManifestsNextToTheDatabase(t *testing.T) {
@@ -29,7 +29,7 @@ func TestBoltSinkStoresContextManifestsNextToTheDatabase(t *testing.T) {
 		t.Fatalf("save manifest: %v", err)
 	}
 
-	registry := sdomain.NewArtifactResolverRegistry()
+	registry := state.NewArtifactResolverRegistry()
 	if err := registry.Register(run_flow.ContextManifestOwner, sink); err != nil {
 		t.Fatalf("register owner: %v", err)
 	}

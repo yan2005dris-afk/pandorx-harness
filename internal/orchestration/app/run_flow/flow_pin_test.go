@@ -9,7 +9,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // versionedPlannerSpec is the planner flow of the checkpoint tests with a
@@ -74,7 +74,7 @@ func TestResumeRequiresThePinnedFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resume with the same template: %v", err)
 	}
-	if completed.TerminalState != sdomain.StateApproved {
+	if completed.TerminalState != state.StateApproved {
 		t.Fatalf("terminal state = %q, want approved", completed.TerminalState)
 	}
 	if pin, _ := completed.Lineage.PinnedTemplate(); pin != want {

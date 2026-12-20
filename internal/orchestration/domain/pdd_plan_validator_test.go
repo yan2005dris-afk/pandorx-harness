@@ -413,7 +413,7 @@ func TestIsHighRiskPlan_TableDriven(t *testing.T) {
 		{"bbolt", "- `internal/y/adapters/bbolt/sink.go`", true},
 		{"migration", "- `migrations/00001_create.sql`", true},
 		{"schema", "- `docs/schema.md`", true},
-		{"state.go", "- `internal/shared/domain/state.go`", true},
+		{"state.go", "- `internal/state/state.go`", true},
 		{"non high-risk docs", "- `docs/pdd/README.md`", false},
 		{"non high-risk app code", "- `cmd/pandorx/main.go`", false},
 	}
@@ -487,7 +487,7 @@ func TestValidateDestructiveTestingPlan_TableDriven(t *testing.T) {
 }
 
 func TestValidatePlanContentStrict_HighRiskDestructiveTesting(t *testing.T) {
-	highRiskNoStrategy := destructivePlan("Security review only.", "- `internal/shared/domain/state.go`")
+	highRiskNoStrategy := destructivePlan("Security review only.", "- `internal/state/state.go`")
 	if err := ValidatePlanContentStrict([]byte(highRiskNoStrategy)); err == nil {
 		t.Fatal("strict should reject high-risk plan without destructive testing strategy")
 	} else if !strings.Contains(err.Error(), "Destructive Testing Plan") {

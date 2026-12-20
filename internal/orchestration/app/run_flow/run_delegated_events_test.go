@@ -10,7 +10,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type fakeEventSink struct {
@@ -62,19 +62,19 @@ func TestRunDelegatedEmitsEvents(t *testing.T) {
 				state string
 				phase run_flow.EventPhase
 			}{
-				{step: "implementer", state: string(sdomain.StateImplementing), phase: run_flow.EventPhaseStart},
-				{step: "implementer", state: string(sdomain.StateImplementing), phase: run_flow.EventPhaseEnd},
-				{step: "specs-contract", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "specs-contract", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "reuse-cohesion", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "reuse-cohesion", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "complexity-clarity", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "complexity-clarity", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "security-resilience", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "security-resilience", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "adversarial-invariants", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "adversarial-invariants", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "terminal", state: string(sdomain.StateApproved), phase: run_flow.EventPhaseEnd},
+				{step: "implementer", state: string(state.StateImplementing), phase: run_flow.EventPhaseStart},
+				{step: "implementer", state: string(state.StateImplementing), phase: run_flow.EventPhaseEnd},
+				{step: "specs-contract", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "specs-contract", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "reuse-cohesion", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "reuse-cohesion", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "complexity-clarity", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "complexity-clarity", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "security-resilience", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "security-resilience", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "adversarial-invariants", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "adversarial-invariants", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "terminal", state: string(state.StateApproved), phase: run_flow.EventPhaseEnd},
 			},
 		},
 		{
@@ -89,8 +89,8 @@ func TestRunDelegatedEmitsEvents(t *testing.T) {
 				state string
 				phase run_flow.EventPhase
 			}{
-				{step: "implementer", state: string(sdomain.StateImplementing), phase: run_flow.EventPhaseStart},
-				{step: "terminal", state: string(sdomain.StateInvalidated), phase: run_flow.EventPhaseEnd},
+				{step: "implementer", state: string(state.StateImplementing), phase: run_flow.EventPhaseStart},
+				{step: "terminal", state: string(state.StateInvalidated), phase: run_flow.EventPhaseEnd},
 			},
 		},
 		{
@@ -123,31 +123,31 @@ func TestRunDelegatedEmitsEvents(t *testing.T) {
 				state string
 				phase run_flow.EventPhase
 			}{
-				{step: "implementer", state: string(sdomain.StateImplementing), phase: run_flow.EventPhaseStart},
-				{step: "implementer", state: string(sdomain.StateImplementing), phase: run_flow.EventPhaseEnd},
-				{step: "specs-contract", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "specs-contract", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "reuse-cohesion", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "reuse-cohesion", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "complexity-clarity", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "complexity-clarity", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "security-resilience", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "security-resilience", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "adversarial-invariants", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "adversarial-invariants", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "correction", state: string(sdomain.StateImplementing), phase: run_flow.EventPhaseStart},
-				{step: "correction", state: string(sdomain.StateImplementing), phase: run_flow.EventPhaseEnd},
-				{step: "specs-contract", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "specs-contract", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "reuse-cohesion", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "reuse-cohesion", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "complexity-clarity", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "complexity-clarity", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "security-resilience", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "security-resilience", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "adversarial-invariants", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseStart},
-				{step: "adversarial-invariants", state: string(sdomain.StateReviewing), phase: run_flow.EventPhaseEnd},
-				{step: "terminal", state: string(sdomain.StateApproved), phase: run_flow.EventPhaseEnd},
+				{step: "implementer", state: string(state.StateImplementing), phase: run_flow.EventPhaseStart},
+				{step: "implementer", state: string(state.StateImplementing), phase: run_flow.EventPhaseEnd},
+				{step: "specs-contract", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "specs-contract", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "reuse-cohesion", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "reuse-cohesion", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "complexity-clarity", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "complexity-clarity", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "security-resilience", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "security-resilience", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "adversarial-invariants", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "adversarial-invariants", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "correction", state: string(state.StateImplementing), phase: run_flow.EventPhaseStart},
+				{step: "correction", state: string(state.StateImplementing), phase: run_flow.EventPhaseEnd},
+				{step: "specs-contract", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "specs-contract", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "reuse-cohesion", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "reuse-cohesion", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "complexity-clarity", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "complexity-clarity", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "security-resilience", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "security-resilience", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "adversarial-invariants", state: string(state.StateReviewing), phase: run_flow.EventPhaseStart},
+				{step: "adversarial-invariants", state: string(state.StateReviewing), phase: run_flow.EventPhaseEnd},
+				{step: "terminal", state: string(state.StateApproved), phase: run_flow.EventPhaseEnd},
 			},
 		},
 	}

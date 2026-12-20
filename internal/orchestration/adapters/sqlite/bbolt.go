@@ -11,9 +11,9 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // Capability schema identifiers.
@@ -36,7 +36,7 @@ var (
 	_ manage_capabilities.Repository = (*BoltSink)(nil)
 	_ run_flow.LineageSink           = (*BoltSink)(nil)
 	_ run_flow.ContextManifestStore  = (*BoltSink)(nil)
-	_ sdomain.ArtifactResolver       = (*BoltSink)(nil)
+	_ state.ArtifactResolver         = (*BoltSink)(nil)
 )
 
 // Open opens (or creates) a SQLite database at path and returns a BoltSink.
@@ -87,24 +87,24 @@ func (s *BoltSink) contextManifestStore() (*storage.ArtifactStore, error) {
 
 // SaveContextManifest persists the frozen manifest of one provider call and
 // returns its opaque reference. It stores metadata, never block content.
-func (s *BoltSink) SaveContextManifest(ctx context.Context, pkg *run_flow.ContextPackage) (sdomain.ArtifactRef, error) {
+func (s *BoltSink) SaveContextManifest(ctx context.Context, pkg *run_flow.ContextPackage) (state.ArtifactRef, error) {
 	if err := ctx.Err(); err != nil {
-		return sdomain.ArtifactRef{}, err
+		return state.ArtifactRef{}, err
 	}
 	if pkg == nil {
-		return sdomain.ArtifactRef{}, fmt.Errorf("storage: context manifest is nil")
+		return state.ArtifactRef{}, fmt.Errorf("storage: context manifest is nil")
 	}
 	store, err := s.contextManifestStore()
 	if err != nil {
-		return sdomain.ArtifactRef{}, err
+		return state.ArtifactRef{}, err
 	}
 	raw, err := json.Marshal(pkg)
 	if err != nil {
-		return sdomain.ArtifactRef{}, fmt.Errorf("storage: marshal context manifest %s: %w", pkg.PackageID, err)
+		return state.ArtifactRef{}, fmt.Errorf("storage: marshal context manifest %s: %w", pkg.PackageID, err)
 	}
 	ref, err := store.Write(run_flow.ContextManifestMediaType, raw)
 	if err != nil {
-		return sdomain.ArtifactRef{}, fmt.Errorf("storage: store context manifest %s: %w", pkg.PackageID, err)
+		return state.ArtifactRef{}, fmt.Errorf("storage: store context manifest %s: %w", pkg.PackageID, err)
 	}
 	return ref, nil
 }
@@ -120,7 +120,7 @@ func (s *BoltSink) lineageArtifactStore() (*storage.ArtifactStore, error) {
 
 // Resolve serves the references of this sink's stores, routing by owner
 // (ADR 0047 D2). An unregistered owner is a typed error, never a path.
-func (s *BoltSink) Resolve(ctx context.Context, ref sdomain.ArtifactRef) ([]byte, error) {
+func (s *BoltSink) Resolve(ctx context.Context, ref state.ArtifactRef) ([]byte, error) {
 	var (
 		store *storage.ArtifactStore
 		err   error
@@ -131,7 +131,7 @@ func (s *BoltSink) Resolve(ctx context.Context, ref sdomain.ArtifactRef) ([]byte
 	case LineageArtifactOwner:
 		store, err = s.lineageArtifactStore()
 	default:
-		return nil, fmt.Errorf("%w: %q", sdomain.ErrArtifactOwnerUnknown, ref.Owner)
+		return nil, fmt.Errorf("%w: %q", state.ErrArtifactOwnerUnknown, ref.Owner)
 	}
 	if err != nil {
 		return nil, err

@@ -13,7 +13,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // The flow differential: the same spec, the same scripted provider and the
@@ -379,7 +379,7 @@ func TestIndepDiffReadsALineageRecordedElsewhere(t *testing.T) {
 	} else {
 		fmt.Printf("ARTIFACT_RECEIPT none (not terminal: %s)\n", l.State)
 	}
-	if l.State != sdomain.StateApproved && l.State != sdomain.StateEscalated && l.State != sdomain.StateInvalidated {
+	if l.State != state.StateApproved && l.State != state.StateEscalated && l.State != state.StateInvalidated {
 		fmt.Printf("ARTIFACT_NOTE the recorded lineage is not terminal\n")
 	}
 }

@@ -8,7 +8,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 const plannerFlowYAML = `
@@ -66,7 +66,7 @@ func TestPlannerCheckpointRequiresCurrentExplicitApproval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if !pending.AwaitingPlanApproval || pending.TerminalState != sdomain.StateAwaitingPlanApproval || pending.PlanRevision != 1 {
+	if !pending.AwaitingPlanApproval || pending.TerminalState != state.StateAwaitingPlanApproval || pending.PlanRevision != 1 {
 		t.Fatalf("pending = %#v", pending)
 	}
 	if implementer.CallCount() != 0 {
@@ -91,7 +91,7 @@ func TestPlannerCheckpointRequiresCurrentExplicitApproval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if completed.TerminalState != sdomain.StateApproved || implementer.CallCount() != 1 {
+	if completed.TerminalState != state.StateApproved || implementer.CallCount() != 1 {
 		t.Fatalf("completed state=%q implementer calls=%d", completed.TerminalState, implementer.CallCount())
 	}
 
@@ -172,7 +172,7 @@ func TestPlannerChangesCreateNewPendingRevisionAndRejectSkipsImplementation(t *t
 		if err != nil {
 			t.Fatalf("reject: %v", err)
 		}
-		if result.TerminalState != sdomain.StateInvalidated || implementer.CallCount() != 0 {
+		if result.TerminalState != state.StateInvalidated || implementer.CallCount() != 0 {
 			t.Fatalf("state=%q implementer calls=%d", result.TerminalState, implementer.CallCount())
 		}
 	})
@@ -215,7 +215,7 @@ func TestPlannerCheckpointSurvivesBoltReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resume approved plan: %v", err)
 	}
-	if completed.TerminalState != sdomain.StateApproved || implementer.CallCount() != 1 {
+	if completed.TerminalState != state.StateApproved || implementer.CallCount() != 1 {
 		t.Fatalf("state=%q implementer calls=%d", completed.TerminalState, implementer.CallCount())
 	}
 }

@@ -9,7 +9,7 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"github.com/yan2005dris-afk/pandorx/internal/testutil/pbt"
 	"pgregory.net/rapid"
 )
@@ -217,7 +217,7 @@ func TestCorrectionBudgetBoundaryProperty(t *testing.T) {
 		changed := pbt.GenBudgetRange(rt)
 		effectiveCap := budget
 		if effectiveCap <= 0 {
-			effectiveCap = sdomain.MaxCorrectionChangedLines
+			effectiveCap = state.MaxCorrectionChangedLines
 		}
 		exceeded := changed > effectiveCap
 		if changed <= 0 && exceeded {

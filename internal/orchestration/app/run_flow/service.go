@@ -21,7 +21,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -219,20 +219,20 @@ func (s *Service) resumeReviewCheckpoint(ctx context.Context, req RunFlowRequest
 	switch req.ReviewDecision {
 	case "approve":
 		// Transition from awaiting_review_approval to reviewing
-		if err := lineage.Transition(sdomain.StateReviewing); err != nil {
+		if err := lineage.Transition(state.StateReviewing); err != nil {
 			return err
 		}
 	case "request_changes":
 		// Transition from awaiting_review_approval back to implementing
 		// with feedback for correction
-		if err := lineage.Transition(sdomain.StateImplementing); err != nil {
+		if err := lineage.Transition(state.StateImplementing); err != nil {
 			return err
 		}
 		// Store the review feedback so the implementer can use it
 		// (the implementer prompt will include {{reviewer_feedback}})
 	case "reject":
 		// Transition from awaiting_review_approval to invalidated or escalated
-		if err := lineage.Transition(sdomain.StateInvalidated); err != nil {
+		if err := lineage.Transition(state.StateInvalidated); err != nil {
 			return err
 		}
 	default:
@@ -313,7 +313,7 @@ func (s *Service) WithProjector(projector *refinement.Projector) *Service {
 // verbatim, and the cost summary is a note. A recorder that fails does not
 // fail the run -the work was done- but the rejection is never silent: it is
 // reported as a warning.
-func (s *Service) recordWork(ctx context.Context, req RunFlowRequest, state sdomain.State, counters orchestration.Counters) {
+func (s *Service) recordWork(ctx context.Context, req RunFlowRequest, state state.State, counters orchestration.Counters) {
 	if s.workLog == nil {
 		return
 	}
@@ -347,14 +347,14 @@ func (s *Service) recordWork(ctx context.Context, req RunFlowRequest, state sdom
 // invalidated are blocked because the v1 vocabulary has no failed status and
 // claiming success would be worse. A checkpoint waiting for a human is
 // blocked too; only a run that has not started is open.
-func workLogStatus(state sdomain.State) project.WorkStatus {
-	switch state {
-	case sdomain.StateApproved:
+func workLogStatus(ls state.State) project.WorkStatus {
+	switch ls {
+	case state.StateApproved:
 		return project.WorkStatusDone
-	case sdomain.StatePlanning:
+	case state.StatePlanning:
 		return project.WorkStatusOpen
-	case sdomain.StateAwaitingPlanApproval, sdomain.StateAwaitingReviewApproval,
-		sdomain.StateNeedsInput, sdomain.StateEscalated, sdomain.StateInvalidated:
+	case state.StateAwaitingPlanApproval, state.StateAwaitingReviewApproval,
+		state.StateNeedsInput, state.StateEscalated, state.StateInvalidated:
 		return project.WorkStatusBlocked
 	default:
 		return project.WorkStatusInProgress
@@ -731,7 +731,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 
 	budget := req.CorrectionBudgetLines
 	if budget == 0 {
-		budget = sdomain.MaxCorrectionChangedLines
+		budget = state.MaxCorrectionChangedLines
 	}
 
 	providerIndex, err := buildProviderIndex(req.Providers)
@@ -786,7 +786,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			} else if replay {
 				return result, nil
 			}
-			if lineage.State != sdomain.StateAwaitingPlanApproval {
+			if lineage.State != state.StateAwaitingPlanApproval {
 				return nil, fmt.Errorf("run_flow: lineage %q is not awaiting plan approval", req.LineageID)
 			}
 			if len(lineage.PlanRevisions) == 0 || req.PlanRevision != len(lineage.PlanRevisions) {
@@ -804,7 +804,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			} else if replay {
 				return result, nil
 			}
-			if lineage.State != sdomain.StateAwaitingReviewApproval {
+			if lineage.State != state.StateAwaitingReviewApproval {
 				return nil, fmt.Errorf("run_flow: lineage %q is not awaiting review approval", req.LineageID)
 			}
 		}
@@ -1008,7 +1008,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				// state machine allows this explicit shortcut; the loop
 				// guard above has already filtered out implementer/reviewer
 				// steps, so this is the terminal transition.
-				if err := lineage.Transition(sdomain.StateApproved); err != nil {
+				if err := lineage.Transition(state.StateApproved); err != nil {
 					return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 				}
 				if err := req.Sink.Save(ctx, lineage); err != nil {
@@ -1034,8 +1034,8 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				return nil, fmt.Errorf("run_flow: implementer step %q appears before orchestrator",
 					raw.Name)
 			}
-			if lineage.State == sdomain.StatePlanning {
-				if err := lineage.Transition(sdomain.StateImplementing); err != nil {
+			if lineage.State == state.StatePlanning {
+				if err := lineage.Transition(state.StateImplementing); err != nil {
 					return nil, fmt.Errorf("run_flow: %w", err)
 				}
 			}
@@ -1047,7 +1047,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 					// planificación (StateAwaitingPlanApproval). El humano puede
 					// revisar el plan y usar request_changes para volver a
 					// StatePlanning.
-					if err := lineage.Transition(sdomain.StateAwaitingPlanApproval); err != nil {
+					if err := lineage.Transition(state.StateAwaitingPlanApproval); err != nil {
 						return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 					}
 					if err := req.Sink.Save(ctx, lineage); err != nil {
@@ -1075,7 +1075,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			// the implementer and wait for a human decision before proceeding to reviewer lenses.
 			if req.RequireReviewApproval {
 				lineage.BeginReviewCheckpoint()
-				if err := lineage.Transition(sdomain.StateAwaitingReviewApproval); err != nil {
+				if err := lineage.Transition(state.StateAwaitingReviewApproval); err != nil {
 					return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 				}
 				if err := req.Sink.Save(ctx, lineage); err != nil {
@@ -1107,13 +1107,13 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 				return nil, fmt.Errorf("run_flow: reviewer step %q has no preceding implementer",
 					raw.Name)
 			}
-			if lineage.State != sdomain.StateReviewing {
-				if lineage.State == sdomain.StatePlanning {
-					if err := lineage.Transition(sdomain.StateImplementing); err != nil {
+			if lineage.State != state.StateReviewing {
+				if lineage.State == state.StatePlanning {
+					if err := lineage.Transition(state.StateImplementing); err != nil {
 						return nil, fmt.Errorf("run_flow: %w", err)
 					}
 				}
-				if err := lineage.Transition(sdomain.StateReviewing); err != nil {
+				if err := lineage.Transition(state.StateReviewing); err != nil {
 					return nil, fmt.Errorf("run_flow: %w", err)
 				}
 			}
@@ -1134,22 +1134,22 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 			// Decide the lineage path based on accumulated findings.
 			terminal := decideTerminal(lineage)
 			switch terminal {
-			case sdomain.StateApproved:
-				if err := lineage.Transition(sdomain.StateApproved); err != nil {
+			case state.StateApproved:
+				if err := lineage.Transition(state.StateApproved); err != nil {
 					return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 				}
-			case sdomain.StateEscalated:
-				if err := lineage.Transition(sdomain.StateEscalated); err != nil {
+			case state.StateEscalated:
+				if err := lineage.Transition(state.StateEscalated); err != nil {
 					return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 				}
-			case sdomain.StateCorrectionRequired:
+			case state.StateCorrectionRequired:
 				// Transition to correction_required first, then implement.
-				if err := lineage.Transition(sdomain.StateCorrectionRequired); err != nil {
+				if err := lineage.Transition(state.StateCorrectionRequired); err != nil {
 					return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 				}
 				for {
 					if lineage.CorrectionChangedLines >= budget {
-						if err := lineage.Transition(sdomain.StateEscalated); err != nil {
+						if err := lineage.Transition(state.StateEscalated); err != nil {
 							return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 						}
 						break
@@ -1159,7 +1159,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 					if err := s.checkExecutionBudget(req, lineage, ""); err != nil {
 						return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 					}
-					if err := lineage.Transition(sdomain.StateImplementing); err != nil {
+					if err := lineage.Transition(state.StateImplementing); err != nil {
 						return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 					}
 					feedback := aggregateReviewerFeedback(lineage)
@@ -1171,7 +1171,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 						if errors.Is(implErr, ErrPlanIncoherente) {
 							// El Implementer reportó plan incoherente en la
 							// corrección: devolver a planificación.
-							if err := lineage.Transition(sdomain.StateAwaitingPlanApproval); err != nil {
+							if err := lineage.Transition(state.StateAwaitingPlanApproval); err != nil {
 								return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 							}
 							if err := req.Sink.Save(ctx, lineage); err != nil {
@@ -1195,7 +1195,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 						return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 					}
 
-					if err := lineage.Transition(sdomain.StateReviewing); err != nil {
+					if err := lineage.Transition(state.StateReviewing); err != nil {
 						return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 					}
 					reviewerOut2, reviewerErr := s.runReviewer(ctx, req, lineage, providerIndex, resolved.byRef, raw,
@@ -1207,22 +1207,22 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 					_ = reviewerOut2
 
 					switch decideTerminal(lineage) {
-					case sdomain.StateApproved:
-						if err := lineage.Transition(sdomain.StateApproved); err != nil {
+					case state.StateApproved:
+						if err := lineage.Transition(state.StateApproved); err != nil {
 							return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 						}
 						goto flowDone
-					case sdomain.StateEscalated:
-						if err := lineage.Transition(sdomain.StateEscalated); err != nil {
+					case state.StateEscalated:
+						if err := lineage.Transition(state.StateEscalated); err != nil {
 							return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 						}
 						goto flowDone
-					case sdomain.StateCorrectionRequired:
-						if err := lineage.Transition(sdomain.StateCorrectionRequired); err != nil {
+					case state.StateCorrectionRequired:
+						if err := lineage.Transition(state.StateCorrectionRequired); err != nil {
 							return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 						}
 						if lineage.CorrectionChangedLines >= budget {
-							if err := lineage.Transition(sdomain.StateEscalated); err != nil {
+							if err := lineage.Transition(state.StateEscalated); err != nil {
 								return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 							}
 							goto flowDone
@@ -1278,8 +1278,8 @@ func (s *Service) failClosed(
 	switch {
 	case isBudgetExceeded(cause):
 		sealBudgetExceeded(lineage)
-	case lineage.State != sdomain.StateInvalidated:
-		_ = lineage.Transition(sdomain.StateInvalidated)
+	case lineage.State != state.StateInvalidated:
+		_ = lineage.Transition(state.StateInvalidated)
 	}
 	receipt, _ := lineage.Finalize()
 	_ = req.Sink.Save(ctx, lineage)
@@ -1599,14 +1599,14 @@ func resumePlanDecision(ctx context.Context, req RunFlowRequest, lineage *orches
 	if err := lineage.DecidePlan(req.PlanRevision, req.PlanDecision, req.PlanFeedback); err != nil {
 		return err
 	}
-	var target sdomain.State
+	var target state.State
 	switch req.PlanDecision {
 	case "approve":
-		target = sdomain.StateImplementing
+		target = state.StateImplementing
 	case "request_changes":
-		target = sdomain.StatePlanning
+		target = state.StatePlanning
 	case "reject":
-		target = sdomain.StateInvalidated
+		target = state.StateInvalidated
 	}
 	if err := lineage.Transition(target); err != nil {
 		return err
@@ -1641,7 +1641,7 @@ func (s *Service) awaitPlanApproval(
 			return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 		}
 	}
-	if err := lineage.Transition(sdomain.StateAwaitingPlanApproval); err != nil {
+	if err := lineage.Transition(state.StateAwaitingPlanApproval); err != nil {
 		return s.failClosed(ctx, req, lineage, stepsExecuted, err)
 	}
 	if err := req.Sink.Save(ctx, lineage); err != nil {
@@ -2296,10 +2296,10 @@ func unreadableReviewFinding(lens orchestration.Lens, parseErr string) orchestra
 // Counters because Counters are intentionally cumulative for the terminal
 // Receipt, but a correction cycle should be re-evaluated against the fresh
 // reviewer's output.
-func decideTerminal(l *orchestration.Lineage) sdomain.State {
+func decideTerminal(l *orchestration.Lineage) state.State {
 	results := l.LensResultsList()
 	if len(results) == 0 {
-		return sdomain.StateEscalated
+		return state.StateEscalated
 	}
 	last := results[len(results)-1]
 	hasCrit, hasFixable := false, false
@@ -2312,12 +2312,12 @@ func decideTerminal(l *orchestration.Lineage) sdomain.State {
 		}
 	}
 	if hasCrit {
-		return sdomain.StateEscalated
+		return state.StateEscalated
 	}
 	if !hasFixable {
-		return sdomain.StateApproved
+		return state.StateApproved
 	}
-	return sdomain.StateCorrectionRequired
+	return state.StateCorrectionRequired
 }
 
 // aggregateReviewerFeedback concatenates the claim of every fixable finding

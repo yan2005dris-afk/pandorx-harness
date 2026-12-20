@@ -19,8 +19,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // newDelegateCmd returns the `pandorx delegate` command.
@@ -90,7 +90,7 @@ func newDelegateCmd() *cobra.Command {
 			if cmd.Flags().Changed("execution-timeout") && !background {
 				return fmt.Errorf("--execution-timeout requires --background")
 			}
-			if err := (sdomain.ExecutionBudget{MaxTokens: maxTokens, MaxCostUSD: maxCostUSD, MaxTurns: maxTurns}).Validate(); err != nil {
+			if err := (state.ExecutionBudget{MaxTokens: maxTokens, MaxCostUSD: maxCostUSD, MaxTurns: maxTurns}).Validate(); err != nil {
 				return fmt.Errorf("delegate: %w", err)
 			}
 			if strings.TrimSpace(ticket) == "" && strings.TrimSpace(task) == "" {
@@ -238,7 +238,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		MaxAttempts:           maxAttempts,
 		Priority:              priority,
 		ExecutionTimeout:      executionTimeout,
-		ExecutionBudget:       sdomain.ExecutionBudget{MaxTokens: maxTokens, MaxCostUSD: maxCostUSD, MaxTurns: maxTurns},
+		ExecutionBudget:       state.ExecutionBudget{MaxTokens: maxTokens, MaxCostUSD: maxCostUSD, MaxTurns: maxTurns},
 		RequiredCapabilities:  requiredCapabilities,
 		RequireReviewApproval: &approvalVal,
 		AcceptTaskDrift:       acceptTaskDrift,

@@ -9,7 +9,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // decisionRecord captures one RecordDecision call.
@@ -157,7 +157,7 @@ func TestMemoryPreHookInjectsIntoOrchestratorPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved", res.TerminalState)
 	}
 	if len(pA.requests) != 1 {
@@ -429,7 +429,7 @@ func TestMemoryPreHookFailingRetrieverDoesNotFailFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run with failing retriever: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved", res.TerminalState)
 	}
 	if strings.Contains(pA.requests[0].Prompt, run_flow.MemoryHookHeader) {
@@ -531,7 +531,7 @@ func TestMemoryPostHookCapturesImplementerDecision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved", res.TerminalState)
 	}
 	if got := recorder.count(); got != 1 {
@@ -608,7 +608,7 @@ func TestMemoryPostHookCapturesPlannerDecision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateAwaitingPlanApproval {
+	if res.TerminalState != state.StateAwaitingPlanApproval {
 		t.Fatalf("terminal = %q, want awaiting_plan_approval", res.TerminalState)
 	}
 	if got := recorder.count(); got != 1 {
@@ -646,7 +646,7 @@ func TestMemoryPostHookFallsBackToWorkLogRecorder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved", res.TerminalState)
 	}
 	decisions := workLog.byKind("decision")
@@ -706,7 +706,7 @@ func TestMemoryPostHookFailingRecorderDoesNotFailFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run with failing recorder: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved despite the recorder failure", res.TerminalState)
 	}
 }

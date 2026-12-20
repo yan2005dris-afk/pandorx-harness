@@ -127,7 +127,7 @@ func TestIsArchitectureSensitivePath(t *testing.T) {
 		want bool
 	}{
 		{name: "bounded context pure types", path: "internal/orchestration/domain/lineage.go", want: true},
-		{name: "shared state machine", path: "internal/shared/domain/state.go", want: true},
+		{name: "shared state machine", path: "internal/state/state.go", want: true},
 		{name: "dependency surface go.mod", path: "go.mod", want: true},
 		{name: "dependency surface go.sum", path: "go.sum", want: true},
 		{name: "storage schema", path: "internal/adapters/sqlite/schema.sql", want: true},
@@ -135,7 +135,7 @@ func TestIsArchitectureSensitivePath(t *testing.T) {
 		{name: "ordinary service file", path: "internal/orchestration/run_flow/service.go", want: false},
 		{name: "plural domains is not a domain segment", path: "internal/domains/x.go", want: false},
 		{name: "windows style path", path: "internal\\shared\\domain\\state.go", want: true},
-		{name: "leading dot slash", path: "./internal/shared/domain/state.go", want: true},
+		{name: "leading dot slash", path: "./internal/state/state.go", want: true},
 		{name: "empty path", path: "", want: false},
 		{name: "go.mod in a subdirectory is not the root surface", path: "tools/go.mod", want: false},
 	}

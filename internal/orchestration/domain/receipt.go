@@ -9,7 +9,7 @@ import (
 	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // RiskLevel is the typed risk assessment of a candidate under review.
@@ -48,7 +48,7 @@ type Counters struct {
 	// CorrectionAttempts is how many implementer reruns have happened.
 	CorrectionAttempts int `json:"correction_attempts"`
 	// CorrectionChangedLines is the running total of lines modified
-	// during corrections; capped by sdomain.MaxCorrectionChangedLines.
+	// during corrections; capped by state.MaxCorrectionChangedLines.
 	CorrectionChangedLines int `json:"correction_changed_lines"`
 	// OrchestratorTokensIn is the cumulative input tokens consumed by
 	// orchestrator steps across the flow.
@@ -80,8 +80,8 @@ type ReviewWorkspace struct {
 	// payload keeps it by reference instead of inline. A legacy record has no
 	// reference and keeps the whole observation in Baseline, so a reader
 	// prefers the reference and falls back to the field (ADR 0047 D5).
-	BaselineRef *sdomain.ArtifactRef `json:"baseline_ref,omitempty"`
-	StateHash   string               `json:"state_hash"`
+	BaselineRef *state.ArtifactRef `json:"baseline_ref,omitempty"`
+	StateHash   string             `json:"state_hash"`
 }
 
 // StepRecord is one immutable entry in a Lineage. It is the v0.1 pandorx
@@ -122,16 +122,16 @@ type StepRecord struct {
 	// them has neither and keeps its identity, while a step with a package
 	// records the manifest's prompt_hash in PromptHash and points at the
 	// persisted manifest by reference, never at its content.
-	PackageID  string               `json:"package_id,omitempty"`
-	PackageRef *sdomain.ArtifactRef `json:"package_ref,omitempty"`
+	PackageID  string             `json:"package_id,omitempty"`
+	PackageRef *state.ArtifactRef `json:"package_ref,omitempty"`
 
 	// OutputRef points at the full output in its owner's store and
 	// OutputSummary declares how much of it the inline Output keeps. The
 	// persistence that bounds the payload writes them; a record read whole
 	// has the full Output, and a legacy record has neither field (ADR 0047
 	// D5). OutputHash stays the identity of the whole source either way.
-	OutputRef     *sdomain.ArtifactRef   `json:"output_ref,omitempty"`
-	OutputSummary *sdomain.OutputSummary `json:"output_summary,omitempty"`
+	OutputRef     *state.ArtifactRef   `json:"output_ref,omitempty"`
+	OutputSummary *state.OutputSummary `json:"output_summary,omitempty"`
 
 	// FailedAttempts lists the provider names that were tried and failed
 	// with quota-exhaustion before the step succeeded (or all were exhausted).
@@ -157,12 +157,12 @@ type StepRecord struct {
 }
 
 // ExecutionEntryOfStep projects one step onto the ledger (ADR 0046 D2/D3).
-func ExecutionEntryOfStep(step *StepRecord) sdomain.ExecutionEntry {
+func ExecutionEntryOfStep(step *StepRecord) state.ExecutionEntry {
 	measured := step.CostUSD != 0
 	if step.CostMeasured != nil {
 		measured = *step.CostMeasured
 	}
-	return sdomain.ExecutionEntry{
+	return state.ExecutionEntry{
 		StepID:          step.StepID,
 		EstimatedTokens: step.EstimatedTokens,
 		CostUSD:         step.CostUSD,
@@ -227,7 +227,7 @@ func measurementFlag(value *bool) string {
 // packageRefIdentity is the stable part of a manifest reference: two
 // references to the same stored bytes share owner and hash, whatever their
 // media type or creation time says.
-func packageRefIdentity(ref *sdomain.ArtifactRef) string {
+func packageRefIdentity(ref *state.ArtifactRef) string {
 	if ref == nil {
 		return ""
 	}
@@ -340,7 +340,7 @@ type Receipt struct {
 	SelectedLenses       []string                          `json:"selected_lenses,omitempty"`
 	LensResults          []LensResult                      `json:"lens_results,omitempty"`
 	ResolvedCapabilities []governance.ResolvedCapabilities `json:"resolved_capabilities,omitempty"`
-	TerminalState        sdomain.State                     `json:"terminal_state"`
+	TerminalState        state.State                       `json:"terminal_state"`
 	CorrectionAttempts   int                               `json:"correction_attempts"`
 	ChangedLines         int                               `json:"changed_lines,omitempty"`
 	PracticeRefs         []PracticeRef                     `json:"practice_refs,omitempty"`
@@ -359,7 +359,7 @@ type Receipt struct {
 	// consumed and remaining; measured, estimated and unknown). Receipts
 	// written before it existed omit it and keep their hash; the orchestrator
 	// fields above are untouched (ADR 0046 D7).
-	Execution *sdomain.ExecutionReport `json:"execution,omitempty"`
+	Execution *state.ExecutionReport `json:"execution,omitempty"`
 	// ReceiptHash seals the canonical JSON representation of every receipt
 	// field except ReceiptHash itself. It is empty only for legacy receipts.
 	ReceiptHash string `json:"receipt_hash,omitempty"`
@@ -396,7 +396,7 @@ func (r Receipt) computeReceiptHash() (string, error) {
 //
 //   - new receipts use SchemaReceipt and carry a verifiable receipt_hash
 //   - LineageID non-empty
-//   - TerminalState is one of sdomain.StateApproved / sdomain.StateEscalated / sdomain.StateInvalidated
+//   - TerminalState is one of state.StateApproved / state.StateEscalated / state.StateInvalidated
 //   - every SelectedLenses entry is a valid Lens
 //   - every LensResult inside LensResults is structurally valid
 func (r Receipt) Validate() error {
@@ -425,7 +425,7 @@ func (r Receipt) Validate() error {
 		return fmt.Errorf("receipt: lineage_id required")
 	}
 	switch r.TerminalState {
-	case sdomain.StateApproved, sdomain.StateEscalated, sdomain.StateInvalidated:
+	case state.StateApproved, state.StateEscalated, state.StateInvalidated:
 		// ok
 	default:
 		return fmt.Errorf("receipt: terminal_state %q not terminal", r.TerminalState)

@@ -10,17 +10,17 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // artifactRetention declares each owner's class. Owners next to the database
 // share one root, so every live reference of every owner is protected; the
 // class decides what happens to unreferenced content.
-var artifactRetention = map[string]sdomain.ArtifactRetention{
-	orchsqlite.LineageArtifactOwner: sdomain.ArtifactRetentionPrunable,
-	run_flow.ContextManifestOwner:   sdomain.ArtifactRetentionDurable,
+var artifactRetention = map[string]state.ArtifactRetention{
+	orchsqlite.LineageArtifactOwner: state.ArtifactRetentionPrunable,
+	run_flow.ContextManifestOwner:   state.ArtifactRetentionDurable,
 }
 
 // newArtifactCmd returns `pandorx artifact`, the maintenance of the stores.

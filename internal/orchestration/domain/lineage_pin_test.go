@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func pinnedSpec(version, prompt string) FlowSpec {
@@ -115,7 +115,7 @@ func TestReceiptPolicyHashAttestsThePinnedTemplate(t *testing.T) {
 		if err := l.AppendStep(mkStep(t, l.ID, "", 0, StepKindOrchestrator)); err != nil {
 			t.Fatal(err)
 		}
-		for _, state := range []sdomain.State{sdomain.StateImplementing, sdomain.StateReviewing, sdomain.StateApproved} {
+		for _, state := range []state.State{state.StateImplementing, state.StateReviewing, state.StateApproved} {
 			if err := l.Transition(state); err != nil {
 				t.Fatal(err)
 			}

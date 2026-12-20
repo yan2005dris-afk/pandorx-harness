@@ -8,7 +8,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // budgetUnitFlow is a one-lens flow: orchestrator, implementer, reviewer.
@@ -112,7 +112,7 @@ func budgetUnitFinding(t *testing.T, claim string) orchestration.Finding {
 // runBudgetUnitFlow runs the one-lens flow with a budget and a provider that
 // reports `changed` changed lines per correction, and returns the terminal
 // state, the accumulated changed lines and the number of corrections.
-func runBudgetUnitFlow(t *testing.T, budget, changed int) (sdomain.State, int, int) {
+func runBudgetUnitFlow(t *testing.T, budget, changed int) (state.State, int, int) {
 	t.Helper()
 	spec, err := orchestration.ParseFlowSpec([]byte(budgetUnitFlow))
 	if err != nil {
@@ -149,9 +149,9 @@ func runBudgetUnitFlow(t *testing.T, budget, changed int) (sdomain.State, int, i
 // budget of 7 with a provider that reports 7 changed lines per correction
 // allows exactly one correction and then escalates.
 func TestTheProbeTheBudgetOfTheEngineIsCountedInChangedLines(t *testing.T) {
-	state, changed, attempts := runBudgetUnitFlow(t, 7, 7)
-	if state != sdomain.StateEscalated {
-		t.Fatalf("terminal = %q, want escalated", state)
+	terminal, changed, attempts := runBudgetUnitFlow(t, 7, 7)
+	if terminal != state.StateEscalated {
+		t.Fatalf("terminal = %q, want escalated", terminal)
 	}
 	if changed != 7 {
 		t.Errorf("changed lines = %d, want 7", changed)
@@ -166,9 +166,9 @@ func TestTheProbeTheBudgetOfTheEngineIsCountedInChangedLines(t *testing.T) {
 // allows two corrections, because the running total reaches 14. A budget
 // counted in rounds would have allowed thirteen.
 func TestTheProbeTheBudgetOfTheEngineIsNotCountedInRounds(t *testing.T) {
-	state, changed, attempts := runBudgetUnitFlow(t, 13, 7)
-	if state != sdomain.StateEscalated {
-		t.Fatalf("terminal = %q, want escalated", state)
+	terminal, changed, attempts := runBudgetUnitFlow(t, 13, 7)
+	if terminal != state.StateEscalated {
+		t.Fatalf("terminal = %q, want escalated", terminal)
 	}
 	if changed != 14 {
 		t.Errorf("changed lines = %d, want 14", changed)
@@ -182,9 +182,9 @@ func TestTheProbeTheBudgetOfTheEngineIsNotCountedInRounds(t *testing.T) {
 // default: with 100 changed lines per correction the flow escalates after
 // two corrections, because the default is 200 changed lines.
 func TestTheProbeTheDefaultOfTheEngineIsTwoHundredChangedLines(t *testing.T) {
-	state, changed, attempts := runBudgetUnitFlow(t, 0, 100)
-	if state != sdomain.StateEscalated {
-		t.Fatalf("terminal = %q, want escalated", state)
+	terminal, changed, attempts := runBudgetUnitFlow(t, 0, 100)
+	if terminal != state.StateEscalated {
+		t.Fatalf("terminal = %q, want escalated", terminal)
 	}
 	if changed != 200 {
 		t.Errorf("changed lines = %d, want 200", changed)

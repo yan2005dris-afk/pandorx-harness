@@ -8,7 +8,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type recordingAnswerStore struct {
@@ -36,7 +36,7 @@ func (s *recordingAnswerStore) AnswerInputCheckpoint(_ context.Context, _ *proje
 func pausedQuestionJob() *project.DelegateJob {
 	return &project.DelegateJob{
 		ID: "job-1", State: string(project.DelegateJobNeedsInput), StepID: "step-1",
-		Question: "Which storage?", Options: []sdomain.QuestionOption{{Label: "SQLite"}, {Label: "Postgres", Recommended: true}},
+		Question: "Which storage?", Options: []state.QuestionOption{{Label: "SQLite"}, {Label: "Postgres", Recommended: true}},
 	}
 }
 

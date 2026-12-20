@@ -13,7 +13,7 @@ import (
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type memJobStore struct {
@@ -294,7 +294,7 @@ func TestTaskStatusJobWithLineagePopulatesCurrentStepAndSteps(t *testing.T) {
 	lin := &orchdomain.Lineage{
 		ID:     "lin-prog",
 		Task:   "progress task",
-		State:  domain.StateImplementing,
+		State:  state.StateImplementing,
 		Status: orchdomain.StatusInProgress,
 		Steps: []*orchdomain.StepRecord{
 			{StepID: "step_prev", Kind: orchdomain.StepKindImplementer, Output: "done"},

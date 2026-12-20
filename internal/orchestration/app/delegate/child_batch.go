@@ -8,7 +8,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // ChildBatchLimit is the cap that rejected a child batch at admission.
@@ -144,9 +144,9 @@ func InheritChildRequest(parent *project.DelegateJob, unit project.ChildDelegati
 // RemainingChildBudget tightens a child's budget to what the parent has left.
 // The child inherits the remaining budget, not the declared maximum, so a
 // retry or a sibling cannot reset the spend (ADR 0046 D1).
-func RemainingChildBudget(parent *project.DelegateJob, usage sdomain.ExecutionUsage) sdomain.ExecutionBudget {
+func RemainingChildBudget(parent *project.DelegateJob, usage state.ExecutionUsage) state.ExecutionBudget {
 	if parent == nil {
-		return sdomain.ExecutionBudget{}
+		return state.ExecutionBudget{}
 	}
 	return parent.ExecutionBudget().Remaining(usage)
 }

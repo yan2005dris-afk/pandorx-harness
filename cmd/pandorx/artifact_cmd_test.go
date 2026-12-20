@@ -10,9 +10,9 @@ import (
 	"time"
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func runArtifactCommand(t *testing.T, args ...string) (string, error) {
@@ -46,7 +46,7 @@ func TestArtifactPruneCommandProtectsReferencesAndPrunesOrphans(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := fmt.Sprintf(`{"steps":[{"output_ref":{"schema":%q,"owner":%q,"hash":%q}}]}`,
-		sdomain.ArtifactRefSchemaV1, referenced.Owner, referenced.Hash)
+		state.ArtifactRefSchemaV1, referenced.Owner, referenced.Hash)
 	if _, err := db.ExecContext(ctx,
 		`INSERT INTO lineages (id, flow_name, task, state, status, created_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		"lin-cli", "f", "t", "planning", "in_progress", time.Now().UTC(), payload); err != nil {

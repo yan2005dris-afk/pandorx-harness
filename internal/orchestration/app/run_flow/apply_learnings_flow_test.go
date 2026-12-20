@@ -10,8 +10,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func openLearningsStore(t *testing.T) *projectsqlite.KnowledgeStoreSQLite {
@@ -50,7 +50,7 @@ func TestRunDelegatedPersistsApplyLearnings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunDelegated: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved", res.TerminalState)
 	}
 
@@ -93,7 +93,7 @@ func TestRunDelegatedWithoutLearningsStaysGreen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunDelegated: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved", res.TerminalState)
 	}
 
@@ -126,7 +126,7 @@ func TestRunDelegatedReportsAFailingLearningsSink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunDelegated: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q, want approved: a failing learnings sink must not fail the flow", res.TerminalState)
 	}
 

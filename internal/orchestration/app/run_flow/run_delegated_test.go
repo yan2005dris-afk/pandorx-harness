@@ -10,7 +10,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // delegatedMaterializer records where the output of a step was written.
@@ -108,7 +108,7 @@ func TestTheDelegatedRunAdaptsPromptForNonWorkspaceReader(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunDelegated: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q want approved", res.TerminalState)
 	}
 	// The prompt must contain the actual work output inline
@@ -144,7 +144,7 @@ func TestTheDelegatedRunIsReviewedAndApproved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunDelegated: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q want approved", res.TerminalState)
 	}
 	if res.WorkStepID == "" {
@@ -205,7 +205,7 @@ func TestTheDelegatedRunEscalatesWhenTheBudgetIsExhausted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunDelegated: %v", err)
 	}
-	if res.TerminalState != sdomain.StateEscalated {
+	if res.TerminalState != state.StateEscalated {
 		t.Fatalf("terminal = %q want escalated", res.TerminalState)
 	}
 	if res.Corrections != 1 {
@@ -249,7 +249,7 @@ func TestDelegatedReviewCanResumeAfterQuotaFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if paused.TerminalState != sdomain.StateAwaitingReviewApproval || !paused.AwaitingReviewApproval {
+			if paused.TerminalState != state.StateAwaitingReviewApproval || !paused.AwaitingReviewApproval {
 				t.Fatalf("pause = %+v", paused)
 			}
 			id := paused.Lineage.ID
@@ -270,7 +270,7 @@ func TestDelegatedReviewCanResumeAfterQuotaFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if done.Lineage.ID != id || done.WorkStepID != paused.WorkStepID || done.TerminalState != sdomain.StateApproved || worker.CallCount() != 1 {
+			if done.Lineage.ID != id || done.WorkStepID != paused.WorkStepID || done.TerminalState != state.StateApproved || worker.CallCount() != 1 {
 				t.Fatalf("retry changed lineage, work or verdict: %+v", done)
 			}
 			if err := done.Receipt.Validate(); err != nil {
@@ -283,7 +283,7 @@ func TestDelegatedReviewCanResumeAfterQuotaFailure(t *testing.T) {
 type failingReviewSaveSink struct{ *memorySink }
 
 func (s failingReviewSaveSink) Save(ctx context.Context, lineage *orchestration.Lineage) error {
-	if lineage.State == sdomain.StateReviewing && len(lineage.LensResultsList()) != 0 {
+	if lineage.State == state.StateReviewing && len(lineage.LensResultsList()) != 0 {
 		return fmt.Errorf("persistence error 429")
 	}
 	return s.memorySink.Save(ctx, lineage)
@@ -296,7 +296,7 @@ func TestDelegatedReviewPersistenceErrorsStillInvalidate(t *testing.T) {
 	req := delegatedRequest(worker, reviewer, sink, &delegatedMaterializer{})
 	req.Lenses = []orchestration.Lens{orchestration.LensSpecsContract}
 	result, err := run_flow.NewService().RunDelegated(context.Background(), req)
-	if err == nil || result.TerminalState != sdomain.StateInvalidated || result.AwaitingReviewApproval {
+	if err == nil || result.TerminalState != state.StateInvalidated || result.AwaitingReviewApproval {
 		t.Fatalf("want an invalidated result and a persistence error, got %+v, %v", result, err)
 	}
 }
@@ -312,13 +312,13 @@ func TestWorkerAsksAndContinuesInSameLineage(t *testing.T) {
 	req.RequireReviewApproval = true
 	flow := run_flow.NewService()
 	first, err := flow.RunDelegated(context.Background(), req)
-	if err != nil || first.TerminalState != sdomain.StateNeedsInput {
+	if err != nil || first.TerminalState != state.StateNeedsInput {
 		t.Fatalf("pause: %+v %v", first, err)
 	}
 	req.ResumeLineage = first.Lineage
 	req.WorkPrompt += " Answer: A,B"
 	next, err := flow.RunDelegated(context.Background(), req)
-	if err != nil || next.TerminalState != sdomain.StateAwaitingReviewApproval || next.Lineage.ID != first.Lineage.ID || len(next.Lineage.StepsList()) != 2 {
+	if err != nil || next.TerminalState != state.StateAwaitingReviewApproval || next.Lineage.ID != first.Lineage.ID || len(next.Lineage.StepsList()) != 2 {
 		t.Fatalf("resume: %+v %v", next, err)
 	}
 }

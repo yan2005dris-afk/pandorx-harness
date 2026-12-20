@@ -4,7 +4,7 @@ import (
 	"context"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"path/filepath"
 	"testing"
 )
@@ -57,7 +57,7 @@ func TestBoltSinkOverwritePreservesLatest(t *testing.T) {
 	if err := s.Save(ctx, l); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateImplementing); err != nil {
+	if err := l.Transition(state.StateImplementing); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Save(ctx, l); err != nil {
@@ -67,7 +67,7 @@ func TestBoltSinkOverwritePreservesLatest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != sdomain.StateImplementing {
+	if got.State != state.StateImplementing {
 		t.Fatalf("state = %q want implementing", got.State)
 	}
 }

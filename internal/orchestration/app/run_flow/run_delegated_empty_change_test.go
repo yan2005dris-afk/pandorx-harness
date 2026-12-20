@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // stepObserver is a hand-rolled WorkspaceObserver: it answers the next
@@ -36,11 +36,11 @@ func TestADelegatedRunThatChangedNothingIsNotApproved(t *testing.T) {
 	cases := []struct {
 		name       string
 		observer   *stepObserver
-		wantState  sdomain.State
+		wantState  state.State
 		wantReason string
 	}{
-		{"nothing changed", &stepObserver{prints: []string{"a", "a"}}, sdomain.StateEscalated, run_flow.EscalationEmptyChange},
-		{"the workspace changed", &stepObserver{prints: []string{"a", "b"}}, sdomain.StateApproved, ""},
+		{"nothing changed", &stepObserver{prints: []string{"a", "a"}}, state.StateEscalated, run_flow.EscalationEmptyChange},
+		{"the workspace changed", &stepObserver{prints: []string{"a", "b"}}, state.StateApproved, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -71,7 +71,7 @@ func TestADelegatedRunWithoutObserverKeepsItsVerdict(t *testing.T) {
 	clean := run_flow.ProviderResponse{Output: "the review", DurationMs: 10}
 	reviewer := &scriptedProvider{name: "mock", resp: []run_flow.ProviderResponse{clean, clean, clean, clean, clean}}
 	res, err := run_flow.NewService().RunDelegated(context.Background(), delegatedRequest(worker, reviewer, newMemorySink(), &delegatedMaterializer{}))
-	if err != nil || res.TerminalState != sdomain.StateApproved {
+	if err != nil || res.TerminalState != state.StateApproved {
 		t.Fatalf("state = %v, err = %v; want approved", res.TerminalState, err)
 	}
 }

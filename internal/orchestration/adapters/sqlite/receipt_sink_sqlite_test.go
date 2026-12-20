@@ -8,8 +8,8 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func newTestReceiptSink(t *testing.T) (*orchsqlite.ReceiptSinkSQLite, *platsqlite.DB) {
@@ -29,7 +29,7 @@ func sampleReceipt(t *testing.T, lineageID string) orchestration.Receipt {
 		Schema:        orchestration.SchemaReceipt,
 		LineageID:     lineageID,
 		Generation:    1,
-		TerminalState: sdomain.StateApproved,
+		TerminalState: state.StateApproved,
 		RiskLevel:     orchestration.RiskLevelLow,
 	}
 	if err := r.Seal(); err != nil {
@@ -54,7 +54,7 @@ func TestReceiptSinkSaveAndGet(t *testing.T) {
 	if got == nil {
 		t.Fatal("expected receipt, got nil")
 	}
-	if got.LineageID != "lin-100" || got.TerminalState != sdomain.StateApproved {
+	if got.LineageID != "lin-100" || got.TerminalState != state.StateApproved {
 		t.Fatalf("got mismatch: %+v", got)
 	}
 
@@ -64,7 +64,7 @@ func TestReceiptSinkSaveAndGet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query relational receipts table: %v", err)
 	}
-	if terminalState != string(sdomain.StateApproved) || schema != orchestration.SchemaReceipt {
+	if terminalState != string(state.StateApproved) || schema != orchestration.SchemaReceipt {
 		t.Fatalf("relational column mismatch: %s, %s", terminalState, schema)
 	}
 }
@@ -87,7 +87,7 @@ func TestReceiptSinkReadsLegacyPayloadWithoutRewriting(t *testing.T) {
 		Schema:        "gentle-ai.review-receipt/v1",
 		LineageID:     "lin-legacy",
 		Generation:    1,
-		TerminalState: sdomain.StateApproved,
+		TerminalState: state.StateApproved,
 	}
 	payload, err := json.Marshal(legacy)
 	if err != nil {
@@ -122,7 +122,7 @@ func TestReceiptSinkRejectsNewLegacyWrites(t *testing.T) {
 		Schema:        "gentle-ai.review-receipt/v1",
 		LineageID:     "lin-legacy-new-write",
 		Generation:    1,
-		TerminalState: sdomain.StateApproved,
+		TerminalState: state.StateApproved,
 	}
 	if err := sink.SaveReceipt(context.Background(), legacy); err == nil {
 		t.Fatal("SaveReceipt accepted a new write with a historical schema")
@@ -146,7 +146,7 @@ func TestReceiptSinkReadsNativeAndLegacyReceiptsAfterDatabaseReopen(t *testing.T
 		Schema:         "gentle-ai.review-receipt/v1",
 		LineageID:      "lin-legacy-reopened",
 		Generation:     1,
-		TerminalState:  sdomain.StateApproved,
+		TerminalState:  state.StateApproved,
 		SelectedLenses: []string{"review-risk"},
 	}
 	legacyPayload, err := json.Marshal(legacy)

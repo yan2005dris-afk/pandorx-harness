@@ -27,8 +27,8 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestExecuteJobLeaseExpiryCancelsProviderAndFailsIndeterminate(t *testing.T) {
@@ -826,14 +826,14 @@ func TestExecuteJobBudgetExhaustionIsTerminalWithoutRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.State != string(project.DelegateJobFailed) || stored.ResultCode != sdomain.ExecutionBudgetExceededResultCode ||
+	if stored.State != string(project.DelegateJobFailed) || stored.ResultCode != state.ExecutionBudgetExceededResultCode ||
 		stored.RetryCount != 0 || stored.LineageID == "" {
 		t.Fatalf("stored job = %+v, want a terminal budget failure without retry and its lineage", stored)
 	}
-	if lineage, err := cfg.Sink.Load(ctx, stored.LineageID); err != nil || lineage == nil || lineage.State != sdomain.StateEscalated {
+	if lineage, err := cfg.Sink.Load(ctx, stored.LineageID); err != nil || lineage == nil || lineage.State != state.StateEscalated {
 		t.Fatalf("lineage = %+v, err = %v; want the work preserved escalated", lineage, err)
 	}
-	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.ResultCode != sdomain.ExecutionBudgetExceededResultCode {
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.ResultCode != state.ExecutionBudgetExceededResultCode {
 		t.Fatalf("completion event = %+v, want the budget result code", event)
 	}
 }

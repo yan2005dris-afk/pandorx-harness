@@ -6,7 +6,7 @@ import (
 	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // RecordOwnEstimate persists the harness's own count of the step: the
@@ -76,7 +76,7 @@ func BuildStepRecord(
 // prompt), PackageID names the manifest and PackageRef points at the stored
 // bytes. A nil package or reference leaves the step untouched, so a legacy
 // step keeps the value it was sealed with.
-func AttachPromptProvenance(sr *orchestration.StepRecord, pkg *ContextPackage, ref *sdomain.ArtifactRef) {
+func AttachPromptProvenance(sr *orchestration.StepRecord, pkg *ContextPackage, ref *state.ArtifactRef) {
 	if sr == nil || pkg == nil {
 		return
 	}

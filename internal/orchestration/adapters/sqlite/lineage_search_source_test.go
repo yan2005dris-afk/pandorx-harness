@@ -9,7 +9,7 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestLineageSearchSource_CollectDocuments(t *testing.T) {
@@ -24,7 +24,7 @@ func TestLineageSearchSource_CollectDocuments(t *testing.T) {
 	ctx := context.Background()
 
 	l := orchestration.NewLineage("lin-123", "feature-flow", "Add authentication endpoint")
-	l.State = sdomain.StatePlanning
+	l.State = state.StatePlanning
 	step := &orchestration.StepRecord{
 		StepID:    "step-1",
 		LineageID: "lin-123",

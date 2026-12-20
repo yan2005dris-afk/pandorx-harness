@@ -17,8 +17,8 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 const (
@@ -77,15 +77,15 @@ type jobSubscriptionAccepted struct {
 }
 
 type jobCheckpoint struct {
-	Protocol    string                   `json:"protocol"`
-	Version     int                      `json:"version"`
-	Type        string                   `json:"type"`
-	RequestID   string                   `json:"request_id"`
-	JobID       string                   `json:"job_id"`
-	State       string                   `json:"state"`
-	Question    string                   `json:"question,omitempty"`
-	Options     []sdomain.QuestionOption `json:"options,omitempty"`
-	MultiSelect bool                     `json:"multi_select,omitempty"`
+	Protocol    string                 `json:"protocol"`
+	Version     int                    `json:"version"`
+	Type        string                 `json:"type"`
+	RequestID   string                 `json:"request_id"`
+	JobID       string                 `json:"job_id"`
+	State       string                 `json:"state"`
+	Question    string                 `json:"question,omitempty"`
+	Options     []state.QuestionOption `json:"options,omitempty"`
+	MultiSelect bool                   `json:"multi_select,omitempty"`
 }
 
 type jobSubscription struct {

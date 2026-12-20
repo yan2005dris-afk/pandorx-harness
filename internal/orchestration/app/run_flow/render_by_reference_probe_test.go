@@ -11,7 +11,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // probeProvider records every prompt it receives and returns scripted
@@ -298,7 +298,7 @@ func TestTheProbeRenderByReferenceCorrectionCarriesTheReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Errorf("terminal = %q want approved", res.TerminalState)
 	}
 	if res.Receipt.CorrectionAttempts != 1 {
@@ -377,7 +377,7 @@ func TestTheProbeRenderByReferenceBudgetIsEnforced(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateEscalated {
+	if res.TerminalState != state.StateEscalated {
 		t.Errorf("terminal = %q want escalated (the budget is exhausted)", res.TerminalState)
 	}
 }

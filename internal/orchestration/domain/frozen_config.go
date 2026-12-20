@@ -7,25 +7,25 @@ import (
 	"fmt"
 	"strings"
 
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // FrozenConfig is the resolved dispatch configuration captured with the
 // frozen task and persisted in the lineage payload, so a dispatch never
 // re-derives it from a mutable ticket (ADR 0040 D2). No column, no DDL.
 type FrozenConfig struct {
-	Role                  string                  `json:"role"`
-	Provider              string                  `json:"provider"`
-	Model                 string                  `json:"model"`
-	Skills                []string                `json:"skills,omitempty"`
-	RequiredCapabilities  []string                `json:"required_capabilities,omitempty"`
-	BudgetLines           int                     `json:"budget_lines,omitempty"`
-	ExecutionTimeoutMS    int64                   `json:"execution_timeout_ms,omitempty"`
-	ExecutionBudget       sdomain.ExecutionBudget `json:"execution_budget,omitempty"`
-	Lenses                []string                `json:"lenses,omitempty"`
-	BaseBranch            string                  `json:"base_branch,omitempty"`
-	PDDGatePolicy         *PDDGatePolicy          `json:"pdd_gate_policy,omitempty"`
-	RequireReviewApproval bool                    `json:"require_review_approval"`
+	Role                  string                `json:"role"`
+	Provider              string                `json:"provider"`
+	Model                 string                `json:"model"`
+	Skills                []string              `json:"skills,omitempty"`
+	RequiredCapabilities  []string              `json:"required_capabilities,omitempty"`
+	BudgetLines           int                   `json:"budget_lines,omitempty"`
+	ExecutionTimeoutMS    int64                 `json:"execution_timeout_ms,omitempty"`
+	ExecutionBudget       state.ExecutionBudget `json:"execution_budget,omitempty"`
+	Lenses                []string              `json:"lenses,omitempty"`
+	BaseBranch            string                `json:"base_branch,omitempty"`
+	PDDGatePolicy         *PDDGatePolicy        `json:"pdd_gate_policy,omitempty"`
+	RequireReviewApproval bool                  `json:"require_review_approval"`
 }
 
 // FrozenConfigHashVersion identifies the canonical configuration encoding.

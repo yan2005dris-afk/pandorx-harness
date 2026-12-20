@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func newTestArtifactStore(t *testing.T) *ArtifactStore {
@@ -23,7 +23,7 @@ func newTestArtifactStore(t *testing.T) *ArtifactStore {
 	return store
 }
 
-func mustWriteArtifact(t *testing.T, store *ArtifactStore, content string) domain.ArtifactRef {
+func mustWriteArtifact(t *testing.T, store *ArtifactStore, content string) state.ArtifactRef {
 	t.Helper()
 	ref, err := store.Write("text/markdown", []byte(content))
 	if err != nil {
@@ -77,7 +77,7 @@ func TestArtifactStoreIsContentAddressedAndIdempotent(t *testing.T) {
 		t.Errorf("content = %q, want %q", content, "same bytes")
 	}
 
-	registry := domain.NewArtifactResolverRegistry()
+	registry := state.NewArtifactResolverRegistry()
 	if err := store.Register(registry); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestArtifactStoreNeverOverwritesAnExistingObject(t *testing.T) {
 	if err := os.WriteFile(path, []byte("tampered"), 0o600); err != nil {
 		t.Fatalf("tamper: %v", err)
 	}
-	if _, err := store.Write("text/markdown", []byte("the real bytes")); !errors.Is(err, domain.ErrArtifactCorrupt) {
+	if _, err := store.Write("text/markdown", []byte("the real bytes")); !errors.Is(err, state.ErrArtifactCorrupt) {
 		t.Fatalf("Write over a corrupt object = %v, want ErrArtifactCorrupt", err)
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "tampered" {
@@ -139,11 +139,11 @@ func TestArtifactStoreResolveReturnsTypedErrors(t *testing.T) {
 	store := newTestArtifactStore(t)
 	ctx := context.Background()
 
-	absent, err := domain.NewArtifactRef("reports", "text/markdown", []byte("absent"), time.Unix(1, 0).UTC())
+	absent, err := state.NewArtifactRef("reports", "text/markdown", []byte("absent"), time.Unix(1, 0).UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Resolve(ctx, absent); !errors.Is(err, domain.ErrArtifactNotFound) || !errors.Is(err, fs.ErrNotExist) {
+	if _, err := store.Resolve(ctx, absent); !errors.Is(err, state.ErrArtifactNotFound) || !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing = %v, want ErrArtifactNotFound wrapping fs.ErrNotExist", err)
 	}
 
@@ -155,12 +155,12 @@ func TestArtifactStoreResolveReturnsTypedErrors(t *testing.T) {
 	if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {
 		t.Fatalf("corrupt: %v", err)
 	}
-	if _, err := store.Resolve(ctx, ref); !errors.Is(err, domain.ErrArtifactCorrupt) {
+	if _, err := store.Resolve(ctx, ref); !errors.Is(err, state.ErrArtifactCorrupt) {
 		t.Errorf("corrupt = %v, want ErrArtifactCorrupt", err)
 	}
 	foreign := ref
 	foreign.Owner = "lineage"
-	if _, err := store.Resolve(ctx, foreign); !errors.Is(err, domain.ErrArtifactOwnerUnknown) {
+	if _, err := store.Resolve(ctx, foreign); !errors.Is(err, state.ErrArtifactOwnerUnknown) {
 		t.Errorf("foreign owner = %v, want ErrArtifactOwnerUnknown", err)
 	}
 }
@@ -212,7 +212,7 @@ func TestArtifactStoreConcurrentWritersDoNotClobber(t *testing.T) {
 	store := newTestArtifactStore(t)
 	const writers = 8
 	content := []byte("shared bytes")
-	refs := make([]domain.ArtifactRef, writers)
+	refs := make([]state.ArtifactRef, writers)
 	errs := make([]error, writers)
 	var wg sync.WaitGroup
 	for i := range writers {

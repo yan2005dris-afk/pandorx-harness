@@ -17,7 +17,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // TaskStatusInput is the input of the task_status tool.
@@ -63,10 +63,10 @@ type TaskStatusOutput struct {
 	Priority  int    `json:"priority,omitempty" jsonschema:"the claim priority of the delegation job"`
 	LineageID string `json:"lineage_id,omitempty" jsonschema:"the lineage of the delegation job, when executed"`
 	// Question and UserAnswer are populated when state is needs_input or resumed.
-	Question    string                   `json:"question,omitempty" jsonschema:"pending question requiring user decision (when needs_input)"`
-	Options     []sdomain.QuestionOption `json:"options,omitempty"`
-	MultiSelect bool                     `json:"multi_select,omitempty"`
-	UserAnswer  string                   `json:"user_answer,omitempty" jsonschema:"user response provided to continue work"`
+	Question    string                 `json:"question,omitempty" jsonschema:"pending question requiring user decision (when needs_input)"`
+	Options     []state.QuestionOption `json:"options,omitempty"`
+	MultiSelect bool                   `json:"multi_select,omitempty"`
+	UserAnswer  string                 `json:"user_answer,omitempty" jsonschema:"user response provided to continue work"`
 	// RecentOutput, LastActivity and ProgressPhase are set for source=job:
 	// RecentOutput is the trailing lines of the per-job log, LastActivity
 	// the last log line (or summary fallback), ProgressPhase the
@@ -84,7 +84,7 @@ type TaskStatusOutput struct {
 	ExecutionTimeoutMS *int64     `json:"execution_timeout_ms,omitempty" jsonschema:"the per-attempt execution budget in milliseconds (0 disables it)"`
 	ExecutionDeadline  *time.Time `json:"execution_deadline,omitempty" jsonschema:"when the current attempt's budget expires; absent when unbounded or unknown"`
 	// ExecutionBudget is the ledger report, omitted when not projected.
-	ExecutionBudget *sdomain.ExecutionReport `json:"execution_budget,omitempty" jsonschema:"execution budget, consumed and remaining (measured, estimated or unknown)"`
+	ExecutionBudget *state.ExecutionReport `json:"execution_budget,omitempty" jsonschema:"execution budget, consumed and remaining (measured, estimated or unknown)"`
 }
 
 // JobHeartbeat is the lease a worker renews while it runs a job.
@@ -310,7 +310,7 @@ func populateLineageSteps(out *TaskStatusOutput, lineage *orchdomain.Lineage) {
 		out.Summary = lineage.ReviewPauseReason
 	}
 	if out.ExecutionBudget == nil {
-		report := sdomain.NewExecutionReport(lineage.ExecutionBudgetInForce(), lineage.ExecutionUsage())
+		report := state.NewExecutionReport(lineage.ExecutionBudgetInForce(), lineage.ExecutionUsage())
 		if report.Used.Turns > 0 || !report.Budget.IsZero() {
 			out.ExecutionBudget = &report
 		}
@@ -337,17 +337,17 @@ func populateLineageSteps(out *TaskStatusOutput, lineage *orchdomain.Lineage) {
 }
 
 // mapLineageState maps a lineage domain state to a task_status status.
-func mapLineageState(state sdomain.State) string {
-	switch state {
-	case sdomain.StateNeedsInput:
+func mapLineageState(ls state.State) string {
+	switch ls {
+	case state.StateNeedsInput:
 		return "needs_input"
-	case sdomain.StateApproved:
+	case state.StateApproved:
 		return "completed"
-	case sdomain.StateInvalidated, sdomain.StateEscalated:
+	case state.StateInvalidated, state.StateEscalated:
 		return "failed"
-	case sdomain.StatePlanning, sdomain.StateImplementing,
-		sdomain.StateReviewing, sdomain.StateCorrectionRequired,
-		sdomain.StateAwaitingPlanApproval:
+	case state.StatePlanning, state.StateImplementing,
+		state.StateReviewing, state.StateCorrectionRequired,
+		state.StateAwaitingPlanApproval:
 		return "in_progress"
 	default:
 		return "in_progress"

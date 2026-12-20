@@ -17,9 +17,9 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/show_lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/telemetry"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // NewLineageCmd returns the cobra command for `pandorx lineage ...`,
@@ -108,7 +108,7 @@ func newLineageShowCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "correction_attempts: %d\n", l.CorrectionAttempts)
 			fmt.Fprintf(cmd.OutOrStdout(), "changed_lines: %d\n", l.CorrectionChangedLines)
 			fmt.Fprintf(cmd.OutOrStdout(), "execution: %s\n",
-				sdomain.NewExecutionReport(l.ExecutionBudgetInForce(), l.ExecutionUsage()).Text())
+				state.NewExecutionReport(l.ExecutionBudgetInForce(), l.ExecutionUsage()).Text())
 			return nil
 		},
 	}
@@ -225,7 +225,7 @@ review.`,
 			if res.NeedsCorrection {
 				fmt.Fprintln(out, "The review found something to fix. This command does not correct: the work waits for a human.")
 			}
-			if res.TerminalState == sdomain.StateApproved {
+			if res.TerminalState == state.StateApproved {
 				if err := res.Receipt.Validate(); err != nil {
 					return fmt.Errorf("terminal receipt failed validate: %w", err)
 				}

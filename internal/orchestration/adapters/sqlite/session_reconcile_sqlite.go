@@ -9,7 +9,7 @@ import (
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // LineageProviderSession is one active provider handle of a lineage with the
@@ -18,7 +18,7 @@ import (
 // orphaned (ADR 0048, A45 WU4).
 type LineageProviderSession struct {
 	LineageID   string
-	State       sdomain.State
+	State       state.State
 	Session     orchestration.ProviderSession
 	JobID       string
 	JobState    string
@@ -75,7 +75,7 @@ func (s *LineageStoreSQLite) ListProviderSessionOwners(ctx context.Context) ([]L
 		}
 		for _, handle := range lineage.handles {
 			owners = append(owners, LineageProviderSession{
-				LineageID: lineage.id, State: sdomain.State(lineage.state), Session: handle,
+				LineageID: lineage.id, State: state.State(lineage.state), Session: handle,
 				JobID: jobID, JobState: jobState, JobTerminal: jobTerminal,
 			})
 		}

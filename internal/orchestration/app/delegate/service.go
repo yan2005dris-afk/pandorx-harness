@@ -21,7 +21,7 @@ import (
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // delegateInput and delegateOutput keep internal helper signatures concise.
@@ -118,7 +118,7 @@ func ticketBaseBranch(in DelegateInput) string {
 // frozenDispatchConfig captures the resolved configuration of a dispatch as
 // the canonical snapshot consumed by the run and persisted in the lineage (ADR 0040 D2).
 func frozenDispatchConfig(profile governance.AgentProfile, required []string, budget int, executionTimeout int64,
-	executionBudget sdomain.ExecutionBudget,
+	executionBudget state.ExecutionBudget,
 	policy *orchdomain.PDDGatePolicy, requireApproval bool, baseBranch string) orchdomain.FrozenConfig {
 	lenses := make([]string, 0, len(orchdomain.NativeLenses()))
 	for _, lens := range orchdomain.NativeLenses() {
@@ -353,7 +353,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		ticket := resolvedTicket.Entry
 		ticketID := ""
 		ticketBudget := 0
-		ticketExecutionBudget := sdomain.ExecutionBudget{}
+		ticketExecutionBudget := state.ExecutionBudget{}
 		if ticket != nil {
 			ticketID = ticket.ID
 			// The cap travels with the fingerprint: a later ticket edit is a different request.
@@ -623,7 +623,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	// The budget travels with the work: the cap the ticket declares is the
 	// cap the delegation corrects itself under, tightened by an inherited one.
 	ticketBudget := 0
-	ticketExecutionBudget := sdomain.ExecutionBudget{}
+	ticketExecutionBudget := state.ExecutionBudget{}
 	if ticket != nil {
 		ticketBudget = ticket.CorrectionBudgetLines
 		ticketExecutionBudget = ticket.ExecutionBudget
@@ -690,7 +690,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	var resume *orchdomain.Lineage
 	if in.ResumeInputLineage != "" {
 		resume, err = cfg.Sink.Load(ctx, in.ResumeInputLineage)
-		if err != nil || resume == nil || resume.State != sdomain.StateNeedsInput {
+		if err != nil || resume == nil || resume.State != state.StateNeedsInput {
 			return DelegateOutput{}, fmt.Errorf("cannot load input checkpoint %s", in.ResumeInputLineage)
 		}
 	}
@@ -764,7 +764,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		Role:       profile.ID,
 		Provider:   profile.Provider,
 		Model:      profile.Model,
-		NeedsInput: result.TerminalState == sdomain.StateNeedsInput, Question: result.InputQuestion.Question, Options: result.InputQuestion.Options, MultiSelect: result.InputQuestion.MultiSelect,
+		NeedsInput: result.TerminalState == state.StateNeedsInput, Question: result.InputQuestion.Question, Options: result.InputQuestion.Options, MultiSelect: result.InputQuestion.MultiSelect,
 		Output:       result.Output,
 		TokensIn:     result.TokensIn,
 		TokensOut:    result.TokensOut,
@@ -851,7 +851,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 	if err != nil {
 		return DelegateOutput{}, err
 	}
-	if lineage.State != sdomain.StateAwaitingReviewApproval {
+	if lineage.State != state.StateAwaitingReviewApproval {
 		if cfg.Approvals == nil {
 			return DelegateOutput{}, fmt.Errorf("delegate: lineage %q is in state %q, not awaiting_review_approval", targetID, lineage.State)
 		}
@@ -862,7 +862,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 			return DelegateOutput{}, err
 		}
 	}
-	outcome, err := refinement.Claim(ctx, cfg.Approvals, request, lineage.State != sdomain.StateAwaitingReviewApproval)
+	outcome, err := refinement.Claim(ctx, cfg.Approvals, request, lineage.State != state.StateAwaitingReviewApproval)
 	if err != nil {
 		return DelegateOutput{}, err
 	}
@@ -902,7 +902,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 
 	// S2: "reject" transitions to invalidated without invoking any provider.
 	if decision == "reject" {
-		if err := lineage.Transition(sdomain.StateInvalidated); err != nil {
+		if err := lineage.Transition(state.StateInvalidated); err != nil {
 			return DelegateOutput{}, fmt.Errorf("delegate: reject the lineage %q: %w", targetID, err)
 		}
 		lineage.ClearCurrentStep()
@@ -1069,15 +1069,15 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 // worker persists: budget exhaustion is escalated with its own code and the
 // preserved lineage, every other failure keeps its behavior (ADR 0046 D5).
 func delegatedFailure(result *run_flow.DelegatedRunResult, profile governance.AgentProfile, err error) (DelegateOutput, error) {
-	var exceeded *sdomain.ErrExecutionBudgetExceeded
+	var exceeded *state.ErrExecutionBudgetExceeded
 	if result != nil && result.Lineage != nil && errors.As(err, &exceeded) {
 		return DelegateOutput{
 			LineageID:  result.Lineage.ID,
 			Role:       profile.ID,
 			Provider:   profile.Provider,
 			Model:      profile.Model,
-			State:      string(sdomain.StateEscalated),
-			ResultCode: sdomain.ExecutionBudgetExceededResultCode,
+			State:      string(state.StateEscalated),
+			ResultCode: state.ExecutionBudgetExceededResultCode,
 			Output:     exceeded.Error(),
 		}, nil
 	}
@@ -1098,7 +1098,7 @@ func updateRecoveryJob(ctx context.Context, jobs JobStore, lineage *orchdomain.L
 	if jobs == nil || lineage.ReviewJobID == "" {
 		return nil
 	}
-	awaitingReview := lineage.State == sdomain.StateAwaitingReviewApproval
+	awaitingReview := lineage.State == state.StateAwaitingReviewApproval
 	if awaitingReview && lineage.ReviewPauseReason != "" {
 		output = lineage.ReviewPauseReason + "\n\n" + output
 	}

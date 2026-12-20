@@ -6,15 +6,15 @@ import (
 	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // executionBudgetOf projects the declared limits of a flow.
-func executionBudgetOf(spec *orchestration.FlowSpec) sdomain.ExecutionBudget {
+func executionBudgetOf(spec *orchestration.FlowSpec) state.ExecutionBudget {
 	if spec == nil {
-		return sdomain.ExecutionBudget{}
+		return state.ExecutionBudget{}
 	}
-	return sdomain.ExecutionBudget{MaxTokens: spec.MaxTokens, MaxCostUSD: spec.MaxCostUSD, MaxTurns: spec.MaxTurns}
+	return state.ExecutionBudget{MaxTokens: spec.MaxTokens, MaxCostUSD: spec.MaxCostUSD, MaxTurns: spec.MaxTurns}
 }
 
 // checkExecutionBudget is the single gate before a provider call: every route
@@ -38,7 +38,7 @@ func (s *Service) checkExecutionBudget(req RunFlowRequest, lineage *orchestratio
 
 // isBudgetExceeded reports the typed exhaustion in an error chain.
 func isBudgetExceeded(err error) bool {
-	var exceeded *sdomain.ErrExecutionBudgetExceeded
+	var exceeded *state.ErrExecutionBudgetExceeded
 	return errors.As(err, &exceeded)
 }
 
@@ -47,10 +47,10 @@ func isBudgetExceeded(err error) bool {
 // back to invalidated only if the state machine refuses the transition,
 // because a non-terminal lineage would lose the durable outcome (D5).
 func sealBudgetExceeded(lineage *orchestration.Lineage) {
-	if lineage == nil || lineage.State == sdomain.StateEscalated {
+	if lineage == nil || lineage.State == state.StateEscalated {
 		return
 	}
-	if err := lineage.Transition(sdomain.StateEscalated); err != nil {
-		_ = lineage.Transition(sdomain.StateInvalidated)
+	if err := lineage.Transition(state.StateEscalated); err != nil {
+		_ = lineage.Transition(state.StateInvalidated)
 	}
 }

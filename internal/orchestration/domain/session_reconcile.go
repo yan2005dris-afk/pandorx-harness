@@ -1,7 +1,7 @@
 package domain
 
 import (
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // SessionReconcileReason names why an active provider handle is an orphan:
@@ -55,7 +55,7 @@ func (c SessionReconcileCandidate) OrphanReason() (SessionReconcileReason, bool)
 			return SessionOrphanNoMessages, true
 		}
 	case SessionOwnerLineage:
-		if sdomain.State(c.OwnerState).Terminal() {
+		if state.State(c.OwnerState).Terminal() {
 			return SessionOrphanOwnerTerminal, true
 		}
 		if c.JobID == "" {

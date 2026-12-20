@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // DelegationPolicyFileName is the name of the file that holds the delegation
@@ -25,12 +25,12 @@ func MachineDelegationPolicyPath(home string) (string, error) {
 		}
 		home = resolved
 	}
-	return filepath.Join(home, sdomain.HomeDirName, DelegationPolicyFileName), nil
+	return filepath.Join(home, state.HomeDirName, DelegationPolicyFileName), nil
 }
 
 // ProjectDelegationPolicyPath returns the path of the policy of a project.
 func ProjectDelegationPolicyPath(workspace string) string {
-	return filepath.Join(workspace, sdomain.HomeDirName, DelegationPolicyFileName)
+	return filepath.Join(workspace, state.HomeDirName, DelegationPolicyFileName)
 }
 
 // DelegationPolicyStoreFS reads and writes the delegation policy of one scope.

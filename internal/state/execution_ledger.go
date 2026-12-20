@@ -1,4 +1,4 @@
-package domain
+package state
 
 // ExecutionEntry is the consumption of one sealed step as the ledger sees it:
 // the own token estimate, the provider cost and whether it was measured.

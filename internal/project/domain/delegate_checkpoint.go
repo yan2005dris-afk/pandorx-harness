@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"time"
 
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // AnswerSurface names the interface that delivered a human answer.
@@ -34,8 +34,8 @@ func (i InputCheckpointIdentity) CheckpointID() string {
 }
 
 // TypedQuestion reconstructs the question recorded on the job row.
-func (j DelegateJob) TypedQuestion() sdomain.InputQuestion {
-	return sdomain.InputQuestion{Question: j.Question, Options: j.Options, MultiSelect: j.MultiSelect}
+func (j DelegateJob) TypedQuestion() state.InputQuestion {
+	return state.InputQuestion{Question: j.Question, Options: j.Options, MultiSelect: j.MultiSelect}
 }
 
 // QuestionDetailsJSON is the canonical typed-question payload of the pause, or
@@ -53,7 +53,7 @@ func (j DelegateJob) QuestionDetailsJSON() (string, error) {
 
 // NewInputCheckpointIdentity derives the immutable key of a pause from the
 // job, the effective step and the full typed question.
-func NewInputCheckpointIdentity(jobID, stepID string, question sdomain.InputQuestion) (InputCheckpointIdentity, error) {
+func NewInputCheckpointIdentity(jobID, stepID string, question state.InputQuestion) (InputCheckpointIdentity, error) {
 	raw, err := json.Marshal(question)
 	if err != nil {
 		return InputCheckpointIdentity{}, err

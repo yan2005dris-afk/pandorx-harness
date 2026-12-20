@@ -10,9 +10,9 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // openCheckpointReadDB opens the workspace database read-only when it exists
@@ -188,7 +188,7 @@ JOIN delegation_jobs j ON j.id = e.job_id;`)
 // checkpointIdentity derives the pause key as the answer path does: the
 // canonical hash of the typed question, or of the plain question without details.
 func checkpointIdentity(jobID, stepID, question, details string) (string, error) {
-	typed := sdomain.InputQuestion{Question: question}
+	typed := state.InputQuestion{Question: question}
 	if strings.TrimSpace(details) != "" {
 		if err := json.Unmarshal([]byte(details), &typed); err != nil {
 			return "", err

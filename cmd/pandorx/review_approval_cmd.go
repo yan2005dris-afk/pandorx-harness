@@ -12,7 +12,7 @@ import (
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	pddcli "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/cli"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func newReviewCmdWithApproval() *cobra.Command {
@@ -106,8 +106,8 @@ func resumeDelegatedReviewDecision(cmd *cobra.Command, lineageID, decision, feed
 	if lineage == nil {
 		return fmt.Errorf("lineage %q not found", lineageID)
 	}
-	if lineage.State != sdomain.StateAwaitingReviewApproval {
-		return fmt.Errorf("lineage %q is in state %q; want %q", lineageID, lineage.State, sdomain.StateAwaitingReviewApproval)
+	if lineage.State != state.StateAwaitingReviewApproval {
+		return fmt.Errorf("lineage %q is in state %q; want %q", lineageID, lineage.State, state.StateAwaitingReviewApproval)
 	}
 
 	if events {

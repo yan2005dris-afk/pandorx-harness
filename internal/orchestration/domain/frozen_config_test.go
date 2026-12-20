@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func testFrozenTask(content string) pdddomain.FrozenTask {
@@ -16,7 +16,7 @@ func TestFrozenConfigHashIsCanonical(t *testing.T) {
 	config := FrozenConfig{
 		Role: "implementer", Provider: "provider", Model: "model", Skills: []string{"beta", "alpha"},
 		RequiredCapabilities: []string{"live_output"}, BudgetLines: 40, ExecutionTimeoutMS: 60000,
-		ExecutionBudget: sdomain.ExecutionBudget{MaxTokens: 1000, MaxCostUSD: 2, MaxTurns: 8},
+		ExecutionBudget: state.ExecutionBudget{MaxTokens: 1000, MaxCostUSD: 2, MaxTurns: 8},
 		Lenses:          []string{"specs-contract"}, BaseBranch: "develop",
 		PDDGatePolicy: &PDDGatePolicy{DeclaredFiles: []string{"internal/app/"}}, RequireReviewApproval: true,
 	}

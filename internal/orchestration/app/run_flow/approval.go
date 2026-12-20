@@ -7,7 +7,7 @@ import (
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // claimApproval records one checkpoint decision and reports who owns the work.
@@ -64,7 +64,7 @@ func (s *Service) resolveRecordedPlanApproval(ctx context.Context, req RunFlowRe
 
 func (s *Service) resolveRecordedReviewApproval(ctx context.Context, req RunFlowRequest, lineage *orchestration.Lineage) (bool, *RunFlowResult, error) {
 	revision := lineage.EnsureReviewRevision()
-	decided := lineage.State != sdomain.StateAwaitingReviewApproval
+	decided := lineage.State != state.StateAwaitingReviewApproval
 	return s.resolveRecordedApproval(ctx, req, lineage, pdddomain.ProposalKindReview, revision, req.ReviewDecision, req.ReviewFeedback, decided)
 }
 

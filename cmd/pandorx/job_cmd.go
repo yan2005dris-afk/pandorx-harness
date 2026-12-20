@@ -9,7 +9,7 @@ import (
 	"github.com/mattn/go-isatty"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"io"
 	"os"
 	"strconv"
@@ -191,26 +191,26 @@ func newJobWatchCmd() *cobra.Command {
 				}
 			}
 
-			state := terminalJob.State
+			jobState := terminalJob.State
 			now := time.Now().UTC()
-			if state == string(project.DelegateJobRunning) && !terminalJob.LeaseExpiresAt.IsZero() && now.After(terminalJob.LeaseExpiresAt) {
-				state = string(project.DelegateJobFailed)
+			if jobState == string(project.DelegateJobRunning) && !terminalJob.LeaseExpiresAt.IsZero() && now.After(terminalJob.LeaseExpiresAt) {
+				jobState = string(project.DelegateJobFailed)
 			}
 
 			if jsonOutput {
-				if err := json.NewEncoder(out).Encode(map[string]any{"job_id": jobID, "state": state, "lineage_id": terminalJob.LineageID, "question": terminalJob.Question, "options": terminalJob.Options, "multi_select": terminalJob.MultiSelect, "result_code": terminalJob.ResultCode, "cancel_reason": terminalJob.CancelReason, "error": terminalJob.Error}); err != nil {
+				if err := json.NewEncoder(out).Encode(map[string]any{"job_id": jobID, "state": jobState, "lineage_id": terminalJob.LineageID, "question": terminalJob.Question, "options": terminalJob.Options, "multi_select": terminalJob.MultiSelect, "result_code": terminalJob.ResultCode, "cancel_reason": terminalJob.CancelReason, "error": terminalJob.Error}); err != nil {
 					return err
 				}
-				if state == "done" || state == "needs_input" || state == "awaiting_review_approval" {
+				if jobState == "done" || jobState == "needs_input" || jobState == "awaiting_review_approval" {
 					return nil
 				}
-				return fmt.Errorf("job %s finished with state %s", jobID, state)
+				return fmt.Errorf("job %s finished with state %s", jobID, jobState)
 			}
-			if state == string(project.DelegateJobNeedsInput) {
+			if jobState == string(project.DelegateJobNeedsInput) {
 				if strings.HasPrefix(terminalJob.Question, project.ChildDelegationPrefix) {
 					return fmt.Errorf("job %s requested a child batch; inspect it with pandorx job children %s", jobID, jobID)
 				}
-				q := sdomain.InputQuestion{Question: terminalJob.Question, Options: terminalJob.Options, MultiSelect: terminalJob.MultiSelect}
+				q := state.InputQuestion{Question: terminalJob.Question, Options: terminalJob.Options, MultiSelect: terminalJob.MultiSelect}
 				input := cmd.InOrStdin()
 				file, interactive := input.(*os.File)
 				outputFile, visible := out.(*os.File)
@@ -238,7 +238,7 @@ func newJobWatchCmd() *cobra.Command {
 				_, err = orchprocess.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
 				return err
 			}
-			summaryLine := fmt.Sprintf("job=%s state=%s lineage=%s", terminalJob.ID, state, terminalJob.LineageID)
+			summaryLine := fmt.Sprintf("job=%s state=%s lineage=%s", terminalJob.ID, jobState, terminalJob.LineageID)
 			if terminalJob.ResultCode != "" {
 				summaryLine += " result_code=" + terminalJob.ResultCode
 			}
@@ -247,8 +247,8 @@ func newJobWatchCmd() *cobra.Command {
 			}
 			_, _ = fmt.Fprintln(out, summaryLine)
 
-			if state != string(project.DelegateJobDone) {
-				return fmt.Errorf("job %s finished with state %s", jobID, state)
+			if jobState != string(project.DelegateJobDone) {
+				return fmt.Errorf("job %s finished with state %s", jobID, jobState)
 			}
 			return nil
 		},
@@ -260,7 +260,7 @@ func newJobWatchCmd() *cobra.Command {
 	return cmd
 }
 
-func promptJobAnswer(input io.Reader, out io.Writer, q sdomain.InputQuestion) (string, error) {
+func promptJobAnswer(input io.Reader, out io.Writer, q state.InputQuestion) (string, error) {
 	fmt.Fprintln(out, q.Question)
 	for i, opt := range q.Options {
 		suffix := ""

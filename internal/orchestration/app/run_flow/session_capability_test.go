@@ -8,7 +8,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // resumeWorker runs one delegated turn to a review checkpoint and resumes it
@@ -28,8 +28,8 @@ func resumeWorker(t *testing.T, capabilities *run_flow.ProviderCapabilitySet) (*
 	if err != nil {
 		t.Fatalf("initial RunDelegated: %v", err)
 	}
-	if initial.TerminalState != sdomain.StateAwaitingReviewApproval {
-		t.Fatalf("initial state = %q, want %q", initial.TerminalState, sdomain.StateAwaitingReviewApproval)
+	if initial.TerminalState != state.StateAwaitingReviewApproval {
+		t.Fatalf("initial state = %q, want %q", initial.TerminalState, state.StateAwaitingReviewApproval)
 	}
 
 	worker := &scriptedProvider{

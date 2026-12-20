@@ -1,6 +1,6 @@
 package domain
 
-import sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+import "github.com/yan2005dris-afk/pandorx/internal/state"
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 
 // DelegateJobState is the lifecycle state of a queued delegation job.
 // It is intentionally distinct from the lineage state machine
-// (internal/shared/domain): that machine describes correction stages,
+// (internal/state): that machine describes correction stages,
 // not the life of an enqueued job. Terminal execution states
 // (approved/escalated) live on the lineage, not here.
 type DelegateJobState string
@@ -138,10 +138,10 @@ type DelegateJob struct {
 	State string `db:"state" jsonschema:"the current state of the job: queued, running, cancelling, cancelled, needs_input, awaiting_review_approval, done, failed, expired, skipped"`
 
 	// Question is the structured question recorded when the job transitions to needs_input.
-	HasInputCheckpoint bool                     `json:"-"`
-	Question           string                   `db:"question" jsonschema:"the pending question requiring user decision"`
-	Options            []sdomain.QuestionOption `json:"options,omitempty"`
-	MultiSelect        bool                     `json:"multi_select,omitempty"`
+	HasInputCheckpoint bool                   `json:"-"`
+	Question           string                 `db:"question" jsonschema:"the pending question requiring user decision"`
+	Options            []state.QuestionOption `json:"options,omitempty"`
+	MultiSelect        bool                   `json:"multi_select,omitempty"`
 
 	// UserAnswer is the human response supplied to resume a job paused in needs_input.
 	UserAnswer string `db:"user_answer" jsonschema:"the user response provided to answer the question"`
@@ -239,8 +239,8 @@ func (j DelegateJob) ExecutionTimeout() time.Duration {
 
 // ExecutionBudget returns the durable execution budget of the job. A legacy
 // row without the columns reads as the zero budget (all limits disabled).
-func (j DelegateJob) ExecutionBudget() sdomain.ExecutionBudget {
-	return sdomain.ExecutionBudget{MaxTokens: j.MaxTokens, MaxCostUSD: j.MaxCostUSD, MaxTurns: j.MaxTurns}
+func (j DelegateJob) ExecutionBudget() state.ExecutionBudget {
+	return state.ExecutionBudget{MaxTokens: j.MaxTokens, MaxCostUSD: j.MaxCostUSD, MaxTurns: j.MaxTurns}
 }
 
 // ValidateExecutionTimeout rejects negative or over-maximum budgets in

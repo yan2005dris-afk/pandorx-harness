@@ -5,7 +5,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // LineageEventBus is the outbound port used by the chat runtime to
@@ -16,7 +16,7 @@ type LineageEventBus interface {
 	StepRecorded(lineageID string, step *orchestration.StepRecord)
 
 	// LineageCompleted is fired once when the lineage reaches a terminal state.
-	LineageCompleted(lineageID string, terminal sdomain.State)
+	LineageCompleted(lineageID string, terminal state.State)
 }
 
 // EventEmittingSink wraps a run_flow.LineageSink and emits a

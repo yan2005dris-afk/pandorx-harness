@@ -11,7 +11,7 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // LineageStatus is the persisted lifecycle marker. Pandorx stores only the
@@ -45,7 +45,7 @@ type Lineage struct {
 	FlowVersion string        `json:"flow_version,omitempty"`
 	FlowHash    string        `json:"flow_hash,omitempty"`
 	Task        string        `json:"task"`
-	State       sdomain.State `json:"state"`
+	State       state.State   `json:"state"`
 	Status      LineageStatus `json:"status"`
 	StartedAt   time.Time     `json:"started_at"`
 	CompletedAt time.Time     `json:"completed_at,omitempty"`
@@ -82,7 +82,7 @@ type Lineage struct {
 	// ExecutionBudget is the durable budget in force for this execution.
 	// Sealing it with the lineage means a resume neither loses it nor loosens
 	// it: the execution owns the budget, not the attempt (ADR 0046 D1).
-	ExecutionBudget sdomain.ExecutionBudget `json:"execution_budget,omitempty"`
+	ExecutionBudget state.ExecutionBudget `json:"execution_budget,omitempty"`
 
 	// PDDGatePolicy records the policy used to gate a delegated PDD work item.
 	// It is nil for ad hoc and work-log-only delegations.
@@ -346,14 +346,14 @@ func (l *Lineage) RecordReviewFeedback(feedback string) {
 	l.ReviewFeedback = strings.TrimSpace(feedback)
 }
 
-// NewLineage constructs an empty Lineage in sdomain.StatePlanning. The caller
+// NewLineage constructs an empty Lineage in state.StatePlanning. The caller
 // must assign ID before publishing.
 func NewLineage(id, flowName, task string) *Lineage {
 	return &Lineage{
 		ID:        id,
 		FlowName:  flowName,
 		Task:      task,
-		State:     sdomain.StatePlanning,
+		State:     state.StatePlanning,
 		Status:    StatusInProgress,
 		StartedAt: time.Now().UTC(),
 	}
@@ -624,16 +624,16 @@ func (l *Lineage) Last() *StepRecord {
 
 // ExecutionBudgetInForce is the tightest budget sealed in the lineage: its
 // field plus the frozen config of older instances (ADR 0046 D1).
-func (l *Lineage) ExecutionBudgetInForce() sdomain.ExecutionBudget {
+func (l *Lineage) ExecutionBudgetInForce() state.ExecutionBudget {
 	if l == nil {
-		return sdomain.ExecutionBudget{}
+		return state.ExecutionBudget{}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.executionBudgetInForceLocked()
 }
 
-func (l *Lineage) executionBudgetInForceLocked() sdomain.ExecutionBudget {
+func (l *Lineage) executionBudgetInForceLocked() state.ExecutionBudget {
 	budget := l.ExecutionBudget
 	if l.FrozenConfig != nil {
 		budget = budget.MostRestrictive(l.FrozenConfig.ExecutionBudget)
@@ -642,20 +642,20 @@ func (l *Lineage) executionBudgetInForceLocked() sdomain.ExecutionBudget {
 }
 
 // ExecutionUsage aggregates the sealed steps into the ledger view (D2/D7).
-func (l *Lineage) ExecutionUsage() sdomain.ExecutionUsage {
+func (l *Lineage) ExecutionUsage() state.ExecutionUsage {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return executionUsageOfLocked(l.Steps)
 }
 
-func executionUsageOfLocked(steps []*StepRecord) sdomain.ExecutionUsage {
-	entries := make([]sdomain.ExecutionEntry, 0, len(steps))
+func executionUsageOfLocked(steps []*StepRecord) state.ExecutionUsage {
+	entries := make([]state.ExecutionEntry, 0, len(steps))
 	for _, step := range steps {
 		if step != nil {
 			entries = append(entries, ExecutionEntryOfStep(step))
 		}
 	}
-	return sdomain.AggregateExecution(entries)
+	return state.AggregateExecution(entries)
 }
 
 // AppendLensResult records a completed lens step's findings and updates the
@@ -690,16 +690,16 @@ func (l *Lineage) AppendLensResult(lr LensResult) error {
 
 // Transition validates and applies a state transition. Returns the new
 // state on success or an error if the transition is not permitted.
-func (l *Lineage) Transition(to sdomain.State) error {
+func (l *Lineage) Transition(to state.State) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.State == sdomain.StateAwaitingPlanApproval && to == sdomain.StateApproved &&
+	if l.State == state.StateAwaitingPlanApproval && to == state.StateApproved &&
 		l.DesignHeadSHA != "" && l.PDDGatePolicy != nil && l.PDDGatePolicy.PlanningOnly &&
 		len(l.PlanRevisions) > 0 && l.PlanRevisions[len(l.PlanRevisions)-1].Decision == "approve" {
 		l.State = to
 		return nil
 	}
-	if err := sdomain.AllowedTransition(l.State, to); err != nil {
+	if err := state.AllowedTransition(l.State, to); err != nil {
 		return err
 	}
 	l.State = to
@@ -718,7 +718,7 @@ func (l *Lineage) Transition(to sdomain.State) error {
 func (l *Lineage) ReopenForReview() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.State = sdomain.StateReviewing
+	l.State = state.StateReviewing
 	l.Status = StatusInProgress
 	l.CompletedAt = time.Time{}
 	l.CurrentStep = nil
@@ -733,7 +733,7 @@ func (l *Lineage) Finalize() (Receipt, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch l.State {
-	case sdomain.StateApproved, sdomain.StateEscalated, sdomain.StateInvalidated:
+	case state.StateApproved, state.StateEscalated, state.StateInvalidated:
 		// ok
 	default:
 		return Receipt{}, fmt.Errorf("lineage: cannot finalize non-terminal state %q", l.State)
@@ -755,9 +755,9 @@ func (l *Lineage) buildReceiptLocked() Receipt {
 	for i, ln := range l.selectedLenses {
 		lensStrings[i] = string(ln)
 	}
-	var execution *sdomain.ExecutionReport
+	var execution *state.ExecutionReport
 	if len(l.Steps) > 0 {
-		report := sdomain.NewExecutionReport(l.executionBudgetInForceLocked(), executionUsageOfLocked(l.Steps))
+		report := state.NewExecutionReport(l.executionBudgetInForceLocked(), executionUsageOfLocked(l.Steps))
 		execution = &report
 	}
 	return Receipt{
@@ -813,13 +813,13 @@ func (l *Lineage) updateCountersLocked(s *StepRecord) {
 
 // helpers
 
-func stateToStatus(s sdomain.State) LineageStatus {
+func stateToStatus(s state.State) LineageStatus {
 	switch s {
-	case sdomain.StateApproved:
+	case state.StateApproved:
 		return StatusApproved
-	case sdomain.StateEscalated:
+	case state.StateEscalated:
 		return StatusEscalated
-	case sdomain.StateInvalidated:
+	case state.StateInvalidated:
 		return StatusInvalidated
 	}
 	return StatusInProgress

@@ -11,7 +11,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 const scopeGateFlowYAML = `
@@ -132,7 +132,7 @@ func TestRunFlowScopeGateFailsClosedOnUnauthorizedFile(t *testing.T) {
 	if !strings.Contains(err.Error(), "unauth.go") {
 		t.Errorf("error should name unauthorized file, got %q", err.Error())
 	}
-	if res != nil && res.TerminalState != sdomain.StateInvalidated {
+	if res != nil && res.TerminalState != state.StateInvalidated {
 		t.Errorf("expected invalidated terminal state, got %v", res.TerminalState)
 	}
 }
@@ -207,7 +207,7 @@ func TestRunFlowDiffBudgetGateFailsClosedBeforeReview(t *testing.T) {
 	if reviewer.CallCount() != 0 {
 		t.Fatal("reviewer must not run before the diff budget gate")
 	}
-	if res != nil && res.TerminalState != sdomain.StateInvalidated {
+	if res != nil && res.TerminalState != state.StateInvalidated {
 		t.Errorf("expected invalidated terminal state, got %v", res.TerminalState)
 	}
 }
@@ -250,7 +250,7 @@ func TestRunFlowDiffBudgetGateSkipsUndeclaredWorkspace(t *testing.T) {
 	if reviewer.CallCount() == 0 {
 		t.Error("reviewer did not run: the budget gate measured an undeclared workspace")
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Errorf("expected approved, got %v", res.TerminalState)
 	}
 }
@@ -327,7 +327,7 @@ func TestRunFlowAcceptsInScopeChangesAndStackedDiffs(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			if res.TerminalState != sdomain.StateApproved || reviewer.CallCount() == 0 {
+			if res.TerminalState != state.StateApproved || reviewer.CallCount() == 0 {
 				t.Errorf("terminal=%q reviewer calls=%d, want approved after review", res.TerminalState, reviewer.CallCount())
 			}
 		})
@@ -388,7 +388,7 @@ func TestRunFlowMissingApplyMDSectionsSynthesizesFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected flow to continue with synthesized fallback, got: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Errorf("expected approved, got %v", res.TerminalState)
 	}
 	// The fallback should be visible in the implementer step output.

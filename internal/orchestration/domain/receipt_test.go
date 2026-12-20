@@ -10,7 +10,7 @@ import (
 	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func mkStep(t *testing.T, lineageID, parent string, seq int, kind StepKind) *StepRecord {
@@ -177,9 +177,9 @@ func TestStepRecordPackageProvenanceIsAdditive(t *testing.T) {
 		t.Fatalf("legacy identity must verify after JSON decode: %v", err)
 	}
 
-	ref := sdomain.ArtifactRef{
-		Schema: sdomain.ArtifactRefSchemaV1, Owner: "context",
-		Hash: sdomain.ArtifactHash([]byte("manifest")), MediaType: "application/json",
+	ref := state.ArtifactRef{
+		Schema: state.ArtifactRefSchemaV1, Owner: "context",
+		Hash: state.ArtifactHash([]byte("manifest")), MediaType: "application/json",
 		Size: 8, CreatedAt: decoded.StartedAt,
 	}
 	withPackage := decoded
@@ -214,7 +214,7 @@ func TestReceiptValidateRequiresTerminalState(t *testing.T) {
 	r := Receipt{
 		Schema:        SchemaReceipt,
 		LineageID:     "lin-1",
-		TerminalState: sdomain.StatePlanning,
+		TerminalState: state.StatePlanning,
 	}
 	if err := r.Seal(); err != nil {
 		t.Fatalf("Seal: %v", err)
@@ -222,7 +222,7 @@ func TestReceiptValidateRequiresTerminalState(t *testing.T) {
 	if err := r.Validate(); err == nil {
 		t.Fatal("expected error for non-terminal state")
 	}
-	r.TerminalState = sdomain.StateApproved
+	r.TerminalState = state.StateApproved
 	if err := r.Seal(); err != nil {
 		t.Fatalf("Seal approved receipt: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestReceiptValidateRequiresTerminalState(t *testing.T) {
 func TestReceiptValidateRequiresSchemaID(t *testing.T) {
 	r := Receipt{
 		LineageID:     "lin-1",
-		TerminalState: sdomain.StateApproved,
+		TerminalState: state.StateApproved,
 	}
 	if err := r.Validate(); err == nil {
 		t.Fatal("expected schema mismatch error")
@@ -245,7 +245,7 @@ func TestReceiptValidateRejectsUnknownLens(t *testing.T) {
 	r := Receipt{
 		Schema:         SchemaReceipt,
 		LineageID:      "lin-1",
-		TerminalState:  sdomain.StateApproved,
+		TerminalState:  state.StateApproved,
 		SelectedLenses: []string{"review-foo"},
 	}
 	if err := r.Seal(); err != nil {
@@ -260,7 +260,7 @@ func TestReceiptUsesPandorxSchemaAndSealsCanonicalPayload(t *testing.T) {
 	r := Receipt{
 		Schema:         SchemaReceipt,
 		LineageID:      "lin-native",
-		TerminalState:  sdomain.StateApproved,
+		TerminalState:  state.StateApproved,
 		SelectedLenses: []string{string(LensSpecsContract)},
 		LensResults:    []LensResult{{Lens: LensSpecsContract}},
 	}
@@ -298,7 +298,7 @@ func TestLegacyReceiptCanStillBeDecodedAndInspected(t *testing.T) {
 	r := Receipt{
 		Schema:         legacySchemaReceipt,
 		LineageID:      "lin-legacy",
-		TerminalState:  sdomain.StateApproved,
+		TerminalState:  state.StateApproved,
 		SelectedLenses: []string{"review-risk", "review-resilience"},
 		LensResults: []LensResult{{
 			Lens: Lens("review-risk"),
@@ -323,7 +323,7 @@ func TestLegacyReceiptCanStillBeDecodedAndInspected(t *testing.T) {
 // TestReceiptWithoutExecutionKeepsItsHash pins ADR 0046 D7: the optional
 // aggregate does not change the hash of a receipt written before it existed.
 func TestReceiptWithoutExecutionKeepsItsHash(t *testing.T) {
-	legacy := Receipt{Schema: SchemaReceipt, LineageID: "lin-old", TerminalState: sdomain.StateApproved}
+	legacy := Receipt{Schema: SchemaReceipt, LineageID: "lin-old", TerminalState: state.StateApproved}
 	raw, err := json.Marshal(legacy)
 	if err != nil || strings.Contains(string(raw), "execution") {
 		t.Fatalf("legacy payload = %s, err = %v", raw, err)

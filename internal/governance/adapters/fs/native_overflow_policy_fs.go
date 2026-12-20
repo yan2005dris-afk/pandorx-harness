@@ -4,7 +4,7 @@ import (
 	"context"
 	"path/filepath"
 
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // NativeOverflowPolicyFileName holds the project's decision on diverting
@@ -13,7 +13,7 @@ const NativeOverflowPolicyFileName = "native-overflow.json"
 
 // ProjectNativeOverflowPolicyPath is where a project stores that decision.
 func ProjectNativeOverflowPolicyPath(workspace string) string {
-	return filepath.Join(workspace, sdomain.HomeDirName, NativeOverflowPolicyFileName)
+	return filepath.Join(workspace, state.HomeDirName, NativeOverflowPolicyFileName)
 }
 
 // NativeOverflowPolicyFS reads the native overflow decision. It reuses the

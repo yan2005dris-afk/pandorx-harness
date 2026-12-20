@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"strings"
 	"time"
 
@@ -66,7 +66,7 @@ func scanDelegateJob(row interface {
 	job.Question = question.String
 	job.HasInputCheckpoint = details.Valid
 	if details.Valid {
-		var q sdomain.InputQuestion
+		var q state.InputQuestion
 		if err := json.Unmarshal([]byte(details.String), &q); err != nil {
 			return nil, err
 		}
@@ -1213,11 +1213,11 @@ func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, lease
 	if err := project.ValidateDelegateJobTransition(project.DelegateJobRunning, project.DelegateJobNeedsInput, project.DelegateJobActorWorkerLease); err != nil {
 		return fmt.Errorf("delegate_jobs: pause needs input transition: %w", err)
 	}
-	q, err := sdomain.ParseInputQuestion(question)
+	q, err := state.ParseInputQuestion(question)
 	if err != nil {
 		return err
 	}
-	stored := sdomain.InputQuestion{Question: question}
+	stored := state.InputQuestion{Question: question}
 	var details any
 	if q != nil {
 		raw, err := json.Marshal(q)

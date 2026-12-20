@@ -10,7 +10,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func childBatchProposal(units int, mode string) project.ChildDelegationProposal {
@@ -255,12 +255,12 @@ func TestDescendantUnitsCountsJobsAndNativeUnitsOnce(t *testing.T) {
 
 func TestRemainingChildBudgetNeverExceedsTheParent(t *testing.T) {
 	parent := &project.DelegateJob{ID: "parent", MaxTokens: 5_000, MaxCostUSD: 1.5, MaxTurns: 6}
-	spent := sdomain.ExecutionUsage{Tokens: 1_000, CostUSD: 0.5, Turns: 2}
-	want := sdomain.ExecutionBudget{MaxTokens: 4_000, MaxCostUSD: 1.0, MaxTurns: 4}
+	spent := state.ExecutionUsage{Tokens: 1_000, CostUSD: 0.5, Turns: 2}
+	want := state.ExecutionBudget{MaxTokens: 4_000, MaxCostUSD: 1.0, MaxTurns: 4}
 	if got := RemainingChildBudget(parent, spent); got != want {
 		t.Fatalf("remaining child budget = %+v, want %+v", got, want)
 	}
-	if got := RemainingChildBudget(nil, spent); got != (sdomain.ExecutionBudget{}) {
+	if got := RemainingChildBudget(nil, spent); got != (state.ExecutionBudget{}) {
 		t.Fatalf("nil parent budget = %+v", got)
 	}
 }

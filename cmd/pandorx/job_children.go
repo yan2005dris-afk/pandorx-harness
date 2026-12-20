@@ -15,8 +15,8 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func newJobChildrenCmd() *cobra.Command {
@@ -118,7 +118,7 @@ func newJobChildrenCmd() *cobra.Command {
 				if err := delegate.ValidateChildBatch(parent, proposal, limits, admission); err != nil {
 					return err
 				}
-				parentUsage := sdomain.ExecutionUsage{}
+				parentUsage := state.ExecutionUsage{}
 				if !parent.ExecutionBudget().IsZero() {
 					stats, err := delegate_jobs.NewService(repo).ReadJobStats(ctx, parent.ID)
 					if err != nil {
@@ -131,7 +131,7 @@ func newJobChildrenCmd() *cobra.Command {
 				// than dispatching children with an unlimited budget.
 				if parent.ExecutionBudget().Exhausted(parentUsage) {
 					return fmt.Errorf("parent job %s has no execution budget left (%s); no child batch can run",
-						parent.ID, sdomain.NewExecutionReport(parent.ExecutionBudget(), parentUsage).Text())
+						parent.ID, state.NewExecutionReport(parent.ExecutionBudget(), parentUsage).Text())
 				}
 				if err := repo.DecideChildBatch(ctx, parent, batch, "approve"); err != nil {
 					return err

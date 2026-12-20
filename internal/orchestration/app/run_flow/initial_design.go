@@ -8,7 +8,7 @@ import (
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, lineage *orchestration.Lineage, reason string, providers map[string]Provider, resolved resolvedProfiles) (*RunFlowResult, error) {
@@ -47,7 +47,7 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 		if req.PlanDecision == "" {
 			return nil, fmt.Errorf("initial design requires a decision on its pending revision")
 		}
-		if lineage.State != sdomain.StateAwaitingPlanApproval {
+		if lineage.State != state.StateAwaitingPlanApproval {
 			if replay, result, err := s.resolveRecordedPlanApproval(ctx, req, lineage); err != nil {
 				return nil, err
 			} else if replay {
@@ -87,11 +87,11 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 			return nil, err
 		}
 		if req.PlanDecision != "request_changes" {
-			state := sdomain.StateApproved
+			next := state.StateApproved
 			if req.PlanDecision == "reject" {
-				state = sdomain.StateInvalidated
+				next = state.StateInvalidated
 			}
-			if err := lineage.Transition(state); err != nil {
+			if err := lineage.Transition(next); err != nil {
 				return nil, err
 			}
 			receipt, err := lineage.Finalize()
@@ -101,9 +101,9 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 			if err := req.Sink.Save(ctx, lineage); err != nil {
 				return nil, err
 			}
-			return &RunFlowResult{Lineage: lineage, StepsExecuted: len(lineage.StepsList()), TerminalState: state, Receipt: receipt}, nil
+			return &RunFlowResult{Lineage: lineage, StepsExecuted: len(lineage.StepsList()), TerminalState: next, Receipt: receipt}, nil
 		}
-		if err := lineage.Transition(sdomain.StatePlanning); err != nil {
+		if err := lineage.Transition(state.StatePlanning); err != nil {
 			return nil, err
 		}
 		reason = "el humano solicitó una revisión del diseño"
@@ -142,7 +142,7 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 	}
 	last := lineage.Last()
 	lineage.RecordPlanRevision(last.StepID, last.OutputHash, last.ProviderSessionID)
-	if err := lineage.Transition(sdomain.StateAwaitingPlanApproval); err != nil {
+	if err := lineage.Transition(state.StateAwaitingPlanApproval); err != nil {
 		return s.failClosed(ctx, req, lineage, steps, err)
 	}
 	if err := req.Sink.Save(ctx, lineage); err != nil {

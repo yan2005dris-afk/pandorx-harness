@@ -8,7 +8,7 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // The re-review is the command a person reaches for when the reviewer of a
@@ -88,7 +88,7 @@ func TestTheLineageReviewRunsTheLensesOverAStoredLineage(t *testing.T) {
 	if stored == nil {
 		t.Fatal("the lineage is not in the store")
 	}
-	if stored.State != sdomain.StateApproved {
+	if stored.State != state.StateApproved {
 		t.Errorf("the stored state = %q want approved", stored.State)
 	}
 	steps := stored.StepsList()

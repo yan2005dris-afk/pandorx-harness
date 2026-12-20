@@ -8,7 +8,7 @@ import (
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestJobStatusReportsHeartbeatActivityAgeAndReview(t *testing.T) {
@@ -18,7 +18,7 @@ func TestJobStatusReportsHeartbeatActivityAgeAndReview(t *testing.T) {
 	}
 	sink := newMemorySink()
 	sink.Save(context.Background(), &orchdomain.Lineage{
-		ID: "lin_9", Task: "t", State: domain.StateApproved, Status: orchdomain.StatusApproved,
+		ID: "lin_9", Task: "t", State: state.StateApproved, Status: orchdomain.StatusApproved,
 	})
 	jobs := newMemJobStore(
 		project.DelegateJob{ID: "job-1", State: string(project.DelegateJobRunning), Role: "implementer",
@@ -70,8 +70,8 @@ func TestStatusSourceOf(t *testing.T) {
 func TestTaskStatusLineageReportsExecutionBudget(t *testing.T) {
 	sink := newMemorySink()
 	if err := sink.Save(context.Background(), &orchdomain.Lineage{
-		ID: "lin-exec", Task: "t", State: domain.StateImplementing,
-		ExecutionBudget: domain.ExecutionBudget{MaxTokens: 100, MaxTurns: 4},
+		ID: "lin-exec", Task: "t", State: state.StateImplementing,
+		ExecutionBudget: state.ExecutionBudget{MaxTokens: 100, MaxTurns: 4},
 		Steps:           []*orchdomain.StepRecord{{StepID: "s1", EstimatedTokens: 40}, {StepID: "s2"}},
 	}); err != nil {
 		t.Fatal(err)

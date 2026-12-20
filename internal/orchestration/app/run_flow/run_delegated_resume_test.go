@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestRunDelegatedResumeContinuesLatestWorkerSessionInSameLineage(t *testing.T) {
@@ -30,8 +30,8 @@ func TestRunDelegatedResumeContinuesLatestWorkerSessionInSameLineage(t *testing.
 			if err != nil {
 				t.Fatalf("initial RunDelegated: %v", err)
 			}
-			if initial.TerminalState != sdomain.StateAwaitingReviewApproval {
-				t.Fatalf("initial state = %q, want %q", initial.TerminalState, sdomain.StateAwaitingReviewApproval)
+			if initial.TerminalState != state.StateAwaitingReviewApproval {
+				t.Fatalf("initial state = %q, want %q", initial.TerminalState, state.StateAwaitingReviewApproval)
 			}
 
 			for i := 1; i < len(test.previousSessions); i++ {

@@ -1,4 +1,4 @@
-package domain
+package state
 
 // HomeDirName is the directory that holds the home-scoped state of pandorx:
 // the machine-scoped capability catalog and the delegation policy of the

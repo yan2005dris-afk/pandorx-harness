@@ -7,13 +7,13 @@ import (
 	"path/filepath"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 const (
 	// GlobalCatalogDirName is the directory that holds the home-scoped state
 	// of pandorx, next to the manifest of the managed agents.
-	GlobalCatalogDirName = sdomain.HomeDirName
+	GlobalCatalogDirName = state.HomeDirName
 
 	// GlobalCatalogFileName is the file that holds the home-scoped
 	// capability catalog.

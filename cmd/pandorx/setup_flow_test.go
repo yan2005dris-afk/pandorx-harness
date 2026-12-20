@@ -9,7 +9,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // TestTheFlowGivesEachRoleItsOwnModel proves that one provider can run a
@@ -153,7 +153,7 @@ func savePendingLineage(t *testing.T, dbPath, id, chatSessionID, taskSlug string
 	lineage := orchdomain.NewLineage(id, "pdd", "REQ-"+id+": pending request")
 	lineage.ChatSessionID = chatSessionID
 	lineage.SQLitePlanSlug = taskSlug
-	lineage.State = sdomain.StateAwaitingPlanApproval
+	lineage.State = state.StateAwaitingPlanApproval
 	lineage.PlanRevisions = []orchdomain.PlanRevision{{Revision: 1, StepID: "step-" + id, OutputHash: "hash-" + id}}
 	if err := sink.Save(context.Background(), lineage); err != nil {
 		t.Fatalf("save lineage %s: %v", id, err)

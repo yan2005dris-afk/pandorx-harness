@@ -8,7 +8,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // flowYAMLWithPlanner is a flow spec with orchestrator → planner → implementer → reviewer.
@@ -658,7 +658,7 @@ func TestRunFlowHappyPathNoPlannerNoReview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.TerminalState != sdomain.StateApproved {
+	if res.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q want approved", res.TerminalState)
 	}
 	if res.PlanReview != nil {
@@ -806,7 +806,7 @@ func TestPlanReview_implementerReceivesApprovedPlan(t *testing.T) {
 		t.Fatalf("Run (approve): %v", err)
 	}
 	// Flow should complete (approved state after all lenses pass).
-	if res2.TerminalState != sdomain.StateApproved {
+	if res2.TerminalState != state.StateApproved {
 		t.Fatalf("terminal = %q want approved", res2.TerminalState)
 	}
 	// The implementer step should have executed (step count includes orch+planner+plan_review+implementer+4 lenses).

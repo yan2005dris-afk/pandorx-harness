@@ -18,8 +18,8 @@ import (
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type setupFlowRunner struct {
@@ -160,7 +160,7 @@ func (r setupFlowRunner) PendingCheckpoint(ctx context.Context, scope tui.Pendin
 		if err != nil || l == nil {
 			continue
 		}
-		if l.State != sdomain.StateAwaitingPlanApproval || len(l.PlanRevisions) == 0 {
+		if l.State != state.StateAwaitingPlanApproval || len(l.PlanRevisions) == 0 {
 			continue
 		}
 		rev := l.PlanRevisions[len(l.PlanRevisions)-1]

@@ -5,7 +5,7 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // RunFlowRequest is the input the inbound adapters (CLI, TUI) hand to the
@@ -114,7 +114,7 @@ type RunFlowRequest struct {
 	// attempt, projected from its sealed steps. It is empty for a flow that
 	// runs outside a Job; a delegated run fills it so a retry continues the
 	// same ledger instead of starting a new one (ADR 0046 D1/D2).
-	executionSeed []sdomain.ExecutionEntry
+	executionSeed []state.ExecutionEntry
 
 	// LiveWriter receives real-time output streaming during provider CLI execution.
 	LiveWriter io.Writer
@@ -154,7 +154,7 @@ type RunFlowResult struct {
 	Lineage              *orchestration.Lineage
 	Receipt              orchestration.Receipt
 	StepsExecuted        int
-	TerminalState        sdomain.State
+	TerminalState        state.State
 	AwaitingPlanApproval bool
 	PlanRevision         int
 	// PlanReview holds the early review findings when review_plan is enabled.

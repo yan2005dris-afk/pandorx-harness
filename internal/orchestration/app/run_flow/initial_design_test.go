@@ -10,7 +10,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type designWritingProvider struct {
@@ -76,7 +76,7 @@ func TestRunFlowInitialDesignRequiresApprovalAndEnforcesScope(t *testing.T) {
 			}
 			req.LineageID, req.PlanDecision, req.PlanRevision = out.Lineage.ID, "approve", out.PlanRevision
 			approved, err := service.Run(t.Context(), req)
-			if err != nil || approved.TerminalState != sdomain.StateApproved || implementer.CallCount()+reviewer.CallCount() != 0 {
+			if err != nil || approved.TerminalState != state.StateApproved || implementer.CallCount()+reviewer.CallCount() != 0 {
 				t.Fatalf("design approval must close without applying: %+v, %v", approved, err)
 			}
 		})

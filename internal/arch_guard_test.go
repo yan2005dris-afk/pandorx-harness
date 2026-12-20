@@ -113,11 +113,11 @@ var knownAppAdapterLeaks = map[string]string{
 var archRules = []archRule{
 	{
 		// The domain is the pure core: it may only depend on other domain
-		// packages (its own or shared/domain), never on app or adapters.
+		// packages or the state leaf, never on app or adapters.
 		name:    "domain only imports domain",
 		applies: func(path string) bool { return hasSegment(path, "domain") },
 		forbids: func(_, imported string) bool {
-			return !hasSegment(imported, "domain")
+			return !hasSegment(imported, "domain") && imported != "internal/state"
 		},
 	},
 	{
@@ -132,12 +132,20 @@ var archRules = []archRule{
 	},
 	{
 		// Shared packages are leaves: they never point back at a context,
-		// which would invert the dependency (shared/platform/pbt did).
+		// which would invert the dependency (shared/platform/pbt did). The
+		// state leaf is allowed because it carries no context dependency.
 		name:    "shared only imports shared",
 		applies: func(path string) bool { return strings.HasPrefix(path, "internal/shared/") },
 		forbids: func(_, imported string) bool {
-			return !strings.HasPrefix(imported, "internal/shared/")
+			return !strings.HasPrefix(imported, "internal/shared/") && imported != "internal/state"
 		},
+	},
+	{
+		// State is the pure leaf of the tree: it carries cross-context value
+		// objects, so it never imports another internal package.
+		name:    "state is a leaf package",
+		applies: func(path string) bool { return path == "internal/state" },
+		forbids: func(_, _ string) bool { return true },
 	},
 	{
 		// Target layout: business packages do not know the terminal

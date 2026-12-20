@@ -27,8 +27,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // newWorkerCmd returns the `pandorx worker` command.
@@ -396,7 +396,7 @@ func scheduleWorkerRetry(
 // executionSeedForJob projects the durable ledger seed of a Job from its
 // sealed steps, the same projection `job stats` shows. A Job without a
 // declared budget pays no extra read because nothing is gated.
-func executionSeedForJob(ctx context.Context, jobs *delegate_jobs.Service, job *project.DelegateJob) ([]sdomain.ExecutionEntry, error) {
+func executionSeedForJob(ctx context.Context, jobs *delegate_jobs.Service, job *project.DelegateJob) ([]state.ExecutionEntry, error) {
 	if job == nil || job.ExecutionBudget().IsZero() {
 		return nil, nil
 	}
@@ -404,7 +404,7 @@ func executionSeedForJob(ctx context.Context, jobs *delegate_jobs.Service, job *
 	if err != nil {
 		return nil, fmt.Errorf("read the execution ledger of job %s: %w", job.ID, err)
 	}
-	seed := make([]sdomain.ExecutionEntry, 0, len(stats.Steps))
+	seed := make([]state.ExecutionEntry, 0, len(stats.Steps))
 	for _, step := range stats.Steps {
 		seed = append(seed, step.ExecutionEntry())
 	}
@@ -497,9 +497,9 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 			return
 		}
 		// An exhausted budget is terminal, never a retry.
-		var budgetExceeded *sdomain.ErrExecutionBudgetExceeded
+		var budgetExceeded *state.ErrExecutionBudgetExceeded
 		if errors.As(err, &budgetExceeded) && resultCode == "" {
-			resultCode = sdomain.ExecutionBudgetExceededResultCode
+			resultCode = state.ExecutionBudgetExceededResultCode
 		}
 		finishedAt := time.Now().UTC()
 		persistCtx, cancel := cleanupContext()
@@ -573,7 +573,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 			// rate limit the adapter proved pre-effect. A post-start rate limit is
 			// ambiguous and only leaves the cooldown above.
 			retrySafe := context.Cause(execCtx) == nil && !providerEffects.started.Load() &&
-				resultCode != sdomain.ExecutionBudgetExceededResultCode &&
+				resultCode != state.ExecutionBudgetExceededResultCode &&
 				(cliexec.RetryableBeforeEffect(err) || (rateLimited && rateLimit.BeforeEffect))
 			if retrySafe && !cancellationRequested {
 				var retryScheduled bool
@@ -932,14 +932,14 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 // maxJobOutputBytes bounds the output kept inline in the Job row. The full
 // output lives in the step's artifact store, so the row keeps a preview and
 // says where the rest is (ADR 0047 D5).
-const maxJobOutputBytes = sdomain.DefaultPreviewBytes
+const maxJobOutputBytes = state.DefaultPreviewBytes
 
 // boundedJobOutput returns what delegation_jobs.output keeps: the whole
 // output when it is small, or a preview with a marker that declares the cut
 // and points at the step that owns the full output. It never truncates
 // silently.
 func boundedJobOutput(output, lineageID, stepID string) string {
-	preview, summary := sdomain.BoundOutput(output, maxJobOutputBytes)
+	preview, summary := state.BoundOutput(output, maxJobOutputBytes)
 	if !summary.Truncated {
 		return output
 	}

@@ -5,7 +5,7 @@ import (
 	"time"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // TestJobUsageMatchesTheExecutionLedger pins ADR 0046 D2: the Job total that
@@ -19,11 +19,11 @@ func TestJobUsageMatchesTheExecutionLedger(t *testing.T) {
 		{StepID: "legacy"},
 	}
 	stats := ProjectJobStats(StatsInput{Job: project.DelegateJob{ID: "j", MaxTokens: 500, MaxTurns: 10}, Steps: steps, AsOf: time.Now()})
-	entries := make([]sdomain.ExecutionEntry, 0, len(steps))
+	entries := make([]state.ExecutionEntry, 0, len(steps))
 	for _, step := range steps {
 		entries = append(entries, step.ExecutionEntry())
 	}
-	if got, want := stats.Usage.ExecutionUsage(), sdomain.AggregateExecution(entries); got != want {
+	if got, want := stats.Usage.ExecutionUsage(), state.AggregateExecution(entries); got != want {
 		t.Fatalf("job usage = %+v, ledger = %+v", got, want)
 	}
 	if got := stats.ExecutionBudget; got.Budget.MaxTokens != 500 || got.Used.Tokens != 200 ||

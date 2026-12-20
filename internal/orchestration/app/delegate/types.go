@@ -1,7 +1,7 @@
 package delegate
 
 import (
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"time"
 )
 
@@ -38,11 +38,11 @@ type Request struct {
 	ExecutionTimeout *time.Duration
 	// ExecutionBudget caps tokens, cost and turns of the execution. The
 	// ticket's declaration can only tighten it (ADR 0046 D1).
-	ExecutionBudget sdomain.ExecutionBudget
+	ExecutionBudget state.ExecutionBudget
 	// ExecutionSeed is the consumption the Job already accumulated before
 	// this attempt, projected from its sealed steps. It continues the single
 	// ledger of the execution across retries (ADR 0046 D2).
-	ExecutionSeed []sdomain.ExecutionEntry
+	ExecutionSeed []state.ExecutionEntry
 	// BudgetLines is the inherited cap of the correction budget, in changed
 	// lines (0 = no additional cap). The ticket's own cap is applied on top:
 	// the effective budget is the tightest of both.
@@ -79,7 +79,7 @@ type Result struct {
 	ReviewPauseReason      string                    `json:"review_pause_reason,omitempty"`
 	NeedsInput             bool                      `json:"needs_input,omitempty"`
 	Question               string                    `json:"question,omitempty"`
-	Options                []sdomain.QuestionOption  `json:"options,omitempty"`
+	Options                []state.QuestionOption    `json:"options,omitempty"`
 	MultiSelect            bool                      `json:"multi_select,omitempty"`
 	Corrections            int                       `json:"corrections,omitempty"`
 	ChangedLines           int                       `json:"changed_lines,omitempty"`

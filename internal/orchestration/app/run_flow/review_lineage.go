@@ -6,7 +6,7 @@ import (
 	"time"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // The re-review is the third shape of the engine: the work of an implementer
@@ -98,7 +98,7 @@ type ReviewLineageResult struct {
 	Receipt orchestration.Receipt
 
 	// TerminalState is where the review ended: approved or escalated.
-	TerminalState sdomain.State
+	TerminalState state.State
 
 	// StepsExecuted is the number of lens steps this review ran.
 	StepsExecuted int
@@ -275,13 +275,13 @@ func (s *Service) ReviewLineage(ctx context.Context, req ReviewLineageRequest) (
 
 	// The decision is the one the engine takes after every review.
 	terminal := decideTerminal(lineage)
-	needsCorrection := terminal == sdomain.StateCorrectionRequired
-	if terminal == sdomain.StateApproved {
-		if err := lineage.Transition(sdomain.StateApproved); err != nil {
+	needsCorrection := terminal == state.StateCorrectionRequired
+	if terminal == state.StateApproved {
+		if err := lineage.Transition(state.StateApproved); err != nil {
 			return s.failReview(ctx, req, lineage, stepsExecuted, err)
 		}
 	} else {
-		if err := lineage.Transition(sdomain.StateEscalated); err != nil {
+		if err := lineage.Transition(state.StateEscalated); err != nil {
 			return s.failReview(ctx, req, lineage, stepsExecuted, err)
 		}
 	}
@@ -320,8 +320,8 @@ func (s *Service) failReview(
 	cause error,
 ) (*ReviewLineageResult, error) {
 	lineage.ClearCurrentStep()
-	if lineage.State != sdomain.StateInvalidated {
-		_ = lineage.Transition(sdomain.StateInvalidated)
+	if lineage.State != state.StateInvalidated {
+		_ = lineage.Transition(state.StateInvalidated)
 	}
 	receipt, _ := lineage.Finalize()
 	_ = req.Sink.Save(ctx, lineage)

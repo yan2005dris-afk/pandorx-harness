@@ -17,7 +17,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // The delegated run is the second shape of the same engine: one role does a
@@ -61,11 +61,11 @@ type DelegatedRunRequest struct {
 
 	// ExecutionBudget is the durable Job budget: a resume recovers it and
 	// never loosens it (ADR 0046 D1).
-	ExecutionBudget sdomain.ExecutionBudget
+	ExecutionBudget state.ExecutionBudget
 
 	// ExecutionSeed is what the Job spent before this attempt: the ledger
 	// continues from it instead of resetting on every retry (ADR 0046 D2).
-	ExecutionSeed []sdomain.ExecutionEntry
+	ExecutionSeed []state.ExecutionEntry
 
 	// PDDGatePolicy is the policy of a PDD work item. It is persisted with the
 	// lineage so resumed reviews use the original policy. Nil means no PDD gate.
@@ -182,7 +182,7 @@ type DelegatedRunRequest struct {
 
 // DelegatedRunResult is what a delegated run returns.
 type DelegatedRunResult struct {
-	InputQuestion sdomain.InputQuestion
+	InputQuestion state.InputQuestion
 	// Lineage is the lineage of the run, with every step sealed.
 	Lineage *orchestration.Lineage
 
@@ -191,7 +191,7 @@ type DelegatedRunResult struct {
 
 	// TerminalState is where the run ended: approved, escalated or
 	// invalidated.
-	TerminalState sdomain.State
+	TerminalState state.State
 
 	// Output is what the worker produced, after the corrections.
 	Output string
@@ -262,7 +262,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 		if lineage == nil {
 			return nil, fmt.Errorf("run_flow: lineage %q not found", lineageID)
 		}
-		if lineage.State != sdomain.StateAwaitingReviewApproval && lineage.State != sdomain.StateNeedsInput {
+		if lineage.State != state.StateAwaitingReviewApproval && lineage.State != state.StateNeedsInput {
 			return nil, fmt.Errorf("run_flow: lineage %q cannot resume from state %q", lineageID, lineage.State)
 		}
 		resumeSession, err = delegatedWorkerSession(lineage, req.Worker.Profile)
@@ -273,7 +273,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 
 	budget := req.BudgetLines
 	if budget == 0 {
-		budget = sdomain.MaxCorrectionChangedLines
+		budget = state.MaxCorrectionChangedLines
 	}
 
 	// A resume recovers the sealed budget and only tightens it (D1).
@@ -376,7 +376,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 	var baseline, workStepID, workOutput string
 	var stepsExecuted int
 	resumingSession := strings.TrimSpace(req.ResumeLineageID) != ""
-	resumingInput := !resumingSession && lineage != nil && lineage.State == sdomain.StateNeedsInput
+	resumingInput := !resumingSession && lineage != nil && lineage.State == state.StateNeedsInput
 	if lineage != nil && !resumingInput && !resumingSession {
 		work := lineage.Last()
 		for _, step := range slices.Backward(lineage.StepsList()) {
@@ -385,7 +385,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 				break
 			}
 		}
-		if lineage.State != sdomain.StateAwaitingReviewApproval || work == nil ||
+		if lineage.State != state.StateAwaitingReviewApproval || work == nil ||
 			(work.Kind != orchestration.StepKind(req.Worker.Profile.ID) && work.Kind != orchestration.StepKindCorrection) {
 			return nil, fmt.Errorf("run_flow: invalid delegated review checkpoint")
 		}
@@ -461,7 +461,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 			lineage.RegisterLenses(req.Lenses)
 			lineage.RegisterResolvedCapabilities(orderedCapabilities(req.Capabilities))
 		}
-		if err := lineage.Transition(sdomain.StateImplementing); err != nil {
+		if err := lineage.Transition(state.StateImplementing); err != nil {
 			return nil, fmt.Errorf("run_flow: %w", err)
 		}
 
@@ -475,7 +475,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 			return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 		}
 		if req.ReviewJobID != "" {
-			question, parseErr := sdomain.ParseInputQuestion(workOutput)
+			question, parseErr := state.ParseInputQuestion(workOutput)
 			if parseErr != nil {
 				return s.failDelegated(ctx, runReq, lineage, stepsExecuted, parseErr, req.Events)
 			}
@@ -487,7 +487,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 				}
 				lineage.InputBranch, lineage.InputBaseSHA = req.InputBranch, req.InputBaseSHA
 				lineage.ReviewWorktree, lineage.ReviewJobID = req.ReviewWorktree, req.ReviewJobID
-				if err := lineage.Transition(sdomain.StateNeedsInput); err != nil {
+				if err := lineage.Transition(state.StateNeedsInput); err != nil {
 					return nil, err
 				}
 				if err := req.Sink.Save(ctx, lineage); err != nil {
@@ -505,7 +505,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 			}
 			lineage.ReviewWorktree, lineage.ReviewJobID = req.ReviewWorktree, req.ReviewJobID
 			lineage.BeginReviewCheckpoint()
-			if err := lineage.Transition(sdomain.StateAwaitingReviewApproval); err != nil {
+			if err := lineage.Transition(state.StateAwaitingReviewApproval); err != nil {
 				return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 			}
 			if err := req.Sink.Save(ctx, lineage); err != nil {
@@ -560,7 +560,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 					return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 				}
 			}
-			if err := lineage.Transition(sdomain.StateReviewing); err != nil {
+			if err := lineage.Transition(state.StateReviewing); err != nil {
 				return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 			}
 			reviewerStepID, err := s.runDelegatedReviewer(ctx, runReq, lineage, providers, req.Capabilities,
@@ -572,7 +572,7 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 					// new revision so the human decides the retry instead of
 					// reusing a spent approval.
 					lineage.BeginReviewCheckpoint()
-					if pauseErr := lineage.Transition(sdomain.StateAwaitingReviewApproval); pauseErr != nil {
+					if pauseErr := lineage.Transition(state.StateAwaitingReviewApproval); pauseErr != nil {
 						return s.failDelegated(ctx, runReq, lineage, stepsExecuted, pauseErr, req.Events)
 					}
 					lineage.ClearCurrentStep()
@@ -592,15 +592,15 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 			parentStepID = reviewerStepID
 
 			switch decideTerminal(lineage) {
-			case sdomain.StateApproved:
-				next, reason := sdomain.StateApproved, ""
+			case state.StateApproved:
+				next, reason := state.StateApproved, ""
 				if guard && (req.Worker.Profile.ID != "orchestrator" || lineage.PDDGatePolicy != nil) {
 					now, oerr := req.Observer.Observe(req.WorkspaceDir)
 					if oerr != nil {
 						return s.failDelegated(ctx, runReq, lineage, stepsExecuted, oerr, req.Events)
 					}
 					if now == baseline {
-						next, reason = sdomain.StateEscalated, EscalationEmptyChange
+						next, reason = state.StateEscalated, EscalationEmptyChange
 					}
 				}
 				if err := lineage.Transition(next); err != nil {
@@ -611,26 +611,26 @@ func (s *Service) RunDelegated(ctx context.Context, req DelegatedRunRequest) (*D
 					res.EscalationReason = reason
 				}
 				return res, err
-			case sdomain.StateEscalated:
-				if err := lineage.Transition(sdomain.StateEscalated); err != nil {
+			case state.StateEscalated:
+				if err := lineage.Transition(state.StateEscalated); err != nil {
 					return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 				}
 				return s.sealDelegated(ctx, runReq, lineage, stepsExecuted, workStepID, workOutput, req.Events)
 			}
 
-			if err := lineage.Transition(sdomain.StateCorrectionRequired); err != nil {
+			if err := lineage.Transition(state.StateCorrectionRequired); err != nil {
 				return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 			}
 			feedback = aggregateReviewerFeedback(lineage)
 		}
 
 		if lineage.CorrectionChangedLines >= budget {
-			if err := lineage.Transition(sdomain.StateEscalated); err != nil {
+			if err := lineage.Transition(state.StateEscalated); err != nil {
 				return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 			}
 			return s.sealDelegated(ctx, runReq, lineage, stepsExecuted, workStepID, workOutput, req.Events)
 		}
-		if err := lineage.Transition(sdomain.StateImplementing); err != nil {
+		if err := lineage.Transition(state.StateImplementing); err != nil {
 			return s.failDelegated(ctx, runReq, lineage, stepsExecuted, err, req.Events)
 		}
 		emitEvent(req.Events, lineage.ID, string(orchestration.StepKindCorrection), string(lineage.State), EventPhaseStart)
@@ -864,14 +864,14 @@ func (s *Service) failDelegated(
 	switch {
 	case isBudgetExceeded(cause):
 		sealBudgetExceeded(lineage)
-	case lineage.State != sdomain.StateInvalidated:
-		_ = lineage.Transition(sdomain.StateInvalidated)
+	case lineage.State != state.StateInvalidated:
+		_ = lineage.Transition(state.StateInvalidated)
 	}
 	receipt, _ := lineage.Finalize()
 	_ = req.Sink.Save(ctx, lineage)
 	event := Event{LineageID: lineage.ID, Step: "terminal", State: string(lineage.State), Phase: EventPhaseEnd}
 	if isBudgetExceeded(cause) {
-		event.ResultCode = sdomain.ExecutionBudgetExceededResultCode
+		event.ResultCode = state.ExecutionBudgetExceededResultCode
 	}
 	if events != nil {
 		events.Emit(event)
@@ -1002,7 +1002,7 @@ func validateDelegatedRequest(req DelegatedRunRequest) error {
 	if req.ResumeLineage == nil && req.ReviewDecision != "" {
 		return fmt.Errorf("run_flow: ReviewDecision requires a review checkpoint")
 	}
-	if req.ResumeLineage != nil && req.ResumeLineage.State != sdomain.StateNeedsInput && req.ReviewDecision == "" {
+	if req.ResumeLineage != nil && req.ResumeLineage.State != state.StateNeedsInput && req.ReviewDecision == "" {
 		return fmt.Errorf("run_flow: resuming a review checkpoint requires ReviewDecision")
 	}
 	if req.ReviewDecision != "" && req.ReviewDecision != "approve" && req.ReviewDecision != "request_changes" && req.ReviewDecision != "reject" {

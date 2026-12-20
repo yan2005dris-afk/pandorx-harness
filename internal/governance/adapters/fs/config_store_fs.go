@@ -8,7 +8,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // The store is the adapter of the configuration port. The assertion makes
@@ -50,7 +50,7 @@ func NewMachineConfigStoreFS(homeDir string) (*ConfigStoreFS, error) {
 		}
 		home = resolved
 	}
-	return &ConfigStoreFS{path: filepath.Join(home, sdomain.HomeDirName, configFileName)}, nil
+	return &ConfigStoreFS{path: filepath.Join(home, state.HomeDirName, configFileName)}, nil
 }
 
 // Path reports the file the store reads and writes.

@@ -6,12 +6,12 @@ import (
 	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestLineageNewIsPlanning(t *testing.T) {
 	l := NewLineage("lin-1", "f", "task")
-	if l.State != sdomain.StatePlanning {
+	if l.State != state.StatePlanning {
 		t.Fatalf("state = %q", l.State)
 	}
 	if l.Status != StatusInProgress {
@@ -50,13 +50,13 @@ func TestLineageAppendStepRequiresSequenceMatch(t *testing.T) {
 
 func TestLineageTransitionEnforcesStateMachine(t *testing.T) {
 	l := NewLineage("lin-1", "f", "task")
-	if err := l.Transition(sdomain.StateReviewing); err == nil {
+	if err := l.Transition(state.StateReviewing); err == nil {
 		t.Fatal("expected Planning->Reviewing to fail")
 	}
-	if err := l.Transition(sdomain.StateImplementing); err != nil {
+	if err := l.Transition(state.StateImplementing); err != nil {
 		t.Fatalf("Planning->Implementing: %v", err)
 	}
-	if err := l.Transition(sdomain.StateApproved); err == nil {
+	if err := l.Transition(state.StateApproved); err == nil {
 		t.Fatal("expected Implementing->Approved to fail")
 	}
 }
@@ -69,14 +69,14 @@ func TestLineageFinalizeProducesPandorxReceipt(t *testing.T) {
 	if err := l.AppendStep(s0); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateImplementing); err != nil {
+	if err := l.Transition(state.StateImplementing); err != nil {
 		t.Fatal(err)
 	}
 	s1 := mkStep(t, l.ID, s0.StepID, 1, StepKindImplementer)
 	if err := l.AppendStep(s1); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateReviewing); err != nil {
+	if err := l.Transition(state.StateReviewing); err != nil {
 		t.Fatal(err)
 	}
 
@@ -91,7 +91,7 @@ func TestLineageFinalizeProducesPandorxReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := l.Transition(sdomain.StateApproved); err != nil {
+	if err := l.Transition(state.StateApproved); err != nil {
 		t.Fatal(err)
 	}
 	r, err := l.Finalize()
@@ -104,7 +104,7 @@ func TestLineageFinalizeProducesPandorxReceipt(t *testing.T) {
 	if r.Schema != SchemaReceipt {
 		t.Fatalf("schema = %q", r.Schema)
 	}
-	if r.TerminalState != sdomain.StateApproved {
+	if r.TerminalState != state.StateApproved {
 		t.Fatalf("terminal_state = %q", r.TerminalState)
 	}
 	if len(r.LensResults) != 1 || r.LensResults[0].Lens != LensSpecsContract {
@@ -266,17 +266,17 @@ func TestLineageReceiptIncludesPracticeRefs(t *testing.T) {
 	if err := l.AppendStep(s0); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateImplementing); err != nil {
+	if err := l.Transition(state.StateImplementing); err != nil {
 		t.Fatal(err)
 	}
 	s1 := mkStep(t, l.ID, s0.StepID, 1, StepKindImplementer)
 	if err := l.AppendStep(s1); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateReviewing); err != nil {
+	if err := l.Transition(state.StateReviewing); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateApproved); err != nil {
+	if err := l.Transition(state.StateApproved); err != nil {
 		t.Fatal(err)
 	}
 
@@ -314,17 +314,17 @@ func TestLineageReceiptEmptyPracticeRefs(t *testing.T) {
 	if err := l.AppendStep(s0); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateImplementing); err != nil {
+	if err := l.Transition(state.StateImplementing); err != nil {
 		t.Fatal(err)
 	}
 	s1 := mkStep(t, l.ID, s0.StepID, 1, StepKindImplementer)
 	if err := l.AppendStep(s1); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateReviewing); err != nil {
+	if err := l.Transition(state.StateReviewing); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateApproved); err != nil {
+	if err := l.Transition(state.StateApproved); err != nil {
 		t.Fatal(err)
 	}
 
@@ -400,7 +400,7 @@ func TestLineageCountersAccumulateOrchestratorCost(t *testing.T) {
 	}
 
 	// Non-orchestrator step should NOT accumulate
-	if err := l.Transition(sdomain.StateImplementing); err != nil {
+	if err := l.Transition(state.StateImplementing); err != nil {
 		t.Fatal(err)
 	}
 	s1 := mkStep(t, l.ID, s0.StepID, 1, StepKindImplementer)
@@ -416,7 +416,7 @@ func TestLineageCountersAccumulateOrchestratorCost(t *testing.T) {
 	}
 
 	// Second orchestrator step should accumulate
-	if err := l.Transition(sdomain.StateReviewing); err != nil {
+	if err := l.Transition(state.StateReviewing); err != nil {
 		t.Fatal(err)
 	}
 	// Re-open for another orchestrator turn (simulate correction cycle)
@@ -452,17 +452,17 @@ func TestLineageReceiptIncludesOrchestratorCost(t *testing.T) {
 	if err := l.AppendStep(s0); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateImplementing); err != nil {
+	if err := l.Transition(state.StateImplementing); err != nil {
 		t.Fatal(err)
 	}
 	s1 := mkStep(t, l.ID, s0.StepID, 1, StepKindImplementer)
 	if err := l.AppendStep(s1); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateReviewing); err != nil {
+	if err := l.Transition(state.StateReviewing); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Transition(sdomain.StateApproved); err != nil {
+	if err := l.Transition(state.StateApproved); err != nil {
 		t.Fatal(err)
 	}
 
@@ -490,13 +490,13 @@ func TestLineageReceiptIncludesOrchestratorCost(t *testing.T) {
 // fields untouched.
 func TestLineageReceiptAggregatesExecutionOnce(t *testing.T) {
 	l := NewLineage("lin-exec", "f", "task")
-	l.ExecutionBudget = sdomain.ExecutionBudget{MaxTokens: 100, MaxTurns: 5}
+	l.ExecutionBudget = state.ExecutionBudget{MaxTokens: 100, MaxTurns: 5}
 	measured := true
 	l.Steps = []*StepRecord{
 		{StepID: "s1", EstimatedTokens: 60, CostUSD: 0.2, CostMeasured: &measured},
 		{StepID: "s2"}, // legacy: no estimate, no cost
 	}
-	if err := l.Transition(sdomain.StateApproved); err != nil {
+	if err := l.Transition(state.StateApproved); err != nil {
 		t.Fatal(err)
 	}
 	r, err := l.Finalize()
