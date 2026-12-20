@@ -484,6 +484,7 @@ func (b *blockingProvider) concurrency() (active, max int) {
 
 func newWorkerTestHarness(t *testing.T, provider runner.Provider) (*cobra.Command, runner.DelegationConfig, *jobs.Service) {
 	t.Helper()
+	unsetGitEnv(t)
 	ctx := context.Background()
 	work := t.TempDir()
 	t.Setenv("HOME", t.TempDir())

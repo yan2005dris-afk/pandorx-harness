@@ -199,8 +199,23 @@ func writePDDTestFile(t *testing.T, rootDir, relativePath, content string) {
 	}
 }
 
+func unsetGitEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX"} {
+		val, had := os.LookupEnv(key)
+		if !had {
+			continue
+		}
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatalf("unset %s: %v", key, err)
+		}
+		t.Cleanup(func() { _ = os.Setenv(key, val) })
+	}
+}
+
 func initPDDTestRepo(t *testing.T, rootDir string) {
 	t.Helper()
+	unsetGitEnv(t)
 	runPDDTestGit(t, rootDir, "init", "-q", "-b", "develop")
 	runPDDTestGit(t, rootDir, "config", "user.name", "PDD test")
 	runPDDTestGit(t, rootDir, "config", "user.email", "pdd-test@example.com")
