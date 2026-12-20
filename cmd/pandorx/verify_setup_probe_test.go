@@ -12,8 +12,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/tui"
 )
 
 // vsType sends every character of s as its own key, the way a person types.

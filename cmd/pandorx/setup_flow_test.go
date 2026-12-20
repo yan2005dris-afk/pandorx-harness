@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/tui"
 )
 
 // TestTheFlowGivesEachRoleItsOwnModel proves that one provider can run a

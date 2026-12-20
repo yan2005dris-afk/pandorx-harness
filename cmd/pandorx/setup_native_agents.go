@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
+	"github.com/yan2005dris-afk/pandorx/internal/tui"
 )
 
 var _ tui.NativeAgentsConfigurator = (*setupConfig)(nil)

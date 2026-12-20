@@ -16,9 +16,9 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/config/hooks"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
+	"github.com/yan2005dris-afk/pandorx/internal/tui"
 )
 
 // newSetupCmd returns the command that configures the machine

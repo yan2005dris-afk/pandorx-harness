@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/tui"
 )
 
 // TestCapabilitySentenceTellsWhatTheProviderCanDo pins the sentence the
