@@ -37,3 +37,4 @@ S8. La evidencia declara qué se midió, dónde y qué no se probó, sin present
 ## Log
 
 - L1 (2026-12-20): task y plan scaffolded para el slug "sqlite-tuning-hybrid-search" desde la issue #167.
+- L2 (2026-12-20): WU1-WU3 en `feat/sqlite-tuning-maintenance-p2`: tuning por defecto (`cache_size=-65536`, `mmap_size=256 MiB`, `temp_store=MEMORY`) en las tres rutas de apertura, configurable y con ceros para reproducir el antes; `Maintain` (`PRAGMA optimize` + `wal_checkpoint(TRUNCATE)`) invocado best-effort desde `Close` solo en bases escribibles; ADR 0049 decide mantener FTS5/BM25 y descarta `sqlite-vec`. Medición: scan de 50 MiB ~61.7 ms → ~53.3 ms, FTS sin mejora declarada. Sin DDL.

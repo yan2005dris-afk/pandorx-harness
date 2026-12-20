@@ -42,6 +42,67 @@ type Config struct {
 	Path        string
 	Scope       DatabaseScope
 	BusyTimeout int
+	// Tuning is the connection-level tuning. Nil applies
+	// DefaultSQLiteTuning; a zero value reproduces the untuned behavior so a
+	// measurement can compare before and after.
+	Tuning *SQLiteTuning
+}
+
+// SQLiteTuning is the connection-level tuning of a file database. A zero
+// field is not applied: &SQLiteTuning{} asks for nothing, which is how the
+// "before" of a measurement is reproduced.
+type SQLiteTuning struct {
+	// CacheSizeKiB is the page cache in KiB (SQLite's negative cache_size).
+	CacheSizeKiB int
+	// MMapSize is the read-only memory-map window in bytes.
+	MMapSize int64
+	// TempStore is where temporary tables live: MEMORY or FILE.
+	TempStore string
+}
+
+// DefaultSQLiteTuning is the documented tuning of the harness: a 64 MiB page
+// cache, a 256 MiB read-only mmap window and temporary tables in memory. They
+// are per-connection hints: SQLite ignores a window it cannot map and the
+// database content never changes.
+func DefaultSQLiteTuning() SQLiteTuning {
+	return SQLiteTuning{CacheSizeKiB: 64 * 1024, MMapSize: 256 << 20, TempStore: "MEMORY"}
+}
+
+// validate rejects values that would not be a plain PRAGMA argument. The
+// tuning travels in the connection string, so a free-form value could inject
+// another parameter.
+func (t SQLiteTuning) validate() error {
+	if t.CacheSizeKiB < 0 || t.MMapSize < 0 {
+		return fmt.Errorf("sqlite: tuning sizes cannot be negative")
+	}
+	switch t.TempStore {
+	case "", "MEMORY", "FILE":
+		return nil
+	}
+	return fmt.Errorf("sqlite: temp_store %q is not MEMORY or FILE", t.TempStore)
+}
+
+// resolveTuning returns the tuning to apply: the explicit one, or the default.
+func resolveTuning(t *SQLiteTuning) SQLiteTuning {
+	if t != nil {
+		return *t
+	}
+	return DefaultSQLiteTuning()
+}
+
+// applyTuning appends the tuning PRAGMAs to a connection string. mmap is
+// skipped for an in-memory database, which has no file to map.
+func applyTuning(pragmas []string, tuning SQLiteTuning, fileBacked bool) []string {
+	if tuning.CacheSizeKiB > 0 {
+		pragmas = append(pragmas, fmt.Sprintf("_pragma=cache_size(-%d)", tuning.CacheSizeKiB))
+	}
+	if tuning.MMapSize > 0 && fileBacked {
+		pragmas = append(pragmas, fmt.Sprintf("_pragma=mmap_size(%d)", tuning.MMapSize))
+	}
+	if tuning.TempStore != "" {
+		pragmas = append(pragmas, "_pragma=temp_store("+tuning.TempStore+")")
+	}
+	return pragmas
 }
 
 // DB wraps an sql.DB with synchronization for single-writer safety if needed,
@@ -51,6 +112,9 @@ type DB struct {
 	writeMu        sync.Mutex
 	path           string
 	existingAtOpen bool
+	// readOnly marks a connection opened with OpenReadOnly: maintenance never
+	// runs there.
+	readOnly bool
 }
 
 // Open initializes and configures a SQLite database at the specified path.
@@ -92,6 +156,9 @@ func OpenReadOnly(path string) (*DB, error) {
 	query.Set("mode", "ro")
 	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", defaultBusyTimeout))
 	query.Add("_pragma", "query_only(ON)")
+	for _, pragma := range applyTuning(nil, DefaultSQLiteTuning(), true) {
+		query.Add("_pragma", strings.TrimPrefix(pragma, "_pragma="))
+	}
 	uri.RawQuery = query.Encode()
 
 	sqlDB, err := sql.Open("sqlite", uri.String())
@@ -101,7 +168,7 @@ func OpenReadOnly(path string) (*DB, error) {
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
 
-	db := &DB{DB: sqlDB}
+	db := &DB{DB: sqlDB, path: path, readOnly: true}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := sqlDB.PingContext(ctx); err != nil {
@@ -159,6 +226,9 @@ func OpenReadWrite(path string) (*DB, error) {
 	query := url.Values{}
 	query.Set("mode", "rw")
 	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", defaultBusyTimeout))
+	for _, pragma := range applyTuning(nil, DefaultSQLiteTuning(), true) {
+		query.Add("_pragma", strings.TrimPrefix(pragma, "_pragma="))
+	}
 	uri.RawQuery = query.Encode()
 	sqlDB, err := sql.Open("sqlite", uri.String())
 	if err != nil {
@@ -166,7 +236,7 @@ func OpenReadWrite(path string) (*DB, error) {
 	}
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
-	db := &DB{DB: sqlDB}
+	db := &DB{DB: sqlDB, path: path}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := sqlDB.PingContext(ctx); err != nil {
@@ -207,8 +277,19 @@ func OpenWithConfig(cfg Config) (*DB, error) {
 	if cfg.BusyTimeout > 0 {
 		busyTimeout = cfg.BusyTimeout
 	}
+	tuning := resolveTuning(cfg.Tuning)
+	if err := tuning.validate(); err != nil {
+		return nil, err
+	}
 
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)", cfg.Path, busyTimeout)
+	pragmas := []string{
+		fmt.Sprintf("_pragma=busy_timeout(%d)", busyTimeout),
+		"_pragma=journal_mode(WAL)",
+		"_pragma=foreign_keys(ON)",
+		"_pragma=synchronous(NORMAL)",
+	}
+	pragmas = applyTuning(pragmas, tuning, cfg.Path != ":memory:")
+	dsn := cfg.Path + "?" + strings.Join(pragmas, "&")
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open %s: %w", cfg.Path, err)
@@ -1383,10 +1464,43 @@ func normalizeKnowledgeSlug(raw string) string {
 	return slug
 }
 
-// Close closes the underlying sql.DB idempotently.
+// Maintain runs the maintenance of a writable file database: PRAGMA optimize
+// refreshes only the statistics the queries actually run need, and
+// wal_checkpoint(TRUNCATE) folds the WAL back so the database is left as one
+// file. It is idempotent and cheap enough to run on close; a read-only or
+// in-memory database does nothing. A checkpoint that cannot finish because
+// another connection is using the file is reported, never retried in a loop.
+func (db *DB) Maintain(ctx context.Context) error {
+	if db == nil || db.DB == nil || db.readOnly || db.path == "" || db.path == ":memory:" {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, err := db.ExecContext(ctx, "PRAGMA optimize;"); err != nil {
+		return fmt.Errorf("sqlite: optimize %s: %w", db.path, err)
+	}
+	var busy, logFrames, checkpointed int
+	if err := db.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE);").Scan(&busy, &logFrames, &checkpointed); err != nil {
+		return fmt.Errorf("sqlite: checkpoint %s: %w", db.path, err)
+	}
+	if busy != 0 {
+		return fmt.Errorf("sqlite: checkpoint of %s left %d WAL frames: another connection is using it", db.path, logFrames-checkpointed)
+	}
+	return nil
+}
+
+// Close maintains a writable file database best-effort and closes the
+// underlying sql.DB idempotently. A maintenance failure never blocks the
+// close: it is reported on stderr and only the close error is returned.
 func (db *DB) Close() error {
 	if db == nil || db.DB == nil {
 		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := db.Maintain(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
 	}
 	return db.DB.Close()
 }

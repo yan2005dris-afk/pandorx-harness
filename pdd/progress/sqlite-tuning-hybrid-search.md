@@ -1,6 +1,6 @@
 # Plan: [SQLITE][P2] Tuning, mantenimiento y búsqueda híbrida para memorias
 
-Status: plan
+Status: progress
 Fecha: 2026-12-20
 Issue: [#167](https://github.com/yan2005dris-afk/pandorx-harness/issues/167)
 Base: `origin/develop` `e3e1c4f`
@@ -107,11 +107,11 @@ WU1 -> WU2 -> WU3 en un solo PR (el ADR es documental). Cada sección se mide co
 
 | Check | Requerido | Comando | Estado |
 |---|---|---:|---|
-| Validación del plan | Sí | `go run ./cmd/pandorx pdd validate plan pdd/plan/sqlite-tuning-hybrid-search.md` | pending |
-| Valores de PRAGMA | Sí | `go test ./internal/shared/platform/sqlite/ -run 'TestOpen'` | pending |
-| Mantenimiento | Sí | `go test ./internal/shared/platform/sqlite/ -run 'TestMaintain'` | pending |
-| Medición | Sí | `go test ./internal/shared/platform/sqlite/ -bench 'BenchmarkMemorySearch' -benchmem` | pending |
-| Tamaño del PR | Sí | `pandorx pdd pr-size --base origin/develop --head HEAD` | pending |
+| Validación del plan | Sí | `go run ./cmd/pandorx pdd validate plan pdd/progress/sqlite-tuning-hybrid-search.md` | passed |
+| Valores de PRAGMA | Sí | `go test ./internal/shared/platform/sqlite/ -run 'TestOpenAppliesDefaultTuning\|TestOpenWithoutTuning\|TestOpenInMemorySkipsMMap\|TestOpenRejectsInvalidTuning'` | passed |
+| Mantenimiento | Sí | `go test ./internal/shared/platform/sqlite/ -run 'TestMaintain'` | passed |
+| Medición | Sí | `go test ./internal/shared/platform/sqlite/ -bench 'BenchmarkWorkspaceScan\|BenchmarkMemorySearch' -benchmem -count=3` | passed: scan ~61.7 ms → ~53.3 ms; FTS ~274 µs → ~287 µs (sin mejora, declarada) |
+| Tamaño del PR | Sí | `pandorx pdd pr-size --base origin/develop --head HEAD` | pending (commit) |
 
 ## 13. Mapa criterio de aceptación de la issue -> prueba
 
