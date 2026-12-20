@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/ipc"
+	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"io"
 	"net"
 	"os"

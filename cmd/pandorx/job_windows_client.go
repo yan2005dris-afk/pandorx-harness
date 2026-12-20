@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/ipc"
+	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"golang.org/x/sys/windows"
 )

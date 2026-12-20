@@ -7,7 +7,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/ipc"
+	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"math"
 	"net"
 	"net/url"

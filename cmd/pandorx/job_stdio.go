@@ -14,7 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
-	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/ipc"
+	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
