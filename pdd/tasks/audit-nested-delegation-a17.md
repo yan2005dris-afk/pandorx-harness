@@ -1,7 +1,7 @@
 # Task: [A17] Auditar y limitar delegación anidada
 
 Slug: audit-nested-delegation-a17
-Status: active
+Status: done
 Date: 2026-12-12
 
 ## Context
@@ -17,13 +17,16 @@ S4. S4 — Verificar progreso sin deadlock: Probar/documentar que el Job padre e
 
 ## Tasks
 
-- [ ] T1: Auditar callers, persistencia y límites de delegación descendiente
-- [ ] T2: Añadir la guarda faltante y pruebas del límite de agentes hoja
-- [ ] T3: Caracterizar la pausa del padre y la admisión de jobs hijos
-- [ ] T4: Registrar evidencia y verificar diff menor a 600 líneas
+- [x] T1: Auditar callers, persistencia y límites de delegación descendiente
+- [x] T2: Añadir la guarda faltante y pruebas del límite de agentes hoja
+- [x] T3: Caracterizar la pausa del padre y la admisión de jobs hijos
+- [x] T4: Registrar evidencia y verificar diff menor a 600 líneas
 
 ## Log
 
 - L1: Task scaffolded for slug "audit-nested-delegation-a17": [A17] Auditar y limitar delegación anidada.
 
 - L2: El usuario aprobó el plan y autorizó ejecución mediante Pandorx; revisión automática sigue requiriendo aprobación humana.
+
+- L3 (2026-12-20): revisión completa en `pdd/review/audit-nested-delegation-a17.md` (S1-S4 con evidencia): rutas anidadas reconstruidas, `Depth` del native fallback es autodeclarado, la guarda real es el rol delegado del entorno, el padre pausado libera su slot y la admisión no excede la concurrencia. Sin hallazgos bloqueantes.
+- L4 (2026-12-20): la guarda de `native-fallback begin` antes de abrir SQLite y sus pruebas se mergearon en develop como #112 (`bea69f4`). Re-verificado en develop: `TestNativeFallbackBeginRejectsDelegatedAgentBeforeOpeningDatabase`, `TestDelegatedRolesCannotCreateWork`, `TestJobChildrenApprovalReleasesParentSlotAndReusesBatch` y `TestWorkerRunOnceAdmissionConcurrency` pasan. El plan de registro quedó en `pdd/progress/audit-nested-delegation-a17.md`.
