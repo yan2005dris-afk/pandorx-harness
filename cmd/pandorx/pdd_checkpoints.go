@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -48,17 +48,17 @@ func openCheckpointReadDB(ctx context.Context, rootDir string) (*sqlite.DB, erro
 // checkpointFindings is R9: a human checkpoint and its answer command must be
 // consistent. It is read-only, tolerates a v20 workspace without the answer
 // columns, and no finding is auto-fixable.
-func checkpointFindings(ctx context.Context, rootDir string) ([]pdd_doctor.Finding, error) {
+func checkpointFindings(ctx context.Context, rootDir string) ([]pdd.Finding, error) {
 	db, err := openCheckpointReadDB(ctx, rootDir)
 	if err != nil || db == nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	var findings []pdd_doctor.Finding
+	var findings []pdd.Finding
 	add := func(path, detail string) {
-		findings = append(findings, pdd_doctor.Finding{
-			Rule: pdd_doctor.R9, Path: path, Suggestion: pdd_doctor.SuggestionReviewManually, Detail: detail,
+		findings = append(findings, pdd.Finding{
+			Rule: pdd.R9, Path: path, Suggestion: pdd.SuggestionReviewManually, Detail: detail,
 		})
 	}
 

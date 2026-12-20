@@ -102,9 +102,7 @@ type archRule struct {
 // knownAppAdapterLeaks are app -> adapters imports that predate the refactor
 // and are out of WU0's scope. They disappear when internal/pdd collapses into
 // one package (WU7 of issue #285). Do not add entries here.
-var knownAppAdapterLeaks = map[string]string{
-	"internal/pdd/app/refinement -> internal/pdd/app/pdd_doctor/adapters/git": "internal/pdd collapse (WU7)",
-}
+var knownAppAdapterLeaks = map[string]string{}
 
 // archRules encode the layering of ADR 0050 on the tree as it exists during
 // the incremental migration. The target-layout rules (surfaces) already hold
@@ -118,8 +116,10 @@ var archRules = []archRule{
 		forbids: func(_, imported string) bool {
 			// internal/config is the consolidated governance context: it only
 			// depends on the state and sqlite leaves, so domains that are not
-			// migrated yet may import it.
-			return !hasSegment(imported, "domain") && imported != "internal/state" && imported != "internal/config"
+			// migrated yet may import it. internal/pdd is the collapsed PDD
+			// context: orchestration/domain still consumes its value objects
+			// until the orchestration packages migrate.
+			return !hasSegment(imported, "domain") && imported != "internal/state" && imported != "internal/config" && imported != "internal/pdd"
 		},
 	},
 	{

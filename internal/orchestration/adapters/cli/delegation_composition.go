@@ -12,8 +12,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/native_fallback"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	orchwork "github.com/yan2005dris-afk/pandorx/internal/project/adapters/orchestrator"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
@@ -144,7 +143,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 	}
 	projectRepo := projectsqlite.NewProjectRepositorySQLite(workspaceSink.DB())
 	workRecorder := orchwork.NewWorkRecorder(projectRepo)
-	approvals := pddsqlite.NewApprovalStoreSQLite(workspaceSink.DB())
+	approvals := pdd.NewApprovalStoreSQLite(workspaceSink.DB())
 
 	cfg := orchdelegation.Config{
 		Providers:        set,
@@ -155,12 +154,12 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		Workspace:        opts.Workspace,
 		DBPath:           dbPath,
 		ProjectWorkspace: workspaceDir,
-		PDDTasks:         pddsqlite.NewBoardStoreSQLite(workspaceSink.DB()),
+		PDDTasks:         pdd.NewBoardStoreSQLite(workspaceSink.DB()),
 		Approvals:        approvals,
 		Runs:             projectsqlite.NewExecutionRunRepositorySQLite(workspaceSink.DB().DB),
-		Projector: &refinement.Projector{
+		Projector: &pdd.Projector{
 			Ledger:       approvals,
-			Mirror:       pddsqlite.NewBoardStoreSQLite(workspaceSink.DB()),
+			Mirror:       pdd.NewBoardStoreSQLite(workspaceSink.DB()),
 			WorkspaceDir: workspaceDir,
 		},
 		Authorization: config.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),

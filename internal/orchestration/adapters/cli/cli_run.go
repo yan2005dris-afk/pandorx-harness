@@ -33,8 +33,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/report"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -114,10 +113,10 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 				return err
 			}
 
-			approvals := pddsqlite.NewApprovalStoreSQLite(sink.DB())
+			approvals := pdd.NewApprovalStoreSQLite(sink.DB())
 			svc := run_flow.NewService().WithApprovalLedger(approvals).
-				WithProjector(&refinement.Projector{
-					Ledger: approvals, Mirror: pddsqlite.NewBoardStoreSQLite(sink.DB()), WorkspaceDir: workspaceOf(dbPath),
+				WithProjector(&pdd.Projector{
+					Ledger: approvals, Mirror: pdd.NewBoardStoreSQLite(sink.DB()), WorkspaceDir: workspaceOf(dbPath),
 				})
 			if newProjectContext != nil {
 				svc = svc.WithProjectContext(newProjectContext(sink.DB()))

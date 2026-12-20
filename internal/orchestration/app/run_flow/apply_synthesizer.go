@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 )
 
 type TestExecutionRecord struct {
@@ -66,7 +66,7 @@ func SynthesizeApplyMD(input ApplySynthesisInput) string {
 	fmt.Fprintf(&b, "# Apply — %s\n\n", task)
 
 	b.WriteString("## Specs cubiertas\n")
-	specs := domain.ExtractSpecsFromText(input.PlanContent)
+	specs := pdd.ExtractSpecsFromText(input.PlanContent)
 	if len(specs) == 0 {
 		b.WriteString("- (ningún spec declarado en el plan)\n")
 	} else {

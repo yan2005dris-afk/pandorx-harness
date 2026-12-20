@@ -6,9 +6,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yan2005dris-afk/pandorx/internal/cli"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	pddcli "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/cli"
 )
 
 // consolidateCommands gives each family of commands one home, the way
@@ -42,7 +42,7 @@ func consolidateCommands(root *cobra.Command) {
 	validate := &cobra.Command{Use: "validate", Short: "Validate PDD plans and review artifacts"}
 	validate.AddCommand(
 		renamed(newPlanValidateCmd(), "plan"),
-		renamed(detach(pddcli.NewReviewCmd(), "validate"), "review"),
+		renamed(detach(cli.NewReviewCmd(), "validate"), "review"),
 	)
 	search := &cobra.Command{Use: "search", Short: "Search PDD tasks and specs"}
 	search.AddCommand(newSearchTasksCmd(), newSearchSpecsCmd())
@@ -53,7 +53,7 @@ func consolidateCommands(root *cobra.Command) {
 	// run: inspecting execution runs lives with the flow runner.
 	mustFind(root, "run").AddCommand(newRunShowCmd(), newRunListCmd())
 	// code: static analysis lives with the rest of the code commands.
-	mustFind(root, "code").AddCommand(detach(pddcli.NewReviewCmd(), "complexity"))
+	mustFind(root, "code").AddCommand(detach(cli.NewReviewCmd(), "complexity"))
 	// capability: the effective (merged) catalog next to the stored one.
 	mustFind(root, "capability", "profile").AddCommand(
 		catalogReportCommand("effective", "List effective roles, sources and available providers", orchdelegation.ListRoles))

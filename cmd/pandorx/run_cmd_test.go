@@ -8,9 +8,7 @@ import (
 	"testing"
 	"time"
 
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
@@ -21,8 +19,8 @@ type runTestWorkspace struct {
 	root      string
 	runs      *projectsqlite.ExecutionRunRepositorySQLite
 	jobs      *projectsqlite.DelegateJobRepositorySQLite
-	approvals *pddsqlite.ApprovalStoreSQLite
-	mirror    *pddsqlite.BoardStoreSQLite
+	approvals *pdd.ApprovalStoreSQLite
+	mirror    *pdd.BoardStoreSQLite
 }
 
 func newRunTestWorkspace(t *testing.T) *runTestWorkspace {
@@ -43,7 +41,7 @@ func newRunTestWorkspace(t *testing.T) *runTestWorkspace {
 	return &runTestWorkspace{
 		root: root, runs: projectsqlite.NewExecutionRunRepositorySQLite(db.DB),
 		jobs:      projectsqlite.NewDelegateJobRepositorySQLite(db.DB),
-		approvals: pddsqlite.NewApprovalStoreSQLite(db), mirror: pddsqlite.NewBoardStoreSQLite(db),
+		approvals: pdd.NewApprovalStoreSQLite(db), mirror: pdd.NewBoardStoreSQLite(db),
 	}
 }
 
@@ -68,7 +66,7 @@ func (w *runTestWorkspace) createRun(t *testing.T, key, slug string, revision in
 func TestRunShowAndListDoNotMigrate(t *testing.T) {
 	env := newRunTestWorkspace(t)
 	ctx := context.Background()
-	if _, err := env.mirror.UpsertTask(ctx, board.Task{Slug: "demo", Title: "Demo", Status: board.TaskStatusProgress}); err != nil {
+	if _, err := env.mirror.UpsertTask(ctx, pdd.Task{Slug: "demo", Title: "Demo", Status: pdd.TaskStatusProgress}); err != nil {
 		t.Fatal(err)
 	}
 	run := env.createRun(t, "key-visible", "demo", 3, "ap_visible")
@@ -107,15 +105,15 @@ func TestRunShowAndListDoNotMigrate(t *testing.T) {
 func TestPddDoctorReportsRunFindings(t *testing.T) {
 	env := newRunTestWorkspace(t)
 	ctx := context.Background()
-	task, err := env.mirror.UpsertTask(ctx, board.Task{Slug: "demo", Title: "Demo", Status: board.TaskStatusProgress})
+	task, err := env.mirror.UpsertTask(ctx, pdd.Task{Slug: "demo", Title: "Demo", Status: pdd.TaskStatusProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// An applied approval that authorized no run.
-	approval, claimed, err := env.approvals.Claim(ctx, pdddomain.ApprovalRequest{
-		Proposal: pdddomain.ProposalRef{LineageID: "lin-orphan", Kind: pdddomain.ProposalKindPlan, Revision: 1},
-		TaskSlug: "demo", Decision: pdddomain.DecisionApprove,
+	approval, claimed, err := env.approvals.Claim(ctx, pdd.ApprovalRequest{
+		Proposal: pdd.ProposalRef{LineageID: "lin-orphan", Kind: pdd.ProposalKindPlan, Revision: 1},
+		TaskSlug: "demo", Decision: pdd.DecisionApprove,
 	})
 	if err != nil || !claimed {
 		t.Fatalf("claim approval = %+v, %v; want the first writer", approval, err)

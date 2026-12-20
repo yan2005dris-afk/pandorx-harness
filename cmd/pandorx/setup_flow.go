@@ -13,8 +13,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -85,7 +84,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 		orchsqlite.NewLineageSearchSource(sink.DB()),
 		projectSource,
 	)
-	approvals := pddsqlite.NewApprovalStoreSQLite(sink.DB())
+	approvals := pdd.NewApprovalStoreSQLite(sink.DB())
 	// The lineage belongs to the conversation that opened the plan. The chat
 	// resolves it from its active scope; a caller without one (the flow used
 	// outside the chat) keeps the general thread of the workspace.
@@ -96,8 +95,8 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 	result, err := run_flow.NewService().
 		WithContextRetriever(retriever).
 		WithApprovalLedger(approvals).
-		WithProjector(&refinement.Projector{
-			Ledger: approvals, Mirror: pddsqlite.NewBoardStoreSQLite(sink.DB()), WorkspaceDir: r.workspace,
+		WithProjector(&pdd.Projector{
+			Ledger: approvals, Mirror: pdd.NewBoardStoreSQLite(sink.DB()), WorkspaceDir: r.workspace,
 		}).
 		Run(ctx, run_flow.RunFlowRequest{
 			WorkspaceDir: r.workspace, FlowSpec: spec, Task: request.Task, LineageID: request.LineageID,

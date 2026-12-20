@@ -9,9 +9,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	pdd_doctor "github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor/adapters/git"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 )
 
 // newPddCmd constructs the `pandorx pdd` command group.
@@ -54,7 +52,7 @@ func newPddMoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			status, _ := pdddomain.StatusFor(args[1])
+			status, _ := pdd.StatusFor(args[1])
 			if moved {
 				fmt.Fprintf(cmd.OutOrStdout(), "Moved %s to pdd/%s/ (Status: %s, revision %d).\n", args[0], args[1], status, revision)
 			} else {
@@ -69,7 +67,7 @@ func newPddMoveCmd() *cobra.Command {
 }
 
 func movePDDItem(rootDir, slug, destination string, expected *int64) (bool, int64, error) {
-	status, ok := pdddomain.StatusFor(destination)
+	status, ok := pdd.StatusFor(destination)
 	if !ok {
 		return false, 0, fmt.Errorf("pdd move: invalid column %q; choose plan, progress, review, or archive", destination)
 	}
@@ -95,23 +93,23 @@ func movePDDItem(rootDir, slug, destination string, expected *int64) (bool, int6
 	if err != nil {
 		return false, 0, fmt.Errorf("pdd move: read %s: %w", source, err)
 	}
-	if _, err := pdddomain.DocumentStatus(content); err != nil {
+	if _, err := pdd.DocumentStatus(content); err != nil {
 		return false, 0, fmt.Errorf("pdd move: %w", err)
 	}
-	current, err := pdddomain.DocumentRevision(content)
+	current, err := pdd.DocumentRevision(content)
 	if err != nil {
 		return false, 0, fmt.Errorf("pdd move: %w", err)
 	}
 	if expected == nil {
-		return false, 0, pdddomain.RevisionRequired(slug, pdddomain.RepresentationMarkdown, current)
+		return false, 0, pdd.RevisionRequired(slug, pdd.RepresentationMarkdown, current)
 	}
 	if *expected != current {
-		return false, 0, &pdddomain.RevisionConflictError{Slug: slug, Representation: pdddomain.RepresentationMarkdown, Expected: *expected, Actual: current}
+		return false, 0, &pdd.RevisionConflictError{Slug: slug, Representation: pdd.RepresentationMarkdown, Expected: *expected, Actual: current}
 	}
 
 	destinationPath := filepath.ToSlash(filepath.Join("pdd", destination, slug+".md"))
 	if source == destinationPath {
-		revision, _, err := git.UpdateRevisionFile(filepath.Join(rootDir, filepath.FromSlash(destinationPath)), expected, status)
+		revision, _, err := pdd.UpdateRevisionFile(filepath.Join(rootDir, filepath.FromSlash(destinationPath)), expected, status)
 		if err != nil {
 			return false, 0, fmt.Errorf("pdd move: update %s: %w", destinationPath, err)
 		}
@@ -124,7 +122,7 @@ func movePDDItem(rootDir, slug, destination string, expected *int64) (bool, int6
 	if output, err := gitCmd.CombinedOutput(); err != nil {
 		return false, 0, fmt.Errorf("pdd move: git mv %s %s: %w: %s", source, destinationPath, err, strings.TrimSpace(string(output)))
 	}
-	revision, _, err := git.UpdateRevisionFile(filepath.Join(rootDir, filepath.FromSlash(destinationPath)), expected, status)
+	revision, _, err := pdd.UpdateRevisionFile(filepath.Join(rootDir, filepath.FromSlash(destinationPath)), expected, status)
 	if err != nil {
 		rollback := exec.Command("git", "-C", rootDir, "mv", destinationPath, source)
 		rollbackOutput, rollbackErr := rollback.CombinedOutput()
@@ -137,7 +135,7 @@ func movePDDItem(rootDir, slug, destination string, expected *int64) (bool, int6
 }
 
 func findPDDMoveSources(rootDir, slug string) ([]string, error) {
-	directories := append(pdddomain.Columns(), "active")
+	directories := append(pdd.Columns(), "active")
 	var matches []string
 	for _, directory := range directories {
 		relative := filepath.ToSlash(filepath.Join("pdd", directory, slug+".md"))
@@ -200,8 +198,8 @@ Exit code is non-zero if any findings exist.`,
 				}
 			}
 
-			reader := git.NewWorkspaceReaderGit(rootDir)
-			svc := pdd_doctor.NewDoctorService(reader)
+			reader := pdd.NewWorkspaceReaderGit(rootDir)
+			svc := pdd.NewDoctorService(reader)
 
 			findings, err := svc.Run()
 			if err != nil {

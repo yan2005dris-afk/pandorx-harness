@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/plan_scaffold"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd/scaffold"
 )
 
 // newPlanCmd constructs the `pandorx plan` command group.
@@ -64,7 +64,7 @@ func newPlanScaffoldCmd() *cobra.Command {
 7 canonical PDD sections, validates them with the strict validator.
 
 Input is provided as JSON via --from-json <file|-> (file path or stdin
-when "-") or via flags. JSON schema matches plan_scaffold.ScaffoldInput.`,
+when "-") or via flags. JSON schema matches scaffold.ScaffoldInput.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			effectiveSlug := strings.TrimSpace(slug)
@@ -72,7 +72,7 @@ when "-") or via flags. JSON schema matches plan_scaffold.ScaffoldInput.`,
 				effectiveSlug = strings.TrimSpace(args[0])
 			}
 
-			var input plan_scaffold.ScaffoldInput
+			var input scaffold.ScaffoldInput
 
 			if strings.TrimSpace(fromJSON) != "" {
 				data, err := readJSONInput(cmd, fromJSON)
@@ -105,7 +105,7 @@ when "-") or via flags. JSON schema matches plan_scaffold.ScaffoldInput.`,
 				if effectiveSlug == "" {
 					return fmt.Errorf("plan scaffold: --slug is required (or provide --from-json)")
 				}
-				input = plan_scaffold.ScaffoldInput{
+				input = scaffold.ScaffoldInput{
 					Slug:             effectiveSlug,
 					Title:            title,
 					Description:      description,
@@ -115,7 +115,7 @@ when "-") or via flags. JSON schema matches plan_scaffold.ScaffoldInput.`,
 				// Provide a minimal spec so flag-only invocation can still
 				// produce a valid strict plan when specs are omitted.
 				if len(input.Specs) == 0 {
-					input.Specs = []plan_scaffold.SpecDef{
+					input.Specs = []scaffold.SpecDef{
 						{Title: title, Description: description},
 					}
 					if strings.TrimSpace(title) == "" {
@@ -130,7 +130,7 @@ when "-") or via flags. JSON schema matches plan_scaffold.ScaffoldInput.`,
 			if rootDir == "" {
 				rootDir = "."
 			}
-			svc := plan_scaffold.NewService(rootDir)
+			svc := scaffold.NewService(rootDir)
 			result, err := svc.Scaffold(input)
 			if err != nil {
 				return fmt.Errorf("plan scaffold failed: %w", err)

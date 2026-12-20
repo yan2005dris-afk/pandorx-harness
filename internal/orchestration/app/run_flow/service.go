@@ -18,8 +18,7 @@ import (
 	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"os"
@@ -37,8 +36,8 @@ type Service struct {
 	workLog          WorkLogRecorder
 	retriever        ContextRetriever
 	decisionRecorder DecisionRecorder
-	approvals        refinement.Ledger
-	projector        *refinement.Projector
+	approvals        pdd.Ledger
+	projector        *pdd.Projector
 }
 
 // ErrPlanIncoherente is returned by runImplementer / runCorrection when the
@@ -293,7 +292,7 @@ func (s *Service) WithDecisionRecorder(recorder DecisionRecorder) *Service {
 // WithApprovalLedger wires the durable refinement approval ledger. Without
 // it the checkpoints keep their pre-ledger behaviour: a decision is persisted
 // in the lineage and a replay is refused by the state machine.
-func (s *Service) WithApprovalLedger(ledger refinement.Ledger) *Service {
+func (s *Service) WithApprovalLedger(ledger pdd.Ledger) *Service {
 	s.approvals = ledger
 	return s
 }
@@ -301,7 +300,7 @@ func (s *Service) WithApprovalLedger(ledger refinement.Ledger) *Service {
 // WithProjector wires the task-revision projection of an applied approval.
 // Without it the approval is closed in the ledger with no task revision, as
 // before the projection existed (ADR 0039 D5).
-func (s *Service) WithProjector(projector *refinement.Projector) *Service {
+func (s *Service) WithProjector(projector *pdd.Projector) *Service {
 	s.projector = projector
 	return s
 }
@@ -844,7 +843,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 
 	if resuming {
 		if req.PlanDecision != "" {
-			outcome, err := s.claimApproval(ctx, req, lineage, pdddomain.ProposalKindPlan, req.PlanRevision, req.PlanDecision, req.PlanFeedback)
+			outcome, err := s.claimApproval(ctx, req, lineage, pdd.ProposalKindPlan, req.PlanRevision, req.PlanDecision, req.PlanFeedback)
 			if err != nil {
 				return nil, err
 			}
@@ -870,7 +869,7 @@ func (s *Service) Run(ctx context.Context, req RunFlowRequest) (*RunFlowResult, 
 		}
 		// Resume review checkpoint if ReviewDecision is provided
 		if req.ReviewDecision != "" {
-			outcome, err := s.claimApproval(ctx, req, lineage, pdddomain.ProposalKindReview, lineage.EnsureReviewRevision(), req.ReviewDecision, req.ReviewFeedback)
+			outcome, err := s.claimApproval(ctx, req, lineage, pdd.ProposalKindReview, lineage.EnsureReviewRevision(), req.ReviewDecision, req.ReviewFeedback)
 			if err != nil {
 				return nil, err
 			}
@@ -1886,7 +1885,7 @@ func validateSpecRefsAgainstDraft(findings []orchestration.PlanFinding, draft st
 	if len(findings) == 0 {
 		return nil
 	}
-	declared := pdddomain.ExtractDeclaredSpecsFromText(draft)
+	declared := pdd.ExtractDeclaredSpecsFromText(draft)
 	declaredSet := make(map[string]bool, len(declared))
 	for _, s := range declared {
 		declaredSet[strings.ToUpper(s)] = true

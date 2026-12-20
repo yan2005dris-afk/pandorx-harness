@@ -5,10 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -17,7 +14,7 @@ import (
 // runFindings is R7: the run, the Job it dispatched and the task revision it
 // froze must agree. It is read-only, never migrates the database and is never
 // auto-fixed: every finding needs a human decision.
-func runFindings(ctx context.Context, rootDir string) ([]pdd_doctor.Finding, error) {
+func runFindings(ctx context.Context, rootDir string) ([]pdd.Finding, error) {
 	db, err := openRunReadDB(ctx, rootDir)
 	if err != nil || db == nil {
 		return nil, err
@@ -26,29 +23,29 @@ func runFindings(ctx context.Context, rootDir string) ([]pdd_doctor.Finding, err
 
 	runs := projectsqlite.NewExecutionRunRepositorySQLite(db.DB)
 	jobs := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	mirror := pddsqlite.NewBoardStoreSQLite(db)
-	ledger := pddsqlite.NewApprovalStoreSQLite(db)
+	mirror := pdd.NewBoardStoreSQLite(db)
+	ledger := pdd.NewApprovalStoreSQLite(db)
 
 	all, err := runs.ListAll(ctx)
 	if err != nil {
 		return nil, err
 	}
-	applied, err := ledger.List(ctx, "", pdddomain.ApprovalApplied)
+	applied, err := ledger.List(ctx, "", pdd.ApprovalApplied)
 	if err != nil {
 		return nil, err
 	}
 
-	var findings []pdd_doctor.Finding
+	var findings []pdd.Finding
 	add := func(path, detail string) {
-		findings = append(findings, pdd_doctor.Finding{
-			Rule: pdd_doctor.R7, Path: path, Suggestion: pdd_doctor.SuggestionReviewManually, Detail: detail,
+		findings = append(findings, pdd.Finding{
+			Rule: pdd.R7, Path: path, Suggestion: pdd.SuggestionReviewManually, Detail: detail,
 		})
 	}
 
 	// An applied approval that authorized no run: either the run was lost or
 	// the approval was never meant to execute anything.
 	for _, approval := range applied {
-		if approval.Decision != pdddomain.DecisionApprove {
+		if approval.Decision != pdd.DecisionApprove {
 			continue
 		}
 		if _, err := runs.GetByApproval(ctx, approval.ID); errors.Is(err, delegate_jobs.ErrRunNotFound) {
@@ -92,19 +89,19 @@ func runFindings(ctx context.Context, rootDir string) ([]pdd_doctor.Finding, err
 // currentTaskRevision reads the live revision of a task: the SQLite mirror
 // first, the living document when there is no mirror row. It reports false when
 // neither exists, so R7 never invents a drift.
-func currentTaskRevision(ctx context.Context, rootDir string, mirror *pddsqlite.BoardStoreSQLite, slug string) (int64, bool, error) {
+func currentTaskRevision(ctx context.Context, rootDir string, mirror *pdd.BoardStoreSQLite, slug string) (int64, bool, error) {
 	task, err := mirror.GetTaskBySlug(ctx, slug)
 	switch {
 	case err == nil:
 		return task.Revision, true, nil
-	case !errors.Is(err, board.ErrTaskNotFound):
+	case !errors.Is(err, pdd.ErrTaskNotFound):
 		return 0, false, err
 	}
-	_, document, found, err := board.FindLivingDocument(rootDir, slug)
+	_, document, found, err := pdd.FindLivingDocument(rootDir, slug)
 	if err != nil || !found {
 		return 0, false, err
 	}
-	revision, err := pdddomain.DocumentRevision(document)
+	revision, err := pdd.DocumentRevision(document)
 	if err != nil {
 		return 0, false, fmt.Errorf("task %s: %w", slug, err)
 	}

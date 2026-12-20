@@ -6,8 +6,7 @@ import (
 	"strings"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -73,7 +72,7 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 		if req.PlanDecision == "request_changes" && strings.TrimSpace(req.PlanFeedback) == "" {
 			return nil, fmt.Errorf("initial design revision requires feedback")
 		}
-		outcome, err := s.claimApproval(ctx, req, lineage, pdddomain.ProposalKindPlan, req.PlanRevision, req.PlanDecision, req.PlanFeedback)
+		outcome, err := s.claimApproval(ctx, req, lineage, pdd.ProposalKindPlan, req.PlanRevision, req.PlanDecision, req.PlanFeedback)
 		if err != nil {
 			return nil, err
 		}
@@ -83,7 +82,7 @@ func (s *Service) runInitialDesign(ctx context.Context, req RunFlowRequest, line
 		if err := lineage.DecidePlan(req.PlanRevision, req.PlanDecision, req.PlanFeedback); err != nil {
 			return nil, err
 		}
-		if err := refinement.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
+		if err := pdd.MarkApplied(ctx, s.approvals, outcome.Approval); err != nil {
 			return nil, err
 		}
 		if req.PlanDecision != "request_changes" {

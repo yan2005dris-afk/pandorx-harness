@@ -177,7 +177,7 @@ func TestPlanScaffoldCmd(t *testing.T) {
   "input_contract": "JSON input.",
   "output_contract": "Files on disk.",
   "security_resilience": {"description": "sandbox validation"},
-  "files": ["internal/pdd/app/plan_scaffold/service.go"],
+  "files": ["internal/pdd/scaffold/service.go"],
   "tasks": [{"title": "Implement"}]
 }`
 		jsonPath := filepath.Join(rootDir, "input.json")

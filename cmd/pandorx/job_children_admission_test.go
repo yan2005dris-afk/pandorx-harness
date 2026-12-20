@@ -11,8 +11,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -53,10 +52,10 @@ func newAdmissionFixtureMode(t *testing.T, units int, mode string) *admissionFix
 	t.Cleanup(func() { _ = db.Close() })
 	ctx := t.Context()
 	proposal := project.ChildDelegationProposal{Mode: mode}
-	boardStore := pddsqlite.NewBoardStoreSQLite(db)
+	boardStore := pdd.NewBoardStoreSQLite(db)
 	for index := range units {
 		ticket := fmt.Sprintf("fixture-%d", index+1)
-		if _, err := boardStore.UpsertTask(ctx, board.Task{Slug: ticket, Title: ticket, PlanMarkdown: "# " + ticket, Status: board.TaskStatusProgress}); err != nil {
+		if _, err := boardStore.UpsertTask(ctx, pdd.Task{Slug: ticket, Title: ticket, PlanMarkdown: "# " + ticket, Status: pdd.TaskStatusProgress}); err != nil {
 			t.Fatal(err)
 		}
 		proposal.Units = append(proposal.Units, project.ChildDelegationUnit{Role: "implementer", Ticket: ticket})

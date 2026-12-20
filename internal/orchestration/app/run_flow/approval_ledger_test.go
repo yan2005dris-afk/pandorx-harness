@@ -11,21 +11,18 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-func approvalTestStore(t *testing.T) *pddsqlite.ApprovalStoreSQLite {
+func approvalTestStore(t *testing.T) *pdd.ApprovalStoreSQLite {
 	t.Helper()
 	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return pddsqlite.NewApprovalStoreSQLite(db)
+	return pdd.NewApprovalStoreSQLite(db)
 }
 
 func planProviders() ([]run_flow.Provider, *scriptedProvider) {
@@ -65,8 +62,8 @@ func TestPlanApprovalReplaysWithoutRerunning(t *testing.T) {
 	}
 
 	approve.PlanDecision = "reject"
-	var conflict *pdddomain.ApprovalConflictError
-	if _, err := svc.Run(ctx, approve); !errors.Is(err, pdddomain.ErrApprovalConflict) || !errors.As(err, &conflict) {
+	var conflict *pdd.ApprovalConflictError
+	if _, err := svc.Run(ctx, approve); !errors.Is(err, pdd.ErrApprovalConflict) || !errors.As(err, &conflict) {
 		t.Fatalf("second decision error = %v, want a typed approval conflict", err)
 	}
 }
@@ -90,13 +87,13 @@ func TestPlanApprovalProjectsToTaskRevision(t *testing.T) {
 		t.Fatalf("open workspace: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	mirror := pddsqlite.NewBoardStoreSQLite(db)
-	if _, err := mirror.UpsertTask(ctx, board.Task{Slug: "demo", Title: "Demo", Status: board.TaskStatusProgress}); err != nil {
+	mirror := pdd.NewBoardStoreSQLite(db)
+	if _, err := mirror.UpsertTask(ctx, pdd.Task{Slug: "demo", Title: "Demo", Status: pdd.TaskStatusProgress}); err != nil {
 		t.Fatalf("create mirror row: %v", err)
 	}
-	ledger := pddsqlite.NewApprovalStoreSQLite(db)
+	ledger := pdd.NewApprovalStoreSQLite(db)
 	svc := run_flow.NewService().WithApprovalLedger(ledger).
-		WithProjector(&refinement.Projector{Ledger: ledger, Mirror: mirror, WorkspaceDir: workspace})
+		WithProjector(&pdd.Projector{Ledger: ledger, Mirror: mirror, WorkspaceDir: workspace})
 	providers, _ := planProviders()
 	sink := newMemorySink()
 
@@ -124,8 +121,8 @@ func TestPlanApprovalProjectsToTaskRevision(t *testing.T) {
 	if err != nil || task.LineageID != pending.Lineage.ID || task.ReviewVerdict != "approved" {
 		t.Fatalf("mirror = %+v, %v; want the approved lineage link", task, err)
 	}
-	stored, err := ledger.GetByProposal(ctx, pdddomain.ProposalRef{LineageID: pending.Lineage.ID, Kind: pdddomain.ProposalKindPlan, Revision: 1})
-	if err != nil || stored.State != pdddomain.ApprovalApplied || stored.TaskRevision != 4 {
+	stored, err := ledger.GetByProposal(ctx, pdd.ProposalRef{LineageID: pending.Lineage.ID, Kind: pdd.ProposalKindPlan, Revision: 1})
+	if err != nil || stored.State != pdd.ApprovalApplied || stored.TaskRevision != 4 {
 		t.Fatalf("stored approval = %+v, %v; want applied at task revision 4", stored, err)
 	}
 }
@@ -166,29 +163,29 @@ func TestReviewApprovalReplaysWithoutRerunning(t *testing.T) {
 	}
 
 	resume.ReviewDecision = "reject"
-	var conflict *pdddomain.ApprovalConflictError
-	if _, err := svc.Run(ctx, resume); !errors.Is(err, pdddomain.ErrApprovalConflict) || !errors.As(err, &conflict) {
+	var conflict *pdd.ApprovalConflictError
+	if _, err := svc.Run(ctx, resume); !errors.Is(err, pdd.ErrApprovalConflict) || !errors.As(err, &conflict) {
 		t.Fatalf("second review decision error = %v, want a typed approval conflict", err)
 	}
 }
 
 func TestConcurrentApprovalsApplyExactlyOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "workspace.db")
-	ledgers := make([]refinement.Ledger, 0, 2)
+	ledgers := make([]pdd.Ledger, 0, 2)
 	for i := 0; i < 2; i++ {
 		db, err := sqlite.Open(path, sqlite.ScopeWorkspace)
 		if err != nil {
 			t.Fatalf("open connection %d: %v", i, err)
 		}
 		defer db.Close()
-		ledgers = append(ledgers, pddsqlite.NewApprovalStoreSQLite(db))
+		ledgers = append(ledgers, pdd.NewApprovalStoreSQLite(db))
 	}
-	request := pdddomain.ApprovalRequest{
-		Proposal: pdddomain.ProposalRef{LineageID: "lin-race", Kind: pdddomain.ProposalKindPlan, Revision: 1},
-		Decision: pdddomain.DecisionApprove,
+	request := pdd.ApprovalRequest{
+		Proposal: pdd.ProposalRef{LineageID: "lin-race", Kind: pdd.ProposalKindPlan, Revision: 1},
+		Decision: pdd.DecisionApprove,
 	}
 	type claimResult struct {
-		outcome refinement.Outcome
+		outcome pdd.Outcome
 		err     error
 	}
 	start := make(chan struct{})
@@ -196,10 +193,10 @@ func TestConcurrentApprovalsApplyExactlyOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, ledger := range ledgers {
 		wg.Add(1)
-		go func(ledger refinement.Ledger) {
+		go func(ledger pdd.Ledger) {
 			defer wg.Done()
 			<-start
-			outcome, err := refinement.Claim(context.Background(), ledger, request, false)
+			outcome, err := pdd.Claim(context.Background(), ledger, request, false)
 			results <- claimResult{outcome: outcome, err: err}
 		}(ledger)
 	}

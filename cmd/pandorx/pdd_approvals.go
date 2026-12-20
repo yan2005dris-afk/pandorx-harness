@@ -11,10 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -77,14 +74,14 @@ func newPddApprovalsCmd() *cobra.Command {
 			}
 			if db == nil {
 				if asJSON {
-					return writeJSON(cmd, map[string]any{"count": 0, "approvals": []pdddomain.Approval{}})
+					return writeJSON(cmd, map[string]any{"count": 0, "approvals": []pdd.Approval{}})
 				}
 				_, err := fmt.Fprintln(cmd.OutOrStdout(), "No refinement approvals recorded.")
 				return err
 			}
 			defer db.Close()
 
-			approvals, err := pddsqlite.NewApprovalStoreSQLite(db).List(cmd.Context(), slug, pdddomain.ApprovalState(state))
+			approvals, err := pdd.NewApprovalStoreSQLite(db).List(cmd.Context(), slug, pdd.ApprovalState(state))
 			if err != nil {
 				return err
 			}
@@ -104,60 +101,60 @@ func newPddApprovalsCmd() *cobra.Command {
 }
 
 // printApproval writes one approval line with its decision and task revision.
-func printApproval(out io.Writer, approval pdddomain.Approval) {
+func printApproval(out io.Writer, approval pdd.Approval) {
 	fmt.Fprintf(out, "%s [%s] %s %s task=%s task-revision=%d key=%s\n",
 		approval.ID, approval.State, approval.Decision, approval.Proposal,
 		approval.TaskSlug, approval.TaskRevision, approval.IdempotencyKey)
 }
 
 // latestApproval returns the newest approval of a task, if any.
-func latestApproval(ctx context.Context, ledger *pddsqlite.ApprovalStoreSQLite, slug string) (pdddomain.Approval, bool, error) {
+func latestApproval(ctx context.Context, ledger *pdd.ApprovalStoreSQLite, slug string) (pdd.Approval, bool, error) {
 	approvals, err := ledger.List(ctx, slug, "")
 	if err != nil || len(approvals) == 0 {
-		return pdddomain.Approval{}, false, err
+		return pdd.Approval{}, false, err
 	}
 	return approvals[0], true, nil
 }
 
 // approvalFindings is R6: the ledger, its task projection and the living
 // document must agree. It is read-only and never migrates the database.
-func approvalFindings(ctx context.Context, rootDir string) ([]pdd_doctor.Finding, error) {
+func approvalFindings(ctx context.Context, rootDir string) ([]pdd.Finding, error) {
 	db, err := openApprovalReadDB(ctx, rootDir)
 	if err != nil || db == nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	ledger := pddsqlite.NewApprovalStoreSQLite(db)
-	mirror := pddsqlite.NewBoardStoreSQLite(db)
+	ledger := pdd.NewApprovalStoreSQLite(db)
+	mirror := pdd.NewBoardStoreSQLite(db)
 	lineages := orchs.NewLineageStoreSQLite(db)
 	approvals, err := ledger.List(ctx, "", "")
 	if err != nil {
 		return nil, err
 	}
 
-	var findings []pdd_doctor.Finding
+	var findings []pdd.Finding
 	add := func(path, detail string) {
-		findings = append(findings, pdd_doctor.Finding{
-			Rule: pdd_doctor.R6, Path: path, Suggestion: pdd_doctor.SuggestionReconcileApproval, Detail: detail,
+		findings = append(findings, pdd.Finding{
+			Rule: pdd.R6, Path: path, Suggestion: pdd.SuggestionReconcileApproval, Detail: detail,
 		})
 	}
 	for _, approval := range approvals {
 		path := "sqlite:refinement_approvals/" + approval.ID
-		docPath, document, found, err := board.FindLivingDocument(rootDir, approval.TaskSlug)
+		docPath, document, found, err := pdd.FindLivingDocument(rootDir, approval.TaskSlug)
 		if err != nil {
 			return nil, err
 		}
 		marker := ""
 		if found {
 			path = docPath
-			if marker, err = pdddomain.ApprovalID(document); err != nil {
+			if marker, err = pdd.ApprovalID(document); err != nil {
 				return nil, fmt.Errorf("approval %s: %w", approval.ID, err)
 			}
 		}
 
 		switch approval.State {
-		case pdddomain.ApprovalPending:
+		case pdd.ApprovalPending:
 			decided, reason, err := proposalDecided(ctx, lineages, approval)
 			if err != nil {
 				return nil, err
@@ -168,7 +165,7 @@ func approvalFindings(ctx context.Context, rootDir string) ([]pdd_doctor.Finding
 			if decided {
 				add(path, fmt.Sprintf("approval %s for %s is pending but %s; retry the command to mark it applied", approval.ID, approval.Proposal, reason))
 			}
-		case pdddomain.ApprovalApplied:
+		case pdd.ApprovalApplied:
 			if strings.TrimSpace(approval.Proposal.LineageID) == "" {
 				add(path, fmt.Sprintf("approval %s is applied without a lineage id; the task link cannot be trusted", approval.ID))
 				continue
@@ -179,7 +176,7 @@ func approvalFindings(ctx context.Context, rootDir string) ([]pdd_doctor.Finding
 			task, err := mirror.GetTaskBySlug(ctx, approval.TaskSlug)
 			verdict := approval.Decision.Verdict()
 			switch {
-			case errors.Is(err, board.ErrTaskNotFound):
+			case errors.Is(err, pdd.ErrTaskNotFound):
 				add(path, fmt.Sprintf("approval %s applied task revision %d but task %q has no mirror row; run import-pdd", approval.ID, approval.TaskRevision, approval.TaskSlug))
 			case err != nil:
 				return nil, err
@@ -198,12 +195,12 @@ func approvalFindings(ctx context.Context, rootDir string) ([]pdd_doctor.Finding
 // proposalDecided reports whether the checkpoint already carries the decision
 // of an approval, so a pending row is a crash leftover and not a decision that
 // still has to run.
-func proposalDecided(ctx context.Context, lineages *orchs.LineageStoreSQLite, approval pdddomain.Approval) (bool, string, error) {
+func proposalDecided(ctx context.Context, lineages *orchs.LineageStoreSQLite, approval pdd.Approval) (bool, string, error) {
 	lineage, err := lineages.Load(ctx, approval.Proposal.LineageID)
 	if err != nil || lineage == nil {
 		return false, "", err
 	}
-	if approval.Proposal.Kind == pdddomain.ProposalKindPlan {
+	if approval.Proposal.Kind == pdd.ProposalKindPlan {
 		revision := approval.Proposal.Revision
 		switch {
 		case len(lineage.PlanRevisions) > revision:

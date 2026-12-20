@@ -11,8 +11,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -529,8 +528,8 @@ func TestDelegateCommandQueuesSQLiteOnlyTicket(t *testing.T) {
 	defer db.Close()
 	const slug = "sqlite-only"
 	const plan = "# Approved plan"
-	if _, err := pddsqlite.NewBoardStoreSQLite(db).UpsertTask(t.Context(), board.Task{
-		Slug: slug, Title: "SQLite plan", PlanMarkdown: plan, Status: board.TaskStatusProgress,
+	if _, err := pdd.NewBoardStoreSQLite(db).UpsertTask(t.Context(), pdd.Task{
+		Slug: slug, Title: "SQLite plan", PlanMarkdown: plan, Status: pdd.TaskStatusProgress,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,7 @@ import (
 
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -51,17 +51,17 @@ func openChatReadDB(ctx context.Context, rootDir string) (*sqlite.DB, error) {
 // chatFindings is R8: the persisted conversations must be readable and their
 // identity and order must resolve. It is read-only: it never migrates,
 // deletes or repairs, and no finding is auto-fixable.
-func chatFindings(ctx context.Context, rootDir string) ([]pdd_doctor.Finding, error) {
+func chatFindings(ctx context.Context, rootDir string) ([]pdd.Finding, error) {
 	db, err := openChatReadDB(ctx, rootDir)
 	if err != nil || db == nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	var findings []pdd_doctor.Finding
+	var findings []pdd.Finding
 	add := func(path, detail string) {
-		findings = append(findings, pdd_doctor.Finding{
-			Rule: pdd_doctor.R8, Path: path, Suggestion: pdd_doctor.SuggestionReviewManually, Detail: detail,
+		findings = append(findings, pdd.Finding{
+			Rule: pdd.R8, Path: path, Suggestion: pdd.SuggestionReviewManually, Detail: detail,
 		})
 	}
 

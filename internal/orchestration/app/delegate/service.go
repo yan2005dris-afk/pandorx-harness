@@ -16,9 +16,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -589,7 +587,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		}
 	}
 	ticket, pddGatePolicy := ticketResolution.Entry, ticketResolution.Policy
-	sqlitePlan := ticketResolution.Frozen != nil && ticketResolution.Frozen.Representation == pdddomain.RepresentationSQLite
+	sqlitePlan := ticketResolution.Frozen != nil && ticketResolution.Frozen.Representation == pdd.RepresentationSQLite
 	if ticket != nil && ticketBaseBranch(in) != "" && cfg.InputBaseSHA == "" {
 		if cfg.TicketWorktrees == nil {
 			return DelegateOutput{}, missingPort("delegate: no ticket worktree factory is configured")
@@ -846,7 +844,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 	// result without running the lenses or the correction again, and a second
 	// decision for the same review revision is a typed conflict
 	// (ADR 0039 D3/D4).
-	request, err := refinement.NewRequest(lineage.ID, pdddomain.ProposalKindReview, lineage.EnsureReviewRevision(),
+	request, err := pdd.NewRequest(lineage.ID, pdd.ProposalKindReview, lineage.EnsureReviewRevision(),
 		lineage.SQLitePlanSlug, decision, in.ReviewFeedback, in.ApprovalKey)
 	if err != nil {
 		return DelegateOutput{}, err
@@ -856,13 +854,13 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 			return DelegateOutput{}, fmt.Errorf("delegate: lineage %q is in state %q, not awaiting_review_approval", targetID, lineage.State)
 		}
 		if _, err := cfg.Approvals.GetByProposal(ctx, request.Proposal); err != nil {
-			if errors.Is(err, pdddomain.ErrApprovalNotFound) {
+			if errors.Is(err, pdd.ErrApprovalNotFound) {
 				return DelegateOutput{}, fmt.Errorf("delegate: lineage %q is in state %q, not awaiting_review_approval", targetID, lineage.State)
 			}
 			return DelegateOutput{}, err
 		}
 	}
-	outcome, err := refinement.Claim(ctx, cfg.Approvals, request, lineage.State != state.StateAwaitingReviewApproval)
+	outcome, err := pdd.Claim(ctx, cfg.Approvals, request, lineage.State != state.StateAwaitingReviewApproval)
 	if err != nil {
 		return DelegateOutput{}, err
 	}
@@ -1220,7 +1218,7 @@ func reviewerRole(ctx context.Context, cfg Config, workerID string) (config.Agen
 type ticketResolution struct {
 	Entry  *project.WorkLogEntry
 	Policy *orchdomain.PDDGatePolicy
-	Frozen *pdddomain.FrozenTask
+	Frozen *pdd.FrozenTask
 }
 
 // resolveTicket finds the ticket of the work log the delegation comes from.
@@ -1264,7 +1262,7 @@ func resolveTicket(ctx context.Context, cfg Config, in DelegateInput) (ticketRes
 	if cfg.Board == nil {
 		return ticketResolution{}, missingPort("delegate: the server has no board of the project to find the ticket in")
 	}
-	return ticketResolution{}, fmt.Errorf("delegate: no usable plan for ticket %q in the SQLite board, work log, or PDD files: %w", in.Ticket, pdddomain.ErrTaskAbsent)
+	return ticketResolution{}, fmt.Errorf("delegate: no usable plan for ticket %q in the SQLite board, work log, or PDD files: %w", in.Ticket, pdd.ErrTaskAbsent)
 }
 
 // resolvePlanTicket prefers the markdown living document over the SQLite
@@ -1281,28 +1279,28 @@ func resolvePlanTicket(ctx context.Context, cfg Config, slug string) (ticketReso
 		return ticketResolution{}, nil
 	}
 	plan, err := cfg.PDDTasks.GetTaskBySlug(ctx, slug)
-	if errors.Is(err, board.ErrTaskNotFound) || (err == nil && strings.TrimSpace(plan.PlanMarkdown) == "") {
+	if errors.Is(err, pdd.ErrTaskNotFound) || (err == nil && strings.TrimSpace(plan.PlanMarkdown) == "") {
 		return ticketResolution{}, nil
 	}
 	if err != nil {
 		return ticketResolution{}, fmt.Errorf("delegate: read PDD plan %q from SQLite: %w", slug, err)
 	}
-	if plan.Status != board.TaskStatusPlan && plan.Status != board.TaskStatusProgress {
+	if plan.Status != pdd.TaskStatusPlan && plan.Status != pdd.TaskStatusProgress {
 		return ticketResolution{}, fmt.Errorf("delegate: SQLite PDD plan %q has status %q; expected plan or progress", slug, plan.Status)
 	}
 	return ticketResolution{
 		Entry: &project.WorkLogEntry{ID: slug, Kind: project.WorkKindTask, Title: plan.Title, Body: plan.PlanMarkdown, Status: project.WorkStatusOpen},
-		Frozen: &pdddomain.FrozenTask{
-			Slug: slug, Representation: pdddomain.RepresentationSQLite,
+		Frozen: &pdd.FrozenTask{
+			Slug: slug, Representation: pdd.RepresentationSQLite,
 			Revision: plan.Revision, Status: string(plan.Status),
-			PlanHash: pdddomain.TaskContentHash([]byte(plan.PlanMarkdown)),
+			PlanHash: pdd.TaskContentHash([]byte(plan.PlanMarkdown)),
 		},
 	}, nil
 }
 
 var pddTicketSlugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
-func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string) (*project.WorkLogEntry, *pdddomain.FrozenTask, error) {
+func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string) (*project.WorkLogEntry, *pdd.FrozenTask, error) {
 	slug, paths, ok := pddTicketCandidates(strings.TrimSpace(reference))
 	if !ok {
 		return nil, nil, nil
@@ -1338,25 +1336,25 @@ func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string)
 	}
 	if len(existing) > 1 {
 		return nil, nil, fmt.Errorf("delegate: PDD work item %q is ambiguous; found %s; keep one living document: %w",
-			slug, strings.Join(existing, ", "), pdddomain.ErrTaskAmbiguous)
+			slug, strings.Join(existing, ", "), pdd.ErrTaskAmbiguous)
 	}
 	content, err := files.ReadFile(filepath.Join(workspace, filepath.FromSlash(existing[0])))
 	if err != nil {
 		return nil, nil, fmt.Errorf("delegate: read PDD ticket %s: %w", existing[0], err)
 	}
-	revision, err := pdddomain.DocumentRevision(content)
+	revision, err := pdd.DocumentRevision(content)
 	if err != nil {
 		return nil, nil, fmt.Errorf("delegate: read PDD ticket %s revision: %w", existing[0], err)
 	}
-	status, err := pdddomain.DocumentStatus(content)
+	status, err := pdd.DocumentStatus(content)
 	if err != nil {
 		return nil, nil, fmt.Errorf("delegate: read PDD ticket %s status: %w", existing[0], err)
 	}
-	if column, ok := pdddomain.ColumnFromPath(existing[0]); ok {
-		columnStatus, _ := pdddomain.StatusFor(column)
+	if column, ok := pdd.ColumnFromPath(existing[0]); ok {
+		columnStatus, _ := pdd.StatusFor(column)
 		if status != "" && status != columnStatus {
 			return nil, nil, fmt.Errorf("delegate: PDD task %q: document %s says Status %q but the column is %q: %w",
-				slug, existing[0], status, columnStatus, pdddomain.ErrTaskDivergent)
+				slug, existing[0], status, columnStatus, pdd.ErrTaskDivergent)
 		}
 		if status == "" {
 			status = columnStatus
@@ -1368,10 +1366,10 @@ func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string)
 		Title:  pddTicketTitle(content, slug),
 		Body:   string(content),
 		Status: project.WorkStatusOpen,
-	}, &pdddomain.FrozenTask{
-		Slug: slug, Representation: pdddomain.RepresentationMarkdown,
+	}, &pdd.FrozenTask{
+		Slug: slug, Representation: pdd.RepresentationMarkdown,
 		Revision: revision, Status: status,
-		PlanHash: pdddomain.TaskContentHash(content),
+		PlanHash: pdd.TaskContentHash(content),
 	}, nil
 }
 

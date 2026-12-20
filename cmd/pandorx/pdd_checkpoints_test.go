@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -80,7 +80,7 @@ func TestCheckpointFindings(t *testing.T) {
 	}
 	report := ""
 	for _, finding := range findings {
-		if finding.Rule != pdd_doctor.R9 || !strings.HasPrefix(finding.Path, "sqlite:delegation_jobs/") {
+		if finding.Rule != pdd.R9 || !strings.HasPrefix(finding.Path, "sqlite:delegation_jobs/") {
 			t.Errorf("unexpected finding %+v", finding)
 		}
 		report += finding.Path + " " + finding.Detail + "\n"

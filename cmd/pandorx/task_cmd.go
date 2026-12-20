@@ -7,9 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -49,15 +47,15 @@ func taskCreateCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			task := board.Task{
+			task := pdd.Task{
 				Slug:   slug,
 				Title:  title,
-				Status: board.TaskStatus(status),
+				Status: pdd.TaskStatus(status),
 			}
 			if cmd.Flags().Changed("expected-revision") {
 				task.ExpectedRevision = &expectedRevision
 			}
-			task, err = pddsqlite.NewBoardStoreSQLite(db).UpsertTask(cmd.Context(), task)
+			task, err = pdd.NewBoardStoreSQLite(db).UpsertTask(cmd.Context(), task)
 			if err != nil {
 				return reportTaskError(cmd, asJSON, err)
 			}
@@ -71,7 +69,7 @@ func taskCreateCommand() *cobra.Command {
 	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory")
 	cmd.Flags().StringVar(&slug, "slug", "", "task slug (required)")
 	cmd.Flags().StringVar(&title, "title", "", "task title")
-	cmd.Flags().StringVar(&status, "status", string(board.TaskStatusPlan), "task status: plan, progress, review, done")
+	cmd.Flags().StringVar(&status, "status", string(pdd.TaskStatusPlan), "task status: plan, progress, review, done")
 	cmd.Flags().Int64Var(&expectedRevision, "expected-revision", 0, "revision read before updating an existing task")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit task as JSON")
 	return cmd
@@ -95,7 +93,7 @@ func taskListCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			tasks, err := pddsqlite.NewBoardStoreSQLite(db).ListTasks(cmd.Context(), board.TaskStatus(status))
+			tasks, err := pdd.NewBoardStoreSQLite(db).ListTasks(cmd.Context(), pdd.TaskStatus(status))
 			if err != nil {
 				return err
 			}
@@ -154,7 +152,7 @@ func taskShowCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			task, err := pddsqlite.NewBoardStoreSQLite(db).GetTaskBySlug(cmd.Context(), args[0])
+			task, err := pdd.NewBoardStoreSQLite(db).GetTaskBySlug(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
@@ -169,7 +167,7 @@ func taskShowCommand() *cobra.Command {
 					return err
 				}
 			}
-			if approval, ok, err := latestApproval(cmd.Context(), pddsqlite.NewApprovalStoreSQLite(db), task.Slug); err != nil {
+			if approval, ok, err := latestApproval(cmd.Context(), pdd.NewApprovalStoreSQLite(db), task.Slug); err != nil {
 				return err
 			} else if ok {
 				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  approval: %s [%s] %s %s task-revision=%d key=%s\n",
@@ -220,17 +218,17 @@ func taskSubtaskCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			repo := pddsqlite.NewBoardStoreSQLite(db)
+			repo := pdd.NewBoardStoreSQLite(db)
 			task, err := repo.GetTaskBySlug(cmd.Context(), slug)
 			if err != nil {
 				return err
 			}
-			sub := board.Subtask{
+			sub := pdd.Subtask{
 				TaskID:   task.ID,
 				Seq:      seq,
 				Title:    title,
 				Role:     role,
-				Status:   board.SubtaskStatus(status),
+				Status:   pdd.SubtaskStatus(status),
 				Evidence: evidence,
 			}
 			if cmd.Flags().Changed("expected-revision") {
@@ -252,7 +250,7 @@ func taskSubtaskCommand() *cobra.Command {
 	cmd.Flags().IntVar(&seq, "seq", 1, "subtask sequence number")
 	cmd.Flags().StringVar(&title, "title", "", "subtask title (required)")
 	cmd.Flags().StringVar(&role, "role", "implementer", "role responsible for the subtask")
-	cmd.Flags().StringVar(&status, "status", string(board.SubtaskStatusPending), "status: pending, in_progress, done, failed, skipped")
+	cmd.Flags().StringVar(&status, "status", string(pdd.SubtaskStatusPending), "status: pending, in_progress, done, failed, skipped")
 	cmd.Flags().StringVar(&evidence, "evidence", "", "optional execution evidence")
 	cmd.Flags().Int64Var(&expectedRevision, "expected-revision", 0, "parent task revision (required to update an existing subtask)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit subtask as JSON")
@@ -277,7 +275,7 @@ func taskImportPDDCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			res, err := board.ImportPDDMarkdown(cmd.Context(), pddsqlite.NewBoardStoreSQLite(db), ws.Dir)
+			res, err := pdd.ImportPDDMarkdown(cmd.Context(), pdd.NewBoardStoreSQLite(db), ws.Dir)
 			if err != nil {
 				return err
 			}
@@ -319,7 +317,7 @@ func taskExportPDDCommand() *cobra.Command {
 				}
 				expected = &expectedRevision
 			}
-			res, err := board.ExportPDDMarkdown(cmd.Context(), pddsqlite.NewBoardStoreSQLite(db), ws.Dir, slug, expected)
+			res, err := pdd.ExportPDDMarkdown(cmd.Context(), pdd.NewBoardStoreSQLite(db), ws.Dir, slug, expected)
 			if err != nil {
 				return reportTaskError(cmd, asJSON, err)
 			}
@@ -345,7 +343,7 @@ func (ExitConflict) Error() string { return "revision conflict" }
 // D4) when the command runs with --json, and returns the original error
 // otherwise.
 func reportTaskError(cmd *cobra.Command, asJSON bool, err error) error {
-	var conflict *pdddomain.RevisionConflictError
+	var conflict *pdd.RevisionConflictError
 	if !asJSON || !errors.As(err, &conflict) {
 		return err
 	}

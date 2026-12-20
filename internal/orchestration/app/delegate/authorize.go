@@ -9,7 +9,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
@@ -42,13 +42,13 @@ type DelegationDecisionReader interface {
 
 // ApprovalLister lists the approvals of one task in a state; the SQLite ledger implements it.
 type ApprovalLister interface {
-	List(ctx context.Context, taskSlug string, state pdddomain.ApprovalState) ([]pdddomain.Approval, error)
+	List(ctx context.Context, taskSlug string, state pdd.ApprovalState) ([]pdd.Approval, error)
 }
 
 // RunAuthorization is the resolved dispatch that consumes an approved
 // revision: the frozen task and configuration and the Job that executes it.
 type RunAuthorization struct {
-	Frozen          pdddomain.FrozenTask
+	Frozen          pdd.FrozenTask
 	Config          orchdomain.FrozenConfig
 	Job             *project.DelegateJob
 	IdempotencyKey  string
@@ -161,28 +161,28 @@ func runDelegationDecision(ctx context.Context, cfg Config) (config.DelegationDe
 
 // resolveRunAuthorization names the durable evidence that approved the frozen
 // revision: an applied approval at it, or the legacy window of a progress task.
-func resolveRunAuthorization(ctx context.Context, cfg Config, frozen pdddomain.FrozenTask) (project.Authorization, error) {
-	var applied []pdddomain.Approval
+func resolveRunAuthorization(ctx context.Context, cfg Config, frozen pdd.FrozenTask) (project.Authorization, error) {
+	var applied []pdd.Approval
 	if cfg.Approvals != nil {
 		lister, ok := cfg.Approvals.(ApprovalLister)
 		if !ok {
 			return project.Authorization{}, missingPort("delegate: the approval ledger cannot list the approvals of a task")
 		}
-		list, err := lister.List(ctx, frozen.Slug, pdddomain.ApprovalApplied)
+		list, err := lister.List(ctx, frozen.Slug, pdd.ApprovalApplied)
 		if err != nil {
 			return project.Authorization{}, fmt.Errorf("delegate: list the approvals of %q: %w", frozen.Slug, err)
 		}
 		applied = list
 	}
 	for _, approval := range applied {
-		if approval.Decision == pdddomain.DecisionApprove && approval.TaskRevision == frozen.Revision {
+		if approval.Decision == pdd.DecisionApprove && approval.TaskRevision == frozen.Revision {
 			return project.Authorization{Basis: project.AuthorizationBasisApproval, ApprovalID: approval.ID}, nil
 		}
 	}
 	if len(applied) > 0 {
 		return project.Authorization{}, &ApprovalRevisionError{TaskSlug: frozen.Slug, Frozen: frozen.Revision, Applied: applied[0].TaskRevision}
 	}
-	if frozen.Status == pdddomain.ColumnProgress {
+	if frozen.Status == pdd.ColumnProgress {
 		return project.Authorization{
 			Basis:  project.AuthorizationBasisLegacyTaskStatus,
 			Reason: "task is in progress without refinement approval history",
@@ -217,16 +217,16 @@ func findRunForAuthorization(ctx context.Context, cfg Config, auth RunAuthorizat
 	return run, true, nil
 }
 
-func runFrozenTask(task pdddomain.FrozenTask) project.FrozenTask {
+func runFrozenTask(task pdd.FrozenTask) project.FrozenTask {
 	return project.FrozenTask{
 		Slug: task.Slug, Representation: project.TaskRepresentation(task.Representation),
 		Revision: task.Revision, Status: task.Status, PlanHash: task.PlanHash,
 	}
 }
 
-func runTaskDrift(run project.ExecutionRun, current pdddomain.FrozenTask) error {
-	return pdddomain.FrozenTask{
-		Slug: run.Task.Slug, Representation: pdddomain.Representation(run.Task.Representation),
+func runTaskDrift(run project.ExecutionRun, current pdd.FrozenTask) error {
+	return pdd.FrozenTask{
+		Slug: run.Task.Slug, Representation: pdd.Representation(run.Task.Representation),
 		Revision: run.Task.Revision, Status: run.Task.Status, PlanHash: run.Task.PlanHash,
 	}.Drift(current)
 }

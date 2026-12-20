@@ -9,8 +9,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -25,11 +24,11 @@ func (a decisionAuth) DelegationAllowed(context.Context) (bool, error) {
 func (a decisionAuth) Decision() (config.DelegationDecision, error) { return a.decision, nil }
 
 type listingLedger struct {
-	refinement.Ledger
-	approvals []pdddomain.Approval
+	pdd.Ledger
+	approvals []pdd.Approval
 }
 
-func (l listingLedger) List(context.Context, string, pdddomain.ApprovalState) ([]pdddomain.Approval, error) {
+func (l listingLedger) List(context.Context, string, pdd.ApprovalState) ([]pdd.Approval, error) {
 	return l.approvals, nil
 }
 
@@ -65,12 +64,12 @@ func (m *memoryJobs) Get(_ context.Context, id string) (*project.DelegateJob, er
 	return nil, delegate_jobs.ErrNotFound
 }
 
-func appliedApproval(id string, revision int64) pdddomain.Approval {
-	return pdddomain.Approval{ID: id, Decision: pdddomain.DecisionApprove, State: pdddomain.ApprovalApplied, TaskRevision: revision}
+func appliedApproval(id string, revision int64) pdd.Approval {
+	return pdd.Approval{ID: id, Decision: pdd.DecisionApprove, State: pdd.ApprovalApplied, TaskRevision: revision}
 }
 
-func frozenTask(revision int64, status string) pdddomain.FrozenTask {
-	return pdddomain.FrozenTask{Slug: "task-a", Representation: pdddomain.RepresentationMarkdown, Revision: revision, Status: status, PlanHash: "sha256:plan-a"}
+func frozenTask(revision int64, status string) pdd.FrozenTask {
+	return pdd.FrozenTask{Slug: "task-a", Representation: pdd.RepresentationMarkdown, Revision: revision, Status: status, PlanHash: "sha256:plan-a"}
 }
 
 func frozenRunConfig() orchdomain.FrozenConfig {
@@ -98,18 +97,18 @@ func openRunRepo(t *testing.T, path string) *projectsqlite.ExecutionRunRepositor
 func TestAuthorizeRunRequiresAnApprovedRevision(t *testing.T) {
 	tests := []struct {
 		name          string
-		approvals     []pdddomain.Approval
-		frozen        pdddomain.FrozenTask
+		approvals     []pdd.Approval
+		frozen        pdd.FrozenTask
 		authorization decisionAuth
 		delegatedRole bool
 		wantBasis     project.AuthorizationBasis
 		wantErr       error
 	}{
-		{name: "approved revision", approvals: []pdddomain.Approval{appliedApproval("ap_1", 3)}, frozen: frozenTask(3, "progress"), authorization: allowingAuth(), wantBasis: project.AuthorizationBasisApproval},
-		{name: "approval of another revision", approvals: []pdddomain.Approval{appliedApproval("ap_1", 2)}, frozen: frozenTask(3, "progress"), authorization: allowingAuth(), wantErr: ErrRunApprovalRevision},
+		{name: "approved revision", approvals: []pdd.Approval{appliedApproval("ap_1", 3)}, frozen: frozenTask(3, "progress"), authorization: allowingAuth(), wantBasis: project.AuthorizationBasisApproval},
+		{name: "approval of another revision", approvals: []pdd.Approval{appliedApproval("ap_1", 2)}, frozen: frozenTask(3, "progress"), authorization: allowingAuth(), wantErr: ErrRunApprovalRevision},
 		{name: "not approved", frozen: frozenTask(3, "plan"), authorization: allowingAuth(), wantErr: ErrRunNotApproved},
 		{name: "legacy progress", frozen: frozenTask(3, "progress"), authorization: allowingAuth(), wantBasis: project.AuthorizationBasisLegacyTaskStatus},
-		{name: "policy denied", approvals: []pdddomain.Approval{appliedApproval("ap_1", 3)}, frozen: frozenTask(3, "progress"), authorization: decisionAuth{decision: config.DelegationDecision{Allowed: false, Reason: "denied"}}, wantErr: ErrRunNotAuthorized},
+		{name: "policy denied", approvals: []pdd.Approval{appliedApproval("ap_1", 3)}, frozen: frozenTask(3, "progress"), authorization: decisionAuth{decision: config.DelegationDecision{Allowed: false, Reason: "denied"}}, wantErr: ErrRunNotAuthorized},
 		{name: "delegated role", delegatedRole: true, wantErr: ErrRunDelegatedRole},
 	}
 	for _, test := range tests {
@@ -146,7 +145,7 @@ func TestAuthorizeRunIsIdempotent(t *testing.T) {
 	jobs := newMemoryJobs()
 	cfg := Config{
 		Runs: openRunRepo(t, filepath.Join(t.TempDir(), "runs.db")), Jobs: jobs,
-		Approvals: listingLedger{approvals: []pdddomain.Approval{appliedApproval("ap_1", 3)}}, Authorization: allowingAuth(),
+		Approvals: listingLedger{approvals: []pdd.Approval{appliedApproval("ap_1", 3)}}, Authorization: allowingAuth(),
 	}
 	auth := RunAuthorization{Frozen: frozenTask(3, "progress"), Config: frozenRunConfig(), Job: queuedJob("job-1")}
 	first, firstJob, err := AuthorizeRun(t.Context(), cfg, auth)
@@ -166,7 +165,7 @@ func TestAuthorizeRunIsIdempotent(t *testing.T) {
 func TestAuthorizeRunTwoConnectionsDispatchOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.db")
 	jobs := newMemoryJobs()
-	ledger := listingLedger{approvals: []pdddomain.Approval{appliedApproval("ap_1", 3)}}
+	ledger := listingLedger{approvals: []pdd.Approval{appliedApproval("ap_1", 3)}}
 	type result struct {
 		run project.ExecutionRun
 		job *project.DelegateJob

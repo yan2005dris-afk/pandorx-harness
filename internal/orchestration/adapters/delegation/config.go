@@ -5,7 +5,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -64,13 +64,13 @@ type Config struct {
 
 	// Approvals is the refinement approval ledger of the workspace. Optional:
 	// without it a review decision keeps its pre-ledger behaviour.
-	Approvals refinement.Ledger
+	Approvals pdd.Ledger
 	// Runs is the durable execution-run store of the workspace. Optional:
 	// without it a dispatch keeps the pre-run behaviour.
 	Runs delegate_jobs.RunRepository
 	// Projector writes an applied review approval to its task revision.
 	// Optional: without it the approval closes without a task revision.
-	Projector *refinement.Projector
+	Projector *pdd.Projector
 
 	// WorkspaceDir is the directory the delegated agent works in.
 	WorkspaceDir string

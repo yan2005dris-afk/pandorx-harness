@@ -16,7 +16,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -74,7 +74,7 @@ type DelegatedRunRequest struct {
 
 	// FrozenTask and FrozenConfig are the authorization snapshot persisted
 	// with the lineage; nil keeps the pre-freeze behaviour (ADR 0040 D2).
-	FrozenTask   *pdddomain.FrozenTask
+	FrozenTask   *pdd.FrozenTask
 	FrozenConfig *orchestration.FrozenConfig
 	// ExecutionRunID is the opaque run that authorized this execution.
 	ExecutionRunID string

@@ -8,8 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 )
 
 func TestResolveTicketAcceptsPDDSlugAndPathAcrossColumns(t *testing.T) {
@@ -49,7 +48,7 @@ func TestResolveTicketAcceptsPDDSlugAndPathAcrossColumns(t *testing.T) {
 			if policy == nil || len(policy.DeclaredFiles) != 1 || policy.DeclaredFiles[0] != "internal/allowed" {
 				t.Errorf("PDD gate policy = %+v, want the Section 7 declaration", policy)
 			}
-			if resolved.Frozen == nil || resolved.Frozen.Representation != pdddomain.RepresentationMarkdown || resolved.Frozen.PlanHash == "" {
+			if resolved.Frozen == nil || resolved.Frozen.Representation != pdd.RepresentationMarkdown || resolved.Frozen.PlanHash == "" {
 				t.Errorf("frozen task = %+v, want a markdown snapshot with a plan hash", resolved.Frozen)
 			}
 		})
@@ -71,11 +70,11 @@ func TestResolveTicketReportsUnavailableWorkspaceForPDDReference(t *testing.T) {
 }
 
 type fixedPDDTaskReader struct {
-	task board.Task
+	task pdd.Task
 	err  error
 }
 
-func (r fixedPDDTaskReader) GetTaskBySlug(context.Context, string) (board.Task, error) {
+func (r fixedPDDTaskReader) GetTaskBySlug(context.Context, string) (pdd.Task, error) {
 	return r.task, r.err
 }
 
@@ -89,10 +88,10 @@ func TestResolveTicketPrefersMarkdownOverSQLiteMirror(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{WorkspaceDir: root, WorkspaceFiles: workspaceFilesOS{}, PDDTasks: fixedPDDTaskReader{
-		task: board.Task{Slug: "dual", PlanMarkdown: "OLD body", Status: board.TaskStatusProgress},
+		task: pdd.Task{Slug: "dual", PlanMarkdown: "OLD body", Status: pdd.TaskStatusProgress},
 	}}
 	resolved, err := resolveTicket(t.Context(), cfg, Request{Ticket: "dual"})
-	if err != nil || resolved.Frozen == nil || resolved.Frozen.Representation != pdddomain.RepresentationMarkdown ||
+	if err != nil || resolved.Frozen == nil || resolved.Frozen.Representation != pdd.RepresentationMarkdown ||
 		resolved.Entry == nil || !strings.Contains(resolved.Entry.Body, "NEW body") {
 		t.Fatalf("markdown-first = %+v, %v; want the markdown body", resolved, err)
 	}

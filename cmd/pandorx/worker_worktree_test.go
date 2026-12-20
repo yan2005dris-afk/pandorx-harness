@@ -21,8 +21,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
@@ -455,8 +454,8 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		if slug != "" {
-			_, err = pddsqlite.NewBoardStoreSQLite(sink.DB()).UpsertTask(ctx, board.Task{
-				Slug: slug, Title: "Board-only plan", PlanMarkdown: planBody, Status: board.TaskStatusProgress,
+			_, err = pdd.NewBoardStoreSQLite(sink.DB()).UpsertTask(ctx, pdd.Task{
+				Slug: slug, Title: "Board-only plan", PlanMarkdown: planBody, Status: pdd.TaskStatusProgress,
 			})
 			if err != nil {
 				t.Fatal(err)

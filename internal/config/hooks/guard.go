@@ -12,9 +12,7 @@ import (
 	"strings"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	pdd_doctor "github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor/adapters/git"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 )
 
 var dangerousPatterns = []*regexp.Regexp{
@@ -107,7 +105,7 @@ func pddPathsTouched(workspace string) (bool, error) {
 		if strings.HasPrefix(path, "pdd/active/") {
 			return true, nil
 		}
-		for _, column := range pdddomain.Columns() {
+		for _, column := range pdd.Columns() {
 			if strings.HasPrefix(path, "pdd/"+column+"/") {
 				return true, nil
 			}
@@ -122,8 +120,8 @@ func guardPrePushPDD(workspace string) error {
 		fmt.Fprintf(os.Stderr, "WARNING: pdd doctor skip (cannot compute diff): %v\n", err)
 		return nil
 	}
-	reader := git.NewWorkspaceReaderGit(workspace)
-	svc := pdd_doctor.NewDoctorService(reader)
+	reader := pdd.NewWorkspaceReaderGit(workspace)
+	svc := pdd.NewDoctorService(reader)
 	findings, err := svc.Run()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: pdd doctor skip (doctor error): %v\n", err)

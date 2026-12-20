@@ -10,8 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -62,8 +61,8 @@ func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	defer db.Close()
 	ctx := t.Context()
 	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	if _, err := pddsqlite.NewBoardStoreSQLite(db).UpsertTask(ctx, board.Task{
-		Slug: "fixture", Title: "Approved fixture", PlanMarkdown: "# Approved fixture", Status: board.TaskStatusProgress,
+	if _, err := pdd.NewBoardStoreSQLite(db).UpsertTask(ctx, pdd.Task{
+		Slug: "fixture", Title: "Approved fixture", PlanMarkdown: "# Approved fixture", Status: pdd.TaskStatusProgress,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -4,12 +4,12 @@ import (
 	"errors"
 	"testing"
 
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
-func testFrozenTask(content string) pdddomain.FrozenTask {
-	return pdddomain.FrozenTask{Slug: "task-a", Representation: pdddomain.RepresentationMarkdown, Revision: 3, Status: "progress", PlanHash: pdddomain.TaskContentHash([]byte(content))}
+func testFrozenTask(content string) pdd.FrozenTask {
+	return pdd.FrozenTask{Slug: "task-a", Representation: pdd.RepresentationMarkdown, Revision: 3, Status: "progress", PlanHash: pdd.TaskContentHash([]byte(content))}
 }
 
 func TestFrozenConfigHashIsCanonical(t *testing.T) {
@@ -57,9 +57,9 @@ func TestLineageFreezeIsWriteOnce(t *testing.T) {
 	}
 	// Editing the task after the freeze is reported, never re-frozen.
 	edited := task
-	edited.Revision, edited.PlanHash = 4, pdddomain.TaskContentHash([]byte("edited body"))
-	var revision *pdddomain.RevisionDriftError
-	if err := lineage.Freeze(edited, config); !errors.As(err, &revision) || !errors.Is(err, pdddomain.ErrTaskDrift) {
+	edited.Revision, edited.PlanHash = 4, pdd.TaskContentHash([]byte("edited body"))
+	var revision *pdd.RevisionDriftError
+	if err := lineage.Freeze(edited, config); !errors.As(err, &revision) || !errors.Is(err, pdd.ErrTaskDrift) {
 		t.Fatalf("re-freeze after edit = %v, want RevisionDriftError", err)
 	}
 	if lineage.FrozenTask.Revision != 3 || lineage.FrozenTask.PlanHash != task.PlanHash || lineage.ConfigHash != hash {

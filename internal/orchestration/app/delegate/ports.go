@@ -3,13 +3,12 @@ package delegate
 import (
 	"context"
 	"errors"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	"io"
 	"io/fs"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -34,14 +33,14 @@ type DelegationAuthorizer interface {
 	DelegationAllowed(context.Context) (bool, error)
 }
 
-// WorkBoard reads the project's work log as a board.
+// WorkBoard reads the project's work log as a pdd.
 type WorkBoard interface {
 	Board(context.Context) (worklog.Board, error)
 }
 
-// PDDTaskReader reads a PDD task and its plan from the project board.
+// PDDTaskReader reads a PDD task and its plan from the project pdd.
 type PDDTaskReader interface {
-	GetTaskBySlug(context.Context, string) (board.Task, error)
+	GetTaskBySlug(context.Context, string) (pdd.Task, error)
 }
 
 // JobStore persists and resumes background delegation jobs.
@@ -127,11 +126,11 @@ type Config struct {
 	Runs delegate_jobs.RunRepository
 	// Approvals is the refinement approval ledger of the workspace. Nil
 	// keeps the pre-ledger review behaviour.
-	Approvals refinement.Ledger
+	Approvals pdd.Ledger
 	// Projector writes an applied review approval to its task revision
 	// (markdown authoritative, board mirror). Nil closes approvals without a
 	// task revision.
-	Projector *refinement.Projector
+	Projector *pdd.Projector
 	// NativeOverflow diverts background work to a host-native subagent when the
 	// external workers are saturated; nil disables overflow.
 	NativeOverflow     NativeOverflow

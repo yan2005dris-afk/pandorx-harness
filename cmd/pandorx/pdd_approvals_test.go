@@ -9,17 +9,15 @@ import (
 
 	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
-	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type approvalTestWorkspace struct {
 	root     string
-	ledger   *pddsqlite.ApprovalStoreSQLite
-	mirror   *pddsqlite.BoardStoreSQLite
+	ledger   *pdd.ApprovalStoreSQLite
+	mirror   *pdd.BoardStoreSQLite
 	lineages *orchs.LineageStoreSQLite
 }
 
@@ -40,17 +38,17 @@ func newApprovalTestWorkspace(t *testing.T) *approvalTestWorkspace {
 	t.Cleanup(func() { _ = db.Close() })
 	return &approvalTestWorkspace{
 		root:     root,
-		ledger:   pddsqlite.NewApprovalStoreSQLite(db),
-		mirror:   pddsqlite.NewBoardStoreSQLite(db),
+		ledger:   pdd.NewApprovalStoreSQLite(db),
+		mirror:   pdd.NewBoardStoreSQLite(db),
 		lineages: orchs.NewLineageStoreSQLite(db),
 	}
 }
 
-func (w *approvalTestWorkspace) claim(t *testing.T, slug, lineage string) pdddomain.Approval {
+func (w *approvalTestWorkspace) claim(t *testing.T, slug, lineage string) pdd.Approval {
 	t.Helper()
-	approval, claimed, err := w.ledger.Claim(context.Background(), pdddomain.ApprovalRequest{
-		Proposal: pdddomain.ProposalRef{LineageID: lineage, Kind: pdddomain.ProposalKindPlan, Revision: 1},
-		TaskSlug: slug, Decision: pdddomain.DecisionApprove,
+	approval, claimed, err := w.ledger.Claim(context.Background(), pdd.ApprovalRequest{
+		Proposal: pdd.ProposalRef{LineageID: lineage, Kind: pdd.ProposalKindPlan, Revision: 1},
+		TaskSlug: slug, Decision: pdd.DecisionApprove,
 	})
 	if err != nil || !claimed {
 		t.Fatalf("claim %s = %+v, %v; want the first writer", lineage, approval, err)
@@ -68,7 +66,7 @@ func TestPddDoctorReportsApprovalFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := pdddomain.RewriteApproval(document, projected.ID)
+	content, err := pdd.RewriteApproval(document, projected.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +84,7 @@ func TestPddDoctorReportsApprovalFindings(t *testing.T) {
 	env.claim(t, "demo", "lin-decided")
 
 	// Applied, but the mirror task has no lineage link.
-	if _, err := env.mirror.UpsertTask(ctx, board.Task{Slug: "demo", Title: "Demo", Status: board.TaskStatusProgress}); err != nil {
+	if _, err := env.mirror.UpsertTask(ctx, pdd.Task{Slug: "demo", Title: "Demo", Status: pdd.TaskStatusProgress}); err != nil {
 		t.Fatal(err)
 	}
 	withoutLineage := env.claim(t, "demo", "lin-no-lineage")
@@ -95,7 +93,7 @@ func TestPddDoctorReportsApprovalFindings(t *testing.T) {
 	}
 
 	// Applied, but the mirror points at another lineage.
-	if _, err := env.mirror.UpsertTask(ctx, board.Task{Slug: "other", Title: "Other", Status: board.TaskStatusProgress, LineageID: "other-lineage"}); err != nil {
+	if _, err := env.mirror.UpsertTask(ctx, pdd.Task{Slug: "other", Title: "Other", Status: pdd.TaskStatusProgress, LineageID: "other-lineage"}); err != nil {
 		t.Fatal(err)
 	}
 	mismatched := env.claim(t, "other", "lin-mismatch")
@@ -122,7 +120,7 @@ func TestPddDoctorReportsApprovalFindings(t *testing.T) {
 func TestPddApprovalsAndTaskShowExposeTheApproval(t *testing.T) {
 	env := newApprovalTestWorkspace(t)
 	ctx := context.Background()
-	if _, err := env.mirror.UpsertTask(ctx, board.Task{Slug: "demo", Title: "Demo", Status: board.TaskStatusProgress}); err != nil {
+	if _, err := env.mirror.UpsertTask(ctx, pdd.Task{Slug: "demo", Title: "Demo", Status: pdd.TaskStatusProgress}); err != nil {
 		t.Fatal(err)
 	}
 	approval := env.claim(t, "demo", "lin-visible")

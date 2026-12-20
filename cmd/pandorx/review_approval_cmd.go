@@ -7,15 +7,15 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
-	pddcli "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func newReviewCmdWithApproval() *cobra.Command {
-	reviewCmd := pddcli.NewReviewCmd()
+	reviewCmd := cli.NewReviewCmd()
 	reviewCmd.AddCommand(newReviewApproveCmd())
 	reviewCmd.AddCommand(newReviewRejectCmd())
 	reviewCmd.AddCommand(newReviewChangesCmd())
