@@ -37,3 +37,4 @@ S9. Pruebas con recursos temporales y límites declarados.
 ## Log
 
 - L1 (2026-12-20): task y plan scaffolded para "studio-task-flow-u07" desde la issue #63, con WU1 de caracterización primero.
+- L2 (2026-12-20): WU1 entregada en `docs/architecture/studio-task-flow-u07.md`: mapa de los cinco pasos con guarda y superficie, restricción de módulos de Studio y decisión S6 (revisión por método aditivo del broker IPC `jobs/review`, descartando subproceso y extracción in-process por ahora).
