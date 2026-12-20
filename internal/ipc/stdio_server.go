@@ -203,11 +203,18 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 	if params.Protocol != "pandorx.job-subscription" || params.Version != 1 {
 		return nil, rpcError(-32602, "unsupported protocol version", "unsupported_version")
 	}
-	if params.RequestID != request.IDText || strings.TrimSpace(params.JobID) == "" {
+	if params.RequestID != request.IDText {
 		return nil, rpcError(-32602, "invalid params", "invalid_params")
 	}
 	switch request.Method {
+	case "tasks/list", "tasks/show", "runs/show", "conversation/show":
+		return s.handleStudioRead(ctx, request.Method, params)
+	case "runs/authorize":
+		return s.handleStudioAuthorize(ctx, params)
 	case "jobs/subscribe":
+		if strings.TrimSpace(params.JobID) == "" {
+			return nil, rpcError(-32602, "invalid params", "invalid_params")
+		}
 		if params.Type != "subscribe" || len(params.AfterCursor) == 0 || string(params.AfterCursor) == "null" {
 			return nil, rpcError(-32602, "invalid params", "invalid_params")
 		}
@@ -229,7 +236,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 		s.subscription = &jobSubscription{jobID: params.JobID, subscriptionID: subscriptionID, cursor: afterCursor}
 		return jobSubscriptionAccepted{Protocol: params.Protocol, Version: 1, Type: "accepted", RequestID: params.RequestID, SubscriptionID: subscriptionID, JobID: params.JobID, AfterCursor: afterCursor}, nil
 	case "jobs/checkpoint", "jobs/answer", "jobs/close":
-		if s.subscription == nil || params.JobID != s.subscription.jobID {
+		if strings.TrimSpace(params.JobID) == "" || s.subscription == nil || params.JobID != s.subscription.jobID {
 			return nil, rpcError(-32602, "no matching subscription", "subscription_not_found")
 		}
 		expected := map[string]string{"jobs/checkpoint": "checkpoint", "jobs/answer": "answer", "jobs/close": "close"}[request.Method]

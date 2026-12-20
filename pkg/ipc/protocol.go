@@ -50,6 +50,16 @@ type ProtocolParams struct {
 	AfterCursor json.RawMessage `json:"after_cursor"`
 	Answer      string          `json:"answer"`
 	Selections  []string        `json:"selections"`
+	// TaskSlug, Status, RunID and ConversationID scope the Studio reads.
+	TaskSlug       string `json:"task_slug,omitempty"`
+	Status         string `json:"status,omitempty"`
+	RunID          string `json:"run_id,omitempty"`
+	ConversationID string `json:"conversation_id,omitempty"`
+	// Task and CommandID describe a run authorization: the optional work text
+	// and the caller's idempotency key. The execution role is derived by the
+	// broker from the board phase, never declared by the client.
+	Task      string `json:"task,omitempty"`
+	CommandID string `json:"command_id,omitempty"`
 }
 
 // SubscriptionAccepted is the broker's acceptance of a subscription.

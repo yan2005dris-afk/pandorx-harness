@@ -1,10 +1,23 @@
 package cli
 
 import (
+	"context"
+	"io"
+
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/ipc"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
+
+func init() {
+	ipc.DelegationConfigBuilder = func(ctx context.Context, workspace, dbPath string, diagnostics io.Writer) (runner.DelegationConfig, func(), error) {
+		cmd := &cobra.Command{}
+		cmd.SetContext(ctx)
+		cmd.SetErr(diagnostics)
+		return commandDelegationConfigWithDB(cmd, workspace, dbPath, "pandorx job broker")
+	}
+}
 
 func newJobStdioCmd() *cobra.Command {
 	var workspace string

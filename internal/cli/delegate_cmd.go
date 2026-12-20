@@ -264,6 +264,12 @@ func delegateDBPath(workspace string) string {
 }
 
 func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (runner.DelegationConfig, func(), error) {
+	return commandDelegationConfigWithDB(cmd, workspace, delegateDBPath(workspace), prefix)
+}
+
+// commandDelegationConfigWithDB is commandDelegationConfig for a caller that
+// already pinned the database path, like a broker session that resolved it once.
+func commandDelegationConfigWithDB(cmd *cobra.Command, workspace, dbPath, prefix string) (runner.DelegationConfig, func(), error) {
 	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
 		return runner.DelegationConfig{}, nil, fmt.Errorf("the configuration of the machine: %w", err)
@@ -272,7 +278,7 @@ func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (runn
 	providers := BuildAvailableProviders(service)
 
 	cfg, _, closeSink, err := BuildDelegationConfig(cmd, DelegationOptions{
-		DBPath:       delegateDBPath(workspace),
+		DBPath:       dbPath,
 		WorkspaceDir: workspace,
 		Providers:    providers,
 		WarnPrefix:   prefix,
