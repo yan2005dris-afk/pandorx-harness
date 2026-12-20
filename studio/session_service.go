@@ -81,6 +81,29 @@ func (s *SessionService) Answer(answer string) (ipc.AnswerAccepted, error) {
 	return session.Answer(context.Background(), answer)
 }
 
+// Checkpoint returns the current question of the followed Job: the broker
+// sends it, so the workspace database is never opened here.
+func (s *SessionService) Checkpoint() (ipc.Checkpoint, error) {
+	s.mu.Lock()
+	session := s.session
+	s.mu.Unlock()
+	if session == nil {
+		return ipc.Checkpoint{}, fmt.Errorf("no session is running")
+	}
+	return session.Checkpoint(context.Background())
+}
+
+// AnswerSelections answers a multi-select checkpoint with the chosen options.
+func (s *SessionService) AnswerSelections(selections []string) (ipc.AnswerAccepted, error) {
+	s.mu.Lock()
+	session := s.session
+	s.mu.Unlock()
+	if session == nil {
+		return ipc.AnswerAccepted{}, fmt.Errorf("no session is running")
+	}
+	return session.AnswerSelections(context.Background(), selections)
+}
+
 // Stop ends the subscription and waits for it.
 func (s *SessionService) Stop() {
 	s.mu.Lock()
