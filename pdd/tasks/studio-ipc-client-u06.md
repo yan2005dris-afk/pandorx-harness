@@ -1,0 +1,38 @@
+# Task: [U06] Cliente IPC y reconexión para Studio
+
+Slug: studio-ipc-client-u06
+Status: active
+Date: 2026-12-20
+Issue: [#62](https://github.com/yan2005dris-afk/pandorx-harness/issues/62)
+Plan: `pdd/plan/studio-ipc-client-u06.md`
+
+## Context
+
+Studio consume el contrato real de suscripción por IPC (reanudar por cursor, marcar datos obsoletos, sin abrir SQLite) y expone las mutaciones de checkpoint y revisión con los contratos A46. El cliente de suscripción vive en `cmd/pandorx` y no es importable: WU1 lo extrae a `internal/project/adapters/ipc`.
+
+## Specs
+
+S1. El cliente de suscripción y sus tipos viven en un paquete interno; el CLI los importa sin cambiar comportamiento.
+S2. El cursor confirmado se persiste y la reconexión reanuda desde él.
+S3. Un gap marca los datos como obsoletos; nunca se muestran datos viejos como frescos.
+S4. Studio no abre SQLite: solo IPC.
+S5. Las mutaciones usan los casos de uso y guardas existentes; el frontend no declara rol ni actor.
+S6. Las mutaciones siguen los contratos A46 (command id, versión esperada, errores cerrados, aceptación vs confirmación).
+S7. La UI usa puertos; el adaptador real reemplaza al mock y el mock se conserva para tests.
+S8. Pruebas y límites registrados (Wails no ejecutable en esta máquina).
+
+## Out of scope
+
+- Terminal PTY (U08a), artefactos/diff (U08b), repo separado de Studio, ejecutar la ventana Wails sin GTK4/WebKitGTK.
+
+## Tasks
+
+- [ ] T1 (WU0): promover el PoC a `studio/`.
+- [ ] T2 (WU1): extraer el cliente de suscripción y el cursor store a un paquete interno.
+- [ ] T3 (WU2): servicio de suscripción del backend de Studio.
+- [ ] T4 (WU3): mutaciones de checkpoint y revisión desde Studio.
+- [ ] T5 (WU4): frontend real y pruebas.
+
+## Log
+
+- L1 (2026-12-20): task y plan scaffolded para "studio-ipc-client-u06" desde la issue #62, con las decisiones D1-D3 del usuario (Studio en `studio/` de este repo; U06 con lectura y mutaciones; orden U06→U07→U08 con artefactos antes de terminal).
