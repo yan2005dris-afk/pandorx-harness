@@ -17,6 +17,9 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
+		Services: []application.Service{
+			application.NewService(NewSessionService()),
+		},
 	})
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{

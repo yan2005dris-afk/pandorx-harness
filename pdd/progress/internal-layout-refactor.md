@@ -79,7 +79,7 @@ Nota sobre `internal/shared/platform/{storage,distill,executable,pbt,testfake}`:
 - **S4 — `cmd/pandorx` delgado:** `cmd/pandorx/main.go` queda <100 líneas; la lógica IPC pasa a `internal/ipc/` y los comandos Cobra a `internal/cli/`.
 - **S5 — Cero regresiones:** cada WU corre `go test ./...` y `go vet ./...` en verde, más compilación cruzada `GOOS=darwin` y `GOOS=windows` para paquetes con archivos específicos de OS (`ipc`, `sqlite`, `provider/cliexec`).
 - **S6 — Convivencia con `studio/` y `develop`:** ningún cambio rompe el build ni contratos consumidos por `studio/`; si se usa worktree por WU, cada rama hija nace y se integra en `refactor/internal-layout`.
-- **S7 — Documentación y gobierno:** ADR `0050-flat-feature-internal-layout.md` reemplaza operativamente a ADR 0027; `README.md` y docs de estructura reflejan el árbol nuevo al cerrar.
+- **S7 — Documentación y gobierno:** ADR `0051-flat-feature-internal-layout.md` reemplaza operativamente a ADR 0027; `README.md` y docs de estructura reflejan el árbol nuevo al cerrar.
 - **S8 — Higiene de worktrees:** todos los worktrees viven bajo `~/.pandorx/worktrees/` y nunca en `/tmp`.
 
 ## 4. Contrato de entrada
@@ -91,7 +91,7 @@ Nota sobre `internal/shared/platform/{storage,distill,executable,pbt,testfake}`:
 ## 5. Contrato de salida
 
 - Árbol refactorizado en la rama `refactor/internal-layout` según el layout objetivo.
-- ADR 0050 publicado y test de guardias de imports en verde.
+- ADR 0051 publicado y test de guardias de imports en verde.
 - Suite completa `go test ./...` y `go vet ./...` en verde tras cada WU.
 - Reducción medible de paquetes en `internal/` (de 113 a ~25-35) y de imports con alias (de 614 a ~0-20).
 
@@ -107,7 +107,7 @@ Nota sobre `internal/shared/platform/{storage,distill,executable,pbt,testfake}`:
 
 ## 7. Archivos afectados
 
-- `docs/decisions/0050-flat-feature-internal-layout.md` (nuevo)
+- `docs/decisions/0051-flat-feature-internal-layout.md` (nuevo)
 - `docs/decisions/0027-domain-app-adapters-context-layout.md` (marcar Superseded al completar)
 - `internal/...` (reorganización incremental por WU)
 - `cmd/pandorx/...` (extracción a `internal/ipc` e `internal/cli`)
@@ -115,8 +115,8 @@ Nota sobre `internal/shared/platform/{storage,distill,executable,pbt,testfake}`:
 
 ## 8. Unidades propuestas (Work Units)
 
-### WU0 — ADR 0050, guardia de imports y corrección de fugas (S3, S7)
-- **Alcance:** redactar ADR 0050, crear test de guardias de arquitectura/imports y corregir las 3 fugas `app -> adapters` + la inversión `shared/platform/pbt -> orchestration/domain`.
+### WU0 — ADR 0051, guardia de imports y corrección de fugas (S3, S7)
+- **Alcance:** redactar ADR 0051, crear test de guardias de arquitectura/imports y corregir las 3 fugas `app -> adapters` + la inversión `shared/platform/pbt -> orchestration/domain`.
 - **Riesgo:** bajo.
 
 ### Ola 1 — Hojas independientes y piloto (WU1–WU4)
@@ -143,5 +143,5 @@ Nota sobre `internal/shared/platform/{storage,distill,executable,pbt,testfake}`:
 
 ## 9. Registro de memoria al cerrar
 
-- Registrar decisión duradera vía `pandorx memory remember` apuntando a ADR 0050 y al commit/PR de cierre.
+- Registrar decisión duradera vía `pandorx memory remember` apuntando a ADR 0051 y al commit/PR de cierre.
 - (Si el sandbox bloquea escritura a SQLite, dejar constancia aquí para ejecución con permiso.)

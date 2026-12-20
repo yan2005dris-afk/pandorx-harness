@@ -1,4 +1,4 @@
-package main
+package ipc
 
 import (
 	"bufio"
@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"sync"
 	"time"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -18,16 +19,41 @@ import (
 const jobSubscriptionClientProtocol = "pandorx.job-subscription"
 
 type jobSubscriptionCursorStore interface {
-	load() (int64, error)
-	save(int64) error
+	Load() (int64, error)
+	Save(int64) error
 }
 
+// Client follows one Job's event stream over IPC: it dials, resumes from the
+// confirmed cursor, delivers each event and persists it. It never opens the
+// workspace database.
 type jobSubscriptionClient struct {
-	dial    func(context.Context) (net.Conn, error)
-	jobID   string
-	store   jobSubscriptionCursorStore
-	consume func(context.Context, project.DelegateJobEvent) error
+	// Dial opens one connection to the broker.
+	Dial func(context.Context) (net.Conn, error)
+	// JobID is the Job whose events are followed.
+	JobID string
+	// Store persists the confirmed cursor across reconnections.
+	Store jobSubscriptionCursorStore
+	// Consume receives each event in order; an error ends the session.
+	Consume func(context.Context, project.DelegateJobEvent) error
+	// Observe, when set, learns the lifecycle of each connection: Connected
+	// once the broker accepts, Disconnected with the error that ended it
+	// before a retry. A UI marks its data stale between the two.
+	Observe Observer
+
+	// live is the accepted connection outgoing requests are sent on; nil
+	// while disconnected.
+	liveMu sync.Mutex
+	live   *liveSession
 }
+
+// Observer follows the lifecycle of a subscription.
+type Observer interface {
+	Connected()
+	Disconnected(err error)
+}
+
+// Client is the exported name of the subscription client.
+type Client = jobSubscriptionClient
 
 type jobSubscriptionEventEnvelope struct {
 	Protocol       string                   `json:"protocol"`
@@ -46,19 +72,19 @@ func (c *jobSubscriptionClient) Run(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if c == nil || c.dial == nil || c.store == nil || c.jobID == "" {
+	if c == nil || c.Dial == nil || c.Store == nil || c.JobID == "" {
 		return fmt.Errorf("job subscription client requires a dialer, cursor store, and job id")
 	}
-	if c.consume == nil {
+	if c.Consume == nil {
 		return fmt.Errorf("job subscription client requires an event consumer")
 	}
 	backoff := 100 * time.Millisecond
 	for ctx.Err() == nil {
-		cursor, err := c.store.load()
+		cursor, err := c.Store.Load()
 		if err != nil {
 			return err
 		}
-		conn, err := c.dial(ctx)
+		conn, err := c.Dial(ctx)
 		if err == nil {
 			retry, sessionErr := c.runSession(ctx, conn, cursor)
 			_ = conn.Close()
@@ -66,7 +92,13 @@ func (c *jobSubscriptionClient) Run(ctx context.Context) error {
 				return nil
 			}
 			if !retry {
+				if c.Observe != nil && sessionErr != nil {
+					c.Observe.Disconnected(sessionErr)
+				}
 				return sessionErr
+			}
+			if c.Observe != nil {
+				c.Observe.Disconnected(sessionErr)
 			}
 		} else if ctx.Err() != nil {
 			return nil
@@ -91,7 +123,7 @@ func (c *jobSubscriptionClient) runSession(ctx context.Context, conn net.Conn, c
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	requestID := "client-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	params, _ := json.Marshal(jobProtocolParams{Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "subscribe", RequestID: requestID, JobID: c.jobID, AfterCursor: json.RawMessage(strconv.FormatInt(cursor, 10))})
+	params, _ := json.Marshal(jobProtocolParams{Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "subscribe", RequestID: requestID, JobID: c.JobID, AfterCursor: json.RawMessage(strconv.FormatInt(cursor, 10))})
 	id, _ := json.Marshal(requestID)
 	frame, err := json.Marshal(jobRPCRequest{JSONRPC: "2.0", ID: id, Method: "jobs/subscribe", Params: params})
 	if err != nil {
@@ -121,12 +153,32 @@ func (c *jobSubscriptionClient) runSession(ctx context.Context, conn net.Conn, c
 	}
 	acceptedBytes, err := json.Marshal(response.Result)
 	var accepted jobSubscriptionAccepted
-	if err != nil || json.Unmarshal(acceptedBytes, &accepted) != nil || accepted.Protocol != jobSubscriptionClientProtocol || accepted.Version != 1 || accepted.Type != "accepted" || accepted.RequestID != requestID || accepted.JobID != c.jobID || accepted.AfterCursor != cursor || accepted.SubscriptionID == "" {
+	if err != nil || json.Unmarshal(acceptedBytes, &accepted) != nil || accepted.Protocol != jobSubscriptionClientProtocol || accepted.Version != 1 || accepted.Type != "accepted" || accepted.RequestID != requestID || accepted.JobID != c.JobID || accepted.AfterCursor != cursor || accepted.SubscriptionID == "" {
 		return false, &jobSubscriptionPermanentError{fmt.Errorf("invalid job subscription acceptance")}
 	}
+	if c.Observe != nil {
+		c.Observe.Connected()
+	}
+	live := newLiveSession(conn)
+	c.setLive(live)
+	defer c.clearLive(live)
+	defer live.fail(io.EOF)
 	for scanner.Scan() {
 		if ctx.Err() != nil {
 			return false, nil
+		}
+		var header struct {
+			Method string `json:"method"`
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &header); err != nil {
+			return false, &jobSubscriptionPermanentError{fmt.Errorf("invalid job subscription frame: %w", err)}
+		}
+		if header.Method == "" {
+			// A response to a request this client sent (an answer).
+			if !live.deliver(scanner.Bytes()) {
+				return false, &jobSubscriptionPermanentError{fmt.Errorf("unexpected job subscription response")}
+			}
+			continue
 		}
 		var message jobRPCNotification
 		if err := decodeJobSubscriptionJSON(scanner.Bytes(), &message); err != nil || message.JSONRPC != "2.0" || message.Method != "jobs/event" {
@@ -134,16 +186,16 @@ func (c *jobSubscriptionClient) runSession(ctx context.Context, conn net.Conn, c
 		}
 		paramsBytes, err := json.Marshal(message.Params)
 		var envelope jobSubscriptionEventEnvelope
-		if err != nil || json.Unmarshal(paramsBytes, &envelope) != nil || envelope.Protocol != jobSubscriptionClientProtocol || envelope.Version != 1 || envelope.Type != "job_event" || envelope.SubscriptionID != accepted.SubscriptionID || envelope.Event.JobID != c.jobID || envelope.Event.Cursor <= cursor {
+		if err != nil || json.Unmarshal(paramsBytes, &envelope) != nil || envelope.Protocol != jobSubscriptionClientProtocol || envelope.Version != 1 || envelope.Type != "job_event" || envelope.SubscriptionID != accepted.SubscriptionID || envelope.Event.JobID != c.JobID || envelope.Event.Cursor <= cursor {
 			return false, &jobSubscriptionPermanentError{fmt.Errorf("invalid or out-of-order job event")}
 		}
-		if err := c.consume(ctx, envelope.Event); err != nil {
+		if err := c.Consume(ctx, envelope.Event); err != nil {
 			if ctx.Err() != nil {
 				return false, nil
 			}
 			return false, &jobSubscriptionPermanentError{fmt.Errorf("deliver job event: %w", err)}
 		}
-		if err := c.store.save(envelope.Event.Cursor); err != nil {
+		if err := c.Store.Save(envelope.Event.Cursor); err != nil {
 			return false, &jobSubscriptionPermanentError{fmt.Errorf("persist delivered job cursor: %w", err)}
 		}
 		cursor = envelope.Event.Cursor
@@ -208,3 +260,27 @@ func writeJobSubscriptionFrame(conn net.Conn, frame []byte) error {
 	}
 	return nil
 }
+
+// EventEnvelope is the payload of one job event notification.
+type EventEnvelope = jobSubscriptionEventEnvelope
+
+// PermanentError ends the subscription when retrying cannot fix it.
+type PermanentError = jobSubscriptionPermanentError
+
+// NewPermanentError marks err as permanent.
+func NewPermanentError(err error) *PermanentError { return &jobSubscriptionPermanentError{err} }
+
+// ReadMessage reads one subscribe response or notification.
+func ReadMessage(scanner *bufio.Scanner) (RPCResponse, RPCNotification, bool, error) {
+	return readJobSubscriptionMessage(scanner)
+}
+
+// DecodeJSON decodes exactly one JSON value from a frame.
+func DecodeJSON(frame []byte, target any) error { return decodeJobSubscriptionJSON(frame, target) }
+
+// WriteFrame writes one newline-delimited frame.
+func WriteFrame(conn net.Conn, frame []byte) error { return writeJobSubscriptionFrame(conn, frame) }
+
+// CursorStore persists the confirmed cursor of a subscription so a
+// reconnection resumes from it.
+type CursorStore = jobSubscriptionCursorStore

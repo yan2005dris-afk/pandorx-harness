@@ -1,11 +1,13 @@
 //go:build linux || darwin
 
-package main
+package ipc
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 func createCursorDirectory(path string) error {
@@ -70,4 +72,14 @@ func verifyCursorPath(_ string, info os.FileInfo, directory bool, mode os.FileMo
 		return fmt.Errorf("cursor path is owned by uid %d, want %d", uid, os.Getuid())
 	}
 	return nil
+}
+
+// unixFileUID is the owner of a file: the cursor path must be ours. It mirrors
+// the socket endpoint helper in cmd/pandorx, which stays with the transport.
+func unixFileUID(info os.FileInfo) (uint32, error) {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat == nil {
+		return 0, errors.New("unix file owner is unavailable")
+	}
+	return stat.Uid, nil
 }

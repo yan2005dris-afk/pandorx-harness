@@ -1,7 +1,7 @@
 // Package internal_test holds repository-wide architecture guards.
 //
 // The guards read the import graph with `go list` and fail when a package
-// breaks one of the layering rules of ADR 0050 (which amends ADR 0027). Only
+// breaks one of the layering rules of ADR 0051 (which amends ADR 0027). Only
 // production imports are checked: test files are allowed to reach adapters
 // and fakes, because that is how the adapters and the composition root are
 // exercised.
@@ -104,7 +104,7 @@ type archRule struct {
 // one package (WU7 of issue #285). Do not add entries here.
 var knownAppAdapterLeaks = map[string]string{}
 
-// archRules encode the layering of ADR 0050 on the tree as it exists during
+// archRules encode the layering of ADR 0051 on the tree as it exists during
 // the incremental migration. The target-layout rules (surfaces) already hold
 // and stay in force as packages are renamed.
 var archRules = []archRule{

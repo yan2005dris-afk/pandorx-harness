@@ -1,6 +1,6 @@
 //go:build linux || darwin || windows
 
-package main
+package ipc
 
 import (
 	"crypto/sha256"
@@ -14,12 +14,12 @@ import (
 	"sync"
 )
 
-type jobCursorStore struct {
+type FileCursorStore struct {
 	path string
 	mu   sync.Mutex
 }
 
-func newJobCursorStore(workspace, dbPath, jobID, protocol, filter string) (*jobCursorStore, error) {
+func NewCursorStore(workspace, dbPath, jobID, protocol, filter string) (*FileCursorStore, error) {
 	if workspace == "" || dbPath == "" || jobID == "" || protocol == "" || filter == "" {
 		return nil, fmt.Errorf("job cursor scope requires workspace, database, job, protocol, and filter")
 	}
@@ -37,7 +37,7 @@ func newJobCursorStore(workspace, dbPath, jobID, protocol, filter string) (*jobC
 	}
 	hash := sha256.Sum256(identity)
 	path := filepath.Join(filepath.Dir(dbPath), "job-cursors", hex.EncodeToString(hash[:])+".cursor")
-	return &jobCursorStore{path: path}, nil
+	return &FileCursorStore{path: path}, nil
 }
 
 func canonicalCursorPath(path string) (string, error) {
@@ -66,13 +66,13 @@ func canonicalCursorPath(path string) (string, error) {
 	}
 }
 
-func (s *jobCursorStore) load() (int64, error) {
+func (s *FileCursorStore) Load() (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.loadLocked()
 }
 
-func (s *jobCursorStore) loadLocked() (int64, error) {
+func (s *FileCursorStore) loadLocked() (int64, error) {
 	data, err := readCursorFile(s.path)
 	if os.IsNotExist(err) {
 		return 0, nil
@@ -88,7 +88,7 @@ func (s *jobCursorStore) loadLocked() (int64, error) {
 	return cursor, nil
 }
 
-func (s *jobCursorStore) save(cursor int64) error {
+func (s *FileCursorStore) Save(cursor int64) error {
 	if cursor < 0 {
 		return fmt.Errorf("job cursor cannot be negative")
 	}

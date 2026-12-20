@@ -1,10 +1,10 @@
-# ADR 0050: Layout interno por paquetes de capacidad/dominio con hexagonal selectiva
+# ADR 0051: Layout interno por paquetes de capacidad/dominio con hexagonal selectiva
 
 - **Status:** Accepted (enmienda [ADR 0027](0027-domain-app-adapters-context-layout.md); la reemplaza operativamente al cierre de #285)
 - **Date:** 2026-12-20
 - **Deciders:** Pandorx project owner
 - **Work item:** `internal-layout-refactor` ([#285](https://github.com/yan2005dris-afk/pandorx-harness/issues/285))
-- **Related:** [ADR 0013](0013-folder-structure-bounded-contexts.md), [ADR 0020](0020-modular-packages-by-capability.md), [ADR 0027](0027-domain-app-adapters-context-layout.md)
+- **Related:** [ADR 0013](0013-folder-structure-bounded-contexts.md), [ADR 0020](0020-modular-packages-by-capability.md), [ADR 0027](0027-domain-app-adapters-context-layout.md), [ADR 0050](0050-harness-core-multiple-clients.md)
 
 ## Contexto
 
