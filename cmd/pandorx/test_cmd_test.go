@@ -13,7 +13,7 @@ func TestPropertiesCmd_PassesAndOutputsStructuredJSON(t *testing.T) {
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs([]string{
-		"test", "properties", "../../internal/shared/platform/pbt/...",
+		"test", "properties", "../../internal/testutil/pbt/...",
 		"--iterations=25",
 		"--seed=424242",
 		"--json",
@@ -44,7 +44,9 @@ func TestPropertiesCmd_FiltersNonRapidPackagesGracefully(t *testing.T) {
 	buf := new(bytes.Buffer)
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
-	// internal/pdd/... has tests that do not import pgregory.net/rapid, plus we pass a pattern.
+	// internal/shared/... has tests that do not import pgregory.net/rapid (most
+	// packages) next to ones that do (e.g. shared/platform/distill), plus we
+	// pass a pattern: only the rapid packages must be selected.
 	cmd.SetArgs([]string{
 		"test", "properties", "../../internal/shared/...",
 		"--iterations=10",
@@ -63,7 +65,7 @@ func TestPropertiesCmd_FiltersNonRapidPackagesGracefully(t *testing.T) {
 	if res.Status != "PASS" {
 		t.Errorf("expected Status PASS, got %q (%s)", res.Status, res.Output)
 	}
-	if !strings.Contains(strings.Join(res.Packages, ","), "internal/shared/platform/pbt") {
-		t.Errorf("expected Packages to include internal/shared/platform/pbt, got %v", res.Packages)
+	if !strings.Contains(strings.Join(res.Packages, ","), "internal/shared/platform/distill") {
+		t.Errorf("expected Packages to include internal/shared/platform/distill, got %v", res.Packages)
 	}
 }

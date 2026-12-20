@@ -5,14 +5,23 @@ import (
 	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
+// WorkItemRef is the lightweight summary of a work item the status reports.
+// It is declared here, on the consumer side of the port, so the application
+// does not depend on the adapter that lists the items.
+type WorkItemRef struct {
+	Slug   string `json:"slug"`
+	Title  string `json:"title,omitempty"`
+	Stage  string `json:"stage"`
+	Active bool   `json:"active"`
+}
+
 // Reader ports expose only the facts needed to report a project status.
 type WorkItemReader interface {
-	ListWorkItems(context.Context) ([]artifacts.WorkItemRef, error)
+	ListWorkItems(context.Context) ([]WorkItemRef, error)
 	RecentBoard(context.Context, int) ([]worklog.BoardTicket, error)
 }
 

@@ -10,7 +10,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	sdomain "github.com/yan2005dris-afk/pandorx/internal/shared/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/pbt"
+	"github.com/yan2005dris-afk/pandorx/internal/testutil/pbt"
 	"pgregory.net/rapid"
 )
 

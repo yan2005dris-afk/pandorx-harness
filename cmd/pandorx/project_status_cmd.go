@@ -231,8 +231,21 @@ type statusWorkItems struct {
 	board statusBoardReader
 }
 
-func (s statusWorkItems) ListWorkItems(ctx context.Context) ([]artifacts.WorkItemRef, error) {
-	return s.store.ListWorkItems(ctx)
+func (s statusWorkItems) ListWorkItems(ctx context.Context) ([]projectstatus.WorkItemRef, error) {
+	items, err := s.store.ListWorkItems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	refs := make([]projectstatus.WorkItemRef, 0, len(items))
+	for _, item := range items {
+		refs = append(refs, projectstatus.WorkItemRef{
+			Slug:   item.Slug,
+			Title:  item.Title,
+			Stage:  item.Stage,
+			Active: item.Active,
+		})
+	}
+	return refs, nil
 }
 func (s statusWorkItems) RecentBoard(ctx context.Context, limit int) ([]worklog.BoardTicket, error) {
 	return s.board.RecentBoard(ctx, limit)

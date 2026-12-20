@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
-	fsadapter "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -289,7 +288,7 @@ func entryDigestFromJSONMCP(document map[string]any, id string) (string, bool) {
 // key/value pairs and re-rendered canonically, so whitespace and key order
 // do not change the digest.
 func entryDigestFromCodexTOML(content []byte, id string) (string, bool) {
-	block := fsadapter.ExtractBlock(content, id)
+	block := ExtractBlock(content, id)
 	if block == nil {
 		return "", false
 	}

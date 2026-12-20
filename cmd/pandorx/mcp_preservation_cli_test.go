@@ -16,8 +16,8 @@ import (
 	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	fsadapter "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/fs"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 )
 
 const mcpReportSecret = "fixture-secret-must-not-appear-in-reports"
@@ -115,7 +115,7 @@ func legacyJSONPublishedMCP(id, target string, entry legacyJSONMCPEntry) agents.
 func legacyCodexPublishedMCP(id, target string, entries map[string]string) agents.PublishedMCPServer {
 	return agents.PublishedMCPServer{
 		ID: id, Target: target, Scope: "machine",
-		Digest: mcpTestDigest([]byte(fsadapter.FormatBlock(id, entries))),
+		Digest: mcpTestDigest([]byte(apply_skills.FormatBlock(id, entries))),
 	}
 }
 

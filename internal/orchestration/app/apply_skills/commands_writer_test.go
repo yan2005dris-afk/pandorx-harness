@@ -1,4 +1,4 @@
-package fs_test
+package apply_skills
 
 import (
 	"os"
@@ -6,12 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
 	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 )
 
 func TestCommandsWriterFS_CommandTargetDir(t *testing.T) {
-	writer := agentsfs.NewCommandsWriterFS()
+	writer := NewCommandsWriterFS()
 
 	t.Run("resolves explicit commands directory location", func(t *testing.T) {
 		locs := []agents.ResolvedLocation{
@@ -39,7 +38,7 @@ func TestCommandsWriterFS_CommandTargetDir(t *testing.T) {
 }
 
 func TestCommandsWriterFS_FormatCommandFile(t *testing.T) {
-	writer := agentsfs.NewCommandsWriterFS()
+	writer := NewCommandsWriterFS()
 	cmd := agents.SlashCommand{
 		ID:          "status",
 		Name:        "pandorx:status",
@@ -62,7 +61,7 @@ func TestCommandsWriterFS_FormatCommandFile(t *testing.T) {
 }
 
 func TestCommandsWriterFS_WriteAndRemoveCommandFile(t *testing.T) {
-	writer := agentsfs.NewCommandsWriterFS()
+	writer := NewCommandsWriterFS()
 	tempDir := t.TempDir()
 	targetPath := filepath.Join(tempDir, "commands", "pandorx:status.md")
 	content := []byte("---\nname: pandorx:status\n---\n")

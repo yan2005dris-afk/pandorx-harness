@@ -1,6 +1,7 @@
 # Plan: [ARCH] Refactor incremental de estructura de carpetas en `internal/` y `cmd/pandorx/`
 
-Status: plan
+Status: progress
+Revision: 1
 Fecha: 2026-12-20
 Issue: [#285](https://github.com/yan2005dris-afk/pandorx-harness/issues/285)
 Base: `refactor/internal-layout` (creada desde `develop` @ `edfd78f`)

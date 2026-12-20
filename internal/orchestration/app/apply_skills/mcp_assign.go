@@ -10,7 +10,6 @@ import (
 
 	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	fsadapter "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/fs"
 )
 
 // AssignAgentMCP edits the machine-scope MCP configuration of one agent and
@@ -227,7 +226,7 @@ func inspectMCPEntries(format mcpFormat, contents []byte) (func(string) (string,
 	if format == mcpFormatCodexTOML {
 		return func(id string) (string, bool) {
 			current, _ := entryDigestFromCodexTOML(contents, id)
-			return current, fsadapter.ExtractBlock(contents, id) != nil
+			return current, ExtractBlock(contents, id) != nil
 		}, nil
 	}
 	var document map[string]any

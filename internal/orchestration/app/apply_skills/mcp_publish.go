@@ -10,7 +10,6 @@ import (
 
 	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	fsadapter "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/fs"
 )
 
 // antigravityMCPConfig represents the JSON schema of Antigravity's mcp_config.json
@@ -444,7 +443,7 @@ func (s *Service) publishMCPServersCodexTOML(req Request, agentID agents.AgentID
 		}
 	}
 
-	writer := &fsadapter.CodexTOMLMCPWriter{}
+	writer := &CodexTOMLMCPWriter{}
 	var pubs []PublicationMCP
 
 	if !req.DryRun {
@@ -463,7 +462,7 @@ func (s *Service) publishMCPServersCodexTOML(req Request, agentID agents.AgentID
 	for _, srvID := range orderedIDs {
 		srv := serverMap[srvID]
 		entries := codexTOMLEntries(srv, target.Scope)
-		entryDigest := digest([]byte(fsadapter.FormatBlock(srvID, entries)))
+		entryDigest := digest([]byte(FormatBlock(srvID, entries)))
 
 		// Decide the action by comparing the bytes before and after the
 		// writer runs: identical bytes mean nothing changed.

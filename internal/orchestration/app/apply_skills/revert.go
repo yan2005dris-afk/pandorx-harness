@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
-	fsadapter "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -344,7 +343,7 @@ func (s *Service) removeMCPServersFrom(req Request, id agents.AgentID, format mc
 			return nil, nil, fmt.Errorf("write %s: %w", target, err)
 		}
 	case mcpFormatCodexTOML:
-		writer := &fsadapter.CodexTOMLMCPWriter{}
+		writer := &CodexTOMLMCPWriter{}
 		for _, serverID := range removeIDs {
 			if err := writer.Remove(target, serverID); err != nil {
 				return nil, nil, fmt.Errorf("remove the MCP section %s in %s: %w", serverID, target, err)

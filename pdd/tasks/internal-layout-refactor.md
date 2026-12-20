@@ -31,7 +31,7 @@ S8. Cero artefactos ni worktrees en `/tmp`; todo el flujo de worktrees vive en `
 
 ## Tasks
 
-- [ ] T0 (WU0): ADR 0050 + test guardia de imports/arquitectura + resolver las 3 fugas `app -> adapters` y `shared/platform/pbt`.
+- [x] T0 (WU0): ADR 0050 + test guardia de imports/arquitectura + resolver las 3 fugas `app -> adapters` y `shared/platform/pbt`.
 - [ ] T1 (WU1 — Ola 1): colapsar `internal/workspace` (3 paquetes → 1 paquete plano).
 - [ ] T2 (WU2 — Ola 1): colapsar `internal/agents` (6 paquetes → 1 paquete plano).
 - [ ] T3 (WU3 — Ola 1): extraer `internal/state` desde `internal/shared/domain`.
@@ -50,3 +50,4 @@ S8. Cero artefactos ni worktrees en `/tmp`; todo el flujo de worktrees vive en `
 ## Log
 
 - L1 (2026-12-20): Rama base `refactor/internal-layout` creada en worktree `~/.pandorx/worktrees/refactor-internal-layout` desde `develop` (`edfd78f`); spec y plan inicial redactados para aprobación.
+- L2 (2026-12-20): WU0 completado (S3, S7). Se redactó `docs/decisions/0050-flat-feature-internal-layout.md` (layout por capacidad/dominio, hexagonal selectiva solo donde hay polimorfismo real, reglas de import verificadas); se añadió `internal/arch_guard_test.go` (lee el grafo con `go list`, comprueba `domain` solo importa `domain`, `app` no importa `adapters`, `shared` solo importa `shared` y que negocio no importa `cli`/`tui`, con línea base explícita de 2 fugas preexistentes en `pdd` que se resolverán en WU7). Fugas corregidas sin cambiar comportamiento: los helpers TOML de MCP y el escritor de comandos se movieron a `apply_skills` (su único consumidor); `project/app/status` declara su propio `WorkItemRef` y `cmd/pandorx` convierte desde el adaptador de artefactos; `shared/platform/pbt` pasó a `internal/testutil/pbt`. Verificación: `go vet ./...` → 0; `env -u PANDORX_DELEGATED_ROLE go test ./...` → 0 (105 paquetes ok, 11 sin tests); con el entorno del worker (`PANDORX_DELEGATED_ROLE=implementer`) fallan `cmd/pandorx` y `internal/orchestration/app/delegate` por el guard de rol delegado, artefacto del entorno y no del cambio; `GOOS=windows`/`GOOS=darwin go vet` de los paquetes tocados → 0.

@@ -7,19 +7,18 @@ import (
 	"time"
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/status"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 type workItemsStub struct {
-	items []artifacts.WorkItemRef
+	items []status.WorkItemRef
 	board []worklog.BoardTicket
 	err   error
 }
 
-func (s workItemsStub) ListWorkItems(context.Context) ([]artifacts.WorkItemRef, error) {
+func (s workItemsStub) ListWorkItems(context.Context) ([]status.WorkItemRef, error) {
 	return s.items, s.err
 }
 func (s workItemsStub) RecentBoard(context.Context, int) ([]worklog.BoardTicket, error) {
@@ -27,7 +26,7 @@ func (s workItemsStub) RecentBoard(context.Context, int) ([]worklog.BoardTicket,
 }
 
 func TestStatusAnnotatesRecentBoardStateAndRole(t *testing.T) {
-	items := []artifacts.WorkItemRef{{Slug: "task-1", Title: "Task 1", Stage: "plan", Active: true}}
+	items := []status.WorkItemRef{{Slug: "task-1", Title: "Task 1", Stage: "plan", Active: true}}
 	board := []worklog.BoardTicket{{Entry: project.WorkLogEntry{ID: "wl_0123456789abcdef", Title: "Task 1", Status: project.WorkStatusOpen, Role: "implementer"}, Ready: true}}
 	svc := status.NewService(workItemsStub{items: items, board: board}, nil, rolesStub{}, workspaceStub{workspace: status.Workspace{Initialized: true}}, nil)
 	got, err := svc.Status(context.Background())

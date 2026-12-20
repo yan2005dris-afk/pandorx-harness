@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
 	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 )
 
@@ -18,7 +17,7 @@ func (s *Service) publishCommands(
 	previous *agents.PublishedAgent,
 	undo *undoList,
 ) ([]PublicationCommand, []Skipped, error) {
-	writer := agentsfs.NewCommandsWriterFS()
+	writer := NewCommandsWriterFS()
 	targetDir, ok := writer.CommandTargetDir(id, plan.locations, plan.root)
 	if !ok {
 		return nil, []Skipped{{
@@ -119,7 +118,7 @@ func (s *Service) publishCommands(
 
 // removeCommands removes the slash commands published for an agent during revert.
 func (s *Service) removeCommands(req Request, id agents.AgentID, commands []agents.PublishedCommand) ([]Removal, error) {
-	writer := agentsfs.NewCommandsWriterFS()
+	writer := NewCommandsWriterFS()
 	var removals []Removal
 	for _, cmd := range commands {
 		removal := Removal{
