@@ -1,6 +1,6 @@
 # ADR 0027: Adopt `domain/`, `app/`, and `adapters/` Layout per Bounded Context
 
-- **Status:** Accepted (amends ADR 0020 incrementally)
+- **Status:** Superseded by [ADR 0051](./0051-flat-feature-internal-layout.md)
 - **Date:** 2026-12-06
 
 ## Context

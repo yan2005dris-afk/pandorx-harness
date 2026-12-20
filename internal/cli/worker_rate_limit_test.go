@@ -1,0 +1,53 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
+	"testing"
+	"time"
+
+	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+)
+
+// rateLimitProvider returns the typed signal an adapter builds, with no
+// string matching in the worker.
+type rateLimitProvider struct {
+	runner.Provider
+	limit *runner.ProviderRateLimit
+}
+
+func (p *rateLimitProvider) Complete(context.Context, runner.ProviderRequest) (runner.ProviderResponse, error) {
+	return runner.ProviderResponse{}, p.limit
+}
+
+// TestExecuteJobNeverRetriesPostEffectRateLimitButCoolsProvider is D6: an
+// ambiguous (post-start) rate limit never re-runs the Job even when the
+// provider announces Retry-After; it only leaves a shared cooldown that holds
+// its provider and not the others.
+func TestExecuteJobNeverRetriesPostEffectRateLimitButCoolsProvider(t *testing.T) {
+	ctx := context.Background()
+	provider := &rateLimitProvider{Provider: mock.New(), limit: &runner.ProviderRateLimit{
+		Provider: "mock", Model: "a-model", RetryAfter: time.Hour, RetryAfterKnown: true,
+		BeforeEffect: false, Err: errors.New("429 after start"),
+	}}
+	cfg, cmd, jobSvc, _, _ := newWorkerLeaseFixture(t, provider)
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{
+		ID: "job-rate", Role: "implementer", Provider: "mock", Model: "a-model",
+		Task: "rate limited", MaxAttempts: 4, RequireReviewApproval: new(bool),
+	}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	job, err := jobSvc.Claim(ctx, "worker-a", time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if err := executeJobWithRetryJitter(ctx, cmd, cfg, jobSvc, job, time.Minute, func(time.Duration) time.Duration { return 0 }); err == nil {
+		t.Fatal("post-effect rate limit was reported as a successful retry")
+	}
+	stored, err := jobSvc.Get(ctx, job.ID)
+	if err != nil || stored.State != string(jobs.DelegateJobFailed) || stored.RetryCount != 0 || stored.ResultCode != runner.ProviderRateLimited {
+		t.Fatalf("failed job = %+v, %v; want no retry and the sanitized code", stored, err)
+	}
+}

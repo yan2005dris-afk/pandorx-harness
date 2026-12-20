@@ -1,0 +1,323 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
+
+	"github.com/spf13/cobra"
+
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/community"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/context7"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+)
+
+const version = "0.1.0"
+
+// Execute runs the pandorx root command.
+func Execute() error {
+	return NewRootCmd().Execute()
+}
+
+func NewRootCmd() *cobra.Command {
+	root := &cobra.Command{
+		Use:           "pandorx",
+		Short:         "Harness gobernado de orquestación y evaluación para agentes de código",
+		Version:       version,
+		SilenceUsage:  true,
+		SilenceErrors: false,
+	}
+	root.AddCommand(
+		traceCommand(),
+		taskCommand(),
+		newSetupCmd(),
+		NewRunCmd(newProjectContext, newWorkLog, newContextRetriever),
+		NewLineageCmd(),
+		newDelegationCmd(),
+		newJobCmd(),
+		newSessionCmd(),
+		newArtifactCmd(),
+		newProjectCmd(),
+		newStatusCmd(),
+		newDelegateCmd(),
+		newWorkerCmd(),
+		newWorktreeCmd(),
+		newCapabilityCmd(),
+		newConfigCmd(),
+		newInitCmd(),
+		newAgentCmd(),
+		newMemoryCmd(),
+		NewCodeCmd(),
+		NewDBCmd(),
+		catalogReportCommand("list-roles", "List effective roles, sources and available providers", runner.ListRoles),
+		catalogReportCommand("list-skills", "List effective skill IDs and descriptions", runner.ListAvailableSkills),
+		projectMemoryRecordCommand("remember-project", "Store a structured project-memory declaration with caller provenance"),
+		recordCommand("remember-knowledge", "Store shared technical knowledge with its source", false, rememberKnowledge),
+		relationCommand("create-relation", "Link two records with a typed relation", createRelation),
+		relationCommand("get-related-records", "Read one-hop incoming or outgoing record relations", relatedRecords),
+		newSyncDocsCmd(),
+		newSearchKnowledgeCmd(),
+		newSearchCmd(),
+		NewSyncCmd(),
+		NewApplyCmd(),
+		newPlanCmd(),
+		newPddCmd(),
+		newReviewCmdWithApproval(),
+		newVersionCmd(),
+		newTestCmd(),
+		newTelemetryCmd(),
+		newInstallHooksCmd(),
+		newHookGuardCmd(),
+	)
+	consolidateCommands(root)
+	return root
+}
+
+// newProjectContext builds the provider of the project context from the
+// open database handle. The composition happens here, at the root of the
+// CLI, so neither context has to know the other exists.
+func newProjectContext(db *sqlite.DB) runner.ProjectContextProvider {
+	repository := memory.NewProjectRepositorySQLite(db)
+	return memory.NewProjectContext(repository, repository)
+}
+
+// newWorkLog builds the recorder of the project work log from the open
+// database handle. The composition happens here, at the root of the CLI.
+func newWorkLog(db *sqlite.DB) runner.WorkLogRecorder {
+	return memory.NewWorkRecorder(memory.NewProjectRepositorySQLite(db))
+}
+
+// newContextRetriever builds the retriever that queries project memory,
+// lineages and the tiered knowledge cascade (S5): the Planner and the
+// Reviewer receive cached official docs and community findings alongside
+// the RAG block. External levels run only on cache miss and degrade to the
+// local answer when offline.
+//
+// knowledgeDB is the shared knowledge database (~/.pandorx/knowledge/knowledge.db)
+// holding tech_docs and community_gotchas; projectDB holds the per-project
+// lineages and search index.
+func newContextRetriever(workspace string, projectDB, knowledgeDB *sqlite.DB) runner.ContextRetriever {
+	projectSource := memory.NewSearchSource(projectDB)
+	lineageSource := runner.NewLineageSearchSource(projectDB)
+	rag := newMemoryContextRetriever(projectSource, lineageSource, projectSource)
+	docs := memory.NewDocCacheService(memory.NewDocStoreSQLite(knowledgeDB), context7.New())
+	tiered := memory.NewTieredService(
+		docs,
+		memory.NewCommunityStoreSQLite(knowledgeDB),
+		community.New(),
+	)
+	knowledge := runner.NewCompositeContextRetriever(nil, docs).WithTiered(tiered).WithKnowledgeBudget(runner.KnowledgeTotalBudgetTokens)
+	return &detailedContextRetriever{memory: rag, knowledge: knowledge}
+}
+
+// The caps come from run_flow's budget plan (ADR 0034 §5).
+const (
+	contextRecallBudgetTokens = runner.MemoryRecallBudgetTokens
+	contextTotalBudgetTokens  = runner.MemoryTotalBudgetTokens
+)
+
+// memoryContextRetriever injects approved project decisions through Recall and
+// retains worklog/lineage as a bounded secondary source. Its total budget is a
+// deterministic heuristic-token ceiling, shared by both sections.
+type memoryContextRetriever struct {
+	recall   *memory.RecallService
+	searcher memory.MemorySearch
+	project  memory.QueryDocumentSource
+	lineage  memory.QueryDocumentSource
+	counter  *state.HeuristicCounter
+}
+
+// detailedContextRetriever keeps the Recall metadata seam visible to run_flow
+// while preserving the existing tiered technical-knowledge enrichment.
+type detailedContextRetriever struct {
+	memory    *memoryContextRetriever
+	knowledge *runner.CompositeContextRetriever
+}
+
+func (r *detailedContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (runner.RecallContextResult, error) {
+	result, err := r.memory.RecallContext(ctx, query, budgetTokens)
+	if err != nil {
+		return result, err
+	}
+	if r.knowledge != nil {
+		knowledge, usage, knowledgeErr := r.knowledge.RetrieveContextWithUsage(ctx, query, runner.KnowledgeTotalBudgetTokens)
+		if knowledgeErr == nil && strings.TrimSpace(knowledge) != "" {
+			if result.Context != "" {
+				result.Context += "\n\n"
+			}
+			result.Context += knowledge
+			result.Budgets = append(result.Budgets, usage)
+		}
+	}
+	return result, nil
+}
+
+func (r *detailedContextRetriever) RecordUsed(ctx context.Context, used []runner.RecalledMemory) error {
+	return r.memory.RecordUsed(ctx, used)
+}
+
+func (r *detailedContextRetriever) RetrieveContext(ctx context.Context, query string) (string, error) {
+	result, err := r.RecallContext(ctx, query, contextTotalBudgetTokens)
+	if err != nil {
+		return "", err
+	}
+	// A context read must not fail because usage telemetry is unavailable.
+	_ = r.RecordUsed(ctx, result.Used)
+	return withRecallNotice(result.Context, result.Notice), nil
+}
+
+func newMemoryContextRetriever(project, lineage memory.QueryDocumentSource, recorder memory.AccessRecorder) *memoryContextRetriever {
+	searcher := memory.NewMemorySearchService()
+	return &memoryContextRetriever{
+		recall:   memory.NewRecallService(searcher, project, recorder),
+		searcher: searcher,
+		project:  project,
+		lineage:  lineage,
+		counter:  state.NewHeuristicCounter(),
+	}
+}
+
+func (r *memoryContextRetriever) RetrieveContext(ctx context.Context, query string) (string, error) {
+	result, err := r.RecallContext(ctx, query, contextTotalBudgetTokens)
+	if err != nil {
+		return "", err
+	}
+	_ = r.RecordUsed(ctx, result.Used)
+	return withRecallNotice(result.Context, result.Notice), nil
+}
+
+func (r *memoryContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (runner.RecallContextResult, error) {
+	if strings.TrimSpace(query) == "" {
+		return runner.RecallContextResult{}, nil
+	}
+	totalBudget := min(budgetTokens, contextTotalBudgetTokens)
+	memoryBudget := min(budgetTokens, contextRecallBudgetTokens)
+	memories, err := r.recall.Recall(ctx, query, memoryBudget, memory.Options{Limit: 50})
+	if err != nil {
+		return runner.RecallContextResult{}, err
+	}
+
+	var sections []string
+	if memories.Context != "" {
+		sections = append(sections, "Project memory:\n"+memories.Context)
+	}
+	base := strings.Join(sections, "\n\n")
+	used := r.counter.CountTokens(base)
+	if remaining := totalBudget - used; remaining <= 0 {
+		return runner.RecallContextResult{Context: base, Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
+	}
+
+	secondary, searchErr := r.searcher.Search(ctx, query, memory.Filter{Limit: 50}, r.project, r.lineage)
+	if searchErr != nil && len(secondary) == 0 {
+		return runner.RecallContextResult{Context: base, Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
+	}
+	sort.SliceStable(secondary, func(i, j int) bool {
+		if secondary[i].Score != secondary[j].Score {
+			return secondary[i].Score > secondary[j].Score
+		}
+		if secondary[i].Document.Source != secondary[j].Document.Source {
+			return secondary[i].Document.Source < secondary[j].Document.Source
+		}
+		return secondary[i].Document.ID < secondary[j].Document.ID
+	})
+	var lines []string
+	for _, result := range secondary {
+		doc := result.Document
+		// Recall owns decisions; keep only worklog and lineage records in the
+		// compatibility source to avoid bypassing state and review filters.
+		if doc.Source != "lineage" && doc.Category != "worklog" {
+			continue
+		}
+		title := doc.Title
+		if title == "" {
+			title = doc.ID
+		}
+		line := fmt.Sprintf("- [%s/%s] %s — %s", doc.Source, doc.Category, title, result.Snippet)
+		candidateLines := append(append([]string(nil), lines...), line)
+		candidateSections := append(append([]string(nil), sections...), "Related work and lineage:\n"+strings.Join(candidateLines, "\n"))
+		if r.counter.CountTokens(strings.Join(candidateSections, "\n\n")) > totalBudget {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) > 0 {
+		sections = append(sections, "Related work and lineage:\n"+strings.Join(lines, "\n"))
+	}
+	return runner.RecallContextResult{Context: strings.Join(sections, "\n\n"), Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
+}
+
+func (r *memoryContextRetriever) RecordUsed(ctx context.Context, used []runner.RecalledMemory) error {
+	return r.recall.RecordUsed(ctx, fromRunFlowUsed(used))
+}
+
+func toRunFlowUsed(used []memory.Used) []runner.RecalledMemory {
+	result := make([]runner.RecalledMemory, 0, len(used))
+	for _, item := range used {
+		result = append(result, runner.RecalledMemory{ID: item.ID, Score: item.Score})
+	}
+	return result
+}
+
+func fromRunFlowUsed(used []runner.RecalledMemory) []memory.Used {
+	result := make([]memory.Used, 0, len(used))
+	for _, item := range used {
+		result = append(result, memory.Used{ID: item.ID, Score: item.Score})
+	}
+	return result
+}
+
+func withRecallNotice(contextText, notice string) string {
+	if notice == "" {
+		return contextText
+	}
+	warning := "## Aviso de memoria\n" + notice
+	if contextText == "" {
+		return warning
+	}
+	return contextText + "\n\n" + warning
+}
+
+// newDetectionService builds the service that inspects the machine for the
+// supported agents.
+//
+// The composition happens here, at the root of the CLI, so neither context
+// has to know the other exists. The command of the agents and the setup of
+// the machine share it: both ask the same question about the same machine.
+func newDetectionService() *agents.DetectService {
+	projectDir, err := os.Getwd()
+	if err != nil {
+		projectDir = "."
+	}
+	return agents.NewDetectService(
+		agents.NewEnvironmentHost(),
+		agents.NewManifestStoreFS(),
+		agents.Registry(),
+		projectDir,
+	)
+}
+
+// newAgentCmd wires the external agent registry into the CLI. The agents
+// context is the composition point for the detection service and lister service.
+func newAgentCmd() *cobra.Command {
+	lister := agents.NewListService(agents.Registry())
+	detector := newDetectionService()
+	return NewAgentCmd(lister, detector)
+}
+
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the pandorx version",
+		Args:  cobra.NoArgs,
+		Run: func(*cobra.Command, []string) {
+			fmt.Println("pandorx", version)
+		},
+	}
+}
