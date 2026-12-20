@@ -14,7 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // ---------- helpers ----------
@@ -71,12 +71,12 @@ type pSyncer struct {
 	err   error
 }
 
-func (s *pSyncer) Sync(_ context.Context) (*apply_skills.SyncReport, error) {
+func (s *pSyncer) Sync(_ context.Context) (*skills.SyncReport, error) {
 	s.calls++
 	if s.err != nil {
 		return nil, s.err
 	}
-	return &apply_skills.SyncReport{
+	return &skills.SyncReport{
 		AgentsUpdated: []string{"claude"},
 		FilesWritten:  []string{"/home/person/.claude/skills/rtk"},
 	}, nil
@@ -417,7 +417,7 @@ func pInstall(t *testing.T, home, ws string, allow bool) (Model, string, string)
 	m.Auth = auth
 	m.Capabilities = &pCapabilities{}
 	m.Manifest = &stubManifest{}
-	m.Apply = &stubApply{report: &apply_skills.Report{}}
+	m.Apply = &stubApply{report: &skills.Report{}}
 
 	// menu -> install
 	up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})

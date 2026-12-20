@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/verifier/astcomplexity"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 func newComplexityCmd() *cobra.Command {
@@ -21,7 +21,7 @@ func newComplexityCmd() *cobra.Command {
 		jsonOutput    bool
 	)
 
-	defTh := astcomplexity.DefaultThresholds()
+	defTh := runner.DefaultThresholds()
 
 	cmd := &cobra.Command{
 		Use:   "complexity [paths...]",
@@ -34,7 +34,7 @@ lines of code (LOC), and maximum block nesting without external LLM calls.`,
 				targets = []string{"."}
 			}
 
-			th := astcomplexity.Thresholds{
+			th := runner.Thresholds{
 				CyclomaticWarn:  defTh.CyclomaticWarn,
 				CyclomaticBlock: maxCyclomatic,
 				CognitiveWarn:   defTh.CognitiveWarn,
@@ -83,13 +83,13 @@ lines of code (LOC), and maximum block nesting without external LLM calls.`,
 			blockingCount := 0
 
 			for _, file := range goFiles {
-				metrics, err := astcomplexity.AnalyzeFile(file)
+				metrics, err := runner.AnalyzeFile(file)
 				if err != nil {
 					continue
 				}
 
 				for _, m := range metrics {
-					findings := astcomplexity.Evaluate(m, th)
+					findings := runner.EvaluateComplexity(m, th)
 					for _, f := range findings {
 						allFindings = append(allFindings, f)
 						if f.Severity == orchestration.SeverityMajor || f.Severity == orchestration.SeverityCritical {

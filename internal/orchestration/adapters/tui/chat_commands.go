@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // isPlannerCommand reports whether the input is addressed to /planner.

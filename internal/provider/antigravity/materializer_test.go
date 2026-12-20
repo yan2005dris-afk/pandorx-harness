@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 func TestMaterializeSettings_CreatesSettingsWithWorkerPermissions(t *testing.T) {

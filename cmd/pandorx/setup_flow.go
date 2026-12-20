@@ -10,11 +10,10 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -69,7 +68,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 	if err := spec.Validate(); err != nil {
 		return tui.RequirementResult{}, fmt.Errorf("validate PDD flow: %w", err)
 	}
-	sink, err := orchsqlite.Open(r.dbPath)
+	sink, err := runner.Open(r.dbPath)
 	if err != nil {
 		return tui.RequirementResult{}, fmt.Errorf("open lineage store: %w", err)
 	}
@@ -81,7 +80,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 	projectSource := memory.NewSearchSource(sink.DB())
 	retriever := newMemoryContextRetriever(
 		projectSource,
-		orchsqlite.NewLineageSearchSource(sink.DB()),
+		runner.NewLineageSearchSource(sink.DB()),
 		projectSource,
 	)
 	approvals := pdd.NewApprovalStoreSQLite(sink.DB())
@@ -92,13 +91,13 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 	if chatSessionID == "" {
 		chatSessionID = workspaceChatSessionID(r.workspace)
 	}
-	result, err := run_flow.NewService().
+	result, err := runner.NewRunFlowService().
 		WithContextRetriever(retriever).
 		WithApprovalLedger(approvals).
 		WithProjector(&pdd.Projector{
 			Ledger: approvals, Mirror: pdd.NewBoardStoreSQLite(sink.DB()), WorkspaceDir: r.workspace,
 		}).
-		Run(ctx, run_flow.RunFlowRequest{
+		Run(ctx, runner.RunFlowRequest{
 			WorkspaceDir: r.workspace, FlowSpec: spec, Task: request.Task, LineageID: request.LineageID,
 			ChatSessionID: chatSessionID,
 			PlanDecision:  request.PlanDecision, PlanRevision: request.PlanRevision, PlanFeedback: request.PlanFeedback,
@@ -138,7 +137,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 }
 
 func (r setupFlowRunner) PendingCheckpoint(ctx context.Context, scope tui.PendingScope) (*tui.PendingPlan, error) {
-	sink, err := orchsqlite.Open(r.dbPath)
+	sink, err := runner.Open(r.dbPath)
 	if err != nil {
 		return nil, err
 	}

@@ -14,8 +14,8 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 const mcpReportSecret = "fixture-secret-must-not-appear-in-reports"
@@ -74,7 +74,7 @@ func seedPre460MCPFixture(t *testing.T, home string) {
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	sink, err := orchsqlite.OpenGlobalCatalog(home)
+	sink, err := runner.OpenGlobalCatalog(home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func legacyJSONPublishedMCP(id, target string, entry legacyJSONMCPEntry) agents.
 func legacyCodexPublishedMCP(id, target string, entries map[string]string) agents.PublishedMCPServer {
 	return agents.PublishedMCPServer{
 		ID: id, Target: target, Scope: "machine",
-		Digest: mcpTestDigest([]byte(apply_skills.FormatBlock(id, entries))),
+		Digest: mcpTestDigest([]byte(skills.FormatBlock(id, entries))),
 	}
 }
 

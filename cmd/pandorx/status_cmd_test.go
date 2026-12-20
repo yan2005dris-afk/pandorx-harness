@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 func TestRenderUnifiedStatus(t *testing.T) {
 	now := time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)
 	written := now.Add(-12 * time.Second)
-	out := renderTaskStatus(orchdelegation.TaskStatusOutput{
+	out := renderTaskStatus(runner.TaskStatusOutput{
 		JobID: "job-1", Status: "running", Role: "implementer", Provider: "junie", Model: "gpt-6-luna",
 		ProgressPhase: "running", LastActivity: "▸ go test ./...", LastActivityAt: &written,
 		Heartbeat: delegationHeartbeat(now.Add(10*time.Minute), true), LineageID: "lin_9", Review: "approved",
@@ -24,16 +24,16 @@ func TestRenderUnifiedStatus(t *testing.T) {
 			t.Fatalf("status misses %q:\n%s", want, out)
 		}
 	}
-	if prefixed := renderTaskStatus(orchdelegation.TaskStatusOutput{JobID: "j", Status: "done", Role: "implementer",
+	if prefixed := renderTaskStatus(runner.TaskStatusOutput{JobID: "j", Status: "done", Role: "implementer",
 		Provider: "junie", Model: "junie/junie-lite"}, now); !strings.Contains(prefixed, "implementer · junie/junie-lite)") {
 		t.Fatalf("a model that names its provider must not repeat it:\n%s", prefixed)
 	}
-	dead := renderTaskStatus(orchdelegation.TaskStatusOutput{JobID: "job-2", Status: "running",
+	dead := renderTaskStatus(runner.TaskStatusOutput{JobID: "job-2", Status: "running",
 		Heartbeat: delegationHeartbeat(now.Add(-time.Minute), false)}, now)
 	if !strings.Contains(dead, "sin latido") {
 		t.Fatalf("an expired lease must say so:\n%s", dead)
 	}
-	cancelled := renderTaskStatus(orchdelegation.TaskStatusOutput{JobID: "job-3", Status: "cancelled",
+	cancelled := renderTaskStatus(runner.TaskStatusOutput{JobID: "job-3", Status: "cancelled",
 		CancelReason: "human_requested: deploy freeze"}, now)
 	if !strings.Contains(cancelled, "motivo de cancelación: human_requested: deploy freeze") {
 		t.Fatalf("a cancelled job must show its motive:\n%s", cancelled)
@@ -85,6 +85,6 @@ func TestStatusFollowCheckpointFlagValidation(t *testing.T) {
 	}
 }
 
-func delegationHeartbeat(lease time.Time, alive bool) *orchdelegation.JobHeartbeat {
-	return &orchdelegation.JobHeartbeat{LeaseExpiresAt: lease, Alive: alive}
+func delegationHeartbeat(lease time.Time, alive bool) *runner.JobHeartbeat {
+	return &runner.JobHeartbeat{LeaseExpiresAt: lease, Alive: alive}
 }

@@ -32,10 +32,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/memory/community"
 	"github.com/yan2005dris-afk/pandorx/internal/memory/context7"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/docretriever"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -78,8 +75,8 @@ func newRootCmd() *cobra.Command {
 		newMemoryCmd(),
 		orchcli.NewCodeCmd(),
 		orchcli.NewDBCmd(),
-		catalogReportCommand("list-roles", "List effective roles, sources and available providers", orchdelegation.ListRoles),
-		catalogReportCommand("list-skills", "List effective skill IDs and descriptions", orchdelegation.ListAvailableSkills),
+		catalogReportCommand("list-roles", "List effective roles, sources and available providers", runner.ListRoles),
+		catalogReportCommand("list-skills", "List effective skill IDs and descriptions", runner.ListAvailableSkills),
 		projectMemoryRecordCommand("remember-project", "Store a structured project-memory declaration with caller provenance"),
 		recordCommand("remember-knowledge", "Store shared technical knowledge with its source", false, rememberKnowledge),
 		relationCommand("create-relation", "Link two records with a typed relation", createRelation),
@@ -105,14 +102,14 @@ func newRootCmd() *cobra.Command {
 // newProjectContext builds the provider of the project context from the
 // open database handle. The composition happens here, at the root of the
 // CLI, so neither context has to know the other exists.
-func newProjectContext(db *sqlite.DB) run_flow.ProjectContextProvider {
+func newProjectContext(db *sqlite.DB) runner.ProjectContextProvider {
 	repository := memory.NewProjectRepositorySQLite(db)
 	return memory.NewProjectContext(repository, repository)
 }
 
 // newWorkLog builds the recorder of the project work log from the open
 // database handle. The composition happens here, at the root of the CLI.
-func newWorkLog(db *sqlite.DB) run_flow.WorkLogRecorder {
+func newWorkLog(db *sqlite.DB) runner.WorkLogRecorder {
 	return memory.NewWorkRecorder(memory.NewProjectRepositorySQLite(db))
 }
 
@@ -125,9 +122,9 @@ func newWorkLog(db *sqlite.DB) run_flow.WorkLogRecorder {
 // knowledgeDB is the shared knowledge database (~/.pandorx/knowledge/knowledge.db)
 // holding tech_docs and community_gotchas; projectDB holds the per-project
 // lineages and search index.
-func newContextRetriever(workspace string, projectDB, knowledgeDB *sqlite.DB) run_flow.ContextRetriever {
+func newContextRetriever(workspace string, projectDB, knowledgeDB *sqlite.DB) runner.ContextRetriever {
 	projectSource := memory.NewSearchSource(projectDB)
-	lineageSource := orchsqlite.NewLineageSearchSource(projectDB)
+	lineageSource := runner.NewLineageSearchSource(projectDB)
 	rag := newMemoryContextRetriever(projectSource, lineageSource, projectSource)
 	docs := memory.NewDocCacheService(memory.NewDocStoreSQLite(knowledgeDB), context7.New())
 	tiered := memory.NewTieredService(
@@ -135,14 +132,14 @@ func newContextRetriever(workspace string, projectDB, knowledgeDB *sqlite.DB) ru
 		memory.NewCommunityStoreSQLite(knowledgeDB),
 		community.New(),
 	)
-	knowledge := docretriever.New(nil, docs).WithTiered(tiered).WithKnowledgeBudget(run_flow.KnowledgeTotalBudgetTokens)
+	knowledge := runner.NewCompositeContextRetriever(nil, docs).WithTiered(tiered).WithKnowledgeBudget(runner.KnowledgeTotalBudgetTokens)
 	return &detailedContextRetriever{memory: rag, knowledge: knowledge}
 }
 
 // The caps come from run_flow's budget plan (ADR 0034 §5).
 const (
-	contextRecallBudgetTokens = run_flow.MemoryRecallBudgetTokens
-	contextTotalBudgetTokens  = run_flow.MemoryTotalBudgetTokens
+	contextRecallBudgetTokens = runner.MemoryRecallBudgetTokens
+	contextTotalBudgetTokens  = runner.MemoryTotalBudgetTokens
 )
 
 // memoryContextRetriever injects approved project decisions through Recall and
@@ -160,16 +157,16 @@ type memoryContextRetriever struct {
 // while preserving the existing tiered technical-knowledge enrichment.
 type detailedContextRetriever struct {
 	memory    *memoryContextRetriever
-	knowledge *docretriever.CompositeContextRetriever
+	knowledge *runner.CompositeContextRetriever
 }
 
-func (r *detailedContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (run_flow.RecallContextResult, error) {
+func (r *detailedContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (runner.RecallContextResult, error) {
 	result, err := r.memory.RecallContext(ctx, query, budgetTokens)
 	if err != nil {
 		return result, err
 	}
 	if r.knowledge != nil {
-		knowledge, usage, knowledgeErr := r.knowledge.RetrieveContextWithUsage(ctx, query, run_flow.KnowledgeTotalBudgetTokens)
+		knowledge, usage, knowledgeErr := r.knowledge.RetrieveContextWithUsage(ctx, query, runner.KnowledgeTotalBudgetTokens)
 		if knowledgeErr == nil && strings.TrimSpace(knowledge) != "" {
 			if result.Context != "" {
 				result.Context += "\n\n"
@@ -181,7 +178,7 @@ func (r *detailedContextRetriever) RecallContext(ctx context.Context, query stri
 	return result, nil
 }
 
-func (r *detailedContextRetriever) RecordUsed(ctx context.Context, used []run_flow.RecalledMemory) error {
+func (r *detailedContextRetriever) RecordUsed(ctx context.Context, used []runner.RecalledMemory) error {
 	return r.memory.RecordUsed(ctx, used)
 }
 
@@ -215,15 +212,15 @@ func (r *memoryContextRetriever) RetrieveContext(ctx context.Context, query stri
 	return withRecallNotice(result.Context, result.Notice), nil
 }
 
-func (r *memoryContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (run_flow.RecallContextResult, error) {
+func (r *memoryContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (runner.RecallContextResult, error) {
 	if strings.TrimSpace(query) == "" {
-		return run_flow.RecallContextResult{}, nil
+		return runner.RecallContextResult{}, nil
 	}
 	totalBudget := min(budgetTokens, contextTotalBudgetTokens)
 	memoryBudget := min(budgetTokens, contextRecallBudgetTokens)
 	memories, err := r.recall.Recall(ctx, query, memoryBudget, memory.Options{Limit: 50})
 	if err != nil {
-		return run_flow.RecallContextResult{}, err
+		return runner.RecallContextResult{}, err
 	}
 
 	var sections []string
@@ -233,12 +230,12 @@ func (r *memoryContextRetriever) RecallContext(ctx context.Context, query string
 	base := strings.Join(sections, "\n\n")
 	used := r.counter.CountTokens(base)
 	if remaining := totalBudget - used; remaining <= 0 {
-		return run_flow.RecallContextResult{Context: base, Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
+		return runner.RecallContextResult{Context: base, Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
 	}
 
 	secondary, searchErr := r.searcher.Search(ctx, query, memory.Filter{Limit: 50}, r.project, r.lineage)
 	if searchErr != nil && len(secondary) == 0 {
-		return run_flow.RecallContextResult{Context: base, Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
+		return runner.RecallContextResult{Context: base, Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
 	}
 	sort.SliceStable(secondary, func(i, j int) bool {
 		if secondary[i].Score != secondary[j].Score {
@@ -272,22 +269,22 @@ func (r *memoryContextRetriever) RecallContext(ctx context.Context, query string
 	if len(lines) > 0 {
 		sections = append(sections, "Related work and lineage:\n"+strings.Join(lines, "\n"))
 	}
-	return run_flow.RecallContextResult{Context: strings.Join(sections, "\n\n"), Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
+	return runner.RecallContextResult{Context: strings.Join(sections, "\n\n"), Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
 }
 
-func (r *memoryContextRetriever) RecordUsed(ctx context.Context, used []run_flow.RecalledMemory) error {
+func (r *memoryContextRetriever) RecordUsed(ctx context.Context, used []runner.RecalledMemory) error {
 	return r.recall.RecordUsed(ctx, fromRunFlowUsed(used))
 }
 
-func toRunFlowUsed(used []memory.Used) []run_flow.RecalledMemory {
-	result := make([]run_flow.RecalledMemory, 0, len(used))
+func toRunFlowUsed(used []memory.Used) []runner.RecalledMemory {
+	result := make([]runner.RecalledMemory, 0, len(used))
 	for _, item := range used {
-		result = append(result, run_flow.RecalledMemory{ID: item.ID, Score: item.Score})
+		result = append(result, runner.RecalledMemory{ID: item.ID, Score: item.Score})
 	}
 	return result
 }
 
-func fromRunFlowUsed(used []run_flow.RecalledMemory) []memory.Used {
+func fromRunFlowUsed(used []runner.RecalledMemory) []memory.Used {
 	result := make([]memory.Used, 0, len(used))
 	for _, item := range used {
 		result = append(result, memory.Used{ID: item.ID, Score: item.Score})

@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/scaffold"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // newPlanCmd constructs the `pandorx plan` command group.

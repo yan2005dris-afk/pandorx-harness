@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // Syncing is the state of the screen that synchronizes installed agents.
@@ -15,7 +15,7 @@ type Syncing struct {
 	Steps []string
 
 	// Report is what the sync published, and what it left alone.
-	Report *apply_skills.SyncReport
+	Report *skills.SyncReport
 
 	// Err is the failure of the last sync.
 	Err error
@@ -23,7 +23,7 @@ type Syncing struct {
 
 // syncMsg carries the result of the sync to the model.
 type syncMsg struct {
-	report *apply_skills.SyncReport
+	report *skills.SyncReport
 	err    error
 }
 
@@ -79,7 +79,7 @@ func (m Model) updateSyncingKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // syncSteps lists what the sync published, per agent, and what it left
 // alone.
-func syncSteps(report *apply_skills.SyncReport) []string {
+func syncSteps(report *skills.SyncReport) []string {
 	steps := make([]string, 0, len(report.AgentsUpdated)+len(report.Skipped))
 	for _, agent := range report.AgentsUpdated {
 		steps = append(steps, fmt.Sprintf("Agente %s sincronizado", agent))

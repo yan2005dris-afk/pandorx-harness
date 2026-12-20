@@ -18,7 +18,7 @@ import (
 	"io"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // Provider is the outbound port the runner consumes to talk to a coding

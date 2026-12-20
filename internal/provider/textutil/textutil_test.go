@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/textutil"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 func TestSplitLines(t *testing.T) {

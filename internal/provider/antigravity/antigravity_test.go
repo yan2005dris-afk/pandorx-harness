@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 func fakeAgy(t *testing.T, response string) string {

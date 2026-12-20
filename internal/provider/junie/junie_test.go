@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
 )
 

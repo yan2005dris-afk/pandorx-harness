@@ -13,7 +13,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -171,7 +171,7 @@ func collectProjectStatus(ctx context.Context, workspace string, now time.Time) 
 	} else if !os.IsNotExist(err) {
 		return projectStatus{}, fmt.Errorf("inspect project database: %w", err)
 	}
-	store := artifacts.NewStore(artifacts.DefaultRoot(workspace))
+	store := runner.NewStore(runner.DefaultRoot(workspace))
 	var recentBoard statusBoardReader = statusEmptyBoard{}
 	if ws.Initialized {
 		worklogRepo := memory.NewProjectRepositorySQLite(db)
@@ -223,7 +223,7 @@ func (b statusWorklogBoard) RecentBoard(ctx context.Context, limit int) ([]memor
 }
 
 type statusWorkItems struct {
-	store *artifacts.Store
+	store *runner.ArtifactStore
 	board statusBoardReader
 }
 

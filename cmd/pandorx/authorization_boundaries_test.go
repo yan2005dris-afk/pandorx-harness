@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // TestUseCaseEntriesRejectDelegatedRolesTheSameWay covers A40.2: every entry
@@ -36,7 +36,7 @@ func TestUseCaseEntriesRejectDelegatedRolesTheSameWay(t *testing.T) {
 			t.Setenv("HOME", home)
 			t.Chdir(t.TempDir())
 
-			t.Setenv(run_flow.DelegatedRoleEnv, "implementer")
+			t.Setenv(runner.DelegatedRoleEnv, "implementer")
 			_, err := executeCapability(t, args...)
 			if err == nil || !strings.Contains(err.Error(), `delegated role "implementer" cannot run this command`) {
 				t.Fatalf("%v: expected the shared delegated-role rejection, got %v", args, err)
@@ -44,7 +44,7 @@ func TestUseCaseEntriesRejectDelegatedRolesTheSameWay(t *testing.T) {
 
 			// The same entry without a delegated role is not refused by the
 			// guard: it proceeds to its own validation.
-			t.Setenv(run_flow.DelegatedRoleEnv, "")
+			t.Setenv(runner.DelegatedRoleEnv, "")
 			_, err = executeCapability(t, args...)
 			if err != nil && strings.Contains(err.Error(), "delegated role") {
 				t.Fatalf("%v: the guard fired without a delegated role: %v", args, err)

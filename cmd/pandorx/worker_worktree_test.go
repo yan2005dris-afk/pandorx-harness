@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,9 +19,6 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
@@ -104,12 +101,12 @@ func scrubGitEnv(env []string) []string {
 // the branch name (e.g., "pandorx-feat-write-a-marker-jobisolated").
 func wtDirForJobWithTask(repo, jobID, task string) string {
 	ctx := context.Background()
-	account := run_flow.NewWorktreeManager(repo).ResolveGitAccount(ctx)
-	branch := run_flow.SynthesizeBranchName(account, run_flow.WorktreeOptions{
+	account := runner.NewWorktreeManager(repo).ResolveGitAccount(ctx)
+	branch := runner.SynthesizeBranchName(account, runner.WorktreeOptions{
 		JobID: jobID,
 		Task:  task,
 	})
-	return filepath.Join(run_flow.DefaultWorktreeBaseDirForTest(), sanitizeForWorktree(branch+"-"+jobID))
+	return filepath.Join(runner.DefaultWorktreeBaseDirForTest(), sanitizeForWorktree(branch+"-"+jobID))
 }
 
 func sanitizeForWorktree(id string) string {
@@ -136,12 +133,12 @@ func TestWorktreeCreatesAndPrunesCleanWorktree(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := run_flow.NewWorktreeManager(repo).Create(ctx, "job-clean")
+	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-clean")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	// Worktree lives outside the repo, under os.TempDir()/pandorx/worktrees/
-	wantDir := filepath.Join(run_flow.DefaultWorktreeBaseDirForTest(), "job-clean")
+	wantDir := filepath.Join(runner.DefaultWorktreeBaseDirForTest(), "job-clean")
 	if wt.Dir != wantDir {
 		t.Fatalf("worktree dir = %q, want %q", wt.Dir, wantDir)
 	}
@@ -167,7 +164,7 @@ func TestWorktreePersistsChangesOnBranch(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := run_flow.NewWorktreeManager(repo).Create(ctx, "job-changed")
+	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-changed")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -202,7 +199,7 @@ func TestWorktreeCheckpointKeepsTheWorkOfTheJob(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := run_flow.NewWorktreeManager(repo).Create(ctx, "job-checkpoint")
+	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-checkpoint")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -247,7 +244,7 @@ func TestWorktreeCheckpointOfAnUnchangedJobIsNotAnError(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := run_flow.NewWorktreeManager(repo).Create(ctx, "job-unchanged")
+	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-unchanged")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -264,7 +261,7 @@ func TestWorktreePreserveKeepsTheWorkAndTheDirectory(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := run_flow.NewWorktreeManager(repo).Create(ctx, "job-preserved")
+	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-preserved")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -307,7 +304,7 @@ func TestWorkerExecuteJobWithoutGitWorkspaceKeepsTheWorkInTheWorkspace(t *testin
 
 	dbPath := filepath.Join(workspace, ".pandorx", "pandorx.db")
 	{
-		sink, err := orchsqlite.Open(dbPath)
+		sink, err := runner.Open(dbPath)
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
@@ -322,7 +319,7 @@ func TestWorkerExecuteJobWithoutGitWorkspaceKeepsTheWorkInTheWorkspace(t *testin
 	cmd.SetErr(stderr)
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
 		DBPath: dbPath, WorkspaceDir: workspace,
-		Providers:  []run_flow.Provider{&workspaceWritingProvider{inner: mock.New()}},
+		Providers:  []runner.Provider{&workspaceWritingProvider{inner: mock.New()}},
 		WarnPrefix: "test",
 	})
 	if err != nil {
@@ -366,7 +363,7 @@ func TestWorktreeIgnoresMaterializedPandorxArtifacts(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := run_flow.NewWorktreeManager(repo).Create(ctx, "job-artifacts")
+	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-artifacts")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -394,8 +391,8 @@ func TestWorktreeIgnoresMaterializedPandorxArtifacts(t *testing.T) {
 
 func TestWorktreeNonGitWorkspaceReturnsErrNotGitRepository(t *testing.T) {
 	dir := t.TempDir()
-	_, err := run_flow.NewWorktreeManager(dir).Create(context.Background(), "job-nogit")
-	if !errors.Is(err, run_flow.ErrNotGitRepository) {
+	_, err := runner.NewWorktreeManager(dir).Create(context.Background(), "job-nogit")
+	if !errors.Is(err, runner.ErrNotGitRepository) {
 		t.Fatalf("err = %v, want ErrNotGitRepository", err)
 	}
 }
@@ -403,22 +400,22 @@ func TestWorktreeNonGitWorkspaceReturnsErrNotGitRepository(t *testing.T) {
 // workspaceWritingProvider writes a marker file into the workspace it is
 // handed, proving which directory the job really executes in.
 type workspaceWritingProvider struct {
-	inner   run_flow.Provider
-	inspect func(run_flow.ProviderRequest)
+	inner   runner.Provider
+	inspect func(runner.ProviderRequest)
 }
 
 func (p *workspaceWritingProvider) Name() string { return "mock" }
 
 func (p *workspaceWritingProvider) ReadsWorkspace() bool {
-	return run_flow.ProviderReadsWorkspace(p.inner)
+	return runner.ProviderReadsWorkspace(p.inner)
 }
 
-func (p *workspaceWritingProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p *workspaceWritingProvider) Complete(ctx context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	if p.inspect != nil {
 		p.inspect(req)
 	}
 	if err := os.WriteFile(filepath.Join(req.WorkspaceDir, "worktree-marker.txt"), []byte("written in isolation\n"), 0o600); err != nil {
-		return run_flow.ProviderResponse{}, err
+		return runner.ProviderResponse{}, err
 	}
 	return p.inner.Complete(ctx, req)
 }
@@ -446,7 +443,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 
 	dbPath := filepath.Join(repo, ".pandorx", "pandorx.db")
 	{
-		sink, err := orchsqlite.Open(dbPath)
+		sink, err := runner.Open(dbPath)
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
@@ -470,10 +467,10 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	provider := &workspaceWritingProvider{inner: mock.New()}
-	var prompts []run_flow.ProviderRequest
+	var prompts []runner.ProviderRequest
 	var promptMu sync.Mutex
 	if slug != "" {
-		provider.inspect = func(req run_flow.ProviderRequest) {
+		provider.inspect = func(req runner.ProviderRequest) {
 			promptMu.Lock()
 			defer promptMu.Unlock()
 			prompts = append(prompts, req)
@@ -481,7 +478,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 	}
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
 		DBPath: dbPath, WorkspaceDir: repo,
-		Providers:  []run_flow.Provider{provider},
+		Providers:  []runner.Provider{provider},
 		WarnPrefix: "test",
 	})
 	if err != nil {
@@ -491,7 +488,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 	cfg.Authorization = allowAuth{}
 
 	jobSvc := jobs.NewService(cfg.Jobs)
-	queued, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{
+	queued, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
 		Role: "implementer", Task: "write a marker", Ticket: slug, Background: true, RequireReviewApproval: new(bool),
 	})
 	if err != nil || queued.JobID == "" {
@@ -526,7 +523,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 	if _, err := os.Stat(filepath.Join(repo, "worktree-marker.txt")); !os.IsNotExist(err) {
 		t.Fatal("the job mutated the parent workspace instead of the worktree")
 	}
-	expectedBranch := run_flow.SynthesizeBranchName(run_flow.NewWorktreeManager(repo).ResolveGitAccount(ctx), run_flow.WorktreeOptions{
+	expectedBranch := runner.SynthesizeBranchName(runner.NewWorktreeManager(repo).ResolveGitAccount(ctx), runner.WorktreeOptions{
 		JobID:    claimed.ID,
 		Task:     claimed.Task,
 		TicketID: claimed.TicketID,
@@ -536,21 +533,21 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 		t.Fatalf("branch does not carry the isolated work: %q", got)
 	}
 	// Worktree dir is outside the repo now; verify it was removed.
-	wtDir := filepath.Join(run_flow.DefaultWorktreeBaseDirForTest(), sanitizeForWorktree(expectedBranch+"-"+claimed.ID))
+	wtDir := filepath.Join(runner.DefaultWorktreeBaseDirForTest(), sanitizeForWorktree(expectedBranch+"-"+claimed.ID))
 	if _, err := os.Stat(wtDir); !os.IsNotExist(err) {
 		t.Fatal("the worktree was not removed after the job")
 	}
 
 	if slug != "" {
 		prompts = nil
-		svc := orchdelegation.DelegationService(cfg)
-		paused, err := svc.Execute(ctx, orchdelegate.Request{
+		svc := runner.DelegationService(cfg)
+		paused, err := svc.Execute(ctx, runner.DelegateRequest{
 			Role: "implementer", Task: "write a marker in the foreground", Ticket: slug,
 		})
 		if err != nil || paused.LineageID == "" || paused.State != "awaiting_review_approval" {
 			t.Fatalf("expected foreground delegation to pause for review: %+v, %v", paused, err)
 		}
-		review, err := svc.Execute(ctx, orchdelegate.Request{
+		review, err := svc.Execute(ctx, runner.DelegateRequest{
 			Role: "implementer", TargetID: paused.LineageID, ReviewDecision: "approve",
 		})
 		if err != nil || review.State != "approved" {
@@ -569,7 +566,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 
 // failingReviewProvider writes a marker file but fails, simulating a failure in review.
 type failingReviewProvider struct {
-	inner       run_flow.Provider
+	inner       runner.Provider
 	reviewError error
 	workCalls   int
 	reviewCalls int
@@ -577,17 +574,17 @@ type failingReviewProvider struct {
 
 func (p *failingReviewProvider) Name() string { return "mock" }
 
-func (p *failingReviewProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p *failingReviewProvider) Complete(ctx context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	if req.Lens != "" || len(req.Lenses) > 0 {
 		p.reviewCalls++
 		if p.reviewError != nil {
-			return run_flow.ProviderResponse{}, p.reviewError
+			return runner.ProviderResponse{}, p.reviewError
 		}
 		return p.inner.Complete(ctx, req)
 	}
 	p.workCalls++
 	if err := os.WriteFile(filepath.Join(req.WorkspaceDir, "failure-marker.txt"), []byte("work preserved before review failure\n"), 0o600); err != nil {
-		return run_flow.ProviderResponse{}, err
+		return runner.ProviderResponse{}, err
 	}
 	return p.inner.Complete(ctx, req)
 }
@@ -604,7 +601,7 @@ func TestWorkerExecuteJobPreservesWorktreeOnFailure(t *testing.T) {
 
 	dbPath := filepath.Join(repo, ".pandorx", "pandorx.db")
 	{
-		sink, err := orchsqlite.Open(dbPath)
+		sink, err := runner.Open(dbPath)
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
@@ -618,7 +615,7 @@ func TestWorkerExecuteJobPreservesWorktreeOnFailure(t *testing.T) {
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
 		DBPath: dbPath, WorkspaceDir: repo,
-		Providers:  []run_flow.Provider{&failingReviewProvider{inner: mock.New(), reviewError: errors.New("reviewer rejected credentials")}},
+		Providers:  []runner.Provider{&failingReviewProvider{inner: mock.New(), reviewError: errors.New("reviewer rejected credentials")}},
 		WarnPrefix: "test",
 	})
 	if err != nil {
@@ -631,7 +628,7 @@ func TestWorkerExecuteJobPreservesWorktreeOnFailure(t *testing.T) {
 	// failure. The default EphemeralPruneStrategy always removes the
 	// directory, which is the correct behavior for WSL2/Linux but not
 	// what this test validates.
-	cfg.WorktreeStrategy = &run_flow.PersistentStrategy{}
+	cfg.WorktreeStrategy = &runner.PersistentStrategy{}
 
 	jobSvc := jobs.NewService(cfg.Jobs)
 	job := &jobs.DelegateJob{ID: "job-failed-review", RequireReviewApproval: new(bool), Role: "implementer", Task: "write and fail review", Provider: "mock", Model: "a-model"}
@@ -655,7 +652,7 @@ func TestWorkerExecuteJobPreservesWorktreeOnFailure(t *testing.T) {
 	}
 
 	// Verify the branch is preserved and carries the work
-	branchName := run_flow.SynthesizeBranchName(run_flow.NewWorktreeManager(repo).ResolveGitAccount(ctx), run_flow.WorktreeOptions{
+	branchName := runner.SynthesizeBranchName(runner.NewWorktreeManager(repo).ResolveGitAccount(ctx), runner.WorktreeOptions{
 		JobID: claimed.ID,
 		Task:  job.Task,
 	})
@@ -712,7 +709,7 @@ func TestWorkerTicketJobRetainsWorktreeAfterSuccess(t *testing.T) {
 			t.Setenv("PANDORX_WORKTREE_DIR", worktreeRoot)
 			dbPath := filepath.Join(repo, ".pandorx", "pandorx.db")
 			{
-				sink, err := orchsqlite.Open(dbPath)
+				sink, err := runner.Open(dbPath)
 				if err != nil {
 					t.Fatalf("open: %v", err)
 				}
@@ -727,14 +724,14 @@ func TestWorkerTicketJobRetainsWorktreeAfterSuccess(t *testing.T) {
 			cmd := &cobra.Command{}
 			cmd.SetErr(&mockWriter{})
 			cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-				DBPath: dbPath, WorkspaceDir: repo, Providers: []run_flow.Provider{mock.New()}, WarnPrefix: "test",
+				DBPath: dbPath, WorkspaceDir: repo, Providers: []runner.Provider{mock.New()}, WarnPrefix: "test",
 			})
 			if err != nil {
 				t.Fatalf("build: %v", err)
 			}
 			defer closeFn()
 			cfg.Authorization = allowAuth{}
-			cfg.WorktreeStrategy = &run_flow.EphemeralPruneStrategy{}
+			cfg.WorktreeStrategy = &runner.EphemeralPruneStrategy{}
 			if tc.ticketID != "" {
 				if _, err := cfg.Board.Record(ctx, &memory.WorkLogEntry{
 					ID: tc.ticketID, Kind: memory.WorkKindTask, Title: "retain ticket worktree",
@@ -761,12 +758,12 @@ func TestWorkerTicketJobRetainsWorktreeAfterSuccess(t *testing.T) {
 				t.Fatalf("execute: %v", err)
 			}
 
-			branch := run_flow.SynthesizeBranchName(run_flow.NewWorktreeManager(repo).ResolveGitAccount(ctx), run_flow.WorktreeOptions{
+			branch := runner.SynthesizeBranchName(runner.NewWorktreeManager(repo).ResolveGitAccount(ctx), runner.WorktreeOptions{
 				JobID: claimed.ID, Task: claimed.Task, TicketID: claimed.TicketID,
 			})
 			worktreeDir := wtDirForJobWithTask(repo, claimed.ID, claimed.Task)
 			if tc.keep {
-				branch = run_flow.TicketBranchName(tc.ticketID, claimed.Task)
+				branch = runner.TicketBranchName(tc.ticketID, claimed.Task)
 				worktreeDir, err = storage.TicketWorktreePath(repo, tc.ticketID)
 				if err != nil {
 					t.Fatalf("ticket worktree path: %v", err)
@@ -796,7 +793,7 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 
 	dbPath := filepath.Join(repo, ".pandorx", "pandorx.db")
 	{
-		sink, err := orchsqlite.Open(dbPath)
+		sink, err := runner.Open(dbPath)
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
@@ -811,7 +808,7 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
 		DBPath: dbPath, WorkspaceDir: repo,
-		Providers:  []run_flow.Provider{provider},
+		Providers:  []runner.Provider{provider},
 		WarnPrefix: "test",
 	})
 	if err != nil {
@@ -849,7 +846,7 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 	}
 
 	provider.reviewError = nil
-	out, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{
+	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
 		Role: "implementer", Task: job.Task, TargetID: paused.LineageID, ReviewDecision: "approve",
 	})
 	if err != nil {
@@ -907,7 +904,7 @@ func TestWorkerHonorsQueuedReviewApproval(t *testing.T) {
 
 			dbPath := filepath.Join(repo, ".pandorx", "pandorx.db")
 			{
-				sink, err := orchsqlite.Open(dbPath)
+				sink, err := runner.Open(dbPath)
 				if err != nil {
 					t.Fatalf("open: %v", err)
 				}
@@ -922,7 +919,7 @@ func TestWorkerHonorsQueuedReviewApproval(t *testing.T) {
 			cmd.SetErr(&mockWriter{})
 			cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
 				DBPath: dbPath, WorkspaceDir: repo,
-				Providers:  []run_flow.Provider{provider},
+				Providers:  []runner.Provider{provider},
 				WarnPrefix: "test",
 			})
 			if err != nil {
@@ -931,7 +928,7 @@ func TestWorkerHonorsQueuedReviewApproval(t *testing.T) {
 			defer closeFn()
 			cfg.Authorization = allowAuth{}
 
-			queued, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{
+			queued, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
 				Role: "implementer", Task: "write for review", Background: true, RequireReviewApproval: tc.option,
 			})
 			if err != nil {
@@ -976,7 +973,7 @@ func TestWorkerHonorsQueuedReviewApproval(t *testing.T) {
 			if err != nil || lineage == nil || lineage.ReviewJobID != job.ID || lineage.ReviewWorktree == "" {
 				t.Fatalf("checkpoint did not retain workspace and job: %+v, %v", lineage, err)
 			}
-			out, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{
+			out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
 				Role: job.Role, Task: job.Task, TargetID: result.LineageID, ReviewDecision: tc.decision,
 			})
 			want := "approved"
@@ -1035,7 +1032,7 @@ func TestTheCheckpointWorksOnARepositoryThatIgnoresItsRuntimeData(t *testing.T) 
 	ctx := context.Background()
 	repo := initGitRepoIgnoringPandorxData(t)
 
-	wt, err := run_flow.NewWorktreeManager(repo).Create(ctx, "job-ignored")
+	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-ignored")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -1063,7 +1060,7 @@ func TestThePreserveWorksOnARepositoryThatIgnoresItsRuntimeData(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepoIgnoringPandorxData(t)
 
-	wt, err := run_flow.NewWorktreeManager(repo).Create(ctx, "job-ignored-preserve")
+	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-ignored-preserve")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -1086,21 +1083,21 @@ func TestThePreserveWorksOnARepositoryThatIgnoresItsRuntimeData(t *testing.T) {
 	}
 }
 
-type askingProvider struct{ run_flow.Provider }
+type askingProvider struct{ runner.Provider }
 
-func (p askingProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p askingProvider) Complete(ctx context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	path := filepath.Join(req.WorkspaceDir, "partial.txt")
 	if strings.Contains(req.Prompt, "[User Answer to Previous Question]") {
 		data, err := os.ReadFile(path)
 		if err != nil || string(data) != "partial" || !strings.Contains(req.Prompt, `["A,B","C"]`) {
-			return run_flow.ProviderResponse{}, errors.New("missing edits or selected answers")
+			return runner.ProviderResponse{}, errors.New("missing edits or selected answers")
 		}
 		return p.Provider.Complete(ctx, req)
 	}
 	if err := os.WriteFile(path, []byte("partial"), 0600); err != nil {
-		return run_flow.ProviderResponse{}, err
+		return runner.ProviderResponse{}, err
 	}
-	return run_flow.ProviderResponse{Output: `PANDORX_NEEDS_INPUT {"question":"Which items?","options":[{"label":"A,B","recommended":true},{"label":"C"}],"multi_select":true}`}, nil
+	return runner.ProviderResponse{Output: `PANDORX_NEEDS_INPUT {"question":"Which items?","options":[{"label":"A,B","recommended":true},{"label":"C"}],"multi_select":true}`}, nil
 }
 
 func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
@@ -1108,7 +1105,7 @@ func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
 	repo := initGitRepo(t)
 	t.Setenv("HOME", t.TempDir())
 	dbPath := filepath.Join(repo, ".pandorx", "pandorx.db")
-	sink, err := orchsqlite.Open(dbPath)
+	sink, err := runner.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1121,15 +1118,15 @@ func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
 	cmd := &cobra.Command{}
 	var jobID, lineageID string
 	for attempt := 0; attempt < 2; attempt++ {
-		cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{DBPath: dbPath, WorkspaceDir: repo, Providers: []run_flow.Provider{askingProvider{mock.New()}}})
+		cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{DBPath: dbPath, WorkspaceDir: repo, Providers: []runner.Provider{askingProvider{mock.New()}}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		cfg.Authorization = allowAuth{}
 		cfg.Runner = nil
-		service := orchdelegation.DelegationService(cfg)
+		service := runner.DelegationService(cfg)
 		if attempt == 0 {
-			out, err := service.Execute(ctx, orchdelegate.Request{Role: "implementer", Task: "edit partial", Background: true})
+			out, err := service.Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "edit partial", Background: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1139,7 +1136,7 @@ func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
 			if err != nil || job.Question != "Which items?" || !job.MultiSelect || len(job.Options) != 2 || !job.Options[0].Recommended {
 				t.Fatalf("lost question: %+v %v", job, err)
 			}
-			req := orchdelegate.Request{TargetID: jobID, SelectedOptions: []string{"A,B", "bad"}}
+			req := runner.DelegateRequest{TargetID: jobID, SelectedOptions: []string{"A,B", "bad"}}
 			if _, err := service.Execute(ctx, req); err == nil {
 				t.Fatal("invalid answer accepted")
 			}

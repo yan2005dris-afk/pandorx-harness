@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // Chat payload schema identifiers. The schema is the payload version, not the

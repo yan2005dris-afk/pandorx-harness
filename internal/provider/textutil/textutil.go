@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // SplitLines splits a string by newline. If s is empty, it returns nil.

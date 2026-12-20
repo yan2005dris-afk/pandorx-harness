@@ -8,15 +8,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 func TestNativeFallbackHostHandoff(t *testing.T) {
 	workspace := t.TempDir()
 	t.Chdir(workspace)
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv(run_flow.DelegatedRoleEnv, "")
+	t.Setenv(runner.DelegatedRoleEnv, "")
 	t.Setenv("PANDORX_DB", filepath.Join(workspace, "project.db"))
 	t.Setenv("CODEX_THREAD_ID", "host-session")
 	run := func(args []string, input any) (orchestration.NativeFallbackRecord, error) {
@@ -122,7 +122,7 @@ func TestNativeFallbackBeginRejectsDelegatedAgentBeforeOpeningDatabase(t *testin
 	if _, err := executeCapability(t, "delegation", "allow", "--global", "--reason", "test fixture"); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(run_flow.DelegatedRoleEnv, "implementer")
+	t.Setenv(runner.DelegatedRoleEnv, "implementer")
 	payload, err := json.Marshal(orchestration.NativeFallbackRequest{
 		Unit: "unit-1", Runtime: "codex", Capability: "spawn_agent",
 		Cause: orchestration.NativeCauseUnavailable, Authorized: true, Depth: 0,

@@ -3,7 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 )
 
@@ -40,7 +39,7 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 		envValue   string
 		cwd        string
 		wantDir    string
-		wantSource orchdelegation.WorkspaceSource
+		wantSource runner.WorkspaceSource
 	}{
 		{
 			name:       "the flag wins over the environment and the working directory",
@@ -48,7 +47,7 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 			envValue:   envDir,
 			cwd:        cwdDir,
 			wantDir:    flagDir,
-			wantSource: orchdelegation.WorkspaceSourceFlag,
+			wantSource: runner.WorkspaceSourceFlag,
 		},
 		{
 			name:       "the environment wins over the working directory",
@@ -56,7 +55,7 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 			envValue:   envDir,
 			cwd:        cwdDir,
 			wantDir:    envDir,
-			wantSource: orchdelegation.WorkspaceSourceEnv,
+			wantSource: runner.WorkspaceSourceEnv,
 		},
 		{
 			name:       "the working directory is the last resort",
@@ -64,13 +63,13 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 			envValue:   "",
 			cwd:        cwdDir,
 			wantDir:    cwdDir,
-			wantSource: orchdelegation.WorkspaceSourceCwd,
+			wantSource: runner.WorkspaceSourceCwd,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(orchdelegation.WorkspaceEnvVar, tc.envValue)
+			t.Setenv(runner.WorkspaceEnvVar, tc.envValue)
 			t.Chdir(tc.cwd)
 
 			got, err := resolveWorkspace(tc.flagValue)
@@ -92,7 +91,7 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 // degrading to the working directory.
 func TestWorkspaceResolutionRejectsMissingDirectory(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
-	t.Setenv(orchdelegation.WorkspaceEnvVar, "")
+	t.Setenv(runner.WorkspaceEnvVar, "")
 
 	_, err := resolveWorkspace(missing)
 	if err == nil {
@@ -195,8 +194,8 @@ func TestDelegationPolicyFollowsWorkspace(t *testing.T) {
 	cfg, _, closeFn, err := BuildDelegationConfig(cmd, DelegationOptions{
 		DBPath:       filepath.Join(workspace, ".pandorx", "pandorx.db"),
 		WorkspaceDir: workspace,
-		Workspace:    &orchdelegation.Workspace{Dir: workspace, Source: orchdelegation.WorkspaceSourceFlag},
-		Providers:    []run_flow.Provider{mock.New()},
+		Workspace:    &runner.Workspace{Dir: workspace, Source: runner.WorkspaceSourceFlag},
+		Providers:    []runner.Provider{mock.New()},
 		WarnPrefix:   "pandorx delegate",
 	})
 	if err != nil {
@@ -231,8 +230,8 @@ func TestDelegationCompositionUsesResolvedWorkspace(t *testing.T) {
 	cfg, _, closeFn, err := BuildDelegationConfig(cmd, DelegationOptions{
 		DBPath:       filepath.Join(workspace, ".pandorx", "pandorx.db"),
 		WorkspaceDir: ".",
-		Workspace:    &orchdelegation.Workspace{Dir: workspace, Source: orchdelegation.WorkspaceSourceEnv},
-		Providers:    []run_flow.Provider{mock.New()},
+		Workspace:    &runner.Workspace{Dir: workspace, Source: runner.WorkspaceSourceEnv},
+		Providers:    []runner.Provider{mock.New()},
 		WarnPrefix:   "pandorx delegate",
 	})
 	if err != nil {
@@ -246,8 +245,8 @@ func TestDelegationCompositionUsesResolvedWorkspace(t *testing.T) {
 	if cfg.Workspace == nil {
 		t.Fatal("the configuration does not carry the resolution of the workspace")
 	}
-	if cfg.Workspace.Dir != workspace || cfg.Workspace.Source != orchdelegation.WorkspaceSourceEnv {
-		t.Errorf("workspace = %+v, want %q from %q", cfg.Workspace, workspace, orchdelegation.WorkspaceSourceEnv)
+	if cfg.Workspace.Dir != workspace || cfg.Workspace.Source != runner.WorkspaceSourceEnv {
+		t.Errorf("workspace = %+v, want %q from %q", cfg.Workspace, workspace, runner.WorkspaceSourceEnv)
 	}
 	if cfg.DBPath != filepath.Join(workspace, ".pandorx", "pandorx.db") {
 		t.Errorf("db path = %q, want the one of the workspace", cfg.DBPath)
@@ -276,8 +275,8 @@ func TestDelegationConfigErrorNamesWorkspace(t *testing.T) {
 	_, _, _, err := BuildDelegationConfig(cmd, DelegationOptions{
 		DBPath:       dbPath,
 		WorkspaceDir: workspace,
-		Workspace:    &orchdelegation.Workspace{Dir: workspace, Source: orchdelegation.WorkspaceSourceFlag},
-		Providers:    []run_flow.Provider{mock.New()},
+		Workspace:    &runner.Workspace{Dir: workspace, Source: runner.WorkspaceSourceFlag},
+		Providers:    []runner.Provider{mock.New()},
 		WarnPrefix:   "pandorx delegate",
 	})
 	if err == nil {

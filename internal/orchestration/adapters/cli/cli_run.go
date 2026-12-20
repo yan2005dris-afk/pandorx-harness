@@ -16,11 +16,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/report"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/claude"
@@ -34,6 +29,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/ollama"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/opencode"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -42,9 +39,9 @@ import (
 // --task=<description>`. The command opens a SQLite sink, wires the
 // provider registry from `--provider`, and dispatches to run_flow.Service.
 func NewRunCmd(
-	newProjectContext func(*sqlite.DB) run_flow.ProjectContextProvider,
-	newWorkLog func(*sqlite.DB) run_flow.WorkLogRecorder,
-	newContextRetriever func(workspace string, projectDB, knowledgeDB *sqlite.DB) run_flow.ContextRetriever,
+	newProjectContext func(*sqlite.DB) runner.ProjectContextProvider,
+	newWorkLog func(*sqlite.DB) runner.WorkLogRecorder,
+	newContextRetriever func(workspace string, projectDB, knowledgeDB *sqlite.DB) runner.ContextRetriever,
 ) *cobra.Command {
 	var (
 		flowPath     string
@@ -77,7 +74,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 			// the same way approving a review is: a delegated agent requests
 			// changes to its parent instead of deciding its own plan.
 			if planDecision != "" {
-				if err := run_flow.RequireParentOrchestrator("run --plan-decision"); err != nil {
+				if err := runner.RequireParentOrchestrator("run --plan-decision"); err != nil {
 					return err
 				}
 			}
@@ -92,7 +89,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 				return err
 			}
 
-			sink, err := orchsqlite.Open(dbPath)
+			sink, err := runner.Open(dbPath)
 			if err != nil {
 				return err
 			}
@@ -114,7 +111,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 			}
 
 			approvals := pdd.NewApprovalStoreSQLite(sink.DB())
-			svc := run_flow.NewService().WithApprovalLedger(approvals).
+			svc := runner.NewRunFlowService().WithApprovalLedger(approvals).
 				WithProjector(&pdd.Projector{
 					Ledger: approvals, Mirror: pdd.NewBoardStoreSQLite(sink.DB()), WorkspaceDir: workspaceOf(dbPath),
 				})
@@ -138,7 +135,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 			if err != nil {
 				return err
 			}
-			res, err := svc.Run(cmd.Context(), run_flow.RunFlowRequest{
+			res, err := svc.Run(cmd.Context(), runner.RunFlowRequest{
 				WorkspaceDir: workspace,
 				FlowSpec:     spec,
 				StorePath:    dbPath, Task: task,
@@ -222,7 +219,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 	cmd.Flags().StringVar(&planFeedback, "plan-feedback", "", "feedback for the planner when requesting changes")
 	cmd.Flags().StringVar(&approvalKey, "approval-key", "", "idempotency key of the plan decision (default: derived from the proposal and decision)")
 	cmd.Flags().BoolVar(&live, "live", false, "stream real-time process stdout/stderr from agent subprocess (zero extra LLM calls or token overhead)")
-	cmd.Flags().StringArrayVar(&required, "require-capability", nil, "adapter capability every step provider must support (repeatable: "+strings.Join(run_flow.KnownProviderCapabilities(), ", ")+")")
+	cmd.Flags().StringArrayVar(&required, "require-capability", nil, "adapter capability every step provider must support (repeatable: "+strings.Join(runner.KnownProviderCapabilities(), ", ")+")")
 	return cmd
 }
 
@@ -259,7 +256,7 @@ func providerKey(cfg *config.ConfigService, provider string) (string, error) {
 
 // providerBuilder constructs a single run_flow.Provider given the resolved
 // transport context. mode is the effective mode (after config.EffectiveMode).
-type providerBuilder func(cfg *config.ConfigService, hasCLI bool, mode string) (run_flow.Provider, error)
+type providerBuilder func(cfg *config.ConfigService, hasCLI bool, mode string) (runner.Provider, error)
 
 // providerBuilders maps each provider id to its factory function. Adding a
 // provider to this table is all that is required to make it buildable by
@@ -269,13 +266,13 @@ var providerBuilders = map[string]providerBuilder{
 	config.ProviderGemini:  buildGeminiProvider,
 	config.ProviderMiniMax: buildMiniMaxProvider,
 	config.ProviderOpenAI:  buildOpenAIProvider,
-	config.ProviderJunie: func(cfg *config.ConfigService, _ bool, _ string) (run_flow.Provider, error) {
+	config.ProviderJunie: func(cfg *config.ConfigService, _ bool, _ string) (runner.Provider, error) {
 		return buildJunieProvider(cfg), nil
 	},
 	config.ProviderOllama: buildOllamaProvider,
 }
 
-func buildClaudeProvider(cfg *config.ConfigService, hasCLI bool, mode string) (run_flow.Provider, error) {
+func buildClaudeProvider(cfg *config.ConfigService, hasCLI bool, mode string) (runner.Provider, error) {
 	if mode == "cli" && hasCLI {
 		return claude.New(), nil
 	}
@@ -286,7 +283,7 @@ func buildClaudeProvider(cfg *config.ConfigService, hasCLI bool, mode string) (r
 	return claude.NewWithAPIKey(key), nil
 }
 
-func buildGeminiProvider(cfg *config.ConfigService, hasCLI bool, mode string) (run_flow.Provider, error) {
+func buildGeminiProvider(cfg *config.ConfigService, hasCLI bool, mode string) (runner.Provider, error) {
 	if mode == "cli" && hasCLI {
 		return antigravity.New(), nil
 	}
@@ -297,7 +294,7 @@ func buildGeminiProvider(cfg *config.ConfigService, hasCLI bool, mode string) (r
 	return gemini.New(gemini.NewHTTPAPIStrategy(key)), nil
 }
 
-func buildMiniMaxProvider(cfg *config.ConfigService, hasCLI bool, mode string) (run_flow.Provider, error) {
+func buildMiniMaxProvider(cfg *config.ConfigService, hasCLI bool, mode string) (runner.Provider, error) {
 	if mode == "cli" && hasCLI {
 		return mcode.New(), nil
 	}
@@ -310,7 +307,7 @@ func buildMiniMaxProvider(cfg *config.ConfigService, hasCLI bool, mode string) (
 
 // buildOpenAIProvider is in the table so openai is a valid prefix; the adapter
 // is not yet implemented.
-func buildOpenAIProvider(cfg *config.ConfigService, _ bool, _ string) (run_flow.Provider, error) {
+func buildOpenAIProvider(cfg *config.ConfigService, _ bool, _ string) (runner.Provider, error) {
 	if _, err := providerKey(cfg, config.ProviderOpenAI); err != nil {
 		return nil, err
 	}
@@ -319,7 +316,7 @@ func buildOpenAIProvider(cfg *config.ConfigService, _ bool, _ string) (run_flow.
 
 // buildOllamaProvider passes the raw saved mode (not the effective mode) to
 // NewWithConfig, matching the behaviour of the original switch case.
-func buildOllamaProvider(cfg *config.ConfigService, _ bool, _ string) (run_flow.Provider, error) {
+func buildOllamaProvider(cfg *config.ConfigService, _ bool, _ string) (runner.Provider, error) {
 	var rawMode string
 	if cfg != nil {
 		rawMode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOllama)
@@ -330,7 +327,7 @@ func buildOllamaProvider(cfg *config.ConfigService, _ bool, _ string) (run_flow.
 // buildProviderInstance builds a single run_flow.Provider according to the
 // configured transport mode (CLI local vs API key). Construction is resolved
 // through providerBuilders — there is no hand-written switch on provider IDs.
-func buildProviderInstance(providerID string, cfg *config.ConfigService) (run_flow.Provider, error) {
+func buildProviderInstance(providerID string, cfg *config.ConfigService) (runner.Provider, error) {
 	desc, ok := config.Provider(providerID)
 	if !ok {
 		return nil, fmt.Errorf("provider %q is not registered", providerID)
@@ -429,15 +426,15 @@ func parseProviderEntries(s string) []string {
 	return entries
 }
 
-func buildProviders(name string, cfg *config.ConfigService) ([]run_flow.Provider, error) {
+func buildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, error) {
 	if name == "" || name == "mock" {
-		return []run_flow.Provider{mock.New()}, nil
+		return []runner.Provider{mock.New()}, nil
 	}
 	parts := parseProviderEntries(name)
 	if len(parts) == 0 {
 		return nil, fmt.Errorf("--provider is empty")
 	}
-	providers := make([]run_flow.Provider, 0, len(parts))
+	providers := make([]runner.Provider, 0, len(parts))
 	for _, entry := range parts {
 		switch {
 		case entry == "claude":
@@ -573,7 +570,7 @@ func buildProviders(name string, cfg *config.ConfigService) ([]run_flow.Provider
 
 // BuildProviders exposes the configured provider registry to other inbound
 // adapters, including the interactive PDD setup.
-func BuildProviders(name string, cfg *config.ConfigService) ([]run_flow.Provider, error) {
+func BuildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, error) {
 	return buildProviders(name, cfg)
 }
 
@@ -620,7 +617,7 @@ var mcodeBinaryAvailable = func() bool {
 // for, or nil when that transport is not usable: the HTTP adapter in API mode
 // with a key, or the mcode adapter registered under the name "minimax" in CLI
 // mode with its binary installed.
-func miniMaxByMode(cfg *config.ConfigService) run_flow.Provider {
+func miniMaxByMode(cfg *config.ConfigService) runner.Provider {
 	if cfg == nil {
 		return nil
 	}
@@ -642,7 +639,7 @@ func miniMaxByMode(cfg *config.ConfigService) run_flow.Provider {
 // claudeByMode returns the Claude provider the effective transport mode asks
 // for, or nil when that transport is not usable. In CLI mode the provider is
 // built without the stored key, so the key never reaches the child process.
-func claudeByMode(cfg *config.ConfigService) run_flow.Provider {
+func claudeByMode(cfg *config.ConfigService) runner.Provider {
 	if cfg == nil {
 		return nil
 	}
@@ -667,8 +664,8 @@ func claudeByMode(cfg *config.ConfigService) run_flow.Provider {
 // (if installed or API key configured), and any provider resolved according
 // to its effective transport mode (minimax, claude) or API key (gemini).
 // Unset mode machines default to CLI when installed, else API (S5).
-func BuildAvailableProviders(cfg *config.ConfigService) []run_flow.Provider {
-	providers := []run_flow.Provider{mock.New(), antigravity.New()}
+func BuildAvailableProviders(cfg *config.ConfigService) []runner.Provider {
+	providers := []runner.Provider{mock.New(), antigravity.New()}
 
 	mcodeProv := mcode.New()
 	if _, err := mcodeProv.ResolveBinary(); err == nil {
@@ -752,22 +749,22 @@ func namedMock(name string) *namedProvider {
 // resolve cleanly when the CLI registers a single real adapter.
 type namedProvider struct {
 	name  string
-	inner run_flow.Provider
+	inner runner.Provider
 }
 
-var _ run_flow.ProviderCapabilityReporter = (*namedProvider)(nil)
+var _ runner.ProviderCapabilityReporter = (*namedProvider)(nil)
 
-var _ run_flow.WorkspaceReader = (*namedProvider)(nil)
+var _ runner.WorkspaceReader = (*namedProvider)(nil)
 
 func (p *namedProvider) Name() string { return p.name }
 
 // ReadsWorkspace forwards the workspace fact of the wrapped adapter: the alias
 // is a name, not a second adapter.
 func (p *namedProvider) ReadsWorkspace() bool {
-	return run_flow.ProviderReadsWorkspace(p.inner)
+	return runner.ProviderReadsWorkspace(p.inner)
 }
 
-func (p *namedProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p *namedProvider) Complete(ctx context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	return p.inner.Complete(ctx, req)
 }
 
@@ -775,14 +772,14 @@ func (p *namedProvider) CountChangedLines(prev, curr string) int {
 	return p.inner.CountChangedLines(prev, curr)
 }
 
-func (p *namedProvider) ProviderCapabilities() run_flow.ProviderCapabilitySet {
-	return run_flow.CapabilitiesOf(p.inner)
+func (p *namedProvider) ProviderCapabilities() runner.ProviderCapabilitySet {
+	return runner.CapabilitiesOf(p.inner)
 }
 
-func warnUnsupportedLiveOutput(stderr io.Writer, providers []run_flow.Provider) {
+func warnUnsupportedLiveOutput(stderr io.Writer, providers []runner.Provider) {
 	seen := make(map[string]struct{}, len(providers))
 	for _, provider := range providers {
-		if provider == nil || run_flow.CapabilitiesOf(provider).LiveOutput {
+		if provider == nil || runner.CapabilitiesOf(provider).LiveOutput {
 			continue
 		}
 		name := provider.Name()
@@ -822,8 +819,8 @@ func marshalReceipt(r orchestration.Receipt) ([]byte, error) {
 // receipt is already sealed. The warning goes to stderr, the paths that
 // were written go to stdout, and the run continues.
 func writeArtifacts(flowPath string, lineage *orchestration.Lineage) {
-	store := artifacts.NewStore(artifacts.DefaultRoot(artifactWorkspace(flowPath)))
-	paths, err := report.NewService(store).SaveLineage(context.Background(), lineage)
+	store := runner.NewStore(runner.DefaultRoot(artifactWorkspace(flowPath)))
+	paths, err := runner.NewReportService(store).SaveLineage(context.Background(), lineage)
 	for _, p := range paths {
 		fmt.Println(p)
 	}

@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"strings"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 var dangerousPatterns = []*regexp.Regexp{

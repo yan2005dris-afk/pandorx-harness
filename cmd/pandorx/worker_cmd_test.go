@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -17,9 +17,6 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -131,7 +128,7 @@ func TestWorkerExecuteJobUnauthorizedFails(t *testing.T) {
 	t.Chdir(work)
 	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 	{
-		sink, err := orchsqlite.Open(dbPath)
+		sink, err := runner.Open(dbPath)
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
@@ -143,7 +140,7 @@ func TestWorkerExecuteJobUnauthorizedFails(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{mock.New()}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{mock.New()}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -187,7 +184,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	t.Chdir(work)
 	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 	{
-		sink, _ := orchsqlite.Open(dbPath)
+		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
 			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
@@ -196,7 +193,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{mock.New()}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{mock.New()}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -209,7 +206,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	cfg.WorkspaceDir = work
 
 	// Enqueue in background.
-	out, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: true})
+	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: true})
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
@@ -241,7 +238,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	// Compare with sync execution of same task: the mock is deterministic,
 	// so the background-executed job must seal the same output the sync
 	// path produces for the same input (S5).
-	syncOut, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: false})
+	syncOut, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: false})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -263,10 +260,10 @@ func (allowAuth) DelegationAllowed(context.Context) (bool, error) { return true,
 // recordingEvents is a run_flow.EventSink that records every event for
 // WU4: the worker must emit the progress events of the run.
 type recordingEvents struct {
-	events []run_flow.Event
+	events []runner.Event
 }
 
-func (r *recordingEvents) Emit(e run_flow.Event) { r.events = append(r.events, e) }
+func (r *recordingEvents) Emit(e runner.Event) { r.events = append(r.events, e) }
 
 func TestWorkerExecuteEmitsProgressEvents(t *testing.T) {
 	ctx := context.Background()
@@ -276,7 +273,7 @@ func TestWorkerExecuteEmitsProgressEvents(t *testing.T) {
 	t.Chdir(work)
 	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 	{
-		sink, _ := orchsqlite.Open(dbPath)
+		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
 			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
@@ -285,7 +282,7 @@ func TestWorkerExecuteEmitsProgressEvents(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{mock.New()}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{mock.New()}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -296,7 +293,7 @@ func TestWorkerExecuteEmitsProgressEvents(t *testing.T) {
 	rec := &recordingEvents{}
 	cfg.Events = rec
 
-	out, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{Role: "implementer", Task: "emit events", Background: true})
+	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "emit events", Background: true})
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
@@ -340,7 +337,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 			t.Chdir(work)
 			dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 			{
-				sink, _ := orchsqlite.Open(dbPath)
+				sink, _ := runner.Open(dbPath)
 				for _, id := range []string{"implementer", "reviewer"} {
 					_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 				}
@@ -349,7 +346,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 			cmd := &cobra.Command{}
 			cmd.SetErr(&mockWriter{})
 			cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-				DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{mock.New()}, WarnPrefix: "test",
+				DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{mock.New()}, WarnPrefix: "test",
 			})
 			if err != nil {
 				t.Fatalf("build: %v", err)
@@ -358,7 +355,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 			cfg.Authorization = allowAuth{}
 			cfg.WorkspaceDir = work
 
-			first, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{Role: "implementer", Task: "first", Background: true})
+			first, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "first", Background: true})
 			if err != nil {
 				t.Fatalf("first background: %v", err)
 			}
@@ -370,7 +367,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 				if _, err := jobSvc.Claim(ctx, "w", time.Minute); err != nil {
 					t.Fatalf("claim first to simulate a live runner: %v", err)
 				}
-				second, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{Role: "implementer", Task: "second", Background: true})
+				second, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "second", Background: true})
 				if err != nil {
 					t.Fatalf("second background: %v", err)
 				}
@@ -390,7 +387,7 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	t.Chdir(work)
 	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 	{
-		sink, _ := orchsqlite.Open(dbPath)
+		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
 			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
@@ -399,7 +396,7 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{mock.New()}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{mock.New()}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -415,7 +412,7 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("record ticket: %v", err)
 	}
-	out, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{Role: "implementer", Task: "budgeted task", Ticket: "wl-budget", Background: true})
+	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "budgeted task", Ticket: "wl-budget", Background: true})
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
@@ -446,14 +443,14 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 type blockingProvider struct {
 	started chan struct{}
 	release chan struct{}
-	inner   run_flow.Provider
+	inner   runner.Provider
 	mu      sync.Mutex
 	active  int
 	max     int
 }
 
 func (b *blockingProvider) Name() string { return "mock" }
-func (b *blockingProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (b *blockingProvider) Complete(ctx context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	b.mu.Lock()
 	b.active++
 	if b.active > b.max {
@@ -472,7 +469,7 @@ func (b *blockingProvider) Complete(ctx context.Context, req run_flow.ProviderRe
 	select {
 	case <-b.release:
 	case <-ctx.Done():
-		return run_flow.ProviderResponse{}, ctx.Err()
+		return runner.ProviderResponse{}, ctx.Err()
 	}
 	return b.inner.Complete(ctx, req)
 }
@@ -486,14 +483,14 @@ func (b *blockingProvider) concurrency() (active, max int) {
 	return b.active, b.max
 }
 
-func newWorkerTestHarness(t *testing.T, provider run_flow.Provider) (*cobra.Command, orchdelegation.Config, *jobs.Service) {
+func newWorkerTestHarness(t *testing.T, provider runner.Provider) (*cobra.Command, runner.DelegationConfig, *jobs.Service) {
 	t.Helper()
 	ctx := context.Background()
 	work := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	t.Chdir(work)
 	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
-	sink, err := orchsqlite.Open(dbPath)
+	sink, err := runner.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open profile database: %v", err)
 	}
@@ -508,7 +505,7 @@ func newWorkerTestHarness(t *testing.T, provider run_flow.Provider) (*cobra.Comm
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{provider}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{provider}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build worker config: %v", err)
@@ -761,7 +758,7 @@ func TestWorkerRunOnceContinuousDrain(t *testing.T) {
 	t.Chdir(work)
 	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 	{
-		sink, _ := orchsqlite.Open(dbPath)
+		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
 			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
@@ -775,7 +772,7 @@ func TestWorkerRunOnceContinuousDrain(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{bp}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{bp}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -952,12 +949,12 @@ func (s staticBoard) Record(_ context.Context, entry *memory.WorkLogEntry) (*mem
 
 type countingProvider struct {
 	calls int
-	inner run_flow.Provider
+	inner runner.Provider
 }
 
 func (c *countingProvider) Name() string { return c.inner.Name() }
 
-func (c *countingProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (c *countingProvider) Complete(ctx context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	c.calls++
 	return c.inner.Complete(ctx, req)
 }
@@ -974,7 +971,7 @@ func TestWorkerPreFlightSkipsCompletedTicketWithZeroTokens(t *testing.T) {
 	t.Chdir(work)
 	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 	{
-		sink, _ := orchsqlite.Open(dbPath)
+		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
 			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
@@ -985,7 +982,7 @@ func TestWorkerPreFlightSkipsCompletedTicketWithZeroTokens(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{cp}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{cp}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -1052,7 +1049,7 @@ func TestTheWorkerResolvesTheDeclaredWorkspaceOverItsWorkingDirectory(t *testing
 	// the person that launched the server.
 	elsewhere := t.TempDir()
 	t.Chdir(elsewhere)
-	t.Setenv(orchdelegation.WorkspaceEnvVar, declared)
+	t.Setenv(runner.WorkspaceEnvVar, declared)
 
 	got, err := workerWorkspace()
 	if err != nil {
@@ -1068,7 +1065,7 @@ func TestTheWorkerResolvesTheDeclaredWorkspaceOverItsWorkingDirectory(t *testing
 func TestTheWorkerFallsBackToItsWorkingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	t.Setenv(orchdelegation.WorkspaceEnvVar, "")
+	t.Setenv(runner.WorkspaceEnvVar, "")
 
 	got, err := workerWorkspace()
 	if err != nil {
@@ -1086,7 +1083,7 @@ func TestTheWorkerFallsBackToItsWorkingDirectory(t *testing.T) {
 func TestTheWorkerRefusesADeclaredWorkspaceThatIsNotThere(t *testing.T) {
 	t.Chdir(t.TempDir())
 	missing := filepath.Join(t.TempDir(), "missing")
-	t.Setenv(orchdelegation.WorkspaceEnvVar, missing)
+	t.Setenv(runner.WorkspaceEnvVar, missing)
 
 	if _, err := workerWorkspace(); err == nil {
 		t.Fatal("expected an error for a workspace that is not there")

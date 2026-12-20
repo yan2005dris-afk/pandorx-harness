@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/claude"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
 )
 
@@ -19,7 +19,7 @@ func withFakeClaudeBinary(t *testing.T) {
 	t.Setenv("PATH", dir)
 }
 
-func findProvider(providers []run_flow.Provider, name string) run_flow.Provider {
+func findProvider(providers []runner.Provider, name string) runner.Provider {
 	for _, p := range providers {
 		if p.Name() == name {
 			return p

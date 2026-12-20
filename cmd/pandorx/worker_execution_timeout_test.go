@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 func zeroJitter(time.Duration) time.Duration { return 0 }
@@ -213,22 +213,22 @@ func (blockingAuth) DelegationAllowed(ctx context.Context) (bool, error) {
 // attempt context to be done and only then returns a result, so the worker sees
 // a result that arrived too late. Later calls reuse the deterministic mock.
 type lateProvider struct {
-	run_flow.Provider
+	runner.Provider
 	started       chan struct{}
 	deadlineFired chan struct{}
 	release       chan struct{}
 	once          sync.Once
-	first         run_flow.ProviderResponse
+	first         runner.ProviderResponse
 }
 
-func newLateProvider(first run_flow.ProviderResponse) *lateProvider {
+func newLateProvider(first runner.ProviderResponse) *lateProvider {
 	return &lateProvider{
 		Provider: mock.New(), started: make(chan struct{}),
 		deadlineFired: make(chan struct{}), release: make(chan struct{}), first: first,
 	}
 }
 
-func (p *lateProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p *lateProvider) Complete(ctx context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	late := false
 	p.once.Do(func() { late = true; close(p.started) })
 	if !late {
@@ -243,7 +243,7 @@ func (p *lateProvider) Complete(ctx context.Context, req run_flow.ProviderReques
 
 // detachedSink keeps lineage persistence working after the deadline fired, so
 // the test reaches the worker gates instead of failing in the flow's own save.
-type detachedSink struct{ run_flow.LineageSink }
+type detachedSink struct{ runner.LineageSink }
 
 func (s detachedSink) Save(ctx context.Context, lineage *orchestration.Lineage) error {
 	return s.LineageSink.Save(context.WithoutCancel(ctx), lineage)
@@ -271,7 +271,7 @@ func waitLateProviderStart(t *testing.T, provider *lateProvider, finished <-chan
 // the deadline and returned success must not complete the Job.
 func TestExecuteJobExecutionTimeoutGatesCompletion(t *testing.T) {
 	ctx := context.Background()
-	provider := newLateProvider(run_flow.ProviderResponse{Output: "late work"})
+	provider := newLateProvider(runner.ProviderResponse{Output: "late work"})
 	cfg, cmd, jobSvc, _, events := newWorkerLeaseFixture(t, provider)
 	cfg.Sink = detachedSink{LineageSink: cfg.Sink}
 	var stderr bytes.Buffer
@@ -304,7 +304,7 @@ func TestExecuteJobExecutionTimeoutGatesCompletion(t *testing.T) {
 // must not pause the Job past its deadline.
 func TestExecuteJobExecutionTimeoutGatesPause(t *testing.T) {
 	ctx := context.Background()
-	provider := newLateProvider(run_flow.ProviderResponse{Output: `PANDORX_NEEDS_INPUT {"question":"late?"}`})
+	provider := newLateProvider(runner.ProviderResponse{Output: `PANDORX_NEEDS_INPUT {"question":"late?"}`})
 	cfg, cmd, jobSvc, _, events := newWorkerLeaseFixture(t, provider)
 	cfg.Sink = detachedSink{LineageSink: cfg.Sink}
 	var stderr bytes.Buffer

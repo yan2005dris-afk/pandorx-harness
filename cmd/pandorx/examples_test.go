@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // TestEveryShippedExampleLoads covers the examples the repository ships.

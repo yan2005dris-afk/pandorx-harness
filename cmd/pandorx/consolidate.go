@@ -8,7 +8,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/cli"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // consolidateCommands gives each family of commands one home, the way
@@ -56,9 +56,9 @@ func consolidateCommands(root *cobra.Command) {
 	mustFind(root, "code").AddCommand(detach(cli.NewReviewCmd(), "complexity"))
 	// capability: the effective (merged) catalog next to the stored one.
 	mustFind(root, "capability", "profile").AddCommand(
-		catalogReportCommand("effective", "List effective roles, sources and available providers", orchdelegation.ListRoles))
+		catalogReportCommand("effective", "List effective roles, sources and available providers", runner.ListRoles))
 	mustFind(root, "capability", "skill").AddCommand(
-		catalogReportCommand("effective", "List effective skill IDs and descriptions", orchdelegation.ListAvailableSkills))
+		catalogReportCommand("effective", "List effective skill IDs and descriptions", runner.ListAvailableSkills))
 
 	for old, replacement := range map[string]string{
 		"search-knowledge":    "pandorx knowledge search",

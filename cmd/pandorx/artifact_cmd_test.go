@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -32,7 +32,7 @@ func TestArtifactPruneCommandProtectsReferencesAndPrunesOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := storage.NewArtifactStore(orchsqlite.ContextManifestRoot(dbPath), orchsqlite.LineageArtifactOwner)
+	store, err := storage.NewArtifactStore(runner.ContextManifestRoot(dbPath), runner.LineageArtifactOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,11 +19,9 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -127,13 +125,13 @@ func TestExecuteJobSchedulesPreEffectRetryWithInjectedJitter(t *testing.T) {
 }
 
 type workerRetryStartFailureProvider struct {
-	run_flow.Provider
+	runner.Provider
 	calls int
 }
 
-func (p *workerRetryStartFailureProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p *workerRetryStartFailureProvider) Complete(ctx context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	p.calls++
-	return run_flow.ProviderResponse{}, &cliexec.RunError{
+	return runner.ProviderResponse{}, &cliexec.RunError{
 		Kind: cliexec.KindFailed, Err: errors.New("temporary process start failure"), RetryableBeforeEffect: true,
 	}
 }
@@ -601,7 +599,7 @@ type leaseCheckpointProvider struct {
 	once       sync.Once
 }
 
-func (p *leaseCheckpointProvider) Complete(ctx context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p *leaseCheckpointProvider) Complete(ctx context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	p.once.Do(func() {
 		p.mu.Lock()
 		p.worktree = req.WorkspaceDir
@@ -638,14 +636,14 @@ func (p *leaseCheckpointProvider) writeError() error {
 	return p.writeErr
 }
 
-func newWorkerLeaseFixture(t *testing.T, provider run_flow.Provider) (orchdelegation.Config, *cobra.Command, *jobs.Service, *jobs.DelegateJobRepositorySQLite, *workerLeaseEventSink) {
+func newWorkerLeaseFixture(t *testing.T, provider runner.Provider) (runner.DelegationConfig, *cobra.Command, *jobs.Service, *jobs.DelegateJobRepositorySQLite, *workerLeaseEventSink) {
 	t.Helper()
 	ctx := context.Background()
 	workspace := t.TempDir()
 	t.Setenv("HOME", filepath.Join(workspace, "home"))
 	t.Chdir(workspace)
 	dbPath := filepath.Join(workspace, ".pandorx", "pandorx.db")
-	profiles, err := orchsqlite.Open(dbPath)
+	profiles, err := runner.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open profiles database: %v", err)
 	}
@@ -664,7 +662,7 @@ func newWorkerLeaseFixture(t *testing.T, provider run_flow.Provider) (orchdelega
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeConfig, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: workspace, Providers: []run_flow.Provider{provider}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: workspace, Providers: []runner.Provider{provider}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build delegation config: %v", err)
@@ -731,13 +729,13 @@ func newLeaseCancellationProvider() *leaseCancellationProvider {
 
 func (*leaseCancellationProvider) Name() string { return "mock" }
 
-func (p *leaseCancellationProvider) Complete(ctx context.Context, _ run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p *leaseCancellationProvider) Complete(ctx context.Context, _ runner.ProviderRequest) (runner.ProviderResponse, error) {
 	p.started <- struct{}{}
 	<-ctx.Done()
 	cause := context.Cause(ctx)
 	p.canceled <- cause
 	<-p.finishCh
-	return run_flow.ProviderResponse{}, cause
+	return runner.ProviderResponse{}, cause
 }
 
 func (*leaseCancellationProvider) CountChangedLines(string, string) int { return 0 }
@@ -748,24 +746,24 @@ func (p *leaseCancellationProvider) finish() {
 
 type workerLeaseEventSink struct {
 	mu     sync.Mutex
-	events []run_flow.Event
+	events []runner.Event
 }
 
-func (s *workerLeaseEventSink) Emit(event run_flow.Event) {
+func (s *workerLeaseEventSink) Emit(event runner.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.events = append(s.events, event)
 }
 
-func (s *workerLeaseEventSink) snapshot() []run_flow.Event {
+func (s *workerLeaseEventSink) snapshot() []runner.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]run_flow.Event(nil), s.events...)
+	return append([]runner.Event(nil), s.events...)
 }
 
-func workerLeaseCompletion(events []run_flow.Event, jobID string) *run_flow.Event {
+func workerLeaseCompletion(events []runner.Event, jobID string) *runner.Event {
 	for _, event := range events {
-		if event.JobID == jobID && event.Step == run_flow.EventStepJob && event.Phase == run_flow.EventPhaseEnd {
+		if event.JobID == jobID && event.Step == runner.EventStepJob && event.Phase == runner.EventPhaseEnd {
 			return &event
 		}
 	}

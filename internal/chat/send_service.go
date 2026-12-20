@@ -8,8 +8,8 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 const defaultRecallBudgetTokens = 1200
@@ -44,7 +44,7 @@ func NewSendService(repo ChatRepository, runner FlowRunner, memory ...memoryReca
 
 func appendRecallToTask(task string, result memory.RecallResult, recallErr error) string {
 	var blocks []string
-	if contextBlock := run_flow.FormatRetrievedContext(result.Context); contextBlock != "" {
+	if contextBlock := runner.FormatRetrievedContext(result.Context); contextBlock != "" {
 		blocks = append(blocks, contextBlock)
 	}
 	notice := strings.TrimSpace(result.Notice)
@@ -111,8 +111,8 @@ type SendRequest struct {
 	FlowPath        string
 	RoleAssignments config.RoleAssignments
 	WorkspaceDir    string
-	Providers       []run_flow.Provider
-	Sink            run_flow.LineageSink
+	Providers       []runner.Provider
+	Sink            runner.LineageSink
 	StorePath       string
 	// MaxContextTokens overrides the model window used for compaction
 	// budget. Zero resolves from the catalog for the orchestrator model.
@@ -308,7 +308,7 @@ func (s *SendService) Send(ctx context.Context, req SendRequest) (*SendResult, e
 	if err != nil {
 		return nil, err
 	}
-	flowReq := run_flow.RunFlowRequest{
+	flowReq := runner.RunFlowRequest{
 		WorkspaceDir:        workspaceDir,
 		FlowSpec:            spec,
 		Task:                task,
@@ -395,7 +395,7 @@ func (s *SendService) resolvePlanningAnswer(ctx context.Context, sessionID, curr
 		}
 		previous, question := messages[i-2], messages[i-1]
 		if previous.Role != ChatRoleUser || question.Role != ChatRoleAssistant ||
-			!strings.HasPrefix(question.Content, run_flow.PlanningClarification) {
+			!strings.HasPrefix(question.Content, runner.PlanningClarification) {
 			break
 		}
 		if accepted {
@@ -406,7 +406,7 @@ func (s *SendService) resolvePlanningAnswer(ctx context.Context, sessionID, curr
 	return content, content, nil
 }
 
-func summarizeLineage(res *run_flow.RunFlowResult) string {
+func summarizeLineage(res *runner.RunFlowResult) string {
 	if res == nil || res.Lineage == nil {
 		return "(sin lineage)"
 	}
@@ -428,7 +428,7 @@ func summarizeLineage(res *run_flow.RunFlowResult) string {
 	return b.String()
 }
 
-func totalCost(res *run_flow.RunFlowResult) float64 {
+func totalCost(res *runner.RunFlowResult) float64 {
 	if res == nil || res.Lineage == nil {
 		return 0
 	}

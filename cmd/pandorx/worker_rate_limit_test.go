@@ -7,19 +7,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // rateLimitProvider returns the typed signal an adapter builds, with no
 // string matching in the worker.
 type rateLimitProvider struct {
-	run_flow.Provider
-	limit *run_flow.ProviderRateLimit
+	runner.Provider
+	limit *runner.ProviderRateLimit
 }
 
-func (p *rateLimitProvider) Complete(context.Context, run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
-	return run_flow.ProviderResponse{}, p.limit
+func (p *rateLimitProvider) Complete(context.Context, runner.ProviderRequest) (runner.ProviderResponse, error) {
+	return runner.ProviderResponse{}, p.limit
 }
 
 // TestExecuteJobNeverRetriesPostEffectRateLimitButCoolsProvider is D6: an
@@ -28,7 +28,7 @@ func (p *rateLimitProvider) Complete(context.Context, run_flow.ProviderRequest) 
 // its provider and not the others.
 func TestExecuteJobNeverRetriesPostEffectRateLimitButCoolsProvider(t *testing.T) {
 	ctx := context.Background()
-	provider := &rateLimitProvider{Provider: mock.New(), limit: &run_flow.ProviderRateLimit{
+	provider := &rateLimitProvider{Provider: mock.New(), limit: &runner.ProviderRateLimit{
 		Provider: "mock", Model: "a-model", RetryAfter: time.Hour, RetryAfterKnown: true,
 		BeforeEffect: false, Err: errors.New("429 after start"),
 	}}
@@ -47,7 +47,7 @@ func TestExecuteJobNeverRetriesPostEffectRateLimitButCoolsProvider(t *testing.T)
 		t.Fatal("post-effect rate limit was reported as a successful retry")
 	}
 	stored, err := jobSvc.Get(ctx, job.ID)
-	if err != nil || stored.State != string(jobs.DelegateJobFailed) || stored.RetryCount != 0 || stored.ResultCode != run_flow.ProviderRateLimited {
+	if err != nil || stored.State != string(jobs.DelegateJobFailed) || stored.RetryCount != 0 || stored.ResultCode != runner.ProviderRateLimited {
 		t.Fatalf("failed job = %+v, %v; want no retry and the sanitized code", stored, err)
 	}
 }

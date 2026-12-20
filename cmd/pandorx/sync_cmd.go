@@ -14,8 +14,8 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 
 	"github.com/spf13/cobra"
 )
@@ -26,7 +26,7 @@ import (
 // Kept as an interface so tests can substitute a stub without touching the
 // filesystem or the manifest.
 type syncService interface {
-	Sync(ctx context.Context, req apply_skills.Request) (*apply_skills.SyncReport, error)
+	Sync(ctx context.Context, req skills.Request) (*skills.SyncReport, error)
 }
 
 // syncServiceBuilder builds the real sync service. Tests swap it for a stub.
@@ -39,16 +39,16 @@ var buildSyncService syncServiceBuilder = defaultBuildSyncService
 // store, catalog and environment, seeding/migrating the global catalog first
 // when possible so legacy MCP server or skill definitions are updated.
 func defaultBuildSyncService() (syncService, error) {
-	if sink, err := orchsqlite.OpenGlobalCatalog(""); err == nil {
+	if sink, err := runner.OpenGlobalCatalog(""); err == nil {
 		if svc, err := config.NewCapabilityService(sink); err == nil {
 			_, _ = svc.RetireMCPServers(context.Background())
 			_, _ = svc.SeedBuiltinSkills(context.Background())
 		}
 		_ = sink.Close()
 	}
-	return apply_skills.NewSyncService(
+	return skills.NewSyncService(
 		agents.NewManifestStoreFS(),
-		orchsqlite.NewGlobalCatalogReader(""),
+		runner.NewGlobalCatalogReader(""),
 		agents.NewEnvironmentHost(),
 		agents.Registry(),
 	), nil
@@ -100,7 +100,7 @@ func runSyncWithOptions(ctx context.Context, out, errOut io.Writer, dryRun, adop
 	if err != nil {
 		return err
 	}
-	report, err := service.Sync(ctx, apply_skills.Request{
+	report, err := service.Sync(ctx, skills.Request{
 		DryRun:                   dryRun,
 		AdoptPandorxSkills:       adoptPandorxSkills,
 		MultiProviderDelegation:  &enabled,
@@ -150,7 +150,7 @@ func multiProviderEnabled() (bool, error) {
 }
 
 // writeSyncReport prints the sync report as JSON.
-func writeSyncReport(out io.Writer, report *apply_skills.SyncReport) error {
+func writeSyncReport(out io.Writer, report *skills.SyncReport) error {
 	payload, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return err

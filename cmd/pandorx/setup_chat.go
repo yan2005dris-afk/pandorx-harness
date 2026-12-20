@@ -7,10 +7,9 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // orchestratorRoleID is the id of the role that talks with the person.
@@ -30,7 +29,7 @@ type setupOrchestrator struct {
 }
 
 // Complete answers one conversational turn of the orchestrator.
-func (o setupOrchestrator) Complete(ctx context.Context, req run_flow.ProviderRequest) (tui.OrchestratorTurn, error) {
+func (o setupOrchestrator) Complete(ctx context.Context, req runner.ProviderRequest) (tui.OrchestratorTurn, error) {
 	assignments, err := o.config.GetRoleAssignments(ctx)
 	if err != nil {
 		return tui.OrchestratorTurn{}, fmt.Errorf("read the role assignments: %w", err)
@@ -63,7 +62,7 @@ func (o setupOrchestrator) Complete(ctx context.Context, req run_flow.ProviderRe
 	// known: the chat does not know it, and the model must not be told it
 	// can read the project when it cannot.
 	readsWorkspace := false
-	if reader, ok := providers[0].(run_flow.WorkspaceReader); ok {
+	if reader, ok := providers[0].(runner.WorkspaceReader); ok {
 		readsWorkspace = reader.ReadsWorkspace()
 	}
 
@@ -74,7 +73,7 @@ func (o setupOrchestrator) Complete(ctx context.Context, req run_flow.ProviderRe
 	req.Prompt = capabilitySentence(req.Prompt, readsWorkspace)
 	// Resume or replay is decided once, by the declaration of the adapter
 	// (ADR 0044 D8), also in the chat.
-	path := run_flow.ChooseSessionPath(providers[0], req.SessionID, req.History)
+	path := runner.ChooseSessionPath(providers[0], req.SessionID, req.History)
 	if path.SessionID != "" && req.StoredSession != nil {
 		// A stored handle is verified against its owner, provider and
 		// model before it is sent: a mismatch is a typed refusal, never
@@ -112,10 +111,10 @@ func capabilitySentence(prompt string, readsWorkspace bool) string {
 // capabilityRecords are the skills and the MCP servers of the orchestrator
 // role: what the provider materializes so the orchestrator can work on the
 // project instead of talking about it.
-func (o setupOrchestrator) capabilityRecords(ctx context.Context) (run_flow.CapabilityRecords, error) {
+func (o setupOrchestrator) capabilityRecords(ctx context.Context) (runner.CapabilityRecords, error) {
 	profiles, err := o.catalog.List(ctx)
 	if err != nil {
-		return run_flow.CapabilityRecords{}, fmt.Errorf("read the role catalog: %w", err)
+		return runner.CapabilityRecords{}, fmt.Errorf("read the role catalog: %w", err)
 	}
 	var profile config.AgentProfile
 	for _, candidate := range profiles {
@@ -125,17 +124,17 @@ func (o setupOrchestrator) capabilityRecords(ctx context.Context) (run_flow.Capa
 		}
 	}
 	if profile.ID == "" {
-		return run_flow.CapabilityRecords{}, fmt.Errorf("the catalog holds no %q role", orchestratorRoleID)
+		return runner.CapabilityRecords{}, fmt.Errorf("the catalog holds no %q role", orchestratorRoleID)
 	}
 	skills, err := o.capabilities.ListSkills(ctx)
 	if err != nil {
-		return run_flow.CapabilityRecords{}, fmt.Errorf("read the skills: %w", err)
+		return runner.CapabilityRecords{}, fmt.Errorf("read the skills: %w", err)
 	}
 	servers, err := o.capabilities.ListMCPServers(ctx)
 	if err != nil {
-		return run_flow.CapabilityRecords{}, fmt.Errorf("read the MCP servers: %w", err)
+		return runner.CapabilityRecords{}, fmt.Errorf("read the MCP servers: %w", err)
 	}
-	return run_flow.SelectCapabilityRecords(profile, skills, servers), nil
+	return runner.SelectCapabilityRecords(profile, skills, servers), nil
 }
 
 // setupConversations persists the conversation of the chat in the store of
@@ -272,7 +271,7 @@ func (c setupConversations) Messages(ctx context.Context, sessionID string) ([]t
 // withRepository opens the store of the workspace, hands the repository to
 // the call and closes the store right away.
 func (c setupConversations) withRepository(fn func(*chat.ChatRepositorySQLite) error) error {
-	sink, err := orchsqlite.Open(c.dbPath)
+	sink, err := runner.Open(c.dbPath)
 	if err != nil {
 		return fmt.Errorf("open the store of the workspace: %w", err)
 	}

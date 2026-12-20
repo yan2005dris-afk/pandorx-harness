@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // S4: the shipped example loads, declares the five native lenses, and

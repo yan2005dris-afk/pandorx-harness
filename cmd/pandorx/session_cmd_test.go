@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
-	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -56,7 +56,7 @@ func seedLineageSession(t *testing.T, db *sqlite.DB, id, handle string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := orchs.NewLineageStoreSQLite(db).Save(context.Background(), l); err != nil {
+	if err := runner.NewLineageStoreSQLite(db).Save(context.Background(), l); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -134,7 +134,7 @@ func TestSessionReconcileDryRunApplyAndIdempotent(t *testing.T) {
 	if sess.EffectiveProviderSession() != nil {
 		t.Error("the chat handle survived reconciliation")
 	}
-	l, err := orchs.NewLineageStoreSQLite(db).Load(ctx, "lin-orphan")
+	l, err := runner.NewLineageStoreSQLite(db).Load(ctx, "lin-orphan")
 	if err != nil || l == nil {
 		t.Fatalf("Load(lin-orphan) = (%v, %v)", l, err)
 	}

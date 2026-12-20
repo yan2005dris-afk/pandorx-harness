@@ -3,14 +3,14 @@ package chat
 import (
 	"context"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // FlowRunner is the port the chat service uses to invoke the existing
 // run_flow runtime. Wiring it through an interface keeps the chat
 // service free of run_flow internals and lets tests substitute a fake.
 type FlowRunner interface {
-	Run(ctx context.Context, req run_flow.RunFlowRequest) (*run_flow.RunFlowResult, error)
+	Run(ctx context.Context, req runner.RunFlowRequest) (*runner.RunFlowResult, error)
 }
 
 // ChatRepository defines the storage operations required for sending and listing messages.

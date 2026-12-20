@@ -7,8 +7,8 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -37,7 +37,7 @@ func taskCreateCommand() *cobra.Command {
 		Short: "Create or update a parent PDD task in SQLite",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -83,7 +83,7 @@ func taskListCommand() *cobra.Command {
 		Short: "List PDD tasks stored in SQLite",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -122,7 +122,7 @@ func taskShowCommand() *cobra.Command {
 		Short: "Show a PDD task and its subtasks",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -208,7 +208,7 @@ func taskSubtaskCommand() *cobra.Command {
 		Short: "Create or update a subtask under a parent task",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -265,7 +265,7 @@ func taskImportPDDCommand() *cobra.Command {
 		Short: "Import existing pdd/plan|progress|review|archive/*.md files into SQLite",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -300,7 +300,7 @@ func taskExportPDDCommand() *cobra.Command {
 		Short: "Export SQLite PDD tasks to their living pdd/<column>/<slug>.md document",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -119,7 +119,7 @@ func TestJobCancelCascadeCommand(t *testing.T) {
 			t.Fatalf("%v = %v, want %q", tc.args, err, tc.want)
 		}
 	}
-	t.Setenv(run_flow.DelegatedRoleEnv, "implementer")
+	t.Setenv(runner.DelegatedRoleEnv, "implementer")
 	if _, err := run("root", "--cascade"); err == nil || !strings.Contains(err.Error(), "delegated role") {
 		t.Fatalf("delegated cascade cancel = %v, want the job children guard", err)
 	}
@@ -248,7 +248,7 @@ func TestJobCancelGroupCommand(t *testing.T) {
 		}
 	}
 
-	t.Setenv(run_flow.DelegatedRoleEnv, "implementer")
+	t.Setenv(runner.DelegatedRoleEnv, "implementer")
 	if _, err := run("--group", "group-cli"); err == nil || !strings.Contains(err.Error(), "delegated role") {
 		t.Fatalf("delegated group cancel = %v, want the job children guard", err)
 	}

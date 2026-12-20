@@ -12,7 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -367,7 +367,7 @@ func newCapabilityShowCmd(get getCapability) *cobra.Command {
 // and the same file is never open twice. The path of the global catalog is
 // not configurable: it is the home of the user, and a catalog that can be
 // pointed anywhere is not the trust of the machine.
-func openCapabilityService(cmd *cobra.Command) (*orchsqlite.BoltSink, *config.CapabilityService, error) {
+func openCapabilityService(cmd *cobra.Command) (*runner.BoltSink, *config.CapabilityService, error) {
 	global, err := cmd.Flags().GetBool("global")
 	if err != nil {
 		return nil, nil, err
@@ -381,7 +381,7 @@ func openCapabilityService(cmd *cobra.Command) (*orchsqlite.BoltSink, *config.Ca
 			globalCatalogLocation())
 	}
 	if global {
-		sink, err := orchsqlite.OpenGlobalCatalog("")
+		sink, err := runner.OpenGlobalCatalog("")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -395,7 +395,7 @@ func openCapabilityService(cmd *cobra.Command) (*orchsqlite.BoltSink, *config.Ca
 		fmt.Fprintf(cmd.ErrOrStderr(), "pandorx: using the global catalog at %s\n", globalCatalogLocation())
 		return sink, service, nil
 	}
-	sink, err := orchsqlite.Open(path)
+	sink, err := runner.Open(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -410,7 +410,7 @@ func openCapabilityService(cmd *cobra.Command) (*orchsqlite.BoltSink, *config.Ca
 // globalCatalogLocation reports the path of the machine-scoped catalog, for
 // the messages that name the scope.
 func globalCatalogLocation() string {
-	path, err := orchsqlite.GlobalCatalogPath("")
+	path, err := runner.GlobalCatalogPath("")
 	if err != nil {
 		return "the home-scoped catalog"
 	}

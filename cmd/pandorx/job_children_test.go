@@ -10,8 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -44,7 +44,7 @@ func TestSealedChildResultsTreatsCancelledAsTerminal(t *testing.T) {
 func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	globalHome(t)
 	t.Chdir(t.TempDir())
-	t.Setenv(run_flow.DelegatedRoleEnv, "")
+	t.Setenv(runner.DelegatedRoleEnv, "")
 	t.Setenv("PANDORX_NO_AUTOSTART", "1")
 	t.Setenv("PANDORX_WORKER_CONCURRENCY", "1")
 	path := filepath.Join(t.TempDir(), "project.db")

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/textutil"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 const (

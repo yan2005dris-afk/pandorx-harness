@@ -2,11 +2,10 @@ package main
 
 import (
 	"fmt"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
 )
 
 func addPDDItemCommands(parent *cobra.Command) {
@@ -20,14 +19,14 @@ func addPDDItemCommands(parent *cobra.Command) {
 		var workspace string
 		cmd.Flags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then cwd)")
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
 			if cmd == next {
 				return claimPDDTicket(cmd, ws.Dir, role)
 			}
-			store := artifacts.NewStore(artifacts.DefaultRoot(ws.Dir))
+			store := runner.NewStore(runner.DefaultRoot(ws.Dir))
 			if cmd == read {
 				item, err := store.ReadWorkItem(cmd.Context(), args[0])
 				if err != nil {
@@ -40,7 +39,7 @@ func addPDDItemCommands(parent *cobra.Command) {
 				return err
 			}
 			if items == nil {
-				items = []artifacts.WorkItemRef{}
+				items = []runner.WorkItemRef{}
 			}
 			return writeJSON(cmd, items)
 		}
@@ -61,7 +60,7 @@ func claimPDDTicket(cmd *cobra.Command, workspace, role string) error {
 	if !allowed {
 		return fmt.Errorf("delegation is not authorized for %s", workspace)
 	}
-	result, err := orchdelegation.NextTask(cmd.Context(), cfg, role)
+	result, err := runner.NextTask(cmd.Context(), cfg, role)
 	if err != nil {
 		return err
 	}

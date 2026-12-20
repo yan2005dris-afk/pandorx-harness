@@ -9,12 +9,8 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	orchfs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/fs"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/native_fallback"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // DelegationOptions carries the parameters that differ between callers of
@@ -29,10 +25,10 @@ type DelegationOptions struct {
 	// Workspace is the resolved workspace of the server: the directory it
 	// works in and the layer that declared it. It is optional: when it is
 	// set, it is the authority for the workspace of the composition.
-	Workspace *orchdelegation.Workspace
+	Workspace *runner.Workspace
 
 	// Providers is the list of available providers.
-	Providers []run_flow.Provider
+	Providers []runner.Provider
 
 	// WarnPrefix identifies the CLI caller in warning messages sent to stderr.
 	WarnPrefix string
@@ -51,7 +47,7 @@ type DelegationOptions struct {
 //
 // It returns a ready orchdelegation.Config, the underlying *orchsqlite.BoltSink, and a cleanup
 // close func.
-func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdelegation.Config, *orchsqlite.BoltSink, func(), error) {
+func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.DelegationConfig, *runner.BoltSink, func(), error) {
 	// The resolution is the authority for the workspace: the directory the
 	// delegated agent works in and the policy of the project are read from
 	// it, and not from the working directory of the process.
@@ -62,14 +58,14 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 
 	dbPath, err := filepath.Abs(opts.DBPath)
 	if err != nil {
-		return orchdelegation.Config{}, nil, nil, err
+		return runner.DelegationConfig{}, nil, nil, err
 	}
-	workspaceSink, err := orchsqlite.Open(opts.DBPath)
+	workspaceSink, err := runner.Open(opts.DBPath)
 	if err != nil {
-		return orchdelegation.Config{}, nil, nil, fmt.Errorf("open the workspace database of %q at %q: %w", workspaceDir, opts.DBPath, err)
+		return runner.DelegationConfig{}, nil, nil, fmt.Errorf("open the workspace database of %q at %q: %w", workspaceDir, opts.DBPath, err)
 	}
 
-	set := make(map[string]run_flow.Provider, len(opts.Providers))
+	set := make(map[string]runner.Provider, len(opts.Providers))
 	for _, p := range opts.Providers {
 		set[p.Name()] = p
 	}
@@ -77,7 +73,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 	catalog, err := openLayeredCatalogForDelegation(cmd, workspaceSink, opts.WarnPrefix)
 	if err != nil {
 		_ = workspaceSink.Close()
-		return orchdelegation.Config{}, nil, nil, err
+		return runner.DelegationConfig{}, nil, nil, err
 	}
 
 	machinePolicy := (*config.DelegationPolicyStoreFS)(nil)
@@ -126,7 +122,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		resolved, source, err := cfgSvc.GetSchedulingConfig(cmd.Context())
 		if err != nil {
 			_ = workspaceSink.Close()
-			return orchdelegation.Config{}, nil, nil, fmt.Errorf("resolve the scheduling policy: %w", err)
+			return runner.DelegationConfig{}, nil, nil, fmt.Errorf("resolve the scheduling policy: %w", err)
 		}
 		scheduling, schedulingSource = resolved, source
 	}
@@ -134,15 +130,15 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 	memorySource := memory.NewSearchSource(workspaceSink.DB())
 	retriever := &delegationContextRetriever{
 		recall: memory.NewRecallService(memory.NewMemorySearchService(), memorySource, memorySource),
-		lineages: orchsqlite.NewContextRetrieverBbolt(
-			orchsqlite.NewLineageSearchSource(workspaceSink.DB()),
+		lineages: runner.NewContextRetrieverBbolt(
+			runner.NewLineageSearchSource(workspaceSink.DB()),
 		),
 	}
 	projectRepo := memory.NewProjectRepositorySQLite(workspaceSink.DB())
 	workRecorder := memory.NewWorkRecorder(projectRepo)
 	approvals := pdd.NewApprovalStoreSQLite(workspaceSink.DB())
 
-	cfg := orchdelegation.Config{
+	cfg := runner.DelegationConfig{
 		Providers:        set,
 		Catalog:          catalog,
 		WorkspaceCatalog: workspaceSink,
@@ -166,13 +162,13 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		MaxQueued:     opts.MaxQueued,
 		// Saturated background work goes to the caller's native subagent
 		// only when the project allowed it (.pandorx/native-overflow.json).
-		NativeOverflow: native_fallback.Overflow{
-			Service: native_fallback.Service{Store: orchsqlite.NativeFallbackSQLite{DB: workspaceSink.DB().DB}},
+		NativeOverflow: runner.Overflow{
+			Service: runner.NativeFallbackService{Store: runner.NativeFallbackSQLite{DB: workspaceSink.DB().DB}},
 			Policy: config.NewNativeOverflowPolicyFS(config.NewDelegationPolicyStoreFS(
 				config.ProjectNativeOverflowPolicyPath(workspaceDir))),
 			AgentFor: (&config.Config{NativeAgents: nativeAgents}).NativeAgentFor,
 		},
-		Observer:           orchfs.WorkspaceObserverFS{},
+		Observer:           runner.WorkspaceObserverFS{},
 		AllowModelOverride: allowOverride,
 		RoleAssignments:    roleAssignments,
 		ModelProviders:     modelProviders,
@@ -191,12 +187,12 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 	return cfg, workspaceSink, closeFn, nil
 }
 
-func openLayeredCatalogForDelegation(cmd *cobra.Command, workspaceSink *orchsqlite.BoltSink, warnPrefix string) (config.CatalogReader, error) {
-	probe, err := orchsqlite.OpenGlobalCatalog("")
+func openLayeredCatalogForDelegation(cmd *cobra.Command, workspaceSink *runner.BoltSink, warnPrefix string) (config.CatalogReader, error) {
+	probe, err := runner.OpenGlobalCatalog("")
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s: the global catalog is not available: %v\n", warnPrefix, err)
 		return config.NewLayeredCatalog(workspaceSink, workspaceSink)
 	}
 	_ = probe.Close()
-	return config.NewLayeredCatalog(workspaceSink, orchsqlite.NewGlobalCatalogReader(""))
+	return config.NewLayeredCatalog(workspaceSink, runner.NewGlobalCatalogReader(""))
 }

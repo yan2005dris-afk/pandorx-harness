@@ -3,8 +3,8 @@ package chat
 import (
 	"context"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -23,7 +23,7 @@ type LineageEventBus interface {
 // LineageEventBus.StepRecorded for every step that lands inside a
 // lineage.
 type EventEmittingSink struct {
-	inner run_flow.LineageSink
+	inner runner.LineageSink
 	bus   LineageEventBus
 
 	lastStepCount    map[string]int
@@ -32,7 +32,7 @@ type EventEmittingSink struct {
 
 // NewEventEmittingSink decorates inner with the given bus. A nil bus
 // is allowed (the wrapper falls back to a no-op).
-func NewEventEmittingSink(inner run_flow.LineageSink, bus LineageEventBus) *EventEmittingSink {
+func NewEventEmittingSink(inner runner.LineageSink, bus LineageEventBus) *EventEmittingSink {
 	return &EventEmittingSink{
 		inner:            inner,
 		bus:              bus,
@@ -82,4 +82,4 @@ func (s *EventEmittingSink) Close() error {
 }
 
 // Ensure the wrapper satisfies the run_flow.LineageSink interface.
-var _ run_flow.LineageSink = (*EventEmittingSink)(nil)
+var _ runner.LineageSink = (*EventEmittingSink)(nil)

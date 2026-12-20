@@ -8,17 +8,17 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // stubSyncService is an in-memory sync service for the command test.
 type stubSyncService struct {
-	report  *apply_skills.SyncReport
+	report  *skills.SyncReport
 	err     error
-	request *apply_skills.Request
+	request *skills.Request
 }
 
-func (s *stubSyncService) Sync(_ context.Context, request apply_skills.Request) (*apply_skills.SyncReport, error) {
+func (s *stubSyncService) Sync(_ context.Context, request skills.Request) (*skills.SyncReport, error) {
 	if s.request != nil {
 		*s.request = request
 	}
@@ -26,13 +26,13 @@ func (s *stubSyncService) Sync(_ context.Context, request apply_skills.Request) 
 }
 
 // Harvest harvests skills (stub implementation)
-func (s *stubSyncService) Harvest(_ context.Context, _ apply_skills.HarvestRequest) (*apply_skills.HarvestReport, error) {
+func (s *stubSyncService) Harvest(_ context.Context, _ skills.HarvestRequest) (*skills.HarvestReport, error) {
 	return nil, nil
 }
 
 // withStubSyncService swaps the command's service builder for a stub and
 // restores it after the test.
-func withStubSyncService(t *testing.T, report *apply_skills.SyncReport, err error) {
+func withStubSyncService(t *testing.T, report *skills.SyncReport, err error) {
 	t.Helper()
 	original := buildSyncService
 	buildSyncService = func() (syncService, error) {
@@ -57,13 +57,13 @@ func executeSync(t *testing.T, args ...string) (stdout, stderr string, err error
 // TestSyncCmdPrintsReport pins the CLI output contract: the sync report is
 // printed as JSON to stdout.
 func TestSyncCmdPrintsReport(t *testing.T) {
-	report := &apply_skills.SyncReport{
+	report := &skills.SyncReport{
 		AgentsUpdated: []string{"claude", "codex"},
 		FilesWritten: []string{
 			"/home/person/.claude/skills/rtk",
 			"/home/person/.codex/config.toml",
 		},
-		Skipped: []apply_skills.SyncSkipped{
+		Skipped: []skills.SyncSkipped{
 			{Agent: agents.AgentAntigravity, Reason: "never installed"},
 		},
 		DryRun: false,
@@ -91,7 +91,7 @@ func TestSyncCmdPrintsReport(t *testing.T) {
 // TestSyncCmdDryRun pins that --dry-run is a real flag and reaches the
 // service as DryRun: true.
 func TestSyncCmdDryRun(t *testing.T) {
-	report := &apply_skills.SyncReport{DryRun: true}
+	report := &skills.SyncReport{DryRun: true}
 	withStubSyncService(t, report, nil)
 
 	stdout, _, err := executeSync(t, "--dry-run")
@@ -104,10 +104,10 @@ func TestSyncCmdDryRun(t *testing.T) {
 }
 
 func TestSyncCmdAdoptPandorxSkillsFlag(t *testing.T) {
-	var got apply_skills.Request
+	var got skills.Request
 	original := buildSyncService
 	buildSyncService = func() (syncService, error) {
-		return &stubSyncService{report: &apply_skills.SyncReport{}, request: &got}, nil
+		return &stubSyncService{report: &skills.SyncReport{}, request: &got}, nil
 	}
 	t.Cleanup(func() { buildSyncService = original })
 
@@ -121,17 +121,17 @@ func TestSyncCmdAdoptPandorxSkillsFlag(t *testing.T) {
 
 // TestSyncCmdNoArgs pins that the command takes no arguments.
 func TestSyncCmdNoArgs(t *testing.T) {
-	withStubSyncService(t, &apply_skills.SyncReport{}, nil)
+	withStubSyncService(t, &skills.SyncReport{}, nil)
 	if _, _, err := executeSync(t, "extra"); err == nil {
 		t.Fatal("expected an error with extra arguments")
 	}
 }
 
 func TestSyncCmdPassesNativeRoleModels(t *testing.T) {
-	var got apply_skills.Request
+	var got skills.Request
 	original := buildSyncService
 	buildSyncService = func() (syncService, error) {
-		return &stubSyncService{report: &apply_skills.SyncReport{}, request: &got}, nil
+		return &stubSyncService{report: &skills.SyncReport{}, request: &got}, nil
 	}
 	t.Cleanup(func() { buildSyncService = original })
 
@@ -164,10 +164,10 @@ func TestSyncCmdPassesNativeProviderRoleModels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var got apply_skills.Request
+	var got skills.Request
 	original := buildSyncService
 	buildSyncService = func() (syncService, error) {
-		return &stubSyncService{report: &apply_skills.SyncReport{}, request: &got}, nil
+		return &stubSyncService{report: &skills.SyncReport{}, request: &got}, nil
 	}
 	t.Cleanup(func() { buildSyncService = original })
 

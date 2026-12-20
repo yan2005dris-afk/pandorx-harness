@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/telemetry"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -22,7 +21,7 @@ func TestTelemetryCmd(t *testing.T) {
 		t.Fatalf("open sqlite: %v", err)
 	}
 
-	linStore := orchsqlite.NewLineageStoreSQLite(db)
+	linStore := runner.NewLineageStoreSQLite(db)
 	lin := orchestration.NewLineage("lin-cli-test", "flow", "task")
 	step := &orchestration.StepRecord{
 		Schema:       orchestration.SchemaStepRecord,
@@ -64,7 +63,7 @@ func TestTelemetryCmd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("telemetry cmd --json: %v", err)
 	}
-	var rep telemetry.Report
+	var rep runner.TelemetryReport
 	if err := json.Unmarshal([]byte(outJSON), &rep); err != nil {
 		t.Fatalf("unmarshal telemetry report JSON: %v (raw: %s)", err, outJSON)
 	}

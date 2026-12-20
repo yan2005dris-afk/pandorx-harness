@@ -7,7 +7,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // detectPhase is the step of the "Detect loose skills" screen.
@@ -44,18 +44,18 @@ type SkillsDetect struct {
 
 // skillsDetectScanMsg carries the result of the dry-run scan.
 type skillsDetectScanMsg struct {
-	report *apply_skills.HarvestReport
+	report *skills.HarvestReport
 	err    error
 }
 
 // skillsDetectRunMsg carries the result of the real harvest.
 type skillsDetectRunMsg struct {
-	report *apply_skills.HarvestReport
+	report *skills.HarvestReport
 	err    error
 }
 
 // harvestCmd runs the harvest off the update loop.
-func harvestCmd(h Harvester, req apply_skills.HarvestRequest, wrap func(*apply_skills.HarvestReport, error) tea.Msg) tea.Cmd {
+func harvestCmd(h Harvester, req skills.HarvestRequest, wrap func(*skills.HarvestReport, error) tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		report, err := h.Harvest(context.Background(), req)
 		return wrap(report, err)
@@ -70,8 +70,8 @@ func (m Model) openSkillsDetect() (tea.Model, tea.Cmd) {
 		m.SkillsDetect = SkillsDetect{Phase: detectReview, Err: "Harvest is not available."}
 		return m, nil
 	}
-	return m, harvestCmd(m.Harvester, apply_skills.HarvestRequest{DryRun: true},
-		func(r *apply_skills.HarvestReport, err error) tea.Msg { return skillsDetectScanMsg{r, err} })
+	return m, harvestCmd(m.Harvester, skills.HarvestRequest{DryRun: true},
+		func(r *skills.HarvestReport, err error) tea.Msg { return skillsDetectScanMsg{r, err} })
 }
 
 // skillsDetectScanned turns the scan into the review list.
@@ -187,8 +187,8 @@ func (m Model) updateSkillsDetect(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			d.Phase, d.Running, d.Err = detectResult, true, ""
-			return m, harvestCmd(m.Harvester, apply_skills.HarvestRequest{Only: only},
-				func(r *apply_skills.HarvestReport, err error) tea.Msg { return skillsDetectRunMsg{r, err} })
+			return m, harvestCmd(m.Harvester, skills.HarvestRequest{Only: only},
+				func(r *skills.HarvestReport, err error) tea.Msg { return skillsDetectRunMsg{r, err} })
 		}
 	case detectResult:
 		if key.String() == "enter" && !d.Running {

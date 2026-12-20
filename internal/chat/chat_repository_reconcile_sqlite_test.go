@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // TestListProviderSessionOwners proves the chat side of reconciliation: only

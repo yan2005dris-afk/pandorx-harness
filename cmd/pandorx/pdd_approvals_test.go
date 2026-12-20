@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -18,7 +18,7 @@ type approvalTestWorkspace struct {
 	root     string
 	ledger   *pdd.ApprovalStoreSQLite
 	mirror   *pdd.BoardStoreSQLite
-	lineages *orchs.LineageStoreSQLite
+	lineages *runner.LineageStoreSQLite
 }
 
 func newApprovalTestWorkspace(t *testing.T) *approvalTestWorkspace {
@@ -40,7 +40,7 @@ func newApprovalTestWorkspace(t *testing.T) *approvalTestWorkspace {
 		root:     root,
 		ledger:   pdd.NewApprovalStoreSQLite(db),
 		mirror:   pdd.NewBoardStoreSQLite(db),
-		lineages: orchs.NewLineageStoreSQLite(db),
+		lineages: runner.NewLineageStoreSQLite(db),
 	}
 }
 

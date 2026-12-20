@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // brokenCatalog is a catalog whose list calls fail. A broken store must not
@@ -253,12 +253,12 @@ func TestLayeredCatalogListsEachRecordOnceSorted(t *testing.T) {
 func TestLayeredCatalogOverPersistentCatalogs(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	workspace, err := orchsqlite.Open(filepath.Join(home, "ws", ".pandorx", "pandorx.db"))
+	workspace, err := runner.Open(filepath.Join(home, "ws", ".pandorx", "pandorx.db"))
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}
 	defer workspace.Close()
-	globalSink, err := orchsqlite.OpenGlobalCatalog(home)
+	globalSink, err := runner.OpenGlobalCatalog(home)
 	if err != nil {
 		t.Fatalf("open global: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestLayeredCatalogOverPersistentCatalogs(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 
-	globalPath, err := orchsqlite.GlobalCatalogPath(home)
+	globalPath, err := runner.GlobalCatalogPath(home)
 	if err != nil {
 		t.Fatalf("global path: %v", err)
 	}

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 type failingWriter struct {
@@ -25,29 +25,29 @@ func TestEventWriterEmitsStableOneLineFormat(t *testing.T) {
 	var buf bytes.Buffer
 	writer := orchcli.NewEventWriter(&buf)
 
-	writer.Emit(run_flow.Event{
+	writer.Emit(runner.Event{
 		LineageID: "lin_12345",
 		Step:      "implementer",
 		State:     "implementing",
-		Phase:     run_flow.EventPhaseStart,
+		Phase:     runner.EventPhaseStart,
 	})
-	writer.Emit(run_flow.Event{
+	writer.Emit(runner.Event{
 		LineageID: "lin_12345",
 		Step:      "implementer",
 		State:     "implementing",
-		Phase:     run_flow.EventPhaseEnd,
+		Phase:     runner.EventPhaseEnd,
 	})
-	writer.Emit(run_flow.Event{
+	writer.Emit(runner.Event{
 		LineageID: "lin_12345",
 		Step:      "specs-contract",
 		State:     "reviewing",
-		Phase:     run_flow.EventPhaseStart,
+		Phase:     runner.EventPhaseStart,
 	})
-	writer.Emit(run_flow.Event{
+	writer.Emit(runner.Event{
 		LineageID: "lin_12345",
 		Step:      "terminal",
 		State:     "approved",
-		Phase:     run_flow.EventPhaseEnd,
+		Phase:     runner.EventPhaseEnd,
 	})
 
 	expected := "event lineage=lin_12345 step=implementer state=implementing phase=start\n" +
@@ -89,7 +89,7 @@ func TestEventWriterDoesNotPanicOnBrokenWriter(t *testing.T) {
 	writer := orchcli.NewEventWriter(fw)
 
 	// Should not panic or fail
-	writer.Emit(run_flow.Event{
+	writer.Emit(runner.Event{
 		LineageID: "lin_fail",
 		Step:      "implementer",
 		State:     "implementing",
@@ -136,11 +136,11 @@ func TestEventWriterSerializesConcurrentEmits(t *testing.T) {
 		go func(g int) {
 			defer wg.Done()
 			for i := 0; i < perGoroutine; i++ {
-				writer.Emit(run_flow.Event{
+				writer.Emit(runner.Event{
 					LineageID: fmt.Sprintf("lin-%02d-%03d", g, i),
 					Step:      "implementer",
 					State:     "implementing",
-					Phase:     run_flow.EventPhaseStart,
+					Phase:     runner.EventPhaseStart,
 				})
 			}
 		}(g)

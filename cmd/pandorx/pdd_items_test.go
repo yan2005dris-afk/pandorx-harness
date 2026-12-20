@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 func TestPDDReadAndList(t *testing.T) {
@@ -22,12 +21,12 @@ func TestPDDReadAndList(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := executeCapability(t, "pdd", "list", "--workspace", work)
-	var items []artifacts.WorkItemRef
+	var items []runner.WorkItemRef
 	if err != nil || json.Unmarshal([]byte(out), &items) != nil || len(items) != 1 || items[0].Slug != "ticket" {
 		t.Fatalf("%s: %v", out, err)
 	}
 	out, err = executeCapability(t, "pdd", "read", "ticket", "--workspace", work)
-	var item artifacts.WorkItemContent
+	var item runner.WorkItemContent
 	if err != nil || json.Unmarshal([]byte(out), &item) != nil || !strings.Contains(item.Plan, "Fixture ticket") || item.Apply != "passed" || item.Review != "approved" {
 		t.Fatalf("%s: %v", out, err)
 	}
@@ -37,7 +36,7 @@ func TestPDDNextHandoff(t *testing.T) {
 	work := t.TempDir()
 	t.Chdir(work)
 	delegateTestCatalog(t)
-	sink, err := orchsqlite.Open(delegateDBPath(work))
+	sink, err := runner.Open(delegateDBPath(work))
 	if err != nil {
 		t.Fatal(err)
 	}

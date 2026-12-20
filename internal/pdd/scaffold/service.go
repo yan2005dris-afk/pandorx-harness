@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // SpecDef describes a single numbered specification (S1..Sn).

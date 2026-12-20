@@ -14,13 +14,13 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestWatchTaskStatusEmitsOnlyChangesUntilTerminal(t *testing.T) {
-	alive := &orchdelegation.JobHeartbeat{LeaseExpiresAt: time.Now().Add(time.Hour), Alive: true}
-	frames := []orchdelegation.TaskStatusOutput{
+	alive := &runner.JobHeartbeat{LeaseExpiresAt: time.Now().Add(time.Hour), Alive: true}
+	frames := []runner.TaskStatusOutput{
 		{JobID: "job-1", Status: "queued", ProgressPhase: "queued"},
 		{JobID: "job-1", Status: "queued", ProgressPhase: "queued"}, // no change: no event
 		{JobID: "job-1", Status: "running", ProgressPhase: "running", Heartbeat: alive, LastActivity: "▸ edit"},
@@ -28,7 +28,7 @@ func TestWatchTaskStatusEmitsOnlyChangesUntilTerminal(t *testing.T) {
 		{JobID: "job-1", Status: "done", ProgressPhase: "completed", Review: "approved", LastActivity: "▸ go test"},
 	}
 	i := 0
-	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+	load := func(context.Context) (runner.TaskStatusOutput, error) {
 		f := frames[min(i, len(frames)-1)]
 		i++
 		return f, nil
@@ -54,9 +54,9 @@ func TestWatchTaskStatusEmitsOnlyChangesUntilTerminal(t *testing.T) {
 }
 
 func TestWatchTaskStatusStopsOnALostHeartbeat(t *testing.T) {
-	dead := &orchdelegation.JobHeartbeat{LeaseExpiresAt: time.Now().Add(-time.Minute), Alive: false}
-	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
-		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running", Heartbeat: dead}, nil
+	dead := &runner.JobHeartbeat{LeaseExpiresAt: time.Now().Add(-time.Minute), Alive: false}
+	load := func(context.Context) (runner.TaskStatusOutput, error) {
+		return runner.TaskStatusOutput{JobID: "job-1", Status: "running", Heartbeat: dead}, nil
 	}
 	_, err := watchTaskStatus(context.Background(), load, make(chan struct{}), time.Hour, func(statusEvent) {})
 	if !errors.Is(err, errWorkerLost) {
@@ -67,8 +67,8 @@ func TestWatchTaskStatusStopsOnALostHeartbeat(t *testing.T) {
 func TestWatchTaskStatusReturnsAtHumanCheckpoints(t *testing.T) {
 	for _, state := range []string{"needs_input", "awaiting_review_approval"} {
 		t.Run(state, func(t *testing.T) {
-			load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
-				return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: state}, nil
+			load := func(context.Context) (runner.TaskStatusOutput, error) {
+				return runner.TaskStatusOutput{JobID: "job-1", Status: state}, nil
 			}
 			var events []statusEvent
 			final, err := watchTaskStatus(context.Background(), load, make(chan struct{}), time.Hour,
@@ -85,12 +85,12 @@ func TestWatchTaskStatusReturnsAtHumanCheckpoints(t *testing.T) {
 
 func TestWatchTaskStatusRechecksOnTheTickWithoutWrites(t *testing.T) {
 	calls := 0
-	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+	load := func(context.Context) (runner.TaskStatusOutput, error) {
 		calls++
 		if calls < 3 {
-			return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+			return runner.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 		}
-		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "failed"}, nil
+		return runner.TaskStatusOutput{JobID: "job-1", Status: "failed"}, nil
 	}
 	_, err := watchTaskStatus(context.Background(), load, make(chan struct{}), 5*time.Millisecond, func(statusEvent) {})
 	if err == nil || !strings.Contains(err.Error(), "failed") {
@@ -102,9 +102,9 @@ func TestWatchTaskStatusHonoursCancellationWhileWaiting(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	loaded := make(chan struct{}, 1)
-	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+	load := func(context.Context) (runner.TaskStatusOutput, error) {
 		loaded <- struct{}{}
-		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+		return runner.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -157,12 +157,12 @@ func TestStatusWatchFallsBackToPollingWhenWatcherRegistrationFails(t *testing.T)
 func assertStatusWatchPollsToCompletion(t *testing.T, ctx context.Context, wake <-chan struct{}) {
 	t.Helper()
 	calls := 0
-	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+	load := func(context.Context) (runner.TaskStatusOutput, error) {
 		calls++
 		if calls == 1 {
-			return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+			return runner.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 		}
-		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "done"}, nil
+		return runner.TaskStatusOutput{JobID: "job-1", Status: "done"}, nil
 	}
 	final, err := watchTaskStatus(ctx, load, wake, time.Millisecond, func(statusEvent) {})
 	if err != nil {
@@ -176,8 +176,8 @@ func assertStatusWatchPollsToCompletion(t *testing.T, ctx context.Context, wake 
 func TestWatchTaskStatusHonoursCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
-		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+	load := func(context.Context) (runner.TaskStatusOutput, error) {
+		return runner.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 	}
 	if _, err := watchTaskStatus(ctx, load, make(chan struct{}), time.Hour, func(statusEvent) {}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
@@ -197,13 +197,13 @@ func TestFollowJobCheckpointsReplaysPagesAcrossHumanDecisions(t *testing.T) {
 		{Cursor: after + jobEventPageSize + 3, JobID: "job-1", FromState: "awaiting_review_approval", State: "running", Actor: "human", CauseCode: "review_approved"},
 		{Cursor: after + jobEventPageSize + 4, JobID: "job-1", FromState: "running", State: "done", Actor: "worker", CauseCode: "completed"},
 	}
-	statuses := []orchdelegation.TaskStatusOutput{
+	statuses := []runner.TaskStatusOutput{
 		{JobID: "job-1", Status: "needs_input", Question: "Choose a target", UserAnswer: "secret answer", Title: "secret prompt", RecentOutput: "secret log"},
 		{JobID: "job-1", Status: "done", UserAnswer: "secret answer", Title: "secret prompt", RecentOutput: "secret log"},
 	}
 	var afterCursors []int64
 	statusIndex := 0
-	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
+	load := func(context.Context) (runner.TaskStatusOutput, error) {
 		status := statuses[statusIndex]
 		statusIndex++
 		return status, nil
@@ -244,8 +244,8 @@ func TestFollowJobCheckpointsReplaysPagesAcrossHumanDecisions(t *testing.T) {
 
 func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing.T) {
 	for _, state := range []string{"failed", "expired", "skipped"} {
-		load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
-			return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: state, ResultCode: "provider_auth_failed"}, nil
+		load := func(context.Context) (runner.TaskStatusOutput, error) {
+			return runner.TaskStatusOutput{JobID: "job-1", Status: state, ResultCode: "provider_auth_failed"}, nil
 		}
 		list := func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error) {
 			return []jobs.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: state, CauseCode: "worker_failed"}}, nil
@@ -260,19 +260,19 @@ func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing
 		{"", "job-1 ended cancelled"},
 		{"user_cancelled", "job-1 ended cancelled (user_cancelled)"},
 	} {
-		cancelled := orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "cancelled", ResultCode: tc.resultCode, Summary: "normal truncated job output"}
+		cancelled := runner.TaskStatusOutput{JobID: "job-1", Status: "cancelled", ResultCode: tc.resultCode, Summary: "normal truncated job output"}
 		cancelList := func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error) {
 			return []jobs.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: "cancelling"}, {Cursor: 2, JobID: "job-1", State: "cancelled"}}, nil
 		}
 		emitted := 0
 		final, err := followJobCheckpoints(context.Background(), "job-1", 0,
-			func(context.Context) (orchdelegation.TaskStatusOutput, error) { return cancelled, nil }, cancelList, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { emitted++; return nil })
+			func(context.Context) (runner.TaskStatusOutput, error) { return cancelled, nil }, cancelList, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { emitted++; return nil })
 		if final.Status != "cancelled" || emitted != 2 || err == nil || err.Error() != tc.want {
 			t.Fatalf("final=%+v error=%v", final, err)
 		}
 	}
-	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
-		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+	load := func(context.Context) (runner.TaskStatusOutput, error) {
+		return runner.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 	}
 	listCalls := 0
 	list := func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error) {
@@ -288,8 +288,8 @@ func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing
 
 func TestFollowJobCheckpointsHonoursCancellationAndTimeout(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
-		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
+	load := func(context.Context) (runner.TaskStatusOutput, error) {
+		return runner.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 	}
 	list := func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error) {
 		cancel()
@@ -332,12 +332,12 @@ func TestFollowJobCheckpointsSlowClientDoesNotBlockProducerAndCanResume(t *testi
 	writerRepo := jobs.NewDelegateJobRepositorySQLite(writerDB.DB)
 	t.Setenv("PANDORX_DB", dbPath)
 
-	load := func(ctx context.Context) (orchdelegation.TaskStatusOutput, error) {
+	load := func(ctx context.Context) (runner.TaskStatusOutput, error) {
 		current, err := repo.Get(ctx, job.ID)
 		if err != nil {
-			return orchdelegation.TaskStatusOutput{}, err
+			return runner.TaskStatusOutput{}, err
 		}
-		return orchdelegation.TaskStatusOutput{JobID: job.ID, Status: current.State}, nil
+		return runner.TaskStatusOutput{JobID: job.ID, Status: current.State}, nil
 	}
 	list := func(ctx context.Context, jobID string, after int64, limit int) ([]jobs.DelegateJobEvent, error) {
 		if limit != jobEventPageSize {
@@ -355,7 +355,7 @@ func TestFollowJobCheckpointsSlowClientDoesNotBlockProducerAndCanResume(t *testi
 	defer releaseClient()
 	var emitted []statusCheckpointEvent
 	type result struct {
-		status orchdelegation.TaskStatusOutput
+		status runner.TaskStatusOutput
 		err    error
 	}
 	finished := make(chan result, 1)

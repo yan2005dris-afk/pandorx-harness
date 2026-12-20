@@ -3,7 +3,7 @@ package chat
 import (
 	"context"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // ProviderSessionOwner is one chat conversation and the provider handle it

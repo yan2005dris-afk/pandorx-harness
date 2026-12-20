@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,9 +13,6 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 )
 
@@ -32,7 +29,7 @@ func TestBuildDelegationConfigSuccess(t *testing.T) {
 	opts := orchcli.DelegationOptions{
 		DBPath:       dbPath,
 		WorkspaceDir: work,
-		Providers:    []run_flow.Provider{mock.New()},
+		Providers:    []runner.Provider{mock.New()},
 		WarnPrefix:   "pandorx delegate",
 	}
 
@@ -60,7 +57,7 @@ func TestBuildDelegationConfigSuccess(t *testing.T) {
 	if cfg.Authorization == nil {
 		t.Fatal("expected non-nil Authorization")
 	}
-	if _, ok := cfg.ContextRetriever.(run_flow.RecallContextProvider); !ok {
+	if _, ok := cfg.ContextRetriever.(runner.RecallContextProvider); !ok {
 		t.Fatal("delegation composition does not expose approved-memory Recall with usage recording")
 	}
 	if cfg.Board == nil {
@@ -85,7 +82,7 @@ func TestBuildDelegationConfigUnavailableGlobalCatalogFallsBackWithoutAuthorizin
 			// Seed the project catalog with the roles and write a project
 			// allowance: the project can restrict the machine trust, not
 			// create it.
-			initialSink, err := orchsqlite.Open(dbPath)
+			initialSink, err := runner.Open(dbPath)
 			if err != nil {
 				t.Fatalf("open initial sink: %v", err)
 			}
@@ -114,7 +111,7 @@ func TestBuildDelegationConfigUnavailableGlobalCatalogFallsBackWithoutAuthorizin
 			opts := orchcli.DelegationOptions{
 				DBPath:       dbPath,
 				WorkspaceDir: work,
-				Providers:    []run_flow.Provider{mock.New()},
+				Providers:    []runner.Provider{mock.New()},
 				WarnPrefix:   tc.warnPrefix,
 			}
 
@@ -141,11 +138,11 @@ func TestBuildDelegationConfigUnavailableGlobalCatalogFallsBackWithoutAuthorizin
 			// The project policy can restrict the machine trust, not create
 			// it: without a machine policy the delegation is refused even
 			// though the project allowed it.
-			_, err = orchdelegation.DelegationService(cfg).Execute(context.Background(), orchdelegate.Request{
+			_, err = runner.DelegationService(cfg).Execute(context.Background(), runner.DelegateRequest{
 				Role: "implementer",
 				Task: "say hello",
 			})
-			if !errors.Is(err, orchdelegate.ErrNotAuthorized) {
+			if !errors.Is(err, runner.ErrNotAuthorized) {
 				t.Fatalf("a project policy authorized the delegation without the machine: %v", err)
 			}
 		})
@@ -173,7 +170,7 @@ func TestBuildDelegationConfigReadsTheRoleAssignments(t *testing.T) {
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
 		DBPath:       filepath.Join(work, ".pandorx", "pandorx.db"),
 		WorkspaceDir: work,
-		Providers:    []run_flow.Provider{mock.New()},
+		Providers:    []runner.Provider{mock.New()},
 		WarnPrefix:   "pandorx delegate",
 	})
 	if err != nil {

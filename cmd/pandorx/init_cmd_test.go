@@ -13,7 +13,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/memory/terminal"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -56,7 +56,7 @@ func storedDecisions(t *testing.T, dir string) []memory.Decision {
 	if err != nil {
 		t.Fatalf("project db path: %v", err)
 	}
-	sink, err := orchsqlite.Open(dbPath)
+	sink, err := runner.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open the memory: %v", err)
 	}
@@ -74,7 +74,7 @@ func storedInspection(t *testing.T, dir string) *memory.Inspection {
 	if err != nil {
 		t.Fatalf("project db path: %v", err)
 	}
-	sink, err := orchsqlite.Open(dbPath)
+	sink, err := runner.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open the project database: %v", err)
 	}

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -34,7 +34,7 @@ func writeDelegateTestSkill(t *testing.T) string {
 // resolves from the global catalog of the temporary HOME.
 func delegateTestCatalog(t *testing.T) {
 	t.Helper()
-	sink, err := orchsqlite.OpenGlobalCatalog("")
+	sink, err := runner.OpenGlobalCatalog("")
 	if err != nil {
 		t.Fatalf("open the global catalog: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestDelegateCommandRunsTheDelegationAndSealsTheStep(t *testing.T) {
 	}
 
 	// The lineage is sealed into the workspace store.
-	sink, err := orchsqlite.Open(delegateDBPath(work))
+	sink, err := runner.Open(delegateDBPath(work))
 	if err != nil {
 		t.Fatalf("open the workspace database: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestDelegateCommandWithEventsFlag(t *testing.T) {
 
 	// S3: Failed run with --events prints terminal event line before exiting with non-zero error
 	// To cause a failure after lineage creation, pass an invalid provider role or invalid skill
-	sink, err := orchsqlite.OpenGlobalCatalog("")
+	sink, err := runner.OpenGlobalCatalog("")
 	if err != nil {
 		t.Fatalf("open global catalog: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestDelegateCommandUsesExplicitWorkspace(t *testing.T) {
 			if err := json.Unmarshal([]byte(out), &got); err != nil {
 				t.Fatal(err)
 			}
-			sink, err := orchsqlite.Open(tc.expected)
+			sink, err := runner.Open(tc.expected)
 			if err != nil {
 				t.Fatal(err)
 			}

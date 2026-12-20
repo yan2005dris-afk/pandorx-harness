@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 type recallServiceStub struct {
@@ -54,7 +54,7 @@ func TestDelegationRecallContextKeepsLineagesAndUsesExplicitBudget(t *testing.T)
 	if !strings.Contains(got.Context, "Memoria aprobada del proyecto") || !strings.Contains(got.Context, "Historial de ejecuciones") {
 		t.Fatalf("context does not preserve both sources: %q", got.Context)
 	}
-	if len(got.Used) != 1 || got.Used[0] != (run_flow.RecalledMemory{ID: "mem-1", Score: 0.83}) {
+	if len(got.Used) != 1 || got.Used[0] != (runner.RecalledMemory{ID: "mem-1", Score: 0.83}) {
 		t.Fatalf("used = %#v", got.Used)
 	}
 	if got.Notice != "" {
@@ -66,12 +66,12 @@ func TestDelegationRecallFailureReturnsExplicitNoticeAndDoesNotDropLineages(t *t
 	service := &recallServiceStub{result: memory.RecallResult{Notice: "Project memory recall failed: database locked"}, err: errors.New("cancelled")}
 	retriever := &delegationContextRetriever{recall: service, lineages: lineageRetrieverStub{text: "prior run"}}
 
-	if _, err := retriever.RecallContext(context.Background(), "task", run_flow.DefaultRecallTokenBudget); err == nil {
+	if _, err := retriever.RecallContext(context.Background(), "task", runner.DefaultRecallTokenBudget); err == nil {
 		t.Fatal("RecallContext error = nil, want retrieval failure")
 	}
 
 	service.err = nil
-	got, err := retriever.RecallContext(context.Background(), "task", run_flow.DefaultRecallTokenBudget)
+	got, err := retriever.RecallContext(context.Background(), "task", runner.DefaultRecallTokenBudget)
 	if err != nil {
 		t.Fatalf("RecallContext notice: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestDelegationRecallFailureReturnsExplicitNoticeAndDoesNotDropLineages(t *t
 func TestDelegationRecallRecordsUsedBatch(t *testing.T) {
 	service := &recallServiceStub{}
 	retriever := &delegationContextRetriever{recall: service}
-	used := []run_flow.RecalledMemory{{ID: "mem-2", Score: 0.4}}
+	used := []runner.RecalledMemory{{ID: "mem-2", Score: 0.4}}
 	if err := retriever.RecordUsed(context.Background(), used); err != nil {
 		t.Fatalf("RecordUsed: %v", err)
 	}

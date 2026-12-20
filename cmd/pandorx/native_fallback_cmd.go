@@ -9,9 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/native_fallback"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -50,7 +49,7 @@ func newNativeFallbackStatusCmd() *cobra.Command {
 				return err
 			}
 			defer closeDB()
-			active, err := (native_fallback.Service{Store: store}).Active(cmd.Context())
+			active, err := (runner.NativeFallbackService{Store: store}).Active(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -71,7 +70,7 @@ func newNativeFallbackReconcileCmd() *cobra.Command {
 				return err
 			}
 			defer closeDB()
-			record, err := (native_fallback.Service{Store: store}).Reconcile(cmd.Context(), id, state, evidence, os.Getenv("USER"))
+			record, err := (runner.NativeFallbackService{Store: store}).Reconcile(cmd.Context(), id, state, evidence, os.Getenv("USER"))
 			if err != nil {
 				return err
 			}
@@ -84,16 +83,16 @@ func newNativeFallbackReconcileCmd() *cobra.Command {
 	return cmd
 }
 
-func nativeFallbackStore() (orchsqlite.NativeFallbackSQLite, func(), error) {
+func nativeFallbackStore() (runner.NativeFallbackSQLite, func(), error) {
 	workspace, err := os.Getwd()
 	if err != nil {
-		return orchsqlite.NativeFallbackSQLite{}, func() {}, err
+		return runner.NativeFallbackSQLite{}, func() {}, err
 	}
 	db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 	if err != nil {
-		return orchsqlite.NativeFallbackSQLite{}, func() {}, err
+		return runner.NativeFallbackSQLite{}, func() {}, err
 	}
-	return orchsqlite.NativeFallbackSQLite{DB: db.DB}, func() { _ = db.Close() }, nil
+	return runner.NativeFallbackSQLite{DB: db.DB}, func() { _ = db.Close() }, nil
 }
 
 func runNativeFallback(cmd *cobra.Command, action string) error {
@@ -142,8 +141,8 @@ func runNativeFallback(cmd *cobra.Command, action string) error {
 		return err
 	}
 	defer db.Close()
-	store := orchsqlite.NativeFallbackSQLite{DB: db.DB}
-	service := native_fallback.Service{Store: store}
+	store := runner.NativeFallbackSQLite{DB: db.DB}
+	service := runner.NativeFallbackService{Store: store}
 	if action == "begin" {
 		record, err := service.Begin(cmd.Context(), in.NativeFallbackRequest, policyAllowed)
 		if err != nil {

@@ -13,10 +13,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	embedadapters "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/embed"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/profiles"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/verify"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // TestResult represents the structured output of `pandorx test properties --json`.
@@ -58,7 +56,7 @@ func newTestPropertiesCmd() *cobra.Command {
 				return fmt.Errorf("failed to resolve profiles: %w", err)
 			}
 
-			verifySvc := verify.NewService()
+			verifySvc := runner.NewVerifyService()
 			steps, err := verifySvc.Resolve(context.Background(), profilesList, nil, workspaceDir)
 			if err != nil {
 				return fmt.Errorf("failed to resolve verification steps: %w", err)
@@ -186,11 +184,11 @@ func resolveRapidPackages(pattern string) ([]string, error) {
 // workspace directory using the embedded catalog and the profiles service.
 // It falls back to the default profile (backend-go) when detection fails.
 func resolveProfilesForWorkspace(workspaceDir string) ([]orchestration.Profile, error) {
-	catalog := embedadapters.NewProfileCatalogEmbed()
-	svc := profiles.NewService(catalog)
+	catalog := runner.NewProfileCatalogEmbed()
+	svc := runner.NewProfilesService(catalog)
 
 	inspection := inspectWorkspace(workspaceDir)
-	req := profiles.FromInspection(inspection, nil)
+	req := runner.FromInspection(inspection, nil)
 
 	profileList, err := svc.Select(context.Background(), req)
 	if err != nil {

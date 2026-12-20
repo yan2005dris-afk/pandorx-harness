@@ -14,7 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -34,7 +34,7 @@ func recordCommand[I any](name, short string, projectScoped bool, run func(*cobr
 		}
 		var dir string
 		if projectScoped {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -227,7 +227,7 @@ func projectMemoryRecordCommandWithTTY(name, short string, isTTY func(io.Reader,
 				in.Provenance = memory.MemoryProvenanceHumanConfirmed
 			}
 			in.AllowOther = allowOther
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -325,11 +325,11 @@ func relatedRecords(cmd *cobra.Command, svc *memory.RelationsService, in related
 	return map[string]any{"records": records, "count": len(records)}, err
 }
 
-func catalogReportCommand[T any](name, short string, report func(context.Context, *orchdelegation.Config) (T, error)) *cobra.Command {
+func catalogReportCommand[T any](name, short string, report func(context.Context, *runner.DelegationConfig) (T, error)) *cobra.Command {
 	var workspace string
 	cmd := &cobra.Command{Use: name, Short: short, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}

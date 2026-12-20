@@ -9,17 +9,17 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // newRetentionWorktree creates a real worktree in a throwaway repository so
 // the retention policy is exercised against the same Git operations the
 // worker uses.
-func newRetentionWorktree(t *testing.T, jobID string) (string, *run_flow.JobWorktree) {
+func newRetentionWorktree(t *testing.T, jobID string) (string, *runner.JobWorktree) {
 	t.Helper()
 	repo := initGitRepo(t)
 	t.Setenv("PANDORX_WORKTREE_DIR", t.TempDir())
-	wt, err := run_flow.NewWorktreeManager(repo).Create(context.Background(), jobID)
+	wt, err := runner.NewWorktreeManager(repo).Create(context.Background(), jobID)
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestCancelledWorktreePreserveKeepsWorktreeAndBranch(t *testing.T) {
 		t.Fatalf("write marker: %v", err)
 	}
 
-	state, err := cancelledWorktreeState(ctx, wt, run_flow.WorktreeRetentionPreserve, false, false)
+	state, err := cancelledWorktreeState(ctx, wt, runner.WorktreeRetentionPreserve, false, false)
 	if err != nil || state != "preserved" {
 		t.Fatalf("cancelledWorktreeState(preserve) = %q, %v; want preserved", state, err)
 	}
@@ -49,7 +49,7 @@ func TestCancelledWorktreeCleanupRemovesEmptyWorktreeAndBranch(t *testing.T) {
 	ctx := context.Background()
 	repo, wt := newRetentionWorktree(t, "job-cancel-cleanup")
 
-	state, err := cancelledWorktreeState(ctx, wt, run_flow.WorktreeRetentionCleanup, false, false)
+	state, err := cancelledWorktreeState(ctx, wt, runner.WorktreeRetentionCleanup, false, false)
 	if err != nil || state != "cleaned" {
 		t.Fatalf("cancelledWorktreeState(cleanup) = %q, %v; want cleaned", state, err)
 	}
@@ -68,7 +68,7 @@ func TestCancelledWorktreeCleanupPersistsWorkBeforeRemoval(t *testing.T) {
 		t.Fatalf("write marker: %v", err)
 	}
 
-	state, err := cancelledWorktreeState(ctx, wt, run_flow.WorktreeRetentionCleanup, false, false)
+	state, err := cancelledWorktreeState(ctx, wt, runner.WorktreeRetentionCleanup, false, false)
 	if err != nil || state != "cleaned" {
 		t.Fatalf("cancelledWorktreeState(cleanup) = %q, %v; want cleaned", state, err)
 	}
@@ -95,7 +95,7 @@ func TestCancelledWorktreeCleanupNeverRemovesDurableWorktrees(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			_, wt := newRetentionWorktree(t, "job-cancel-durable")
-			state, err := cancelledWorktreeState(ctx, wt, run_flow.WorktreeRetentionCleanup, tc.keepForReview, tc.ticket)
+			state, err := cancelledWorktreeState(ctx, wt, runner.WorktreeRetentionCleanup, tc.keepForReview, tc.ticket)
 			if err != nil || state != "preserved" {
 				t.Fatalf("cancelledWorktreeState(cleanup, durable) = %q, %v; want preserved", state, err)
 			}
@@ -114,7 +114,7 @@ func TestCancelledWorktreeCleanupFailureIsReportedNotFatal(t *testing.T) {
 		t.Fatalf("remove repository: %v", err)
 	}
 
-	state, err := cancelledWorktreeState(ctx, wt, run_flow.WorktreeRetentionCleanup, false, false)
+	state, err := cancelledWorktreeState(ctx, wt, runner.WorktreeRetentionCleanup, false, false)
 	if state != "cleanup_failed" || err == nil {
 		t.Fatalf("cancelledWorktreeState(failing cleanup) = %q, %v; want cleanup_failed with an error", state, err)
 	}
@@ -130,11 +130,11 @@ func TestCancelledWorktreeCleanupFailureIsReportedNotFatal(t *testing.T) {
 func TestExecuteJobCancellationWorktreeRetention(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		retention  run_flow.WorktreeRetention
+		retention  runner.WorktreeRetention
 		wantExists bool
 	}{
 		{name: "preserve by default", wantExists: true},
-		{name: "cleanup removes", retention: run_flow.WorktreeRetentionCleanup},
+		{name: "cleanup removes", retention: runner.WorktreeRetentionCleanup},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()

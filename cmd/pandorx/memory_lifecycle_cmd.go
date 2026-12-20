@@ -13,7 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -134,7 +134,7 @@ func newMemoryReclassifyCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra
 			if err := confirmMemoryMutation(cmd, "reclassify", isTTY); err != nil {
 				return err
 			}
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -195,7 +195,7 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 			if replacement.Provenance == memory.MemoryProvenanceHumanConfirmed {
 				return fmt.Errorf("memory supersede: replacement cannot assert human_confirmed; confirm it separately")
 			}
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -222,7 +222,7 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 }
 
 func openMemoryLifecycleService(workspace string) (*sqlite.DB, *memory.LifecycleService, error) {
-	ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+	ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -234,7 +234,7 @@ func openMemoryLifecycleService(workspace string) (*sqlite.DB, *memory.Lifecycle
 }
 
 func regenerateMemoryViewsForWorkspace(ctx context.Context, workspace string, db *sqlite.DB) (bool, error) {
-	ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+	ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 	if err != nil {
 		return false, err
 	}

@@ -8,8 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -19,8 +18,8 @@ import (
 // share one root, so every live reference of every owner is protected; the
 // class decides what happens to unreferenced content.
 var artifactRetention = map[string]state.ArtifactRetention{
-	orchsqlite.LineageArtifactOwner: state.ArtifactRetentionPrunable,
-	run_flow.ContextManifestOwner:   state.ArtifactRetentionDurable,
+	runner.LineageArtifactOwner: state.ArtifactRetentionPrunable,
+	runner.ContextManifestOwner: state.ArtifactRetentionDurable,
 }
 
 // newArtifactCmd returns `pandorx artifact`, the maintenance of the stores.
@@ -66,11 +65,11 @@ store. job prune and trace prune do not prune artifacts; the materialized
 				return fmt.Errorf("open project database: %w", err)
 			}
 			defer func() { _ = db.Close() }()
-			references, err := orchsqlite.NewArtifactReferenceIndexSQLite(db).References(ctx)
+			references, err := runner.NewArtifactReferenceIndexSQLite(db).References(ctx)
 			if err != nil {
 				return err
 			}
-			store, err := storage.NewArtifactStore(orchsqlite.ContextManifestRoot(dbPath), owner)
+			store, err := storage.NewArtifactStore(runner.ContextManifestRoot(dbPath), owner)
 			if err != nil {
 				return err
 			}

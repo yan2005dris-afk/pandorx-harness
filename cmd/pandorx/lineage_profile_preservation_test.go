@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 func TestLineageQueriesPreserveMinimalProfile(t *testing.T) {
@@ -39,7 +39,7 @@ func TestLineageQueriesPreserveMinimalProfile(t *testing.T) {
 				Provider: "claude",
 				Model:    "claude-sonnet-4-6",
 			}
-			sink, err := orchsqlite.Open(dbPath)
+			sink, err := runner.Open(dbPath)
 			if err != nil {
 				t.Fatalf("open database: %v", err)
 			}
@@ -75,7 +75,7 @@ func TestLineageQueriesPreserveMinimalProfile(t *testing.T) {
 				t.Errorf("query output = %q, want %q", output, tt.wantOutput)
 			}
 
-			reopened, err := orchsqlite.OpenCapabilityCatalog(dbPath)
+			reopened, err := runner.OpenCapabilityCatalog(dbPath)
 			if err != nil {
 				t.Fatalf("reopen capability catalog: %v", err)
 			}

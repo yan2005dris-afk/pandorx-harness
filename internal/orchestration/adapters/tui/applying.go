@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // BatchStatus tracks the installation state of a single component in a batch.
@@ -40,7 +40,7 @@ type Applying struct {
 	Offset int
 
 	// Report is what the apply published, and what it left alone.
-	Report *apply_skills.Report
+	Report *skills.Report
 
 	// Err is the failure of the last write.
 	Err error
@@ -83,7 +83,7 @@ func modelChosen(m Model) []string {
 
 // applyMsg carries the result of the apply to the model.
 type applyMsg struct {
-	report *apply_skills.Report
+	report *skills.Report
 	err    error
 }
 
@@ -168,7 +168,7 @@ func (m Model) updateApply(msg applyMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		// A person who chose no agent chose so: there is nothing to
 		// publish, and that is not a failure of the setup.
-		if errors.Is(msg.err, apply_skills.ErrNoAgentChosen) {
+		if errors.Is(msg.err, skills.ErrNoAgentChosen) {
 			m.Applying.Err = nil
 			m.Applying.Steps = append(m.Applying.Steps, "Skills: no se eligio ningun agente")
 			return m, nil
@@ -182,7 +182,7 @@ func (m Model) updateApply(msg applyMsg) (tea.Model, tea.Cmd) {
 
 // applySteps lists what the apply published, per agent, and what it left
 // alone.
-func applySteps(report *apply_skills.Report) []string {
+func applySteps(report *skills.Report) []string {
 	steps := make([]string, 0, len(report.Published)+len(report.Skipped))
 	for _, publication := range report.Published {
 		steps = append(steps, fmt.Sprintf("Skills %s: %s (%s)",

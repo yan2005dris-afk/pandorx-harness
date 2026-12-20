@@ -12,8 +12,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // vsType sends every character of s as its own key, the way a person types.
@@ -243,7 +243,7 @@ func TestVerifyTheCatalogOfTheMachineHoldsTheCapabilities(t *testing.T) {
 	_, closeFn := vsInstall(t)
 	defer closeFn()
 
-	reader := orchsqlite.NewGlobalCatalogReader(home)
+	reader := runner.NewGlobalCatalogReader(home)
 	servers, err := reader.ListMCPServers(context.Background())
 	if err != nil {
 		t.Fatalf("the MCP servers of the machine: %v", err)
@@ -313,7 +313,7 @@ func TestVerifyTheChosenLevelLandsInTheCatalogOfTheMachine(t *testing.T) {
 	up, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = up.(tui.Model)
 
-	profiles, err := orchsqlite.NewGlobalCatalogReader(home).ListAgentProfiles(context.Background())
+	profiles, err := runner.NewGlobalCatalogReader(home).ListAgentProfiles(context.Background())
 	if err != nil {
 		t.Fatalf("the roles of the machine: %v", err)
 	}

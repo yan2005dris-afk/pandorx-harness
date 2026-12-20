@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -38,7 +37,7 @@ func newMemoryCmd() *cobra.Command {
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query := strings.Join(args, " ")
-			workspace, err := orchdelegation.ResolveWorkspace(opts.workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			workspace, err := runner.ResolveWorkspace(opts.workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -55,7 +54,7 @@ func newMemoryCmd() *cobra.Command {
 				return fmt.Errorf("database not found at %s. Has the project been initialized?", dbFile)
 			}
 
-			sink, err := orchsqlite.Open(dbFile)
+			sink, err := runner.Open(dbFile)
 			if err != nil {
 				return fmt.Errorf("open database: %w", err)
 			}
@@ -65,7 +64,7 @@ func newMemoryCmd() *cobra.Command {
 
 			// Search project memory through the shared FTS5 candidate path.
 			projSource := memory.NewSearchSource(sink.DB())
-			lineageSource := orchsqlite.NewLineageSearchSource(sink.DB())
+			lineageSource := runner.NewLineageSearchSource(sink.DB())
 			filter := memory.Filter{
 				Category: opts.category,
 				Source:   opts.source,

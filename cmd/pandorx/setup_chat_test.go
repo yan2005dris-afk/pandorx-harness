@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // TestCapabilitySentenceTellsWhatTheProviderCanDo pins the sentence the
@@ -184,7 +184,7 @@ func TestHistoricalMessagesWithoutAttributionStayReadable(t *testing.T) {
 	}
 
 	// A v1 payload, as a build before identity wrote it.
-	sink, err := orchsqlite.Open(store.dbPath)
+	sink, err := runner.Open(store.dbPath)
 	if err != nil {
 		t.Fatalf("open the store: %v", err)
 	}

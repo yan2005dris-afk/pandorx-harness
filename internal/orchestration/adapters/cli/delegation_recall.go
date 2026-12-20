@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 type delegationRecallService interface {
@@ -17,16 +17,16 @@ type delegationRecallService interface {
 // search as a separate context source, since lineage records have no approval state.
 type delegationContextRetriever struct {
 	recall   delegationRecallService
-	lineages run_flow.ContextRetriever
+	lineages runner.ContextRetriever
 }
 
-var _ run_flow.ContextRetriever = (*delegationContextRetriever)(nil)
-var _ run_flow.RecallContextProvider = (*delegationContextRetriever)(nil)
+var _ runner.ContextRetriever = (*delegationContextRetriever)(nil)
+var _ runner.RecallContextProvider = (*delegationContextRetriever)(nil)
 
-func (r *delegationContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (run_flow.RecallContextResult, error) {
+func (r *delegationContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (runner.RecallContextResult, error) {
 	result, err := r.recall.Recall(ctx, query, budgetTokens, memory.Options{})
 	if err != nil {
-		return run_flow.RecallContextResult{}, err
+		return runner.RecallContextResult{}, err
 	}
 	parts := make([]string, 0, 2)
 	if text := strings.TrimSpace(result.Context); text != "" {
@@ -38,7 +38,7 @@ func (r *delegationContextRetriever) RecallContext(ctx context.Context, query st
 			parts = append(parts, "## Historial de ejecuciones\n"+strings.TrimSpace(text))
 		}
 	}
-	return run_flow.RecallContextResult{
+	return runner.RecallContextResult{
 		Context: strings.Join(parts, "\n\n"),
 		Used:    toRunFlowRecalled(result.Used),
 		Notice:  result.Notice,
@@ -46,7 +46,7 @@ func (r *delegationContextRetriever) RecallContext(ctx context.Context, query st
 }
 
 func (r *delegationContextRetriever) RetrieveContext(ctx context.Context, query string) (string, error) {
-	result, err := r.RecallContext(ctx, query, run_flow.DefaultRecallTokenBudget)
+	result, err := r.RecallContext(ctx, query, runner.DefaultRecallTokenBudget)
 	if err != nil {
 		return "", err
 	}
@@ -59,7 +59,7 @@ func (r *delegationContextRetriever) RetrieveContext(ctx context.Context, query 
 	return result.Context, nil
 }
 
-func (r *delegationContextRetriever) RecordUsed(ctx context.Context, used []run_flow.RecalledMemory) error {
+func (r *delegationContextRetriever) RecordUsed(ctx context.Context, used []runner.RecalledMemory) error {
 	items := make([]memory.Used, 0, len(used))
 	for _, item := range used {
 		items = append(items, memory.Used{ID: item.ID, Score: item.Score})
@@ -67,10 +67,10 @@ func (r *delegationContextRetriever) RecordUsed(ctx context.Context, used []run_
 	return r.recall.RecordUsed(ctx, items)
 }
 
-func toRunFlowRecalled(used []memory.Used) []run_flow.RecalledMemory {
-	items := make([]run_flow.RecalledMemory, 0, len(used))
+func toRunFlowRecalled(used []memory.Used) []runner.RecalledMemory {
+	items := make([]runner.RecalledMemory, 0, len(used))
 	for _, item := range used {
-		items = append(items, run_flow.RecalledMemory{ID: item.ID, Score: item.Score})
+		items = append(items, runner.RecalledMemory{ID: item.ID, Score: item.Score})
 	}
 	return items
 }

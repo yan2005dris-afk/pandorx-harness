@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -35,7 +35,7 @@ func newAdmissionFixtureMode(t *testing.T, units int, mode string) *admissionFix
 	t.Helper()
 	home, workspace := globalHome(t), t.TempDir()
 	t.Chdir(workspace)
-	t.Setenv(run_flow.DelegatedRoleEnv, "")
+	t.Setenv(runner.DelegatedRoleEnv, "")
 	t.Setenv("PANDORX_NO_AUTOSTART", "1")
 	t.Setenv("PANDORX_WORKER_CONCURRENCY", "1")
 	path := filepath.Join(t.TempDir(), "project.db")

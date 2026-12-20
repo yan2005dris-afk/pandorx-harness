@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -18,7 +18,7 @@ import (
 // seedLineage stores a lineage in the database of the test.
 func seedLineage(t *testing.T, db string, lineage *orchdomain.Lineage) {
 	t.Helper()
-	sink, err := orchsqlite.Open(db)
+	sink, err := runner.Open(db)
 	if err != nil {
 		t.Fatalf("open the store: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestTheLineageReviewRunsTheLensesOverAStoredLineage(t *testing.T) {
 	}
 
 	// The lineage of the work carries the review now.
-	sink, err := orchsqlite.Open(db)
+	sink, err := runner.Open(db)
 	if err != nil {
 		t.Fatalf("open the store: %v", err)
 	}

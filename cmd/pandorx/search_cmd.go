@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -30,7 +30,7 @@ Filters:
 				query = args[0]
 			}
 
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}

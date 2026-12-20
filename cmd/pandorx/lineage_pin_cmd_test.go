@@ -6,15 +6,15 @@ import (
 	"strings"
 	"testing"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // TestLineageShowPrintsThePinnedTemplate covers S8: the operator sees which
 // template an instance fixed, and a legacy unpinned lineage stays honest.
 func TestLineageShowPrintsThePinnedTemplate(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "p.db")
-	sink, err := orchsqlite.Open(db)
+	sink, err := runner.Open(db)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

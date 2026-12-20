@@ -6,7 +6,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"time"
 
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 const Schema = "pandorx.project-status/v1"

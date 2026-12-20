@@ -15,8 +15,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // probeRunInstall drives the installation of the real composition and returns
@@ -529,7 +529,7 @@ func TestProbeTheSeedRetiresWhatPandorxOfferedAndNobodyTouched(t *testing.T) {
 		t.Fatalf("seed the copy of the catalog: %v", err)
 	}
 
-	servers, err := orchsqlite.NewGlobalCatalogReader(home).ListMCPServers(context.Background())
+	servers, err := runner.NewGlobalCatalogReader(home).ListMCPServers(context.Background())
 	if err != nil {
 		t.Fatalf("the servers of the copy: %v", err)
 	}

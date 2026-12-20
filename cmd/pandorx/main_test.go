@@ -8,9 +8,8 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -70,14 +69,14 @@ func (failingContextSource) CollectSearchCandidates(context.Context, string, int
 }
 
 type runProviderStub struct {
-	requests []run_flow.ProviderRequest
+	requests []runner.ProviderRequest
 }
 
 func (p *runProviderStub) Name() string { return "orchestrator" }
 
-func (p *runProviderStub) Complete(_ context.Context, request run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p *runProviderStub) Complete(_ context.Context, request runner.ProviderRequest) (runner.ProviderResponse, error) {
 	p.requests = append(p.requests, request)
-	return run_flow.ProviderResponse{Output: "Plan complete."}, nil
+	return runner.ProviderResponse{Output: "Plan complete."}, nil
 }
 
 func (p *runProviderStub) CountChangedLines(string, string) int { return 0 }
@@ -94,16 +93,16 @@ func runFlowSpecForRecallTest() *orchestration.FlowSpec {
 	}
 }
 
-func runWithContextRetriever(t *testing.T, retriever run_flow.ContextRetriever) (*run_flow.RunFlowResult, *runProviderStub, *orchsqlite.BoltSink) {
+func runWithContextRetriever(t *testing.T, retriever runner.ContextRetriever) (*runner.RunFlowResult, *runProviderStub, *runner.BoltSink) {
 	t.Helper()
-	sink, err := orchsqlite.Open(filepath.Join(t.TempDir(), "run.db"))
+	sink, err := runner.Open(filepath.Join(t.TempDir(), "run.db"))
 	if err != nil {
 		t.Fatalf("open lineage sink: %v", err)
 	}
 	t.Cleanup(func() { _ = sink.Close() })
 	provider := &runProviderStub{}
-	result, err := run_flow.NewService().WithContextRetriever(retriever).Run(context.Background(), run_flow.RunFlowRequest{
-		FlowSpec: runFlowSpecForRecallTest(), Task: "parser design", Providers: []run_flow.Provider{provider}, Sink: sink, DirectFulfillment: true,
+	result, err := runner.NewRunFlowService().WithContextRetriever(retriever).Run(context.Background(), runner.RunFlowRequest{
+		FlowSpec: runFlowSpecForRecallTest(), Task: "parser design", Providers: []runner.Provider{provider}, Sink: sink, DirectFulfillment: true,
 	})
 	if err != nil {
 		t.Fatalf("run flow: %v", err)

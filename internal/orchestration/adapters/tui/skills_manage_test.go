@@ -12,7 +12,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // loaderManifest is a Manifest that also reads its targets back.
@@ -43,21 +43,21 @@ func (c *stubSkillsCaps) SeedSkills(context.Context) error { return nil }
 
 // recordingHarvester answers the scan with two skills and records requests.
 type recordingHarvester struct {
-	requests []apply_skills.HarvestRequest
+	requests []skills.HarvestRequest
 	err      error
-	skipped  []apply_skills.Skipped
+	skipped  []skills.Skipped
 }
 
-func (h *recordingHarvester) Harvest(_ context.Context, req apply_skills.HarvestRequest) (*apply_skills.HarvestReport, error) {
+func (h *recordingHarvester) Harvest(_ context.Context, req skills.HarvestRequest) (*skills.HarvestReport, error) {
 	h.requests = append(h.requests, req)
 	if h.err != nil {
 		return nil, h.err
 	}
-	found := []apply_skills.HarvestedSkill{
+	found := []skills.HarvestedSkill{
 		{ID: "new-one", FromAgent: agents.AgentCodex, SourcePath: "/h/.codex/skills/new-one", Action: "would_centralize"},
 		{ID: "old-one", FromAgent: agents.AgentClaude, SourcePath: "/h/.claude/skills/old-one", Action: "would_centralize", Existed: true},
 	}
-	report := &apply_skills.HarvestReport{DryRun: req.DryRun}
+	report := &skills.HarvestReport{DryRun: req.DryRun}
 	if req.DryRun {
 		report.Centralized = found
 		return report, nil
@@ -76,9 +76,9 @@ func (h *recordingHarvester) Harvest(_ context.Context, req apply_skills.Harvest
 
 type countingSyncer struct{ calls int }
 
-func (s *countingSyncer) Sync(context.Context) (*apply_skills.SyncReport, error) {
+func (s *countingSyncer) Sync(context.Context) (*skills.SyncReport, error) {
 	s.calls++
-	return &apply_skills.SyncReport{}, nil
+	return &skills.SyncReport{}, nil
 }
 
 func testSkillsModel(manifest *loaderManifest, harvester Harvester, caps *stubSkillsCaps) Model {
@@ -231,7 +231,7 @@ func TestDetectReviewToggles(t *testing.T) {
 }
 
 func TestDetectCentralizesOnlyTheCheckedSkills(t *testing.T) {
-	h := &recordingHarvester{skipped: []apply_skills.Skipped{{Skill: "bad", Reason: "no SKILL.md"}}}
+	h := &recordingHarvester{skipped: []skills.Skipped{{Skill: "bad", Reason: "no SKILL.md"}}}
 	m := scanned(t, h)
 	m, cmd := key(m, tea.KeyMsg{Type: tea.KeyEnter})
 	m, reload := deliver(t, m, cmd)
@@ -298,8 +298,8 @@ func TestDetectWithNothingFound(t *testing.T) {
 
 type emptyHarvester struct{}
 
-func (emptyHarvester) Harvest(context.Context, apply_skills.HarvestRequest) (*apply_skills.HarvestReport, error) {
-	return &apply_skills.HarvestReport{}, nil
+func (emptyHarvester) Harvest(context.Context, skills.HarvestRequest) (*skills.HarvestReport, error) {
+	return &skills.HarvestReport{}, nil
 }
 
 // agentsScreen opens Screen B and delivers its data.

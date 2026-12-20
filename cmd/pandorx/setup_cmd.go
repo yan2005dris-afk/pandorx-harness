@@ -16,12 +16,9 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/config/hooks"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/modelcatalog"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/report"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // newSetupCmd returns the command that configures the machine
@@ -116,7 +113,7 @@ func newSetupModel() (tui.Model, func(), error) {
 	// right away: a catalog held open for the life of the setup is a
 	// catalog that no other pandorx process can open, and the setup lives
 	// in a terminal.
-	probe, err := orchsqlite.OpenGlobalCatalog("")
+	probe, err := runner.OpenGlobalCatalog("")
 	if err != nil {
 		return model, func() {}, fmt.Errorf("the catalog of the machine: %w", err)
 	}
@@ -146,7 +143,7 @@ func newSetupModel() (tui.Model, func(), error) {
 	// reads.
 	model.Apply = &setupApply{
 		manifest: agents.NewManifestStoreFS(),
-		catalog:  orchsqlite.NewGlobalCatalogReader(""),
+		catalog:  runner.NewGlobalCatalogReader(""),
 		env:      agents.NewEnvironmentHost(),
 		agents:   agents.Registry(),
 	}
@@ -156,7 +153,7 @@ func newSetupModel() (tui.Model, func(), error) {
 	// re-publishes only where pandorx already wrote.
 	syncer := &setupSyncer{
 		manifest: agents.NewManifestStoreFS(),
-		catalog:  orchsqlite.NewGlobalCatalogReader(""),
+		catalog:  runner.NewGlobalCatalogReader(""),
 		env:      agents.NewEnvironmentHost(),
 		agents:   agents.Registry(),
 		config:   setupConfiguration.service,
@@ -175,7 +172,7 @@ func newSetupModel() (tui.Model, func(), error) {
 	// The source of the models: who knows which models the account of the
 	// person can use. The catalog of pandorx is the fallback, not the
 	// answer.
-	model.ModelLister = modelcatalog.New("")
+	model.ModelLister = runner.NewLister("")
 
 	// The decision about the delegation: the one of the machine, because a
 	// delegation is a capability of the machine and not of a repository.
@@ -194,7 +191,7 @@ func newSetupModel() (tui.Model, func(), error) {
 	if err != nil {
 		return model, closeCatalog, fmt.Errorf("the workspace: %w", err)
 	}
-	model.Reports = report.NewService(artifacts.NewStore(artifacts.DefaultRoot(workspace)))
+	model.Reports = runner.NewReportService(runner.NewStore(runner.DefaultRoot(workspace)))
 	model.Requirements = setupFlowRunner{
 		config: setupConfiguration.service, workspace: workspace,
 		dbPath: setupFlowDBPath(workspace),
@@ -319,12 +316,12 @@ type setupCatalog struct {
 
 // List returns the roles the catalog holds.
 func (c *setupCatalog) List(ctx context.Context) ([]config.AgentProfile, error) {
-	return orchsqlite.NewGlobalCatalogReader(c.home).ListAgentProfiles(ctx)
+	return runner.NewGlobalCatalogReader(c.home).ListAgentProfiles(ctx)
 }
 
 // Seed installs the roles pandorx ships.
 func (c *setupCatalog) Seed(ctx context.Context) ([]string, error) {
-	sink, err := orchsqlite.OpenGlobalCatalog(c.home)
+	sink, err := runner.OpenGlobalCatalog(c.home)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +339,7 @@ func (c *setupCatalog) Seed(ctx context.Context) ([]string, error) {
 
 // UpdateRole writes a role of the catalog.
 func (c *setupCatalog) UpdateRole(ctx context.Context, profile config.AgentProfile) error {
-	sink, err := orchsqlite.OpenGlobalCatalog(c.home)
+	sink, err := runner.OpenGlobalCatalog(c.home)
 	if err != nil {
 		return err
 	}
@@ -367,7 +364,7 @@ type setupCapabilities struct {
 
 // ListMCPServers returns the MCP servers the catalog holds.
 func (c *setupCapabilities) ListMCPServers(ctx context.Context) ([]config.MCPServer, error) {
-	return orchsqlite.NewGlobalCatalogReader(c.home).ListMCPServers(ctx)
+	return runner.NewGlobalCatalogReader(c.home).ListMCPServers(ctx)
 }
 
 // SeedMCPServers installs the MCP servers pandorx ships.
@@ -380,7 +377,7 @@ func (c *setupCapabilities) SeedMCPServers(ctx context.Context) error {
 
 // ListSkills returns the skills the catalog holds.
 func (c *setupCapabilities) ListSkills(ctx context.Context) ([]config.Skill, error) {
-	return orchsqlite.NewGlobalCatalogReader(c.home).ListSkills(ctx)
+	return runner.NewGlobalCatalogReader(c.home).ListSkills(ctx)
 }
 
 // SeedSkills installs the skills pandorx ships.
@@ -416,7 +413,7 @@ func (c *setupCapabilities) AddMCPServer(ctx context.Context, input config.MCPRe
 // seedCapabilities runs the seed of the capabilities with the catalog of the
 // machine open, and closes it right away.
 func seedCapabilities(ctx context.Context, home string, seed func(*config.CapabilityService) error) error {
-	sink, err := orchsqlite.OpenGlobalCatalog(home)
+	sink, err := runner.OpenGlobalCatalog(home)
 	if err != nil {
 		return err
 	}
@@ -435,14 +432,14 @@ func seedCapabilities(ctx context.Context, home string, seed func(*config.Capabi
 // at the root of the CLI, and the service does the work.
 type setupApply struct {
 	manifest *agents.ManifestStoreFS
-	catalog  *orchsqlite.GlobalCatalogReader
+	catalog  *runner.GlobalCatalogReader
 	env      *agents.EnvironmentHost
 	agents   []agents.Descriptor
 }
 
 // Apply publishes the skills and reports what it did.
-func (a *setupApply) Apply(ctx context.Context) (*apply_skills.Report, error) {
-	service := apply_skills.NewService(a.manifest, a.catalog, a.env, a.agents)
+func (a *setupApply) Apply(ctx context.Context) (*skills.Report, error) {
+	service := skills.NewService(a.manifest, a.catalog, a.env, a.agents)
 	var multiProvider *bool
 	var nativeAgents map[string]map[string]string
 	var nativeRoleModels map[string]string
@@ -456,7 +453,7 @@ func (a *setupApply) Apply(ctx context.Context) (*apply_skills.Report, error) {
 			nativeProviderRoleModels = cfg.NativeProviderRoleModels
 		}
 	}
-	rep, err := service.Apply(ctx, apply_skills.Request{
+	rep, err := service.Apply(ctx, skills.Request{
 		MultiProviderDelegation:  multiProvider,
 		NativeAgents:             nativeAgents,
 		NativeRoleModels:         nativeRoleModels,
@@ -493,22 +490,22 @@ func (a *setupApply) Apply(ctx context.Context) (*apply_skills.Report, error) {
 // at the root of the CLI, and the service does the work.
 type setupSyncer struct {
 	manifest *agents.ManifestStoreFS
-	catalog  *orchsqlite.GlobalCatalogReader
+	catalog  *runner.GlobalCatalogReader
 	env      *agents.EnvironmentHost
 	agents   []agents.Descriptor
 	config   *config.ConfigService
 }
 
 // Sync refreshes the installed agents and reports what it did.
-func (a *setupSyncer) Sync(ctx context.Context) (*apply_skills.SyncReport, error) {
-	if sink, err := orchsqlite.OpenGlobalCatalog(""); err == nil {
+func (a *setupSyncer) Sync(ctx context.Context) (*skills.SyncReport, error) {
+	if sink, err := runner.OpenGlobalCatalog(""); err == nil {
 		if svc, err := config.NewCapabilityService(sink); err == nil {
 			_, _ = svc.RetireMCPServers(ctx)
 			_, _ = svc.SeedBuiltinSkills(ctx)
 		}
 		_ = sink.Close()
 	}
-	service := apply_skills.NewSyncService(a.manifest, a.catalog, a.env, a.agents)
+	service := skills.NewSyncService(a.manifest, a.catalog, a.env, a.agents)
 	enabled, err := a.config.IsMultiProviderDelegationEnabled(ctx)
 	if err != nil {
 		return nil, err
@@ -525,7 +522,7 @@ func (a *setupSyncer) Sync(ctx context.Context) (*apply_skills.SyncReport, error
 	if err != nil {
 		return nil, err
 	}
-	return service.Sync(ctx, apply_skills.Request{
+	return service.Sync(ctx, skills.Request{
 		MultiProviderDelegation:  &enabled,
 		NativeAgents:             nativeAgents,
 		NativeRoleModels:         nativeRoleModels,
@@ -538,7 +535,7 @@ func (a *setupSyncer) AssignAgentMCP(ctx context.Context, id agents.AgentID, ids
 	if err != nil {
 		return err
 	}
-	service := apply_skills.NewService(a.manifest, a.catalog, a.env, a.agents)
+	service := skills.NewService(a.manifest, a.catalog, a.env, a.agents)
 	nativeAgents, err := a.config.NativeAgents(ctx)
 	if err != nil {
 		return err
@@ -551,7 +548,7 @@ func (a *setupSyncer) AssignAgentMCP(ctx context.Context, id agents.AgentID, ids
 	if err != nil {
 		return err
 	}
-	return service.AssignAgentMCP(ctx, id, ids, apply_skills.Request{
+	return service.AssignAgentMCP(ctx, id, ids, skills.Request{
 		MultiProviderDelegation:  &enabled,
 		NativeAgents:             nativeAgents,
 		NativeRoleModels:         nativeRoleModels,
@@ -567,13 +564,13 @@ type setupHarvester struct {
 }
 
 // Harvest runs the harvest over the global catalog.
-func (a *setupHarvester) Harvest(ctx context.Context, req apply_skills.HarvestRequest) (*apply_skills.HarvestReport, error) {
-	sink, err := orchsqlite.OpenGlobalCatalog("")
+func (a *setupHarvester) Harvest(ctx context.Context, req skills.HarvestRequest) (*skills.HarvestReport, error) {
+	sink, err := runner.OpenGlobalCatalog("")
 	if err != nil {
 		return nil, err
 	}
 	defer sink.Close()
-	service := apply_skills.NewService(a.manifest, orchsqlite.NewGlobalCatalogReader(""), a.env, a.agents)
+	service := skills.NewService(a.manifest, runner.NewGlobalCatalogReader(""), a.env, a.agents)
 	return service.Harvest(ctx, sink, req)
 }
 

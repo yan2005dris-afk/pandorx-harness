@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // TestTheLineageShowPrintsTheOutputOfAStep covers the way an agent reads the
@@ -17,7 +17,7 @@ func TestTheLineageShowPrintsTheOutputOfAStep(t *testing.T) {
 	dir := t.TempDir()
 	db := filepath.Join(dir, "p.db")
 
-	sink, err := orchsqlite.Open(db)
+	sink, err := runner.Open(db)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

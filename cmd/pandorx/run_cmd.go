@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -50,7 +50,7 @@ func openRunReadDB(ctx context.Context, rootDir string) (*sqlite.DB, error) {
 
 // resolveRunWorkspace resolves the project directory shared by the run commands.
 func resolveRunWorkspace(workspaceFlag string) (string, error) {
-	resolved, err := orchdelegation.ResolveWorkspace(workspaceFlag, os.Getenv(orchdelegation.WorkspaceEnvVar))
+	resolved, err := runner.ResolveWorkspace(workspaceFlag, os.Getenv(runner.WorkspaceEnvVar))
 	if err != nil {
 		return "", fmt.Errorf("the workspace: %w", err)
 	}

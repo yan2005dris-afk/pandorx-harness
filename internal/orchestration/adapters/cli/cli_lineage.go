@@ -11,11 +11,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/show_lineage"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/telemetry"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -44,18 +41,18 @@ func newLineageShowCmd() *cobra.Command {
 				return err
 			}
 			defer db.Close()
-			store := orchsqlite.NewLineageStoreSQLite(db)
+			store := runner.NewLineageStoreSQLite(db)
 			// A bounded payload is hydrated from its references, so
 			// `--output` prints the whole output the run sealed, not the
 			// stored preview (ADR 0047 D5).
-			if root := orchsqlite.ContextManifestRoot(dbPath); root != "" {
-				artifacts, err := storage.NewArtifactStore(root, orchsqlite.LineageArtifactOwner)
+			if root := runner.ContextManifestRoot(dbPath); root != "" {
+				artifacts, err := storage.NewArtifactStore(root, runner.LineageArtifactOwner)
 				if err != nil {
 					return err
 				}
 				store.WithArtifacts(artifacts)
 			}
-			res, err := show_lineage.NewService().Run(context.Background(), show_lineage.Request{
+			res, err := runner.NewShowLineageService().Run(context.Background(), runner.ShowLineageRequest{
 				LineageID: args[0], Sink: store,
 			})
 			if err != nil {
@@ -83,7 +80,7 @@ func newLineageShowCmd() *cobra.Command {
 			switch strings.ToLower(strings.TrimSpace(format)) {
 			case "", "plain":
 			case "otlp":
-				raw, err := telemetry.ExportLineageOTLPJSON(l)
+				raw, err := runner.ExportLineageOTLPJSON(l)
 				if err != nil {
 					return err
 				}
@@ -132,7 +129,7 @@ func newLineageListCmd() *cobra.Command {
 				return err
 			}
 			defer db.Close()
-			ids, err := orchsqlite.NewLineageStoreSQLite(db).List(context.Background())
+			ids, err := runner.NewLineageStoreSQLite(db).List(context.Background())
 			if err != nil {
 				return err
 			}
@@ -168,11 +165,11 @@ consolidated result, and the verdict is the one the engine takes after every
 review.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := run_flow.RequireParentOrchestrator("review rerun"); err != nil {
+			if err := runner.RequireParentOrchestrator("review rerun"); err != nil {
 				return err
 			}
 			ctx := context.Background()
-			sink, err := orchsqlite.Open(dbPath)
+			sink, err := runner.Open(dbPath)
 			if err != nil {
 				return err
 			}
@@ -192,12 +189,12 @@ review.`,
 				return err
 			}
 
-			var eventSink run_flow.EventSink
+			var eventSink runner.EventSink
 			if events {
 				eventSink = NewEventWriter(cmd.OutOrStdout())
 			}
 
-			res, err := run_flow.NewService().ReviewLineage(ctx, run_flow.ReviewLineageRequest{
+			res, err := runner.NewRunFlowService().ReviewLineage(ctx, runner.ReviewLineageRequest{
 				Lineage:      lineage,
 				Sink:         sink,
 				Provider:     provider,
@@ -259,7 +256,7 @@ func resolveReviewer(
 	cfg *config.ConfigService,
 	lineage *orchestration.Lineage,
 	providerName string,
-) (orchestration.ProviderRef, run_flow.Provider, error) {
+) (orchestration.ProviderRef, runner.Provider, error) {
 	ref := orchestration.ProviderRef{Name: "reviewer"}
 	recorded, hasRecorded := recordedReviewer(lineage)
 

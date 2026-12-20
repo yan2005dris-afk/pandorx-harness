@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"github.com/yan2005dris-afk/pandorx/internal/testutil/pbt"
 	"pgregory.net/rapid"

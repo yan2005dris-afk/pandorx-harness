@@ -13,7 +13,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 func executeCapability(t *testing.T, args ...string) (string, error) {
@@ -157,12 +157,12 @@ func TestPandorxDoesNotShipAnMCPCommand(t *testing.T) {
 }
 
 type fakeHarvester struct {
-	req    apply_skills.HarvestRequest
-	report *apply_skills.HarvestReport
+	req    skills.HarvestRequest
+	report *skills.HarvestReport
 	err    error
 }
 
-func (f *fakeHarvester) Harvest(_ context.Context, req apply_skills.HarvestRequest) (*apply_skills.HarvestReport, error) {
+func (f *fakeHarvester) Harvest(_ context.Context, req skills.HarvestRequest) (*skills.HarvestReport, error) {
 	f.req = req
 	return f.report, f.err
 }
@@ -192,8 +192,8 @@ func withSkillSeams(t *testing.T, h *fakeHarvester, store *fakeTargetsStore, cat
 }
 
 func TestSkillHarvestPrintsTheReport(t *testing.T) {
-	h := &fakeHarvester{report: &apply_skills.HarvestReport{
-		Centralized: []apply_skills.HarvestedSkill{{ID: "rtk", Action: "copied"}},
+	h := &fakeHarvester{report: &skills.HarvestReport{
+		Centralized: []skills.HarvestedSkill{{ID: "rtk", Action: "copied"}},
 	}}
 	withSkillSeams(t, h, &fakeTargetsStore{}, nil)
 	out, err := executeCapability(t, "capability", "skill", "harvest", "--dry-run")
@@ -223,7 +223,7 @@ func TestTheOldTopLevelHarvestAliasIsGone(t *testing.T) {
 func TestSkillAssignAndUnassign(t *testing.T) {
 	store := &fakeTargetsStore{targets: agents.ManifestTargets{Skills: []string{"base"}}}
 	withSkillSeams(t, &fakeHarvester{}, store, []string{"base", "rtk"})
-	withStubSyncService(t, &apply_skills.SyncReport{AgentsUpdated: []string{"claude"}}, nil)
+	withStubSyncService(t, &skills.SyncReport{AgentsUpdated: []string{"claude"}}, nil)
 
 	out, err := executeCapability(t, "capability", "skill", "assign", "rtk", "--agent", "claude")
 	if err != nil {
@@ -252,7 +252,7 @@ func TestSkillAssignAndUnassign(t *testing.T) {
 func TestSkillAssignRejectsBadInput(t *testing.T) {
 	store := &fakeTargetsStore{}
 	withSkillSeams(t, &fakeHarvester{}, store, []string{"rtk"})
-	withStubSyncService(t, &apply_skills.SyncReport{}, nil)
+	withStubSyncService(t, &skills.SyncReport{}, nil)
 	cases := map[string][]string{
 		"unknown agent": {"capability", "skill", "assign", "rtk", "--agent", "nope"},
 		"unknown skill": {"capability", "skill", "assign", "ghost", "--agent", "claude"},

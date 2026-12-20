@@ -10,13 +10,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // skillHarvester centralizes loose skills. Tests swap it for a stub.
 type skillHarvester interface {
-	Harvest(ctx context.Context, req apply_skills.HarvestRequest) (*apply_skills.HarvestReport, error)
+	Harvest(ctx context.Context, req skills.HarvestRequest) (*skills.HarvestReport, error)
 }
 
 // skillTargetsStore reads and records the choice of the person.
@@ -30,7 +30,7 @@ var (
 	buildSkillHarvester = func() (skillHarvester, error) { return globalSkillHarvester{}, nil }
 	buildSkillTargets   = func() (skillTargetsStore, error) { return agents.NewManifestStoreFS(), nil }
 	listCatalogSkillIDs = func(ctx context.Context) ([]string, error) {
-		skills, err := orchsqlite.NewGlobalCatalogReader("").ListSkills(ctx)
+		skills, err := runner.NewGlobalCatalogReader("").ListSkills(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -45,15 +45,15 @@ var (
 // globalSkillHarvester harvests against the machine catalog and home.
 type globalSkillHarvester struct{}
 
-func (globalSkillHarvester) Harvest(ctx context.Context, req apply_skills.HarvestRequest) (*apply_skills.HarvestReport, error) {
-	sink, err := orchsqlite.OpenGlobalCatalog("")
+func (globalSkillHarvester) Harvest(ctx context.Context, req skills.HarvestRequest) (*skills.HarvestReport, error) {
+	sink, err := runner.OpenGlobalCatalog("")
 	if err != nil {
 		return nil, err
 	}
 	defer sink.Close()
-	service := apply_skills.NewService(
+	service := skills.NewService(
 		agents.NewManifestStoreFS(),
-		orchsqlite.NewGlobalCatalogReader(""),
+		runner.NewGlobalCatalogReader(""),
 		agents.NewEnvironmentHost(),
 		agents.Registry(),
 	)
@@ -72,12 +72,12 @@ func newSkillHarvestCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			report, err := harvester.Harvest(cmd.Context(), apply_skills.HarvestRequest{DryRun: dryRun})
+			report, err := harvester.Harvest(cmd.Context(), skills.HarvestRequest{DryRun: dryRun})
 			if err != nil {
 				return err
 			}
 			if report == nil {
-				report = &apply_skills.HarvestReport{DryRun: dryRun}
+				report = &skills.HarvestReport{DryRun: dryRun}
 			}
 			return writeJSON(cmd, report)
 		},
@@ -145,7 +145,7 @@ func runSkillAssign(cmd *cobra.Command, skillID string, agent agents.AgentID, as
 	if err != nil {
 		return err
 	}
-	report, err := service.Sync(ctx, apply_skills.Request{})
+	report, err := service.Sync(ctx, skills.Request{})
 	if err != nil {
 		return fmt.Errorf("sync: %w", err)
 	}

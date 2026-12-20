@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 	"strings"
 
@@ -10,7 +10,6 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -117,7 +116,7 @@ func resumeDelegatedReviewDecision(cmd *cobra.Command, lineageID, decision, feed
 	if delegatedRole, ok := strings.CutPrefix(lineage.FlowName, "delegate:"); ok && delegatedRole != "" {
 		role = delegatedRole
 	}
-	out, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{
+	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
 		Role:           role,
 		Task:           lineage.Task,
 		TargetID:       lineageID,

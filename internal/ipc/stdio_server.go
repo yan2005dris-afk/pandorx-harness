@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
@@ -279,7 +279,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 			ensureRunner := s.ensureRunner
 			if ensureRunner == nil {
 				ensureRunner = func(ctx context.Context, workspace, dbPath string) error {
-					_, err := orchprocess.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
+					_, err := runner.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
 					return err
 				}
 			}

@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"testing"
 	"time"
 )
@@ -27,7 +27,7 @@ func TestResolveWorkerConcurrency(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("PANDORX_WORKER_CONCURRENCY", tt.env)
-			got, err := orchdelegate.ResolveWorkerConcurrency(orchdelegate.WorkerConcurrencyRequest{Flag: tt.flag})
+			got, err := runner.ResolveWorkerConcurrency(runner.WorkerConcurrencyRequest{Flag: tt.flag})
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %t", err, tt.wantErr)
 			}

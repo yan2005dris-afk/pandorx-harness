@@ -11,8 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // NewApplyCmd returns the cobra command for `pandorx apply`.
@@ -44,9 +44,9 @@ func NewApplyCmd() *cobra.Command {
 					return err
 				}
 			}
-			service := apply_skills.NewService(
+			service := skills.NewService(
 				agents.NewManifestStoreFS(),
-				orchsqlite.NewGlobalCatalogReader(""),
+				runner.NewGlobalCatalogReader(""),
 				agents.NewEnvironmentHost(),
 				agents.Registry(),
 			)
@@ -58,10 +58,10 @@ func NewApplyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			request := apply_skills.Request{
+			request := skills.Request{
 				DryRun:     dryRun,
 				Preset:     preset,
-				Scopes:     []apply_skills.Scope{apply_skills.ScopeMachine, apply_skills.ScopeProject},
+				Scopes:     []skills.Scope{skills.ScopeMachine, skills.ScopeProject},
 				ProjectDir: workspace.Dir,
 			}
 
@@ -79,7 +79,7 @@ func NewApplyCmd() *cobra.Command {
 				return nil
 			}
 
-			var report *apply_skills.Report
+			var report *skills.Report
 			if revert {
 				report, err = service.Revert(cmd.Context(), request)
 			} else {
@@ -103,7 +103,7 @@ func NewApplyCmd() *cobra.Command {
 // The report is the answer to the two questions the person has: what was
 // published and what was left alone. JSON keeps it readable by a machine
 // as well.
-func writeApplyReport(cmd *cobra.Command, report *apply_skills.Report) error {
+func writeApplyReport(cmd *cobra.Command, report *skills.Report) error {
 	payload, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return err
@@ -113,7 +113,7 @@ func writeApplyReport(cmd *cobra.Command, report *apply_skills.Report) error {
 }
 
 // writeApplyVerification prints the result of the verification as JSON.
-func writeApplyVerification(cmd *cobra.Command, verification *apply_skills.Verification) error {
+func writeApplyVerification(cmd *cobra.Command, verification *skills.Verification) error {
 	payload, err := json.MarshalIndent(verification, "", "  ")
 	if err != nil {
 		return err

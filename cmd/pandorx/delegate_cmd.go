@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +14,6 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
-	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/demuxer"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -168,7 +166,7 @@ func newDelegateCmd() *cobra.Command {
 func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBranch string, skills []string, events, live, requireApproval, background, resumeTicket bool, resumeLineageID, idempotencyKey, groupID string, authorizePRReview *bool, acceptTaskDrift bool) error {
 	ctx := cmd.Context()
 
-	resolved, err := orchdelegation.ResolveWorkspace(workspaceFlag, os.Getenv(orchdelegation.WorkspaceEnvVar))
+	resolved, err := runner.ResolveWorkspace(workspaceFlag, os.Getenv(runner.WorkspaceEnvVar))
 	if err != nil {
 		return fmt.Errorf("the workspace: %w", err)
 	}
@@ -211,7 +209,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		executionTimeout = &requested
 	}
 	if role == "orchestrator" && ticket == "" {
-		cfg.Runner = orchprocess.NewWorkerSpawnerExec(workspace, cfg.DBPath)
+		cfg.Runner = runner.NewWorkerSpawnerExec(workspace, cfg.DBPath)
 	}
 	approvalVal := requireApproval
 	host, _ := cmd.Flags().GetString("host") // absent in callers that do not declare it
@@ -219,7 +217,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 	maxTokens, _ := cmd.Flags().GetInt("max-tokens")
 	maxCostUSD, _ := cmd.Flags().GetFloat64("max-cost-usd")
 	maxTurns, _ := cmd.Flags().GetInt("max-turns")
-	out, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{
+	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
 		Host:                  strings.TrimSpace(host),
 		Role:                  role,
 		Task:                  task,
@@ -248,7 +246,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		return err
 	}
 	// capacity_saturated is an instruction for the host, not a failure.
-	if out.ResultCode != "" && out.ResultCode != orchdelegate.ResultCapacitySaturated {
+	if out.ResultCode != "" && out.ResultCode != runner.ResultCapacitySaturated {
 		return fmt.Errorf("%s: %s", out.ResultCode, out.Output)
 	}
 	return nil
@@ -266,10 +264,10 @@ func delegateDBPath(workspace string) string {
 	return path
 }
 
-func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (orchdelegation.Config, func(), error) {
+func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (runner.DelegationConfig, func(), error) {
 	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
-		return orchdelegation.Config{}, nil, fmt.Errorf("the configuration of the machine: %w", err)
+		return runner.DelegationConfig{}, nil, fmt.Errorf("the configuration of the machine: %w", err)
 	}
 	service := config.NewConfigService(machine, config.NewConfigStoreFS(workspace))
 	providers := orchcli.BuildAvailableProviders(service)

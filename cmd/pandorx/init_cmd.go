@@ -15,7 +15,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/memory/terminal"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/workspace"
@@ -286,7 +286,7 @@ func (r wizardRunner) Run(ctx context.Context) error {
 }
 
 func (r wizardRunner) resolve(ctx context.Context) (string, int, error) {
-	sink, err := orchsqlite.Open(r.dbPath)
+	sink, err := runner.Open(r.dbPath)
 	if err != nil {
 		return "", 0, fmt.Errorf("wizard: open the memory of the project: %w", err)
 	}

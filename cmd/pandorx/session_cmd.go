@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
-	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -74,10 +74,10 @@ tombstone on the owner (ADR 0048 D5) so the handle is never reused.`,
 			dbPath := workerDBPath(dir)
 
 			var db *sqlite.DB
-			var lineages *orchs.LineageStoreSQLite
+			var lineages *runner.LineageStoreSQLite
 			var closeDB func() error
 			if apply {
-				sink, err := orchs.Open(dbPath)
+				sink, err := runner.Open(dbPath)
 				if err != nil {
 					return fmt.Errorf("open project database: %w", err)
 				}
@@ -90,7 +90,7 @@ tombstone on the owner (ADR 0048 D5) so the handle is never reused.`,
 				if err != nil {
 					return fmt.Errorf("open project database read-only: %w", err)
 				}
-				lineages = orchs.NewLineageStoreSQLite(db)
+				lineages = runner.NewLineageStoreSQLite(db)
 				closeDB = db.Close
 			}
 			defer func() { _ = closeDB() }()
@@ -111,7 +111,7 @@ tombstone on the owner (ADR 0048 D5) so the handle is never reused.`,
 // reconcileProviderSessions decides with the shared rule and, when apply is
 // set, closes every orphan through WU3: the chat handle on its conversation
 // and the lineage handle with a tombstone in its ledger.
-func reconcileProviderSessions(ctx context.Context, db *sqlite.DB, lineages *orchs.LineageStoreSQLite, apply bool, now time.Time) (sessionReconcileReport, error) {
+func reconcileProviderSessions(ctx context.Context, db *sqlite.DB, lineages *runner.LineageStoreSQLite, apply bool, now time.Time) (sessionReconcileReport, error) {
 	report := sessionReconcileReport{Applied: apply, Sessions: []sessionReconcileEntry{}}
 
 	chatTables, err := workspaceHasTables(ctx, db, "chat_sessions", "chat_messages")

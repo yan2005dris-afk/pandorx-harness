@@ -11,8 +11,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // pReports records the artifacts the chat writes.
@@ -810,12 +810,12 @@ func TestChatPlannerRefusesATaskWhileAPlanWaits(t *testing.T) {
 // fakeOrchestrator records what the chat asked and answers what the test
 // wants.
 type fakeOrchestrator struct {
-	requests []run_flow.ProviderRequest
+	requests []runner.ProviderRequest
 	turn     OrchestratorTurn
 	err      error
 }
 
-func (o *fakeOrchestrator) Complete(_ context.Context, req run_flow.ProviderRequest) (OrchestratorTurn, error) {
+func (o *fakeOrchestrator) Complete(_ context.Context, req runner.ProviderRequest) (OrchestratorTurn, error) {
 	o.requests = append(o.requests, req)
 	if o.err != nil {
 		return OrchestratorTurn{}, o.err
@@ -922,7 +922,7 @@ func chatWithOrchestrator(t *testing.T, orchestrator Orchestrator, conversations
 func TestConversationalTurnAsksTheOrchestratorWithTheHistoryAndTheSession(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "respuesta", SessionID: "sesion-1"},
+		Response: runner.ProviderResponse{Output: "respuesta", SessionID: "sesion-1"},
 	}}
 	m := chatWithOrchestrator(t, orchestrator, nil)
 	m.Chat.Messages = append(m.Chat.Messages,
@@ -961,7 +961,7 @@ func TestConversationalTurnAsksTheOrchestratorWithTheHistoryAndTheSession(t *tes
 func TestConversationalTurnKeepsOneSessionAcrossTurns(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "primera", SessionID: "sesion-1"},
+		Response: runner.ProviderResponse{Output: "primera", SessionID: "sesion-1"},
 	}}
 	m := chatWithOrchestrator(t, orchestrator, nil)
 
@@ -977,7 +977,7 @@ func TestConversationalTurnKeepsOneSessionAcrossTurns(t *testing.T) {
 	// The second turn continues the same session.
 	orchestrator.turn = OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "segunda", SessionID: "sesion-1", SessionResumed: true},
+		Response: runner.ProviderResponse{Output: "segunda", SessionID: "sesion-1", SessionResumed: true},
 	}
 	m.Chat.Input.SetValue("otra cosa")
 	up, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -1002,7 +1002,7 @@ func TestConversationalTurnKeepsOneSessionAcrossTurns(t *testing.T) {
 func TestLegacyChatSessionIsAdoptedOnce(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "hola", SessionID: "sesion-1", SessionResumed: true},
+		Response: runner.ProviderResponse{Output: "hola", SessionID: "sesion-1", SessionResumed: true},
 	}}
 	conversations := &fakeConversations{sessionID: "chat-1", providerSession: "sesion-1"}
 	m := chatWithOrchestrator(t, orchestrator, conversations)
@@ -1039,7 +1039,7 @@ func TestLegacyChatSessionIsAdoptedOnce(t *testing.T) {
 func TestProviderWithoutSessionClearsTheStoredOne(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "minimax", Model: "MiniMax-Text-01",
-		Response: run_flow.ProviderResponse{Output: "hola"},
+		Response: runner.ProviderResponse{Output: "hola"},
 	}}
 	conversations := &fakeConversations{sessionID: "chat-1", providerSession: "sesion-vieja"}
 	m := chatWithOrchestrator(t, orchestrator, conversations)
@@ -1061,7 +1061,7 @@ func TestProviderWithoutSessionClearsTheStoredOne(t *testing.T) {
 func TestConversationalTurnReportsTheProvenance(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "minimax", Model: "MiniMax-Text-01",
-		Response: run_flow.ProviderResponse{Output: "hola", TokensIn: 120, TokensOut: 45, CostUSD: 0.0021},
+		Response: runner.ProviderResponse{Output: "hola", TokensIn: 120, TokensOut: 45, CostUSD: 0.0021},
 	}}
 	m := chatWithOrchestrator(t, orchestrator, nil)
 
@@ -1085,7 +1085,7 @@ func TestConversationalTurnReportsTheProvenance(t *testing.T) {
 func TestConversationalTurnSaysWhenTheSessionIsAlive(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "hola", SessionID: "sesion-1", SessionResumed: true},
+		Response: runner.ProviderResponse{Output: "hola", SessionID: "sesion-1", SessionResumed: true},
 	}}
 	m := chatWithOrchestrator(t, orchestrator, nil)
 
@@ -1173,7 +1173,7 @@ func TestSessionFailureKeepsOrRetiresTheHandle(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 				Provider: "claude", Model: "opus",
-				Response: run_flow.ProviderResponse{Output: "hola", SessionID: "sesion-1"},
+				Response: runner.ProviderResponse{Output: "hola", SessionID: "sesion-1"},
 			}}
 			conversations := &fakeConversations{sessionID: "chat-1"}
 			m := chatWithOrchestrator(t, orchestrator, conversations)
@@ -1209,7 +1209,7 @@ func TestSessionFailureKeepsOrRetiresTheHandle(t *testing.T) {
 func TestProviderAnswerWithAnotherSessionReplacesTheStoredOne(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "primera", SessionID: "sesion-1"},
+		Response: runner.ProviderResponse{Output: "primera", SessionID: "sesion-1"},
 	}}
 	conversations := &fakeConversations{sessionID: "chat-1"}
 	m := chatWithOrchestrator(t, orchestrator, conversations)
@@ -1217,7 +1217,7 @@ func TestProviderAnswerWithAnotherSessionReplacesTheStoredOne(t *testing.T) {
 
 	orchestrator.turn = OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "segunda", SessionID: "sesion-2"},
+		Response: runner.ProviderResponse{Output: "segunda", SessionID: "sesion-2"},
 	}
 	m = chatTurn(t, m, "otra cosa")
 
@@ -1324,7 +1324,7 @@ func TestChatRecoversPendingPlanOnOpen(t *testing.T) {
 func TestPersistedSessionIsUsedWhenTheChatHasNone(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "hola", SessionID: "sesion-1"},
+		Response: runner.ProviderResponse{Output: "hola", SessionID: "sesion-1"},
 	}}
 	conversations := &fakeConversations{sessionID: "chat-1", providerSession: "sesion-persistida"}
 	m := chatWithOrchestrator(t, orchestrator, conversations)
@@ -1345,7 +1345,7 @@ func TestPersistedSessionIsUsedWhenTheChatHasNone(t *testing.T) {
 func TestConversationIsPersistedWithItsProvenance(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "la respuesta", SessionID: "sesion-1", TokensIn: 10, TokensOut: 20},
+		Response: runner.ProviderResponse{Output: "la respuesta", SessionID: "sesion-1", TokensIn: 10, TokensOut: 20},
 	}}
 	conversations := &fakeConversations{sessionID: "chat-1"}
 	m := chatWithOrchestrator(t, orchestrator, conversations)
@@ -1914,7 +1914,7 @@ func TestPlanCheckpointMessageCarriesItsIdentity(t *testing.T) {
 func TestConversationalTurnUsesTheTaskConversation(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "respuesta", SessionID: "sesion-task"},
+		Response: runner.ProviderResponse{Output: "respuesta", SessionID: "sesion-task"},
 	}}
 	conversations := &fakeConversations{
 		sessionID: "chat-general",
@@ -2025,7 +2025,7 @@ func TestPendingPlanIsRecoveredFromItsTaskConversation(t *testing.T) {
 func TestTUITurnPersistsTaskIdentity(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "respuesta", SessionID: "sesion-task"},
+		Response: runner.ProviderResponse{Output: "respuesta", SessionID: "sesion-task"},
 	}}
 	conversations := &fakeConversations{sessionID: "chat-general"}
 	m := chatWithOrchestrator(t, orchestrator, conversations)
@@ -2052,7 +2052,7 @@ func TestTUITurnPersistsTaskIdentity(t *testing.T) {
 func TestConversationalTurnWithoutTaskKeepsNoIdentity(t *testing.T) {
 	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
 		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "respuesta"},
+		Response: runner.ProviderResponse{Output: "respuesta"},
 	}}
 	conversations := &fakeConversations{sessionID: "chat-general"}
 	m := chatWithOrchestrator(t, orchestrator, conversations)

@@ -1,0 +1,43 @@
+package runner_test
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
+)
+
+func TestBoltSinkStoresContextManifestsNextToTheDatabase(t *testing.T) {
+	dir := t.TempDir()
+	sink, err := runner.Open(filepath.Join(dir, "pandorx.db"))
+	if err != nil {
+		t.Fatalf("open sink: %v", err)
+	}
+	t.Cleanup(func() { _ = sink.Close() })
+	ctx := context.Background()
+
+	pkg := &runner.ContextPackage{
+		Schema: runner.ContextPackageSchema, PackageID: "pkg_fixture",
+		PromptHash: runner.HashPrompt("the prompt"), PromptBytes: len("the prompt"),
+	}
+	first, err := sink.SaveContextManifest(ctx, pkg)
+	if err != nil {
+		t.Fatalf("save manifest: %v", err)
+	}
+
+	registry := state.NewArtifactResolverRegistry()
+	if err := registry.Register(runner.ContextManifestOwner, sink); err != nil {
+		t.Fatalf("register owner: %v", err)
+	}
+	step := &orchestration.StepRecord{StepID: "s_manifest", PackageID: pkg.PackageID, PromptHash: pkg.PromptHash, PackageRef: &first}
+	got, err := runner.ContextManifestOf(ctx, registry, step)
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+	if got.PackageID != pkg.PackageID || got.PromptHash != pkg.PromptHash {
+		t.Errorf("read %s/%s, want %s/%s", got.PackageID, got.PromptHash, pkg.PackageID, pkg.PromptHash)
+	}
+}

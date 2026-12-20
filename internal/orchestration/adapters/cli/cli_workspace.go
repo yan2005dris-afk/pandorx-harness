@@ -2,7 +2,7 @@ package cli
 
 import (
 	"fmt"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +14,8 @@ import (
 //
 // The flag wins over the environment, and the environment wins over the
 // working directory of the process.
-func resolveWorkspace(flagValue string) (orchdelegation.Workspace, error) {
-	return orchdelegation.ResolveWorkspace(flagValue, os.Getenv(orchdelegation.WorkspaceEnvVar))
+func resolveWorkspace(flagValue string) (runner.Workspace, error) {
+	return runner.ResolveWorkspace(flagValue, os.Getenv(runner.WorkspaceEnvVar))
 }
 
 // resolveDBPath returns the path of the project database.

@@ -8,9 +8,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/minimax"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // conversationalResponseMsg delivers the answer of the conversational
@@ -60,20 +60,20 @@ func conversationalPrompt(input string) string {
 //
 // The second result reports that the bound cut the thread: the person is told,
 // because a model that forgot answers wrong.
-func (m Model) conversationHistory() ([]run_flow.Turn, bool) {
+func (m Model) conversationHistory() ([]runner.Turn, bool) {
 	messages := m.Chat.Messages
-	turns := make([]run_flow.Turn, 0, len(messages))
+	turns := make([]runner.Turn, 0, len(messages))
 	for _, msg := range messages {
 		role := msg.Role
 		if role == "" {
 			role = "user"
 		}
-		turns = append(turns, run_flow.Turn{
+		turns = append(turns, runner.Turn{
 			ID: msg.ID, Role: role, Content: msg.Content,
 			Sequence: msg.Sequence, Formal: msg.Formal,
 		})
 	}
-	bounded := run_flow.BoundHistory(turns, run_flow.DefaultHistoryBudgetTokens)
+	bounded := runner.BoundHistory(turns, runner.DefaultHistoryBudgetTokens)
 	return bounded, len(bounded) < len(turns)
 }
 
@@ -120,7 +120,7 @@ func (m Model) activeScope() ConversationScope {
 //
 // The session is read from the store when the chat does not hold one yet:
 // that is how a reopened chat resumes the thread it left.
-func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, truncated bool) tea.Cmd {
+func (m Model) runConversationalChatCmd(input string, history []runner.Turn, truncated bool) tea.Cmd {
 	orchestrator := m.Orchestrator
 	conversations := m.Conversations
 	scope := m.activeScope()
@@ -160,7 +160,7 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 		// and model before sending it: another one is a typed refusal, never
 		// a silent new session (ADR 0048 D4). A legacy handle has no metadata
 		// to verify; it is adopted after a successful turn (D3).
-		turn, err := orchestrator.Complete(ctx, run_flow.ProviderRequest{
+		turn, err := orchestrator.Complete(ctx, runner.ProviderRequest{
 			Prompt:        conversationalPrompt(input),
 			SessionID:     session,
 			SessionOwner:  orchestration.SessionOwner{Kind: orchestration.SessionOwnerChat, ID: chatSessionID},
@@ -426,7 +426,7 @@ func (m Model) summarizeWizardProfileCmd() tea.Cmd {
 			defer cancel()
 
 			prompt := fmt.Sprintf("Eres el Orquestador y Arquitecto Senior de pandorx. El usuario completó el Wizard de Onboarding de 8 etapas. Analiza sus respuestas y genera un reporte ejecutivo de afinamiento de arquitectura, destacando: 1. Entidades de Dominio Core, 2. Bounded Contexts y límites del sistema, 3. El primer ciclo vertical prioritario a implementar con pandorx.\n\n%s", profileText)
-			resp, err := provider.Complete(ctx, run_flow.ProviderRequest{
+			resp, err := provider.Complete(ctx, runner.ProviderRequest{
 				Model:  wizardSummaryModel(ctx, cfg),
 				Prompt: prompt,
 			})

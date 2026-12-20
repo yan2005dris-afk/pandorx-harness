@@ -162,13 +162,30 @@ var archRules = []archRule{
 	{
 		// Provider adapters sit at the model boundary: they implement the
 		// contracts and never reach into the terminal surfaces, the IPC
-		// protocol or the runner that consumes them (ADR 0051, WU11).
+		// protocol or the runner that consumes them (ADR 0051, WU11). The
+		// runner's lineage core is the exception: it holds the shared value
+		// objects (lenses, sessions, findings) the provider contracts speak,
+		// and it imports no runner code itself.
 		name: "provider does not import cli, tui, ipc or runner",
 		applies: func(path string) bool {
 			return path == "internal/provider" || strings.HasPrefix(path, "internal/provider/")
 		},
 		forbids: func(_, imported string) bool {
+			if imported == "internal/runner/lineage" {
+				return false
+			}
 			return hasSegment(imported, "cli") || hasSegment(imported, "tui") || hasSegment(imported, "ipc") || hasSegment(imported, "runner")
+		},
+	},
+	{
+		// The lineage core of the runner is the pure domain: it carries the
+		// value objects shared by provider, jobs, memory, chat, config hooks
+		// and PDD, so it may only depend on those leaves and never on the
+		// runner package that consumes it (ADR 0051, WU12).
+		name:    "runner lineage only imports config, pdd and state",
+		applies: func(path string) bool { return path == "internal/runner/lineage" },
+		forbids: func(_, imported string) bool {
+			return imported != "internal/config" && imported != "internal/pdd" && imported != "internal/state"
 		},
 	},
 	{

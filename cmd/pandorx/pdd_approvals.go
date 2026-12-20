@@ -9,9 +9,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -60,7 +59,7 @@ func newPddApprovalsCmd() *cobra.Command {
 			"Rows are listed newest first; with a slug only that task's approvals are shown.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
+			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -127,7 +126,7 @@ func approvalFindings(ctx context.Context, rootDir string) ([]pdd.Finding, error
 
 	ledger := pdd.NewApprovalStoreSQLite(db)
 	mirror := pdd.NewBoardStoreSQLite(db)
-	lineages := orchs.NewLineageStoreSQLite(db)
+	lineages := runner.NewLineageStoreSQLite(db)
 	approvals, err := ledger.List(ctx, "", "")
 	if err != nil {
 		return nil, err
@@ -195,7 +194,7 @@ func approvalFindings(ctx context.Context, rootDir string) ([]pdd.Finding, error
 // proposalDecided reports whether the checkpoint already carries the decision
 // of an approval, so a pending row is a crash leftover and not a decision that
 // still has to run.
-func proposalDecided(ctx context.Context, lineages *orchs.LineageStoreSQLite, approval pdd.Approval) (bool, string, error) {
+func proposalDecided(ctx context.Context, lineages *runner.LineageStoreSQLite, approval pdd.Approval) (bool, string, error) {
 	lineage, err := lineages.Load(ctx, approval.Proposal.LineageID)
 	if err != nil || lineage == nil {
 		return false, "", err

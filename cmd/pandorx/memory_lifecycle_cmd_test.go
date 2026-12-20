@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -140,7 +140,7 @@ func TestMemorySupersedeCLIStoresLinkedProposedReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink, err := orchsqlite.Open(path)
+	sink, err := runner.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func seedLifecycleMemories(t *testing.T, workspace string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink, err := orchsqlite.Open(path)
+	sink, err := runner.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

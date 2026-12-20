@@ -20,9 +20,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // Screen is one step of the setup.
@@ -273,7 +273,7 @@ type TargetsLoader interface {
 
 // Harvester centralizes the loose skills found in the home of the agents.
 type Harvester interface {
-	Harvest(ctx context.Context, req apply_skills.HarvestRequest) (*apply_skills.HarvestReport, error)
+	Harvest(ctx context.Context, req skills.HarvestRequest) (*skills.HarvestReport, error)
 }
 
 // Apply publishes the skills of the chosen roles into the home of the
@@ -283,7 +283,7 @@ type Harvester interface {
 // a test decides what the answer is.
 type Apply interface {
 	// Apply publishes the skills and reports what it did.
-	Apply(ctx context.Context) (*apply_skills.Report, error)
+	Apply(ctx context.Context) (*skills.Report, error)
 }
 
 // Syncer synchronizes the configurations of already-installed agents.
@@ -292,7 +292,7 @@ type Apply interface {
 // and a test decides what the answer is.
 type Syncer interface {
 	// Sync refreshes the installed agents and reports what it did.
-	Sync(ctx context.Context) (*apply_skills.SyncReport, error)
+	Sync(ctx context.Context) (*skills.SyncReport, error)
 }
 
 // Authorization is the decision that says whether the delegation may
@@ -323,13 +323,13 @@ type Reports interface {
 type Orchestrator interface {
 	// Complete answers one conversational turn and reports who answered it
 	// and what it cost.
-	Complete(ctx context.Context, req run_flow.ProviderRequest) (OrchestratorTurn, error)
+	Complete(ctx context.Context, req runner.ProviderRequest) (OrchestratorTurn, error)
 }
 
 // OrchestratorTurn is one answer of the conversational orchestrator.
 type OrchestratorTurn struct {
 	// Response is what the provider answered.
-	Response run_flow.ProviderResponse
+	Response runner.ProviderResponse
 	// Provider and Model identify who answered.
 	Provider string
 	Model    string

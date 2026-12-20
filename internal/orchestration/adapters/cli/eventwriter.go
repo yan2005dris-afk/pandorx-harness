@@ -5,10 +5,10 @@ import (
 	"io"
 	"sync"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
-var _ run_flow.EventSink = (*EventWriter)(nil)
+var _ runner.EventSink = (*EventWriter)(nil)
 
 // EventWriter formats and writes progress events to an io.Writer.
 //
@@ -27,7 +27,7 @@ func NewEventWriter(w io.Writer) *EventWriter {
 }
 
 // Emit writes a single event line to the underlying writer.
-func (ew *EventWriter) Emit(e run_flow.Event) {
+func (ew *EventWriter) Emit(e runner.Event) {
 	if ew.w == nil {
 		return
 	}

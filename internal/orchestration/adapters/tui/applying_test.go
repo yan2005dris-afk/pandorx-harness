@@ -8,17 +8,17 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
+	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
 // stubApply publishes the skills, as the setup does.
 type stubApply struct {
-	report *apply_skills.Report
+	report *skills.Report
 	err    error
 	calls  int
 }
 
-func (s *stubApply) Apply(context.Context) (*apply_skills.Report, error) {
+func (s *stubApply) Apply(context.Context) (*skills.Report, error) {
 	s.calls++
 	return s.report, s.err
 }
@@ -30,13 +30,13 @@ func (s *stubApply) Apply(context.Context) (*apply_skills.Report, error) {
 //
 // A setup that asks and forgets is a setup that asks for nothing.
 func TestTheSetupPublishesTheSkillsAndSaysWhatItWrote(t *testing.T) {
-	applier := &stubApply{report: &apply_skills.Report{
-		Published: []apply_skills.Publication{{
+	applier := &stubApply{report: &skills.Report{
+		Published: []skills.Publication{{
 			Agent: agents.AgentClaude, Skill: "rtk",
 			Mechanism: "symlink", Target: "/home/person/.claude/skills/rtk",
-			Action: apply_skills.ActionWritten,
+			Action: skills.ActionWritten,
 		}},
-		Skipped: []apply_skills.Skipped{{
+		Skipped: []skills.Skipped{{
 			Agent: agents.AgentCodex, Skill: "impeccable",
 			Reason: "the skill has no body yet",
 		}},
@@ -84,7 +84,7 @@ func TestTheSetupPublishesTheSkillsAndSaysWhatItWrote(t *testing.T) {
 // TestTheSetupSaysWhenNoAgentWasChosen pins that a person who chose no
 // agent is not shown a failure: there was nothing to publish.
 func TestTheSetupSaysWhenNoAgentWasChosen(t *testing.T) {
-	applier := &stubApply{err: apply_skills.ErrNoAgentChosen}
+	applier := &stubApply{err: skills.ErrNoAgentChosen}
 
 	m := New(nil)
 	m.Apply = applier

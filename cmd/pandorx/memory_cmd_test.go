@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -225,7 +225,7 @@ func TestMemorySearchCmd(t *testing.T) {
 	dir := t.TempDir()
 	dbFile := filepath.Join(dir, ".pandorx", "pandorx.db")
 
-	sink, err := orchsqlite.Open(dbFile)
+	sink, err := runner.Open(dbFile)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestMemorySearchIsolatesExplicitWorkspace(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sink, err := orchsqlite.Open(db)
+		sink, err := runner.Open(db)
 		if err != nil {
 			t.Fatal(err)
 		}

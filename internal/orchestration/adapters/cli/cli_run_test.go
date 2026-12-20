@@ -8,18 +8,18 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/gemini"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/ollama"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestNamedProviderDelegatesCapabilities(t *testing.T) {
 	provider := &namedProvider{name: "gemini", inner: antigravity.New()}
-	want := run_flow.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}
-	if got := run_flow.CapabilitiesOf(provider); got != want {
+	want := runner.ProviderCapabilitySet{LiveOutput: true, SessionContinuity: true, CapabilityRecords: true, WorkspaceReading: true}
+	if got := runner.CapabilitiesOf(provider); got != want {
 		t.Fatalf("CapabilitiesOf(named provider) = %#v, want %#v", got, want)
 	}
 }
@@ -27,7 +27,7 @@ func TestNamedProviderDelegatesCapabilities(t *testing.T) {
 func TestWarnUnsupportedLiveOutput(t *testing.T) {
 	providers := []struct {
 		name  string
-		inner run_flow.Provider
+		inner runner.Provider
 	}{
 		{name: "gemini", inner: gemini.New(gemini.NewHTTPAPIStrategy(""))},
 		{name: "ollama", inner: ollama.New()},
@@ -36,7 +36,7 @@ func TestWarnUnsupportedLiveOutput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			provider := &namedProvider{name: tt.name, inner: tt.inner}
 			var stderr bytes.Buffer
-			warnUnsupportedLiveOutput(&stderr, []run_flow.Provider{provider, provider})
+			warnUnsupportedLiveOutput(&stderr, []runner.Provider{provider, provider})
 
 			got := stderr.String()
 			if !strings.Contains(got, `provider "`+tt.name+`"`) || !strings.Contains(got, "does not support live output") {
@@ -84,7 +84,7 @@ func TestRunCmdDocumentsEveryCapability(t *testing.T) {
 	if flag == nil {
 		t.Fatal("run does not accept --require-capability")
 	}
-	for _, capability := range run_flow.KnownProviderCapabilities() {
+	for _, capability := range runner.KnownProviderCapabilities() {
 		if !strings.Contains(flag.Usage, capability) {
 			t.Errorf("--require-capability help %q does not name %q", flag.Usage, capability)
 		}

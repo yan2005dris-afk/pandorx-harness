@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 func TestDelegatedRolesCannotCreateWork(t *testing.T) {
 	for _, role := range []string{"implementer", "reviewer", "orchestrator"} {
 		t.Run(role, func(t *testing.T) {
-			t.Setenv(run_flow.DelegatedRoleEnv, role)
+			t.Setenv(runner.DelegatedRoleEnv, role)
 			for _, args := range [][]string{
 				{"delegate", "--role", "implementer", "--task", "nested work", "--background"},
 				{"worker", "--once"},

@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 var errNotGitWorkspace = errors.New("worker: workspace is not a git repository")
 
 type jobWorktree struct {
-	inner  *run_flow.JobWorktree
+	inner  *runner.JobWorktree
 	path   string
 	branch string
 }
@@ -22,10 +22,10 @@ type worktreeFinishResult struct {
 }
 
 func prepareJobWorktree(ctx context.Context, workspaceDir, jobID string) (*jobWorktree, error) {
-	mgr := run_flow.NewWorktreeManager(workspaceDir)
+	mgr := runner.NewWorktreeManager(workspaceDir)
 	wt, err := mgr.Create(ctx, jobID)
 	if err != nil {
-		if errors.Is(err, run_flow.ErrNotGitRepository) {
+		if errors.Is(err, runner.ErrNotGitRepository) {
 			return nil, errNotGitWorkspace
 		}
 		return nil, err
@@ -66,14 +66,14 @@ func (w *jobWorktree) finish(ctx context.Context) (worktreeFinishResult, error) 
 //
 // Ticket worktrees and worktrees kept for a review pause are durable
 // artifacts: they are never removed here, whatever the policy.
-func cancelledWorktreeState(ctx context.Context, wt *run_flow.JobWorktree, policy run_flow.WorktreeRetention, keepForReview, ticket bool) (string, error) {
+func cancelledWorktreeState(ctx context.Context, wt *runner.JobWorktree, policy runner.WorktreeRetention, keepForReview, ticket bool) (string, error) {
 	if wt == nil {
 		return "", nil
 	}
 	if keepForReview || ticket {
 		return "preserved", nil
 	}
-	if policy != run_flow.WorktreeRetentionCleanup {
+	if policy != runner.WorktreeRetentionCleanup {
 		return "preserved", nil
 	}
 	if err := wt.Cleanup(ctx); err != nil {
@@ -86,7 +86,7 @@ func cancelledWorktreeState(ctx context.Context, wt *run_flow.JobWorktree, polic
 // cancelled job. A cleanup failure is recorded with its state, never
 // propagated: the cancellation is already confirmed, and a leftover directory
 // must not turn it into a failure of the job or of the worker.
-func worktreeRetentionLine(jobID, state string, wt *run_flow.JobWorktree, cleanupErr error) string {
+func worktreeRetentionLine(jobID, state string, wt *runner.JobWorktree, cleanupErr error) string {
 	switch {
 	case cleanupErr != nil:
 		return fmt.Sprintf("job=%s worktree_state=%s error=%q", jobID, state, cleanupErr.Error())

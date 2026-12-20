@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -620,7 +620,7 @@ func startJobStdioProcess(t *testing.T, workspace, dbPath string) *jobStdioProce
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestJobStdioProcessHelper$")
 	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, run_flow.DelegatedRoleEnv+"=") {
+		if !strings.HasPrefix(entry, runner.DelegatedRoleEnv+"=") {
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}

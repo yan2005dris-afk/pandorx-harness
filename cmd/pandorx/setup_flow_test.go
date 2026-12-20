@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -145,7 +145,7 @@ func TestPDDFlowSpecIncludesProjectProfileInPlannerPrompt(t *testing.T) {
 // and a task, the way the flow leaves it before the human decides.
 func savePendingLineage(t *testing.T, dbPath, id, chatSessionID, taskSlug string) {
 	t.Helper()
-	sink, err := orchsqlite.Open(dbPath)
+	sink, err := runner.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

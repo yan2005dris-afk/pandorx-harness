@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 // writeLegacyLineageForTheBudgetProbe writes a lineage of the shape that
@@ -17,7 +17,7 @@ import (
 // pandorx without the budget wrote.
 func writeLegacyLineageForTheBudgetProbe(t *testing.T, path string) string {
 	t.Helper()
-	sink, err := orchsqlite.Open(path)
+	sink, err := runner.Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestTheProbeALineageRecordedBeforeTheBudgetStillLoadsAndVerifies(t *testing
 	path := t.TempDir() + "/pandorx.db"
 	id := writeLegacyLineageForTheBudgetProbe(t, path)
 
-	sink, err := orchsqlite.Open(path)
+	sink, err := runner.Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestTheProbeALineageRecordedBeforeTheBudgetStillLoadsAndVerifies(t *testing
 // cap: a lineage that declares one keeps it across the store.
 func TestTheProbeTheCapOfALineageSurvivesTheStore(t *testing.T) {
 	path := t.TempDir() + "/pandorx.db"
-	sink, err := orchsqlite.Open(path)
+	sink, err := runner.Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

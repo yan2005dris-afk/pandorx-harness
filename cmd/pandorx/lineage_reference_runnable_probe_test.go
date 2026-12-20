@@ -9,9 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
 type refRunnableProvider struct {
@@ -23,11 +22,11 @@ type refRunnableProvider struct {
 
 func (p *refRunnableProvider) Name() string { return p.name }
 
-func (p *refRunnableProvider) Complete(_ context.Context, req run_flow.ProviderRequest) (run_flow.ProviderResponse, error) {
+func (p *refRunnableProvider) Complete(_ context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.prompts = append(p.prompts, req.Prompt)
-	return run_flow.ProviderResponse{Output: p.out, DurationMs: 1}, nil
+	return runner.ProviderResponse{Output: p.out, DurationMs: 1}, nil
 }
 
 func (p *refRunnableProvider) CountChangedLines(prev, curr string) int {
@@ -88,13 +87,13 @@ func TestTheReferenceCommandReadsTheOutputItPointsAt(t *testing.T) {
 	a := &refRunnableProvider{name: "a", out: "THE_PLAN_OF_THE_WORK"}
 	b := &refRunnableProvider{name: "b", out: "## Specs cubiertas\n- S1 [x]\n\n## Archivos\n- code.go\n\n## Verificación\n- go test ./... -count=1 → ok\n\nTHE_DIFF_OF_THE_WORK"}
 	c := &refRunnableProvider{name: "c", out: "[]"}
-	sink, err := orchsqlite.Open(db)
+	sink, err := runner.Open(db)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	res, err := run_flow.NewService().Run(context.Background(), run_flow.RunFlowRequest{
+	res, err := runner.NewRunFlowService().Run(context.Background(), runner.RunFlowRequest{
 		FlowSpec: spec, Task: "the task", StorePath: db,
-		Providers: []run_flow.Provider{a, b, c}, Sink: sink,
+		Providers: []runner.Provider{a, b, c}, Sink: sink,
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)

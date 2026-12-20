@@ -12,15 +12,15 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newTestRepo(t *testing.T) (*chat.ChatRepositorySQLite, *sqlite.DB) {
 	t.Helper()
 	dir := t.TempDir()
-	sink, err := orchsqlite.Open(filepath.Join(dir, "pandorx.db"))
+	sink, err := runner.Open(filepath.Join(dir, "pandorx.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

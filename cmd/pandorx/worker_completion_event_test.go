@@ -14,16 +14,15 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/junie"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // jobCompletionEvent returns the terminal job event of a job id, if recorded.
-func jobCompletionEvent(events []run_flow.Event, jobID string) *run_flow.Event {
+func jobCompletionEvent(events []runner.Event, jobID string) *runner.Event {
 	for i := range events {
-		if events[i].JobID == jobID && events[i].Step == "job" && events[i].Phase == run_flow.EventPhaseEnd {
+		if events[i].JobID == jobID && events[i].Step == "job" && events[i].Phase == runner.EventPhaseEnd {
 			return &events[i]
 		}
 	}
@@ -38,7 +37,7 @@ func TestWorkerEmitsJobCompletionEventOnSuccess(t *testing.T) {
 	t.Chdir(work)
 	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 	{
-		sink, _ := orchsqlite.Open(dbPath)
+		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
 			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
@@ -47,7 +46,7 @@ func TestWorkerEmitsJobCompletionEventOnSuccess(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{mock.New()}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{mock.New()}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -93,7 +92,7 @@ func TestWorkerEmitsJobCompletionEventOnFailure(t *testing.T) {
 	t.Chdir(work)
 	dbPath := filepath.Join(work, ".pandorx", "pandorx.db")
 	{
-		sink, _ := orchsqlite.Open(dbPath)
+		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
 			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
@@ -102,7 +101,7 @@ func TestWorkerEmitsJobCompletionEventOnFailure(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: work, Providers: []run_flow.Provider{mock.New()}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: work, Providers: []runner.Provider{mock.New()}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -156,7 +155,7 @@ func TestWorkerReportsJunieAuthFailureFromItsWorktree(t *testing.T) {
 	}
 
 	dbPath := filepath.Join(repo, ".pandorx", "pandorx.db")
-	sink, err := orchsqlite.Open(dbPath)
+	sink, err := runner.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +171,7 @@ func TestWorkerReportsJunieAuthFailureFromItsWorktree(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&mockWriter{})
 	cfg, _, closeFn, err := orchcli.BuildDelegationConfig(cmd, orchcli.DelegationOptions{
-		DBPath: dbPath, WorkspaceDir: repo, Providers: []run_flow.Provider{junie.NewWithBinary(bin), mock.New()}, WarnPrefix: "test",
+		DBPath: dbPath, WorkspaceDir: repo, Providers: []runner.Provider{junie.NewWithBinary(bin), mock.New()}, WarnPrefix: "test",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +198,7 @@ func TestWorkerReportsJunieAuthFailureFromItsWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if failed.State != "failed" || failed.ResultCode != run_flow.ProviderAuthFailed || failed.LineageID == "" {
+	if failed.State != "failed" || failed.ResultCode != runner.ProviderAuthFailed || failed.LineageID == "" {
 		t.Fatalf("unexpected persisted result: %+v", failed)
 	}
 	event := jobCompletionEvent(rec.events, job.ID)

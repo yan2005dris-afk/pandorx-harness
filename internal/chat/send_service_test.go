@@ -11,15 +11,14 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type fakeRunner struct {
-	got    run_flow.RunFlowRequest
-	result *run_flow.RunFlowResult
+	got    runner.RunFlowRequest
+	result *runner.RunFlowResult
 	err    error
 	called int
 }
@@ -43,7 +42,7 @@ func (f *fakeRecall) RecordUsed(_ context.Context, used []memory.Used) error {
 	return f.recordErr
 }
 
-func (f *fakeRunner) Run(ctx context.Context, req run_flow.RunFlowRequest) (*run_flow.RunFlowResult, error) {
+func (f *fakeRunner) Run(ctx context.Context, req runner.RunFlowRequest) (*runner.RunFlowResult, error) {
 	f.called++
 	f.got = req
 	if f.err != nil {
@@ -52,17 +51,17 @@ func (f *fakeRunner) Run(ctx context.Context, req run_flow.RunFlowRequest) (*run
 	return f.result, nil
 }
 
-func newServiceWithRunner(t *testing.T) (*chat.SendService, *chat.ChatRepositorySQLite, *orchsqlite.BoltSink, *fakeRunner) {
+func newServiceWithRunner(t *testing.T) (*chat.SendService, *chat.ChatRepositorySQLite, *runner.BoltSink, *fakeRunner) {
 	t.Helper()
 	dir := t.TempDir()
-	sink, err := orchsqlite.Open(filepath.Join(dir, "pandorx.db"))
+	sink, err := runner.Open(filepath.Join(dir, "pandorx.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sink.Close() })
 	repo := chat.NewChatRepositorySQLite(sink.DB())
-	runner := &fakeRunner{}
-	return chat.NewSendService(repo, runner), repo, sink, runner
+	fake := &fakeRunner{}
+	return chat.NewSendService(repo, fake), repo, sink, fake
 }
 
 func TestServiceSendPersistenceOnly(t *testing.T) {
@@ -102,7 +101,7 @@ func TestServiceSendPersistenceOnly(t *testing.T) {
 }
 
 func TestServiceSendInvokesRunnerAndStoresLineageID(t *testing.T) {
-	svc, repo, sink, runner := newServiceWithRunner(t)
+	svc, repo, sink, fake := newServiceWithRunner(t)
 	ctx := context.Background()
 
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s1", WorkspaceDir: "/tmp/work"}); err != nil {
@@ -124,7 +123,7 @@ func TestServiceSendInvokesRunnerAndStoresLineageID(t *testing.T) {
 		StartedAt:  lineage.StartedAt,
 	})
 	lineage.Transition(state.StateApproved)
-	runner.result = &run_flow.RunFlowResult{
+	fake.result = &runner.RunFlowResult{
 		Lineage:       lineage,
 		StepsExecuted: 1,
 		TerminalState: state.StateApproved,
@@ -140,7 +139,7 @@ func TestServiceSendInvokesRunnerAndStoresLineageID(t *testing.T) {
 		Content:      "build me a thing",
 		FlowPath:     flowPath,
 		WorkspaceDir: "/tmp/work",
-		Providers:    []run_flow.Provider{},
+		Providers:    []runner.Provider{},
 		Sink:         sink,
 		RoleAssignments: config.RoleAssignments{
 			DirectFulfillment: true,
@@ -149,14 +148,14 @@ func TestServiceSendInvokesRunnerAndStoresLineageID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-	if runner.called != 1 {
-		t.Fatalf("runner called = %d, want 1", runner.called)
+	if fake.called != 1 {
+		t.Fatalf("runner called = %d, want 1", fake.called)
 	}
-	if runner.got.DirectFulfillment != true {
-		t.Fatalf("runner.DirectFulfillment = %v, want true", runner.got.DirectFulfillment)
+	if fake.got.DirectFulfillment != true {
+		t.Fatalf("runner.DirectFulfillment = %v, want true", fake.got.DirectFulfillment)
 	}
-	if runner.got.Task != "build me a thing" {
-		t.Fatalf("runner.Task = %q", runner.got.Task)
+	if fake.got.Task != "build me a thing" {
+		t.Fatalf("runner.Task = %q", fake.got.Task)
 	}
 	if res.Assistant.LineageID != "lin-1" {
 		t.Fatalf("assistant.LineageID = %q, want lin-1", res.Assistant.LineageID)
@@ -167,14 +166,14 @@ func TestServiceSendInvokesRunnerAndStoresLineageID(t *testing.T) {
 }
 
 func TestServiceSendInjectsRecalledMemoryAndRecordsUse(t *testing.T) {
-	svc, repo, sink, runner := newServiceWithRunner(t)
+	svc, repo, sink, fake := newServiceWithRunner(t)
 	ctx := context.Background()
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s1", WorkspaceDir: "/tmp/work"}); err != nil {
 		t.Fatal(err)
 	}
 	lineage := orchestration.NewLineage("lin-recall", "f", "task")
 	lineage.Transition(state.StateApproved)
-	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
+	fake.result = &runner.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
 	if err := writeFlow(t, flowPath); err != nil {
 		t.Fatal(err)
@@ -183,7 +182,7 @@ func TestServiceSendInjectsRecalledMemoryAndRecordsUse(t *testing.T) {
 		Context: "## Deployment\nUse rolling releases.",
 		Used:    []memory.Used{{ID: "mem-1", Score: 0.92}},
 	}}
-	svc = chat.NewSendService(repo, runner, memory)
+	svc = chat.NewSendService(repo, fake, memory)
 
 	res, err := svc.Send(ctx, chat.SendRequest{
 		SessionID: "s1", Content: "deploy safely", FlowPath: flowPath,
@@ -195,8 +194,8 @@ func TestServiceSendInjectsRecalledMemoryAndRecordsUse(t *testing.T) {
 	if memory.query != "deploy safely" || memory.budget <= 0 {
 		t.Fatalf("Recall(query, budget) = %q, %d", memory.query, memory.budget)
 	}
-	if runner.got.Task == "deploy safely" || !strings.Contains(runner.got.Task, run_flow.MemoryHookHeader) || !strings.Contains(runner.got.Task, "Use rolling releases.") {
-		t.Fatalf("runner task did not include recalled context: %q", runner.got.Task)
+	if fake.got.Task == "deploy safely" || !strings.Contains(fake.got.Task, runner.MemoryHookHeader) || !strings.Contains(fake.got.Task, "Use rolling releases.") {
+		t.Fatalf("runner task did not include recalled context: %q", fake.got.Task)
 	}
 	if len(memory.recordUsed) != 1 || len(memory.recordUsed[0]) != 1 || memory.recordUsed[0][0].ID != "mem-1" {
 		t.Fatalf("RecordUsed calls = %#v", memory.recordUsed)
@@ -218,25 +217,25 @@ func TestServiceSendInjectsRecalledMemoryAndRecordsUse(t *testing.T) {
 }
 
 func TestServiceSendContinuesWithExplicitNoticeWhenRecallFails(t *testing.T) {
-	svc, repo, sink, runner := newServiceWithRunner(t)
+	svc, repo, sink, fake := newServiceWithRunner(t)
 	ctx := context.Background()
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s1", WorkspaceDir: "/tmp/work"}); err != nil {
 		t.Fatal(err)
 	}
 	lineage := orchestration.NewLineage("lin-recall-error", "f", "task")
 	lineage.Transition(state.StateApproved)
-	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
+	fake.result = &runner.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
 	if err := writeFlow(t, flowPath); err != nil {
 		t.Fatal(err)
 	}
-	svc = chat.NewSendService(repo, runner, &fakeRecall{err: errors.New("database unavailable")})
+	svc = chat.NewSendService(repo, fake, &fakeRecall{err: errors.New("database unavailable")})
 	res, err := svc.Send(ctx, chat.SendRequest{SessionID: "s1", Content: "deploy safely", FlowPath: flowPath, Sink: sink})
 	if err != nil {
 		t.Fatalf("Send should continue after recall failure: %v", err)
 	}
-	if !strings.Contains(runner.got.Task, "Project memory recall is unavailable: database unavailable") {
-		t.Fatalf("runner task missing recall failure notice: %q", runner.got.Task)
+	if !strings.Contains(fake.got.Task, "Project memory recall is unavailable: database unavailable") {
+		t.Fatalf("runner task missing recall failure notice: %q", fake.got.Task)
 	}
 	if res.Lineage == nil || len(res.Lineage.MemoryRecallEvents) != 1 {
 		t.Fatalf("lineage recall events = %#v, want one event", res.Lineage)
@@ -248,26 +247,26 @@ func TestServiceSendContinuesWithExplicitNoticeWhenRecallFails(t *testing.T) {
 }
 
 func TestServiceSendRecordsRecallNoticeInLineage(t *testing.T) {
-	svc, repo, sink, runner := newServiceWithRunner(t)
+	svc, repo, sink, fake := newServiceWithRunner(t)
 	ctx := context.Background()
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s1", WorkspaceDir: "/tmp/work"}); err != nil {
 		t.Fatal(err)
 	}
 	lineage := orchestration.NewLineage("lin-recall-notice", "f", "task")
 	lineage.Transition(state.StateApproved)
-	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
+	fake.result = &runner.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
 	if err := writeFlow(t, flowPath); err != nil {
 		t.Fatal(err)
 	}
 	const notice = "Project memory recall failed: database locked"
-	svc = chat.NewSendService(repo, runner, &fakeRecall{result: memory.RecallResult{Notice: notice}})
+	svc = chat.NewSendService(repo, fake, &fakeRecall{result: memory.RecallResult{Notice: notice}})
 	res, err := svc.Send(ctx, chat.SendRequest{SessionID: "s1", Content: "deploy safely", FlowPath: flowPath, Sink: sink})
 	if err != nil {
 		t.Fatalf("Send should continue after recall notice: %v", err)
 	}
-	if !strings.Contains(runner.got.Task, notice) {
-		t.Fatalf("runner task missing recall notice: %q", runner.got.Task)
+	if !strings.Contains(fake.got.Task, notice) {
+		t.Fatalf("runner task missing recall notice: %q", fake.got.Task)
 	}
 	if res.Lineage == nil || len(res.Lineage.MemoryRecallEvents) != 1 {
 		t.Fatalf("lineage recall events = %#v, want one event", res.Lineage)
@@ -279,14 +278,14 @@ func TestServiceSendRecordsRecallNoticeInLineage(t *testing.T) {
 }
 
 func TestServiceSendRecordsUsageWriteFailureInLineage(t *testing.T) {
-	svc, repo, sink, runner := newServiceWithRunner(t)
+	svc, repo, sink, fake := newServiceWithRunner(t)
 	ctx := context.Background()
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s1", WorkspaceDir: "/tmp/work"}); err != nil {
 		t.Fatal(err)
 	}
 	lineage := orchestration.NewLineage("lin-recall-write-failure", "f", "task")
 	lineage.Transition(state.StateApproved)
-	runner.result = &run_flow.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
+	fake.result = &runner.RunFlowResult{Lineage: lineage, TerminalState: state.StateApproved}
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
 	if err := writeFlow(t, flowPath); err != nil {
 		t.Fatal(err)
@@ -296,7 +295,7 @@ func TestServiceSendRecordsUsageWriteFailureInLineage(t *testing.T) {
 		result:    memory.RecallResult{Context: "## Deploy\nUse a staged rollout.", Used: []memory.Used{{ID: "mem-1", Score: 0.8}}},
 		recordErr: errors.New(failure),
 	}
-	svc = chat.NewSendService(repo, runner, memory)
+	svc = chat.NewSendService(repo, fake, memory)
 	res, err := svc.Send(ctx, chat.SendRequest{SessionID: "s1", Content: "deploy", FlowPath: flowPath, Sink: sink})
 	if err != nil {
 		t.Fatalf("usage write failure must not fail chat: %v", err)
@@ -323,12 +322,12 @@ func TestServiceSendRecordsUsageWriteFailureInLineage(t *testing.T) {
 }
 
 func TestServiceSendSurfacesRunnerError(t *testing.T) {
-	svc, repo, sink, runner := newServiceWithRunner(t)
+	svc, repo, sink, fake := newServiceWithRunner(t)
 	ctx := context.Background()
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s1", WorkspaceDir: "/tmp/work"}); err != nil {
 		t.Fatal(err)
 	}
-	runner.err = errors.New("provider exploded")
+	fake.err = errors.New("provider exploded")
 
 	flowPath := filepath.Join(t.TempDir(), "flow.yaml")
 	if err := writeFlow(t, flowPath); err != nil {
@@ -340,7 +339,7 @@ func TestServiceSendSurfacesRunnerError(t *testing.T) {
 		Content:      "go",
 		FlowPath:     flowPath,
 		WorkspaceDir: "/tmp/work",
-		Providers:    []run_flow.Provider{},
+		Providers:    []runner.Provider{},
 		Sink:         sink,
 	})
 	if err == nil || !strings.Contains(err.Error(), "provider exploded") {
@@ -403,7 +402,7 @@ func TestServiceSaveMessageWithProvenance(t *testing.T) {
 }
 
 func TestServiceSendManualCompact(t *testing.T) {
-	svc, repo, _, runner := newServiceWithRunner(t)
+	svc, repo, _, fake := newServiceWithRunner(t)
 	ctx := context.Background()
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s1", WorkspaceDir: "/tmp/work"}); err != nil {
 		t.Fatal(err)
@@ -424,8 +423,8 @@ func TestServiceSendManualCompact(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Send /compact: %v", err)
 	}
-	if !res.Compacted || gotEvent != chat.CompactionTriggered || runner.called != 0 {
-		t.Fatalf("Compacted=%v event=%q runner=%d", res.Compacted, gotEvent, runner.called)
+	if !res.Compacted || gotEvent != chat.CompactionTriggered || fake.called != 0 {
+		t.Fatalf("Compacted=%v event=%q runner=%d", res.Compacted, gotEvent, fake.called)
 	}
 
 	msgs, _ := svc.ListMessages(ctx, "s1", 0)
