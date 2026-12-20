@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/chat/app/compact_context"
-	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/chat"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
@@ -158,7 +156,7 @@ type setupConversations struct {
 // exist yet.
 func (c setupConversations) SessionID(ctx context.Context, scope tui.ConversationScope) (string, error) {
 	id := c.sessionID(scope)
-	err := c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+	err := c.withRepository(func(repo *chat.ChatRepositorySQLite) error {
 		return repo.EnsureSession(ctx, &chat.ChatSession{
 			ID: id, WorkspaceDir: c.workspace,
 			TaskID: scope.TaskID, LineageID: scope.LineageID,
@@ -176,7 +174,7 @@ func (c setupConversations) SessionID(ctx context.Context, scope tui.Conversatio
 // must not touch its session.
 func (c setupConversations) Scopes(ctx context.Context) ([]tui.StoredConversation, error) {
 	var scopes []tui.StoredConversation
-	err := c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+	err := c.withRepository(func(repo *chat.ChatRepositorySQLite) error {
 		sessions, err := repo.ListSessions(ctx)
 		if err != nil {
 			return err
@@ -202,7 +200,7 @@ func (c setupConversations) Scopes(ctx context.Context) ([]tui.StoredConversatio
 // conversation. A legacy handle is returned with only its id: its owner is
 // unknown until a successful turn adopts it.
 func (c setupConversations) ProviderSession(ctx context.Context, sessionID string) (session *orchestration.ProviderSession, err error) {
-	err = c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+	err = c.withRepository(func(repo *chat.ChatRepositorySQLite) error {
 		session, err = repo.GetProviderSession(ctx, sessionID)
 		return err
 	})
@@ -211,7 +209,7 @@ func (c setupConversations) ProviderSession(ctx context.Context, sessionID strin
 
 // SetProviderSession stores the identity of the orchestrator session.
 func (c setupConversations) SetProviderSession(ctx context.Context, sessionID string, session *orchestration.ProviderSession) error {
-	return c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+	return c.withRepository(func(repo *chat.ChatRepositorySQLite) error {
 		return repo.SetProviderSession(ctx, sessionID, session)
 	})
 }
@@ -219,7 +217,7 @@ func (c setupConversations) SetProviderSession(ctx context.Context, sessionID st
 // CloseProviderSession retires the active session of a conversation with a
 // tombstone, so a dropped handle is never resumed (ADR 0048 D5).
 func (c setupConversations) CloseProviderSession(ctx context.Context, sessionID string, cause orchestration.SessionCloseCause) error {
-	return c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+	return c.withRepository(func(repo *chat.ChatRepositorySQLite) error {
 		return repo.CloseProviderSession(ctx, sessionID, cause)
 	})
 }
@@ -227,7 +225,7 @@ func (c setupConversations) CloseProviderSession(ctx context.Context, sessionID 
 // SaveMessage persists one message of the conversation with the provenance of
 // the turn that produced it.
 func (c setupConversations) SaveMessage(ctx context.Context, sessionID string, msg tui.ChatMessage, turn tui.TurnProvenance) error {
-	return c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+	return c.withRepository(func(repo *chat.ChatRepositorySQLite) error {
 		id, err := chat.NewChatMessageID()
 		if err != nil {
 			return fmt.Errorf("the id of the message: %w", err)
@@ -250,14 +248,14 @@ func (c setupConversations) SaveMessage(ctx context.Context, sessionID string, m
 // chat shows when it opens again.
 func (c setupConversations) Messages(ctx context.Context, sessionID string) ([]tui.ChatMessage, error) {
 	var messages []tui.ChatMessage
-	err := c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+	err := c.withRepository(func(repo *chat.ChatRepositorySQLite) error {
 		stored, err := repo.ListMessages(ctx, sessionID, 0)
 		if err != nil {
 			return err
 		}
 		// The chat replays the effective view: a compaction artifact
 		// replaces its range and never travels with it (ADR 0045 D4).
-		for i, msg := range compact_context.EffectiveMessages(stored) {
+		for i, msg := range chat.EffectiveMessages(stored) {
 			messages = append(messages, tui.ChatMessage{
 				ID: msg.ID, Sequence: i + 1, Role: string(msg.Role), Content: msg.Content,
 				TaskID: msg.TaskID, LineageID: msg.LineageID, Formal: msg.Formal,
@@ -273,13 +271,13 @@ func (c setupConversations) Messages(ctx context.Context, sessionID string) ([]t
 
 // withRepository opens the store of the workspace, hands the repository to
 // the call and closes the store right away.
-func (c setupConversations) withRepository(fn func(*chatsqlite.ChatRepositorySQLite) error) error {
+func (c setupConversations) withRepository(fn func(*chat.ChatRepositorySQLite) error) error {
 	sink, err := orchsqlite.Open(c.dbPath)
 	if err != nil {
 		return fmt.Errorf("open the store of the workspace: %w", err)
 	}
 	defer sink.Close()
-	return fn(chatsqlite.NewChatRepositorySQLite(sink.DB()))
+	return fn(chat.NewChatRepositorySQLite(sink.DB()))
 }
 
 // sessionID is the conversation of a scope: the same workspace and scope

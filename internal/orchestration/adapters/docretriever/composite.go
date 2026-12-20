@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // CompositeContextRetriever embeds a retriever and the local knowledge
@@ -24,7 +24,7 @@ type CompositeContextRetriever struct {
 	tiered *doccache.TieredService
 	// knowledgeBudget is the knowledge.total cap; zero means the default.
 	knowledgeBudget int
-	counter         *contextmgmt.HeuristicCounter
+	counter         *state.HeuristicCounter
 }
 
 // Compile-time port satisfaction.
@@ -33,7 +33,7 @@ var _ run_flow.ContextRetriever = (*CompositeContextRetriever)(nil)
 // New wires the composite retriever. Either dependency may be nil; a nil
 // docs service only returns rag results.
 func New(rag run_flow.ContextRetriever, docs *doccache.Service) *CompositeContextRetriever {
-	return &CompositeContextRetriever{rag: rag, docs: docs, counter: contextmgmt.NewHeuristicCounter()}
+	return &CompositeContextRetriever{rag: rag, docs: docs, counter: state.NewHeuristicCounter()}
 }
 
 // WithTiered attaches the three-level cascade (S5). When set, the cascade
@@ -95,7 +95,7 @@ func (c *CompositeContextRetriever) knowledgeText(ctx context.Context, query str
 }
 
 // truncateKnowledge keeps whole sections while they fit with the marker.
-func truncateKnowledge(text string, limit int, counter *contextmgmt.HeuristicCounter) (string, bool, int, string) {
+func truncateKnowledge(text string, limit int, counter *state.HeuristicCounter) (string, bool, int, string) {
 	text = strings.TrimSpace(text)
 	if text == "" || limit <= 0 {
 		return "", false, 0, ""

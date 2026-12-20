@@ -8,8 +8,7 @@ import (
 	"testing"
 	"time"
 
-	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
-	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/chat"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -48,7 +47,7 @@ func fileHash(t *testing.T, path string) [32]byte {
 func TestPddDoctorReportsChatFindings(t *testing.T) {
 	root, db := newChatDoctorWorkspace(t)
 	ctx := context.Background()
-	repo := chatsqlite.NewChatRepositorySQLite(db)
+	repo := chat.NewChatRepositorySQLite(db)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	// A task conversation whose message carries no task identity.
@@ -106,7 +105,7 @@ func TestPddDoctorReportsChatFindings(t *testing.T) {
 func TestPddDoctorChatCleanWorkspace(t *testing.T) {
 	root, db := newChatDoctorWorkspace(t)
 	ctx := context.Background()
-	repo := chatsqlite.NewChatRepositorySQLite(db)
+	repo := chat.NewChatRepositorySQLite(db)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "cs_clean", WorkspaceDir: root}); err != nil {

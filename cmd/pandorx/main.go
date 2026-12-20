@@ -24,7 +24,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/cli"
-	context_mgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 
 	"github.com/spf13/cobra"
 
@@ -157,7 +157,7 @@ type memoryContextRetriever struct {
 	searcher recall.MemorySearch
 	project  projectsearch.QueryDocumentSource
 	lineage  projectsearch.QueryDocumentSource
-	counter  *context_mgmt.HeuristicCounter
+	counter  *state.HeuristicCounter
 }
 
 // detailedContextRetriever keeps the Recall metadata seam visible to run_flow
@@ -206,7 +206,7 @@ func newMemoryContextRetriever(project, lineage projectsearch.QueryDocumentSourc
 		searcher: searcher,
 		project:  project,
 		lineage:  lineage,
-		counter:  context_mgmt.NewHeuristicCounter(),
+		counter:  state.NewHeuristicCounter(),
 	}
 }
 

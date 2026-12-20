@@ -3,7 +3,6 @@ package run_flow
 import (
 	"errors"
 
-	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -32,7 +31,7 @@ func (s *Service) checkExecutionBudget(req RunFlowRequest, lineage *orchestratio
 	if lineage != nil {
 		steps = lineage.StepsList()
 	}
-	estimate := contextmgmt.NewHeuristicCounter().CountTokens(prompt)
+	estimate := state.NewHeuristicCounter().CountTokens(prompt)
 	return gates.EvaluateExecutionBudget(steps, req.executionSeed, budget, estimate)
 }
 

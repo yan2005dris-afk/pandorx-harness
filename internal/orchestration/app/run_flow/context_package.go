@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -411,7 +410,7 @@ func budgetPlan(window ContextWindow) []BudgetEntry {
 var dropOrder = []string{"technical_knowledge", "memory", "plan_reference", "verification_evidence", "history"}
 
 // applyPackageBudget drops optional blocks in the declared order.
-func applyPackageBudget(parts promptParts, limit *int, counter *contextmgmt.HeuristicCounter) (promptParts, []string, error) {
+func applyPackageBudget(parts promptParts, limit *int, counter *state.HeuristicCounter) (promptParts, []string, error) {
 	if limit == nil {
 		return parts, nil, nil
 	}
@@ -452,7 +451,7 @@ func applyPackageBudget(parts promptParts, limit *int, counter *contextmgmt.Heur
 // It returns the package and the prompt it explains: the join after the
 // budget dropped what it declared, so the bytes hashed are the bytes sent.
 func assembleContextPackage(producer PackageProducer, parts promptParts, vars map[string]string, unresolved []string, window ContextWindow) (*ContextPackage, string, error) {
-	counter := contextmgmt.NewHeuristicCounter()
+	counter := state.NewHeuristicCounter()
 	pkg := &ContextPackage{Schema: ContextPackageSchema, Producer: producer, Counter: CounterID, Window: &window, BudgetPlan: budgetPlan(window)}
 	var dropped []string
 	var err error
@@ -531,7 +530,7 @@ func attributeVariables(vars map[string]string, unresolved []string, parts promp
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	counter := contextmgmt.NewHeuristicCounter()
+	counter := state.NewHeuristicCounter()
 	out := make([]ContextVariable, 0, len(names)+len(unresolved))
 	for _, name := range names {
 		value := vars[name]
@@ -633,7 +632,7 @@ func (p *ContextPackage) Validate(prompt string) error {
 		}
 	}
 	if p.Totals != nil {
-		counter := contextmgmt.NewHeuristicCounter()
+		counter := state.NewHeuristicCounter()
 		if p.Totals.EstimatedTokens != counter.CountTokens(prompt) || (p.Totals.PackageBudget != nil && p.Totals.EstimatedTokens > *p.Totals.PackageBudget) {
 			return fmt.Errorf("context package: totals do not match the prompt")
 		}

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/chat"
 	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -119,7 +119,7 @@ func reconcileProviderSessions(ctx context.Context, db *sqlite.DB, lineages *orc
 		return report, err
 	}
 	if chatTables {
-		repo := chatsqlite.NewChatRepositorySQLite(db)
+		repo := chat.NewChatRepositorySQLite(db)
 		owners, err := repo.ListProviderSessionOwners(ctx)
 		if err != nil {
 			return report, err

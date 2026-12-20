@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -18,7 +17,7 @@ func RecordOwnEstimate(sr *orchestration.StepRecord, prompt, output string) {
 	if sr == nil {
 		return
 	}
-	counter := contextmgmt.NewHeuristicCounter()
+	counter := state.NewHeuristicCounter()
 	sr.EstimatedTokens = counter.CountTokens(prompt) + counter.CountTokens(output)
 	sr.EstimateCounter = CounterID
 }

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/chat"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"

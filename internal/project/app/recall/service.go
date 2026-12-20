@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	context_mgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 const mmrLambda = 0.7
@@ -51,7 +51,7 @@ type Result struct {
 type Service struct {
 	searcher MemorySearch
 	sources  []search.QueryDocumentSource
-	counter  *context_mgmt.HeuristicCounter
+	counter  *state.HeuristicCounter
 	recorder AccessRecorder
 }
 
@@ -60,7 +60,7 @@ func NewService(searcher MemorySearch, source Source, recorder AccessRecorder) *
 	if source != nil {
 		sources = []search.QueryDocumentSource{source}
 	}
-	return &Service{searcher: searcher, sources: sources, counter: context_mgmt.NewHeuristicCounter(), recorder: recorder}
+	return &Service{searcher: searcher, sources: sources, counter: state.NewHeuristicCounter(), recorder: recorder}
 }
 
 // Recall returns only approved memories that do not require migration review.

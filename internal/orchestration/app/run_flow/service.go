@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	contextmgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
@@ -2479,7 +2478,7 @@ func BoundHistory(turns []Turn, budgetTokens int) []Turn {
 	if budgetTokens <= 0 {
 		budgetTokens = DefaultHistoryBudgetTokens
 	}
-	counter := contextmgmt.NewHeuristicCounter()
+	counter := state.NewHeuristicCounter()
 	used, start := 0, len(turns)
 	for i := len(turns) - 1; i >= 0; i-- {
 		cost := counter.CountTokens(turns[i].Content)

@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	context_mgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type searchStub struct {
@@ -80,7 +80,7 @@ func TestRecallUsesMMRDiversityAndIDTieBreak(t *testing.T) {
 func TestRecallHonorsTokenBudget(t *testing.T) {
 	doc := search.Document{ID: "one", State: "approved", Title: "One useful title", Content: "A short memory."}
 	searcher := &searchStub{results: []search.Result{{Document: doc, Score: 1}}}
-	budget := context_mgmt.NewHeuristicCounter().CountTokens(formatDocument(doc))
+	budget := state.NewHeuristicCounter().CountTokens(formatDocument(doc))
 	got, err := NewService(searcher, nil, nil).Recall(context.Background(), "memory", budget, Options{})
 	if err != nil || len(got.Used) != 1 {
 		t.Fatalf("exact-fit Recall = %+v, error %v", got, err)

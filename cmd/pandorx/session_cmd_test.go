@@ -11,8 +11,7 @@ import (
 	"testing"
 	"time"
 
-	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
-	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/chat"
 	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -34,7 +33,7 @@ func runSessionCommand(t *testing.T, args ...string) string {
 // seedChatSession stores a conversation with an optional provider handle.
 func seedChatSession(t *testing.T, db *sqlite.DB, id, handle string) {
 	t.Helper()
-	repo := chatsqlite.NewChatRepositorySQLite(db)
+	repo := chat.NewChatRepositorySQLite(db)
 	ctx := context.Background()
 	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: id, WorkspaceDir: "/w"}); err != nil {
 		t.Fatal(err)
@@ -128,7 +127,7 @@ func TestSessionReconcileDryRunApplyAndIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	sess, err := chatsqlite.NewChatRepositorySQLite(db).GetSession(ctx, "cs_orphan")
+	sess, err := chat.NewChatRepositorySQLite(db).GetSession(ctx, "cs_orphan")
 	if err != nil || sess == nil {
 		t.Fatalf("GetSession(cs_orphan) = (%v, %v)", sess, err)
 	}

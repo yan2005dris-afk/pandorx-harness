@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	context_mgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // TestRootCommandRegistersAgent pins that the external agent registry is
@@ -138,7 +138,7 @@ func TestMemoryContextRetrieverUsesRecallAndKeepsSecondaryHistory(t *testing.T) 
 	if len(recorder.ids) != 1 || recorder.ids[0] != "approved" {
 		t.Fatalf("recorded usage IDs %v, want [approved]", recorder.ids)
 	}
-	if got := context_mgmt.NewHeuristicCounter().CountTokens(got); got > contextTotalBudgetTokens {
+	if got := state.NewHeuristicCounter().CountTokens(got); got > contextTotalBudgetTokens {
 		t.Fatalf("context used %d heuristic tokens, budget is %d", got, contextTotalBudgetTokens)
 	}
 }
