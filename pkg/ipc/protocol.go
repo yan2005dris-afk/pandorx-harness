@@ -50,6 +50,9 @@ type ProtocolParams struct {
 	AfterCursor json.RawMessage `json:"after_cursor"`
 	Answer      string          `json:"answer"`
 	Selections  []string        `json:"selections"`
+	// TaskSlug and Status scope the Studio task reads.
+	TaskSlug string `json:"task_slug,omitempty"`
+	Status   string `json:"status,omitempty"`
 }
 
 // SubscriptionAccepted is the broker's acceptance of a subscription.

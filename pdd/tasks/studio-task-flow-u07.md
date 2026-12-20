@@ -38,3 +38,4 @@ S9. Pruebas con recursos temporales y límites declarados.
 
 - L1 (2026-12-20): task y plan scaffolded para "studio-task-flow-u07" desde la issue #63, con WU1 de caracterización primero.
 - L2 (2026-12-20): WU1 entregada en `docs/architecture/studio-task-flow-u07.md`: mapa de los cinco pasos con guarda y superficie, restricción de módulos de Studio y decisión S6 (revisión por método aditivo del broker IPC `jobs/review`, descartando subproceso y extracción in-process por ahora).
+- L3 (2026-12-20): WU2a en `feat/studio-task-flow-u07-wu2a`: el broker sirve `tasks/list` y `tasks/show` proyectando los DTO A46 (`task_list/v1`, `task_summary/v1`, `task/v1`) desde el tablero SQLite en solo lectura, sin exponer campos internos; `pkg/ipc` añade `Session.Tasks`/`Session.Task`; una tarea inexistente es `task_not_found`. Run y conversación quedan para WU2b.

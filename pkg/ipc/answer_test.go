@@ -62,6 +62,16 @@ func serveFakeBroker(t *testing.T, conn net.Conn, jobID string, answers chan<- j
 				JobID: jobID, State: "needs_input", Question: "¿Qué hago?",
 				Options: []QuestionOption{{Label: "Sí", Recommended: true}, {Label: "No"}}, MultiSelect: true,
 			}})
+		case "tasks/list":
+			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: TaskList{
+				Schema: TaskListSchema,
+				Tasks:  []TaskSummary{{Schema: TaskSummarySchema, TaskFields: TaskFields{ID: "task-1", Slug: "flow", Title: "Flujo", Status: "progress", Revision: 3}}},
+			}})
+		case "tasks/show":
+			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: TaskDetail{
+				Schema: TaskDetailSchema, TaskFields: TaskFields{ID: "task-1", Slug: "flow", Title: "Flujo", Status: "progress", Revision: 3},
+				PlanMarkdown: "# Plan", Subtasks: []TaskSubtask{{ID: "st_1", Seq: 1, Title: "Uno", Role: "implementer", Status: "done"}},
+			}})
 		case "jobs/answer":
 			answers <- params
 			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: map[string]any{
@@ -143,5 +153,27 @@ func TestAnswerWithoutLiveSubscriptionFails(t *testing.T) {
 	}
 	if _, err := session.Checkpoint(context.Background()); !errors.Is(err, ErrNoLiveSession) {
 		t.Fatalf("Checkpoint without a subscription = %v, want ErrNoLiveSession", err)
+	}
+}
+
+// TestSessionReadsTasks proves the A46 task reads travel over IPC with their
+// versioned schema and never expose an internal field.
+func TestSessionReadsTasks(t *testing.T) {
+	session, _ := startFakeSession(t, "tasks-job")
+	ctx := context.Background()
+
+	list, err := session.Tasks(ctx, "progress")
+	if err != nil {
+		t.Fatalf("Tasks: %v", err)
+	}
+	if list.Schema != TaskListSchema || len(list.Tasks) != 1 || list.Tasks[0].Slug != "flow" || list.Tasks[0].Revision != 3 {
+		t.Fatalf("task list = %+v, want the versioned summary of flow", list)
+	}
+	detail, err := session.Task(ctx, "flow")
+	if err != nil {
+		t.Fatalf("Task: %v", err)
+	}
+	if detail.Schema != TaskDetailSchema || detail.PlanMarkdown != "# Plan" || len(detail.Subtasks) != 1 || detail.Subtasks[0].Status != "done" {
+		t.Fatalf("task detail = %+v, want the plan and its subtask", detail)
 	}
 }
