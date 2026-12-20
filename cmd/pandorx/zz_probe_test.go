@@ -10,8 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -229,7 +228,7 @@ func TestProbeTheSetupWritesTheMachine(t *testing.T) {
 
 	// the choice of the person is recorded, so it survives the closing of
 	// the setup
-	manifest, exists, err := (&agentsfs.ManifestStoreFS{HomeDir: home}).Read(context.Background())
+	manifest, exists, err := (&agents.ManifestStoreFS{HomeDir: home}).Read(context.Background())
 	if err != nil {
 		t.Fatalf("the manifest of the machine: %v", err)
 	}

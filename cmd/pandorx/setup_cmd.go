@@ -8,9 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	agentshost "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/lsp"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
@@ -145,16 +143,16 @@ func newSetupModel() (tui.Model, func(), error) {
 
 	// The manifest of the agents: where the choice of the person is
 	// recorded, so it survives the closing of the setup.
-	model.Manifest = agentsfs.NewManifestStoreFS()
+	model.Manifest = agents.NewManifestStoreFS()
 
 	// The apply: what publishes the skills of the chosen roles into the
 	// home of the chosen agents. It reads the manifest the setup just
 	// wrote and the catalog of the machine, and it writes where each agent
 	// reads.
 	model.Apply = &setupApply{
-		manifest: agentsfs.NewManifestStoreFS(),
+		manifest: agents.NewManifestStoreFS(),
 		catalog:  orchsqlite.NewGlobalCatalogReader(""),
-		env:      agentshost.NewEnvironmentHost(),
+		env:      agents.NewEnvironmentHost(),
 		agents:   agents.Registry(),
 	}
 
@@ -162,9 +160,9 @@ func newSetupModel() (tui.Model, func(), error) {
 	// agents. It reads the same manifest and catalog as the apply, and
 	// re-publishes only where pandorx already wrote.
 	syncer := &setupSyncer{
-		manifest: agentsfs.NewManifestStoreFS(),
+		manifest: agents.NewManifestStoreFS(),
 		catalog:  orchsqlite.NewGlobalCatalogReader(""),
-		env:      agentshost.NewEnvironmentHost(),
+		env:      agents.NewEnvironmentHost(),
 		agents:   agents.Registry(),
 		config:   setupConfiguration.service,
 	}
@@ -174,8 +172,8 @@ func newSetupModel() (tui.Model, func(), error) {
 
 	// The harvest: centralizes loose skills found in the agents' homes.
 	model.Harvester = &setupHarvester{
-		manifest: agentsfs.NewManifestStoreFS(),
-		env:      agentshost.NewEnvironmentHost(),
+		manifest: agents.NewManifestStoreFS(),
+		env:      agents.NewEnvironmentHost(),
 		agents:   agents.Registry(),
 	}
 
@@ -441,9 +439,9 @@ func seedCapabilities(ctx context.Context, home string, seed func(*manage_capabi
 // It is a thin seam over the apply service: the composition happens here,
 // at the root of the CLI, and the service does the work.
 type setupApply struct {
-	manifest *agentsfs.ManifestStoreFS
+	manifest *agents.ManifestStoreFS
 	catalog  *orchsqlite.GlobalCatalogReader
-	env      *agentshost.EnvironmentHost
+	env      *agents.EnvironmentHost
 	agents   []agents.Descriptor
 }
 
@@ -499,9 +497,9 @@ func (a *setupApply) Apply(ctx context.Context) (*apply_skills.Report, error) {
 // It is a thin seam over the sync service: the composition happens here,
 // at the root of the CLI, and the service does the work.
 type setupSyncer struct {
-	manifest *agentsfs.ManifestStoreFS
+	manifest *agents.ManifestStoreFS
 	catalog  *orchsqlite.GlobalCatalogReader
-	env      *agentshost.EnvironmentHost
+	env      *agents.EnvironmentHost
 	agents   []agents.Descriptor
 	config   *manage_config.Service
 }
@@ -568,8 +566,8 @@ func (a *setupSyncer) AssignAgentMCP(ctx context.Context, id agents.AgentID, ids
 
 // setupHarvester centralizes the loose skills of the machine.
 type setupHarvester struct {
-	manifest *agentsfs.ManifestStoreFS
-	env      *agentshost.EnvironmentHost
+	manifest *agents.ManifestStoreFS
+	env      *agents.EnvironmentHost
 	agents   []agents.Descriptor
 }
 

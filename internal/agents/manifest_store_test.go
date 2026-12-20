@@ -1,4 +1,4 @@
-package fs_test
+package agents_test
 
 import (
 	"context"
@@ -6,8 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 // TestTheManifestRecordsTheChoiceOfThePerson pins that the choice survives
@@ -15,7 +14,7 @@ import (
 // skills that go with them are written where the next run reads them.
 func TestTheManifestRecordsTheChoiceOfThePerson(t *testing.T) {
 	home := t.TempDir()
-	m := &fs.ManifestStoreFS{HomeDir: home}
+	m := &agents.ManifestStoreFS{HomeDir: home}
 
 	targets := agents.ManifestTargets{
 		Agents: []agents.AgentID{agents.AgentClaude, agents.AgentMCode},
@@ -54,7 +53,7 @@ func TestTheManifestRecordsTheChoiceOfThePerson(t *testing.T) {
 // what pandorx published.
 func TestRecordingTheChoiceKeepsWhatWasPublished(t *testing.T) {
 	home := t.TempDir()
-	m := &fs.ManifestStoreFS{HomeDir: home}
+	m := &agents.ManifestStoreFS{HomeDir: home}
 
 	manifest := agents.Manifest{
 		Version: 2,
@@ -97,7 +96,7 @@ func TestTheFirstVersionOfTheManifestIsStillRead(t *testing.T) {
 		t.Fatalf("write the manifest: %v", err)
 	}
 
-	m := &fs.ManifestStoreFS{HomeDir: home}
+	m := &agents.ManifestStoreFS{HomeDir: home}
 	managed, err := m.ManagedAgents(context.Background())
 	if err != nil {
 		t.Fatalf("managed agents: %v", err)
@@ -113,7 +112,7 @@ func TestTheFirstVersionOfTheManifestIsStillRead(t *testing.T) {
 // TestAMissingManifestIsNotAnError pins that a machine that never ran the
 // setup has no manifest, and that is not a failure.
 func TestAMissingManifestIsNotAnError(t *testing.T) {
-	m := &fs.ManifestStoreFS{HomeDir: t.TempDir()}
+	m := &agents.ManifestStoreFS{HomeDir: t.TempDir()}
 
 	managed, err := m.ManagedAgents(context.Background())
 	if err != nil {
@@ -145,7 +144,7 @@ func TestAManifestThatCannotBeReadIsAnError(t *testing.T) {
 		t.Fatalf("write the manifest: %v", err)
 	}
 
-	m := &fs.ManifestStoreFS{HomeDir: home}
+	m := &agents.ManifestStoreFS{HomeDir: home}
 	if _, err := m.ManagedAgents(context.Background()); err == nil {
 		t.Error("a manifest that cannot be read was read as nothing managed")
 	}

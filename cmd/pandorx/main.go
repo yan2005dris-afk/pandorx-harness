@@ -22,12 +22,8 @@ import (
 	"sort"
 	"strings"
 
-	agentscli "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/cli"
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	agentshost "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
-	"github.com/yan2005dris-afk/pandorx/internal/agents/app/detect_agents"
-	"github.com/yan2005dris-afk/pandorx/internal/agents/app/list_agents"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/cli"
 	context_mgmt "github.com/yan2005dris-afk/pandorx/internal/context_mgmt/domain"
 
 	"github.com/spf13/cobra"
@@ -320,14 +316,14 @@ func withRecallNotice(contextText, notice string) string {
 // The composition happens here, at the root of the CLI, so neither context
 // has to know the other exists. The command of the agents and the setup of
 // the machine share it: both ask the same question about the same machine.
-func newDetectionService() *detect_agents.Service {
+func newDetectionService() *agents.DetectService {
 	projectDir, err := os.Getwd()
 	if err != nil {
 		projectDir = "."
 	}
-	return detect_agents.NewService(
-		agentshost.NewEnvironmentHost(),
-		agentsfs.NewManifestStoreFS(),
+	return agents.NewDetectService(
+		agents.NewEnvironmentHost(),
+		agents.NewManifestStoreFS(),
 		agents.Registry(),
 		projectDir,
 	)
@@ -336,9 +332,9 @@ func newDetectionService() *detect_agents.Service {
 // newAgentCmd wires the external agent registry into the CLI. The agents
 // context is the composition point for the detection service and lister service.
 func newAgentCmd() *cobra.Command {
-	lister := list_agents.NewService(agents.Registry())
+	lister := agents.NewListService(agents.Registry())
 	detector := newDetectionService()
-	return agentscli.NewAgentCmd(lister, detector)
+	return cli.NewAgentCmd(lister, detector)
 }
 
 func newVersionCmd() *cobra.Command {

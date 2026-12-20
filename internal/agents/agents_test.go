@@ -1,4 +1,4 @@
-package domain
+package agents
 
 import "testing"
 

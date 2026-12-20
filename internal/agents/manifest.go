@@ -1,4 +1,4 @@
-package domain
+package agents
 
 // SchemaAgentsManifest is the schema id of the manifest of the agents.
 const SchemaAgentsManifest = "pandorx.agents.manifest/v2"

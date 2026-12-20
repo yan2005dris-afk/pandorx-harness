@@ -8,9 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/agents/app/detect_agents"
-	"github.com/yan2005dris-afk/pandorx/internal/agents/app/list_agents"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 // probeEnv is an Environment whose paths can fail to be inspected, and whose
@@ -67,7 +65,7 @@ func runProbe(t *testing.T, lister Lister, detector Detector, args ...string) (s
 	return buf.String(), err
 }
 
-func probeServices(env detect_agents.Environment, manifest detect_agents.ManifestReader) (*list_agents.Service, *detect_agents.Service) {
+func probeServices(env agents.Environment, manifest agents.ManifestReader) (*agents.ListService, *agents.DetectService) {
 	descriptors := []agents.Descriptor{{
 		ID:          agents.AgentClaude,
 		DisplayName: "Claude Code",
@@ -79,8 +77,8 @@ func probeServices(env detect_agents.Environment, manifest detect_agents.Manifes
 			Purpose:  "user settings",
 		}},
 	}}
-	lister := list_agents.NewService(descriptors)
-	detector := detect_agents.NewService(env, manifest, descriptors, "/work")
+	lister := agents.NewListService(descriptors)
+	detector := agents.NewDetectService(env, manifest, descriptors, "/work")
 	return lister, detector
 }
 

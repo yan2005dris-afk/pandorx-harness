@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	tea "github.com/charmbracelet/bubbletea"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/provisioner"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 )

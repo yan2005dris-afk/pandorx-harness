@@ -9,9 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	agentshost "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"
 )
@@ -30,7 +28,7 @@ type skillTargetsStore interface {
 // Builders of the real collaborators; tests replace them.
 var (
 	buildSkillHarvester = func() (skillHarvester, error) { return globalSkillHarvester{}, nil }
-	buildSkillTargets   = func() (skillTargetsStore, error) { return agentsfs.NewManifestStoreFS(), nil }
+	buildSkillTargets   = func() (skillTargetsStore, error) { return agents.NewManifestStoreFS(), nil }
 	listCatalogSkillIDs = func(ctx context.Context) ([]string, error) {
 		skills, err := orchsqlite.NewGlobalCatalogReader("").ListSkills(ctx)
 		if err != nil {
@@ -54,9 +52,9 @@ func (globalSkillHarvester) Harvest(ctx context.Context, req apply_skills.Harves
 	}
 	defer sink.Close()
 	service := apply_skills.NewService(
-		agentsfs.NewManifestStoreFS(),
+		agents.NewManifestStoreFS(),
 		orchsqlite.NewGlobalCatalogReader(""),
-		agentshost.NewEnvironmentHost(),
+		agents.NewEnvironmentHost(),
 		agents.Registry(),
 	)
 	return service.Harvest(ctx, sink, req)

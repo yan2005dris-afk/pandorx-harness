@@ -12,8 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
@@ -199,7 +198,7 @@ command = "local-tool"
 				}
 			}
 			manifest := agents.Manifest{Version: 2, Global: agents.ManifestScope{Targets: targets, Published: published}}
-			manifestStore := agentsfs.NewManifestStoreFS()
+			manifestStore := agents.NewManifestStoreFS()
 			manifestStore.HomeDir = home
 			if err := manifestStore.Write(t.Context(), manifest); err != nil {
 				t.Fatal(err)
@@ -441,7 +440,7 @@ func TestCLIRevertMCPPartialFailureRollsBackAndRetriesJSONAndTOML(t *testing.T) 
 					{ID: tc.id, Target: projectPath, Scope: "project", Digest: tc.digest},
 				}}},
 			}}
-			store := agentsfs.NewManifestStoreFS()
+			store := agents.NewManifestStoreFS()
 			store.HomeDir = home
 			if err := store.Write(t.Context(), manifest); err != nil {
 				t.Fatal(err)

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 func TestCommandsWriterFS_CommandTargetDir(t *testing.T) {

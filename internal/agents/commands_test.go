@@ -1,11 +1,13 @@
-package cli
+package agents_test
 
 import (
 	"testing"
+
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 func TestDefaultSlashCommands(t *testing.T) {
-	cmds := DefaultSlashCommands()
+	cmds := agents.DefaultSlashCommands()
 	if len(cmds) != 4 {
 		t.Fatalf("expected 4 canonical slash commands, got %d", len(cmds))
 	}

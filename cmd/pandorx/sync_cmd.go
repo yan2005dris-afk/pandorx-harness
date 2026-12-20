@@ -12,9 +12,7 @@ import (
 	"fmt"
 	"io"
 
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	agentshost "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_config"
@@ -51,9 +49,9 @@ func defaultBuildSyncService() (syncService, error) {
 		_ = sink.Close()
 	}
 	return apply_skills.NewSyncService(
-		agentsfs.NewManifestStoreFS(),
+		agents.NewManifestStoreFS(),
 		orchsqlite.NewGlobalCatalogReader(""),
-		agentshost.NewEnvironmentHost(),
+		agents.NewEnvironmentHost(),
 		agents.Registry(),
 	), nil
 }

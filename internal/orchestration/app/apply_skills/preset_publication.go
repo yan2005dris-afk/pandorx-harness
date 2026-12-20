@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 func presetOwnsLink(skill agents.PublishedSkill, destination string, err error) bool {

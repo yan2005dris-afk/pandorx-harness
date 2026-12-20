@@ -1,4 +1,4 @@
-package host_test
+package agents_test
 
 import "github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
 

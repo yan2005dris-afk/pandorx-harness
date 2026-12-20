@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 // CommandsWriterFS writes slash command files for supported agents to the filesystem.

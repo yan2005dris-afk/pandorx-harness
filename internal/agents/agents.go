@@ -5,7 +5,7 @@
 // machine (e.g. Claude Code, Codex, Antigravity, MiniMax Code). It is not the
 // same concept as the governance "agent profile", which is a capability bundle
 // (skills plus MCP servers) that pandorx resolves and records as provenance.
-package domain
+package agents
 
 // AgentID identifies one supported external agent.
 type AgentID string

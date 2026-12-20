@@ -1,22 +1,20 @@
-package fs
+package agents
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/yan2005dris-afk/pandorx/internal/agents/app/detect_agents"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
 	"os"
 	"path/filepath"
 )
 
-var _ detect_agents.ManifestReader = (*ManifestStoreFS)(nil)
+var _ ManifestReader = (*ManifestStoreFS)(nil)
 
 // manifestRelPath is the location of the pandorx manifest, relative to the
 // pandorx home directory.
 const manifestRelPath = "agents/manifest.json"
 
-// agents.Manifest reads and writes the pandorx-owned manifest that records which
+// ManifestStoreFS reads and writes the pandorx-owned manifest that records which
 // agents have had pandorx configuration applied to them, and what the person
 // chose.
 //
@@ -54,23 +52,23 @@ func (m *ManifestStoreFS) Path() (string, error) {
 //
 // The first version of the manifest was a map of agent ids to a boolean. It
 // is still read: the agents it marks are the ones pandorx published to.
-func (m *ManifestStoreFS) Read(_ context.Context) (agents.Manifest, bool, error) {
+func (m *ManifestStoreFS) Read(_ context.Context) (Manifest, bool, error) {
 	path, err := m.Path()
 	if err != nil {
-		return agents.Manifest{}, false, err
+		return Manifest{}, false, err
 	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return agents.Manifest{}, false, nil
+			return Manifest{}, false, nil
 		}
-		return agents.Manifest{}, true, err
+		return Manifest{}, true, err
 	}
 
-	var manifest agents.Manifest
+	var manifest Manifest
 	if err := json.Unmarshal(data, &manifest); err != nil {
-		return agents.Manifest{}, true, err
+		return Manifest{}, true, err
 	}
 	if manifest.Version < 2 {
 		manifest = legacyManifest(data, manifest)
@@ -82,7 +80,7 @@ func (m *ManifestStoreFS) Read(_ context.Context) (agents.Manifest, bool, error)
 //
 // The write is atomic: the file is written next to the manifest and renamed
 // over it, so a manifest that is half written is never read.
-func (m *ManifestStoreFS) Write(_ context.Context, manifest agents.Manifest) error {
+func (m *ManifestStoreFS) Write(_ context.Context, manifest Manifest) error {
 	path, err := m.Path()
 	if err != nil {
 		return err
@@ -124,7 +122,7 @@ func (m *ManifestStoreFS) Write(_ context.Context, manifest agents.Manifest) err
 // It reads before it writes: the manifest holds two things —what the person
 // chose and what pandorx published— and recording the first one must not
 // erase the second.
-func (m *ManifestStoreFS) SaveTargets(ctx context.Context, targets agents.ManifestTargets) error {
+func (m *ManifestStoreFS) SaveTargets(ctx context.Context, targets ManifestTargets) error {
 	manifest, _, err := m.Read(ctx)
 	if err != nil {
 		return err
@@ -139,10 +137,10 @@ func (m *ManifestStoreFS) SaveTargets(ctx context.Context, targets agents.Manife
 
 // LoadTargets reads the choice of the person recorded in the manifest. A
 // missing manifest yields empty targets, which is not an error.
-func (m *ManifestStoreFS) LoadTargets(ctx context.Context) (agents.ManifestTargets, error) {
+func (m *ManifestStoreFS) LoadTargets(ctx context.Context) (ManifestTargets, error) {
 	manifest, _, err := m.Read(ctx)
 	if err != nil {
-		return agents.ManifestTargets{}, err
+		return ManifestTargets{}, err
 	}
 	return manifest.Global.Targets, nil
 }
@@ -151,13 +149,13 @@ func (m *ManifestStoreFS) LoadTargets(ctx context.Context) (agents.ManifestTarge
 // means no agent is managed, which is not an error. A manifest that exists
 // but cannot be read or parsed IS an error: the caller must not read the
 // failure as "nothing is managed".
-func (m *ManifestStoreFS) ManagedAgents(ctx context.Context) (map[agents.AgentID]bool, error) {
+func (m *ManifestStoreFS) ManagedAgents(ctx context.Context) (map[AgentID]bool, error) {
 	manifest, _, err := m.Read(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	out := make(map[agents.AgentID]bool, len(manifest.Global.Published))
+	out := make(map[AgentID]bool, len(manifest.Global.Published))
 	for id := range manifest.Global.Published {
 		out[id] = true
 	}
@@ -170,7 +168,7 @@ func (m *ManifestStoreFS) ManagedAgents(ctx context.Context) (map[agents.AgentID
 // The agents it marks are the ones pandorx published to, and they are read
 // back as agents with an empty record: the version says that pandorx touched
 // them and not what it wrote, because the first version did not know.
-func legacyManifest(data []byte, manifest agents.Manifest) agents.Manifest {
+func legacyManifest(data []byte, manifest Manifest) Manifest {
 	var legacy struct {
 		Agents map[string]bool `json:"agents"`
 	}
@@ -179,10 +177,10 @@ func legacyManifest(data []byte, manifest agents.Manifest) agents.Manifest {
 	}
 
 	manifest.Version = 2
-	manifest.Global.Published = map[agents.AgentID]agents.PublishedAgent{}
+	manifest.Global.Published = map[AgentID]PublishedAgent{}
 	for id, managed := range legacy.Agents {
 		if managed {
-			manifest.Global.Published[agents.AgentID(id)] = agents.PublishedAgent{}
+			manifest.Global.Published[AgentID(id)] = PublishedAgent{}
 		}
 	}
 	return manifest

@@ -1,7 +1,7 @@
 package apply_skills
 
 import (
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 // mechanism is how an agent finds a skill that pandorx published.

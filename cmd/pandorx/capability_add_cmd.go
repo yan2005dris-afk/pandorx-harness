@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/spf13/cobra"
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	gitadapter "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/git"
 )
 
@@ -45,7 +45,7 @@ func newCapabilitySkillAddCmd() *cobra.Command {
 			if !sync {
 				return nil
 			}
-			manifest := agentsfs.NewManifestStoreFS()
+			manifest := agents.NewManifestStoreFS()
 			targets, err := manifest.LoadTargets(cmd.Context())
 			if err == nil && !slices.Contains(targets.Skills, skill.ID) {
 				targets.Skills = append(targets.Skills, skill.ID)

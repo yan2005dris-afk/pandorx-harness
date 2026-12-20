@@ -15,7 +15,7 @@ import (
 	"fmt"
 	"time"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 
 	tea "github.com/charmbracelet/bubbletea"
 

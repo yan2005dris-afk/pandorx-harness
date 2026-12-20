@@ -1,4 +1,4 @@
-package domain_test
+package agents_test
 
 import (
 	"context"
@@ -7,11 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
-
-	"github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
-	"github.com/yan2005dris-afk/pandorx/internal/agents/app/detect_agents"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 func TestRegistryContents(t *testing.T) {
@@ -419,7 +415,7 @@ func TestMCodeManagedStateIsReadFromTheManifest(t *testing.T) {
 		t.Fatalf("write manifest: %v", err)
 	}
 
-	svc := detect_agents.NewService(host.NewEnvironmentHost(), fs.NewManifestStoreFS(), agents.Registry(), t.TempDir())
+	svc := agents.NewDetectService(agents.NewEnvironmentHost(), agents.NewManifestStoreFS(), agents.Registry(), t.TempDir())
 	detections, err := svc.DetectInstalledAgents(context.Background(), []agents.AgentID{agents.AgentMCode})
 	if err != nil {
 		t.Fatalf("Detect: %v", err)
@@ -450,7 +446,7 @@ func mcodeLocations(t *testing.T, project string) map[string]string {
 		t.Fatalf("agent %q missing from the registry", agents.AgentMCode)
 	}
 
-	svc := detect_agents.NewService(host.NewEnvironmentHost(), fs.NewManifestStoreFS(), registry, project)
+	svc := agents.NewDetectService(agents.NewEnvironmentHost(), agents.NewManifestStoreFS(), registry, project)
 	detections, err := svc.DetectInstalledAgents(context.Background(), []agents.AgentID{agents.AgentMCode})
 	if err != nil {
 		t.Fatalf("Detect: %v", err)

@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	agentshost "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 
 	"github.com/spf13/cobra"
@@ -47,9 +45,9 @@ func NewApplyCmd() *cobra.Command {
 				}
 			}
 			service := apply_skills.NewService(
-				agentsfs.NewManifestStoreFS(),
+				agents.NewManifestStoreFS(),
 				orchsqlite.NewGlobalCatalogReader(""),
-				agentshost.NewEnvironmentHost(),
+				agents.NewEnvironmentHost(),
 				agents.Registry(),
 			)
 

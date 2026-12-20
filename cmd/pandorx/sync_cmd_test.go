@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/apply_skills"

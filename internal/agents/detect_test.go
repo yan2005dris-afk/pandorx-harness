@@ -1,4 +1,4 @@
-package detect_agents
+package agents_test
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 // fakeEnv is a scripted Environment for table-driven detection tests.
@@ -91,7 +91,7 @@ func TestServiceDetect(t *testing.T) {
 
 	t.Run("agent not installed is reported as not installed", func(t *testing.T) {
 		env := newFakeEnv(home)
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{{
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{{
 			ID:          agents.AgentClaude,
 			DisplayName: "Claude Code",
 			Binaries:    []string{"claude"},
@@ -129,7 +129,7 @@ func TestServiceDetect(t *testing.T) {
 		env.existing[claudeSettings] = true
 		env.dirs[claudeSettings] = false
 
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{{
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{{
 			ID:          agents.AgentClaude,
 			DisplayName: "Claude Code",
 			Binaries:    []string{"claude"},
@@ -168,7 +168,7 @@ func TestServiceDetect(t *testing.T) {
 		env.paths["claude"] = "/usr/bin/claude"
 		env.versionErr["/usr/bin/claude"] = errors.New("boom")
 
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{{
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{{
 			ID:          agents.AgentClaude,
 			DisplayName: "Claude Code",
 			Binaries:    []string{"claude"},
@@ -192,7 +192,7 @@ func TestServiceDetect(t *testing.T) {
 
 	t.Run("detect filters by agent id", func(t *testing.T) {
 		env := newFakeEnv(home)
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{
 			{ID: agents.AgentClaude, DisplayName: "Claude Code", Binaries: []string{"claude"}},
 			{ID: agents.AgentCodex, DisplayName: "Codex", Binaries: []string{"codex"}},
 		}, "/work")
@@ -211,7 +211,7 @@ func TestServiceDetect(t *testing.T) {
 
 	t.Run("unknown agent id is reported as an error", func(t *testing.T) {
 		env := newFakeEnv(home)
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{
 			{ID: agents.AgentClaude, DisplayName: "Claude Code", Binaries: []string{"claude"}},
 		}, "/work")
 
@@ -223,7 +223,7 @@ func TestServiceDetect(t *testing.T) {
 	t.Run("home directory failure is reported", func(t *testing.T) {
 		env := newFakeEnv(home)
 		env.homeErr = errors.New("no home")
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{
 			{ID: agents.AgentClaude, DisplayName: "Claude Code", Binaries: []string{"claude"}},
 		}, "/work")
 
@@ -237,7 +237,7 @@ func TestServiceDetect(t *testing.T) {
 		env.paths["codex"] = "/usr/bin/codex"
 		env.versions["/usr/bin/codex"] = "codex-cli 0.163.0"
 
-		svc := NewService(env, fakeManifest{managed: map[agents.AgentID]bool{
+		svc := agents.NewDetectService(env, fakeManifest{managed: map[agents.AgentID]bool{
 			agents.AgentCodex: true,
 		}}, []agents.Descriptor{{
 			ID:          agents.AgentCodex,
@@ -256,7 +256,7 @@ func TestServiceDetect(t *testing.T) {
 
 	t.Run("manifest failure is reported instead of being read as not managed", func(t *testing.T) {
 		env := newFakeEnv(home)
-		svc := NewService(env, fakeManifest{err: errors.New("manifest unreadable")}, []agents.Descriptor{{
+		svc := agents.NewDetectService(env, fakeManifest{err: errors.New("manifest unreadable")}, []agents.Descriptor{{
 			ID:          agents.AgentClaude,
 			DisplayName: "Claude Code",
 			Binaries:    []string{"claude"},
@@ -279,7 +279,7 @@ func TestServiceDetect(t *testing.T) {
 		locked := filepath.Join(home, ".claude", "settings.json")
 		env.pathErr[locked] = errors.New("permission denied")
 
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{{
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{{
 			ID:          agents.AgentClaude,
 			DisplayName: "Claude Code",
 			Binaries:    []string{"claude"},
@@ -325,7 +325,7 @@ func TestServiceDetectRelocatedRoot(t *testing.T) {
 		relocated := filepath.Join("/srv", "tenant-a", "settings.json")
 		env.existing[relocated] = true
 
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
 		got, err := svc.DetectInstalledAgents(context.Background(), nil)
 		if err != nil {
 			t.Fatalf("DetectInstalledAgents: %v", err)
@@ -344,7 +344,7 @@ func TestServiceDetectRelocatedRoot(t *testing.T) {
 		env := newFakeEnv(home)
 		env.env["CLAUDE_CONFIG_DIR"] = "/srv/tenant-a"
 
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
 		got, err := svc.DetectInstalledAgents(context.Background(), nil)
 		if err != nil {
 			t.Fatalf("DetectInstalledAgents: %v", err)
@@ -362,7 +362,7 @@ func TestServiceDetectRelocatedRoot(t *testing.T) {
 		defaultSettings := filepath.Join(home, ".claude", "settings.json")
 		env.existing[defaultSettings] = true
 
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
 		got, err := svc.DetectInstalledAgents(context.Background(), nil)
 		if err != nil {
 			t.Fatalf("DetectInstalledAgents: %v", err)
@@ -381,7 +381,7 @@ func TestServiceDetectRelocatedRoot(t *testing.T) {
 		env := newFakeEnv(home)
 		env.env["CLAUDE_CONFIG_DIR"] = "/srv/tenant-a/"
 
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
 		got, err := svc.DetectInstalledAgents(context.Background(), nil)
 		if err != nil {
 			t.Fatalf("DetectInstalledAgents: %v", err)
@@ -397,7 +397,7 @@ func TestServiceDetectRelocatedRoot(t *testing.T) {
 		env := newFakeEnv(home)
 		env.env["CLAUDE_CONFIG_DIR"] = "/"
 
-		svc := NewService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
+		svc := agents.NewDetectService(env, fakeManifest{}, []agents.Descriptor{descriptor}, "/work")
 		got, err := svc.DetectInstalledAgents(context.Background(), nil)
 		if err != nil {
 			t.Fatalf("DetectInstalledAgents: %v", err)

@@ -8,9 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/agents/app/detect_agents"
-	"github.com/yan2005dris-afk/pandorx/internal/agents/app/list_agents"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 type stubEnv struct {
@@ -57,7 +55,7 @@ func (m stubManifest) ManagedAgents(context.Context) (map[agents.AgentID]bool, e
 	return m.managed, nil
 }
 
-func newTestServices() (*list_agents.Service, *detect_agents.Service) {
+func newTestServices() (*agents.ListService, *agents.DetectService) {
 	descriptors := []agents.Descriptor{
 		{
 			ID:          agents.AgentClaude,
@@ -94,8 +92,8 @@ func newTestServices() (*list_agents.Service, *detect_agents.Service) {
 		versions: map[string]string{"/usr/bin/claude": "2.1.238 (Claude Code)", "/usr/bin/codex": "codex-cli 0.163.0"},
 		existing: map[string]bool{"/home/dev/.claude/settings.json": true},
 	}
-	lister := list_agents.NewService(descriptors)
-	detector := detect_agents.NewService(env, stubManifest{}, descriptors, "/work")
+	lister := agents.NewListService(descriptors)
+	detector := agents.NewDetectService(env, stubManifest{}, descriptors, "/work")
 	return lister, detector
 }
 
@@ -154,8 +152,8 @@ func TestAgentListShowsLocations(t *testing.T) {
 // search over the whole output cannot tell the two apart.
 func TestAgentListShowsTheRootAndItsVariable(t *testing.T) {
 	registry := agents.Registry()
-	lister := list_agents.NewService(registry)
-	detector := detect_agents.NewService(&stubEnv{home: "/home/dev"}, stubManifest{}, registry, "/work")
+	lister := agents.NewListService(registry)
+	detector := agents.NewDetectService(&stubEnv{home: "/home/dev"}, stubManifest{}, registry, "/work")
 	out, err := runCmd(t, lister, detector, "list")
 	if err != nil {
 		t.Fatalf("list: %v", err)
@@ -251,8 +249,8 @@ func TestAgentDetectShowsManagedState(t *testing.T) {
 		DisplayName: "Claude Code",
 		Binaries:    []string{"claude"},
 	}}
-	lister := list_agents.NewService(descriptors)
-	detector := detect_agents.NewService(
+	lister := agents.NewListService(descriptors)
+	detector := agents.NewDetectService(
 		&stubEnv{home: "/home/dev", paths: map[string]string{"claude": "/usr/bin/claude"}},
 		stubManifest{managed: map[agents.AgentID]bool{agents.AgentClaude: true}},
 		descriptors,
@@ -276,8 +274,8 @@ func TestAgentDetectShowsUnavailableVersion(t *testing.T) {
 		DisplayName: "Claude Code",
 		Binaries:    []string{"claude"},
 	}}
-	lister := list_agents.NewService(descriptors)
-	detector := detect_agents.NewService(
+	lister := agents.NewListService(descriptors)
+	detector := agents.NewDetectService(
 		&stubEnv{home: "/home/dev", paths: map[string]string{"claude": "/usr/bin/claude"}},
 		stubManifest{},
 		descriptors,
@@ -301,8 +299,8 @@ func TestAgentDetectSanitizesAgentOutput(t *testing.T) {
 		DisplayName: "Claude Code",
 		Binaries:    []string{"claude"},
 	}}
-	lister := list_agents.NewService(descriptors)
-	detector := detect_agents.NewService(
+	lister := agents.NewListService(descriptors)
+	detector := agents.NewDetectService(
 		&stubEnv{
 			home:     "/home/dev",
 			paths:    map[string]string{"claude": "/usr/bin/claude"},

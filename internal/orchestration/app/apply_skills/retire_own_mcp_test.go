@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 // Pandorx is CLI-only: the `pandorx mcp stdio` entry it published is taken

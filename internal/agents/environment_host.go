@@ -1,4 +1,4 @@
-package host
+package agents
 
 import (
 	"bytes"
@@ -12,11 +12,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/yan2005dris-afk/pandorx/internal/agents/app/detect_agents"
 )
 
-var _ detect_agents.Environment = (*EnvironmentHost)(nil)
+var _ Environment = (*EnvironmentHost)(nil)
 
 // versionTimeout bounds how long a version command may run.
 const versionTimeout = 10 * time.Second

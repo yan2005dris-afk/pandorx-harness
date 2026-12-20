@@ -2,8 +2,7 @@ package main
 
 import (
 	"bytes"
-	agentsfs "github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,7 +60,7 @@ func prepareApplyMachine(t *testing.T) string {
 			},
 		},
 	}
-	adapter := agentsfs.NewManifestStoreFS()
+	adapter := agents.NewManifestStoreFS()
 	adapter.HomeDir = home
 	if err := adapter.Write(t.Context(), manifest); err != nil {
 		t.Fatalf("write the manifest: %v", err)
@@ -161,7 +160,7 @@ func TestTheApplyCommandSaysWhenNoAgentWasChosen(t *testing.T) {
 		Version: 2,
 		Global:  agents.ManifestScope{Targets: agents.ManifestTargets{Skills: []string{"rtk"}}},
 	}
-	adapter := agentsfs.NewManifestStoreFS()
+	adapter := agents.NewManifestStoreFS()
 	adapter.HomeDir = home
 	if err := adapter.Write(t.Context(), manifest); err != nil {
 		t.Fatalf("write the manifest: %v", err)
@@ -201,7 +200,7 @@ func TestTheApplyCommandWithDryRunWritesNothing(t *testing.T) {
 
 func TestApplyCapabilityPresetKeepsOverridesAndHonorsDryRun(t *testing.T) {
 	home := prepareApplyMachine(t)
-	adapter := agentsfs.NewManifestStoreFS()
+	adapter := agents.NewManifestStoreFS()
 	manifest, _, err := adapter.Read(t.Context())
 	if err != nil {
 		t.Fatal(err)

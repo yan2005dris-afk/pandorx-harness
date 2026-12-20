@@ -1,4 +1,4 @@
-package host_test
+package agents_test
 
 import (
 	"context"
@@ -6,14 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/agents/adapters/fs"
-	"github.com/yan2005dris-afk/pandorx/internal/agents/adapters/host"
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
 )
 
 func TestEnvironmentLookPath(t *testing.T) {
-	env := host.NewEnvironmentHost()
+	env := agents.NewEnvironmentHost()
 
 	t.Run("resolves a real binary", func(t *testing.T) {
 		path, err := env.LookPath("sh")
@@ -33,7 +31,7 @@ func TestEnvironmentLookPath(t *testing.T) {
 }
 
 func TestEnvironmentPathExistsAndIsDir(t *testing.T) {
-	env := host.NewEnvironmentHost()
+	env := agents.NewEnvironmentHost()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "file.txt")
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
@@ -71,7 +69,7 @@ func TestEnvironmentPathExistsAndIsDir(t *testing.T) {
 }
 
 func TestEnvironmentFileVersion(t *testing.T) {
-	env := host.NewEnvironmentHost()
+	env := agents.NewEnvironmentHost()
 	dir := t.TempDir()
 
 	t.Run("returns the first line of the version output", func(t *testing.T) {
@@ -107,7 +105,7 @@ func TestEnvironmentFileVersion(t *testing.T) {
 
 func TestManifestManagedAgents(t *testing.T) {
 	t.Run("missing manifest means nothing is managed", func(t *testing.T) {
-		m := &fs.ManifestStoreFS{HomeDir: t.TempDir()}
+		m := &agents.ManifestStoreFS{HomeDir: t.TempDir()}
 		got, err := m.ManagedAgents(context.Background())
 		if err != nil {
 			t.Fatalf("ManagedAgents: %v", err)
@@ -128,7 +126,7 @@ func TestManifestManagedAgents(t *testing.T) {
 			t.Fatalf("write manifest: %v", err)
 		}
 
-		m := &fs.ManifestStoreFS{HomeDir: home}
+		m := &agents.ManifestStoreFS{HomeDir: home}
 		got, err := m.ManagedAgents(context.Background())
 		if err != nil {
 			t.Fatalf("ManagedAgents: %v", err)
@@ -160,7 +158,7 @@ func TestManifestManagedAgents(t *testing.T) {
 			t.Fatalf("write manifest: %v", err)
 		}
 
-		m := &fs.ManifestStoreFS{HomeDir: home}
+		m := &agents.ManifestStoreFS{HomeDir: home}
 		got, err := m.ManagedAgents(context.Background())
 		if err != nil {
 			t.Fatalf("ManagedAgents on a manifest written before the narrowing: %v", err)
@@ -183,7 +181,7 @@ func TestManifestManagedAgents(t *testing.T) {
 			t.Fatalf("write manifest: %v", err)
 		}
 
-		m := &fs.ManifestStoreFS{HomeDir: home}
+		m := &agents.ManifestStoreFS{HomeDir: home}
 		if _, err := m.ManagedAgents(context.Background()); err == nil {
 			t.Fatal("expected an error for a malformed manifest")
 		}

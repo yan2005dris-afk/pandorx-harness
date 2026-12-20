@@ -1,9 +1,9 @@
-package list_agents
+package agents_test
 
 import (
 	"testing"
 
-	agents "github.com/yan2005dris-afk/pandorx/internal/agents/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/agents"
 )
 
 func TestServiceDescriptors(t *testing.T) {
@@ -12,7 +12,7 @@ func TestServiceDescriptors(t *testing.T) {
 		{ID: agents.AgentCodex, DisplayName: "Codex", Binaries: []string{"codex"}},
 	}
 
-	svc := NewService(descriptors)
+	svc := agents.NewListService(descriptors)
 	got := svc.Descriptors()
 	if len(got) != 2 {
 		t.Fatalf("expected 2 descriptors, got %d", len(got))

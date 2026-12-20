@@ -1,4 +1,4 @@
-package domain
+package agents
 
 // SlashCommand defines one canonical Pandorx slash command that can be published
 // into external agents' interactive command interfaces.
