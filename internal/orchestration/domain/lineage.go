@@ -139,6 +139,11 @@ type Lineage struct {
 	// MemoryRecallEvents records the approved memories injected into prompts,
 	// or a best-effort retrieval failure, as structured lineage provenance.
 	MemoryRecallEvents []MemoryRecallEvent `json:"memory_recall_events,omitempty"`
+
+	// ClosedProviderSessions is the bounded ledger of provider sessions this
+	// lineage retired, with date and cause (ADR 0048 D5). It is additive and
+	// stays outside the seal: the sealed steps are never rewritten.
+	ClosedProviderSessions []ProviderSessionTombstone `json:"closed_provider_sessions,omitempty"`
 }
 
 // MemoryRecall identifies one project memory injected into an agent prompt.

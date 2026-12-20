@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // uuidV4Pattern matches the canonical textual form of a version 4 UUID.
@@ -179,8 +181,9 @@ pwd
 }
 
 // TestCompleteFailedResumeOpensNoSession guards the degradation path: a
-// resume that fails is reported once, with no session id, and the adapter
-// never retries in a loop.
+// resume that fails because the provider forgot the session is reported once,
+// typed as expired, with no session id, and the adapter never retries in a
+// loop.
 func TestCompleteFailedResumeOpensNoSession(t *testing.T) {
 	dir := t.TempDir()
 	callsLog := filepath.Join(dir, "calls")
@@ -204,6 +207,9 @@ exit 1
 	})
 	if err == nil {
 		t.Fatal("expected an error when the resume fails")
+	}
+	if !errors.Is(err, orchestration.ErrSessionExpired) {
+		t.Fatalf("error = %v, want it typed as %v", err, orchestration.ErrSessionExpired)
 	}
 	if resp.SessionID != "" {
 		t.Fatalf("SessionID = %q, want empty so the harness opens a new session", resp.SessionID)

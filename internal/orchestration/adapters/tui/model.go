@@ -373,6 +373,10 @@ type Conversations interface {
 	// SetProviderSession stores the identity of the orchestrator session.
 	// nil clears it.
 	SetProviderSession(ctx context.Context, sessionID string, session *orchdomain.ProviderSession) error
+	// CloseProviderSession retires the active provider session of a
+	// conversation with a tombstone, so a dropped handle is never resumed.
+	// Closing twice is a no-op (ADR 0048 D5).
+	CloseProviderSession(ctx context.Context, sessionID string, cause orchdomain.SessionCloseCause) error
 	// SaveMessage persists one message of the conversation with the
 	// provenance of the turn that produced it.
 	SaveMessage(ctx context.Context, sessionID string, msg ChatMessage, turn TurnProvenance) error

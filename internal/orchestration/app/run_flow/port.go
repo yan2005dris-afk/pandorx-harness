@@ -127,6 +127,16 @@ type Provider interface {
 	CountChangedLines(original, corrected string) int
 }
 
+// SessionCloser is an optional port implemented by providers that can close
+// the session they opened on the provider side (ADR 0048 D5). A provider that
+// does not implement it is closed by the harness only, and the report says so:
+// the harness never promises to erase the provider's store (R5).
+type SessionCloser interface {
+	// CloseSession closes the provider-side session id. Closing a session
+	// the provider already forgot is not an error.
+	CloseSession(ctx context.Context, id string) error
+}
+
 // Turn is one exchange of a conversation, projected from a persisted turn
 // (ADR 0045 D3): the identity is the one the store wrote and the role is
 // never rewritten.

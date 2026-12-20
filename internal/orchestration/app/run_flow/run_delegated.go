@@ -1063,7 +1063,7 @@ func delegatedWorkerSession(lineage *orchestration.Lineage, worker governance.Ag
 		if _, err := orchestration.ResolveProviderSession(
 			orchestration.SessionOwner{Kind: orchestration.SessionOwnerLineage, ID: lineage.ID},
 			orchestration.ProviderRef{Provider: worker.Provider, Model: worker.Model},
-			stored, !lineage.State.Terminal()); err != nil {
+			stored, !lineage.State.Terminal() && !lineage.ProviderSessionClosed(stored.ID)); err != nil {
 			return nil, err
 		}
 		return stored, nil

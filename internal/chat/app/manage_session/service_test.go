@@ -8,6 +8,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/manage_session"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 type memorySessionRepo struct {
@@ -52,9 +53,9 @@ func (m *memorySessionRepo) ListSessions(ctx context.Context) ([]chat.ChatSessio
 	return list, nil
 }
 
-func (m *memorySessionRepo) DeleteSession(ctx context.Context, sessionID string) error {
+func (m *memorySessionRepo) DeleteSession(ctx context.Context, sessionID string) (*orchestration.ProviderSessionTombstone, error) {
 	delete(m.sessions, sessionID)
-	return nil
+	return nil, nil
 }
 
 func (m *memorySessionRepo) ClearSession(ctx context.Context, sessionID string) error {

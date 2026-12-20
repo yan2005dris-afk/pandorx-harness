@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -843,6 +844,8 @@ type fakeConversations struct {
 	saveErr error
 	// providerSessionValue is the typed identity stored after adoption.
 	providerSessionValue *orchdomain.ProviderSession
+	// closed records the tombstones of retired sessions, in order.
+	closed []orchdomain.ProviderSessionTombstone
 }
 
 func (c *fakeConversations) SessionID(_ context.Context, scope ConversationScope) (string, error) {
@@ -873,6 +876,20 @@ func (c *fakeConversations) SetProviderSession(_ context.Context, _ string, sess
 	if session != nil {
 		c.providerSession = session.ID
 	}
+	return nil
+}
+
+func (c *fakeConversations) CloseProviderSession(_ context.Context, sessionID string, cause orchdomain.SessionCloseCause) error {
+	id := c.providerSession
+	if c.providerSessionValue != nil {
+		id = c.providerSessionValue.ID
+	}
+	if id != "" {
+		owner := orchdomain.SessionOwner{Kind: orchdomain.SessionOwnerChat, ID: sessionID}
+		c.closed, _ = orchdomain.AppendProviderSessionTombstone(c.closed,
+			orchdomain.NewProviderSessionTombstone(owner, id, c.providerSessionValue, cause, time.Now().UTC()))
+	}
+	c.providerSession, c.providerSessionValue = "", nil
 	return nil
 }
 
@@ -1144,11 +1161,12 @@ func chatTurn(t *testing.T, m Model, input string) Model {
 // transient failure (network, timeout) keeps a valid one.
 func TestSessionFailureKeepsOrRetiresTheHandle(t *testing.T) {
 	tests := []struct {
-		name   string
-		err    error
-		retire bool
+		name      string
+		err       error
+		retire    bool
+		wantCause orchdomain.SessionCloseCause
 	}{
-		{name: "expired", err: &orchdomain.SessionError{Kind: orchdomain.ErrSessionExpired, ID: "sesi…"}, retire: true},
+		{name: "expired", err: &orchdomain.SessionError{Kind: orchdomain.ErrSessionExpired, ID: "sesi…"}, retire: true, wantCause: orchdomain.SessionCloseExpired},
 		{name: "transient", err: fmt.Errorf("claude: connection reset by peer")},
 	}
 	for _, test := range tests {
@@ -1174,7 +1192,40 @@ func TestSessionFailureKeepsOrRetiresTheHandle(t *testing.T) {
 			if test.retire && !strings.Contains(m.Chat.StatusMsg, "ya no es válida") {
 				t.Errorf("the status line %q does not tell the person that the session was retired", m.Chat.StatusMsg)
 			}
+			if test.retire {
+				if len(conversations.closed) != 1 || conversations.closed[0].ID != "sesion-1" || conversations.closed[0].Cause != test.wantCause {
+					t.Errorf("tombstones = %+v, want one for sesion-1 (%s)", conversations.closed, test.wantCause)
+				}
+			} else if len(conversations.closed) != 0 {
+				t.Errorf("a transient failure closed the session: %+v", conversations.closed)
+			}
 		})
+	}
+}
+
+// TestProviderAnswerWithAnotherSessionReplacesTheStoredOne pins ADR 0048 D5:
+// a successful turn that answers with another id closes the previous handle
+// before storing the new identity, so two never stay active for one owner.
+func TestProviderAnswerWithAnotherSessionReplacesTheStoredOne(t *testing.T) {
+	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
+		Provider: "claude", Model: "opus",
+		Response: run_flow.ProviderResponse{Output: "primera", SessionID: "sesion-1"},
+	}}
+	conversations := &fakeConversations{sessionID: "chat-1"}
+	m := chatWithOrchestrator(t, orchestrator, conversations)
+	m = chatTurn(t, m, "hola")
+
+	orchestrator.turn = OrchestratorTurn{
+		Provider: "claude", Model: "opus",
+		Response: run_flow.ProviderResponse{Output: "segunda", SessionID: "sesion-2"},
+	}
+	m = chatTurn(t, m, "otra cosa")
+
+	if m.Chat.ProviderSessionID != "sesion-2" || conversations.providerSession != "sesion-2" {
+		t.Fatalf("session = (%q, stored %q), want the answered sesion-2", m.Chat.ProviderSessionID, conversations.providerSession)
+	}
+	if len(conversations.closed) != 1 || conversations.closed[0].ID != "sesion-1" || conversations.closed[0].Cause != orchdomain.SessionCloseReplaced {
+		t.Fatalf("tombstones = %+v, want sesion-1 replaced", conversations.closed)
 	}
 }
 
