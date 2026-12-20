@@ -25,9 +25,7 @@ import (
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
-	workspacefs "github.com/yan2005dris-afk/pandorx/internal/workspace/adapters/fs"
-	workspaceapp "github.com/yan2005dris-afk/pandorx/internal/workspace/app"
-	"github.com/yan2005dris-afk/pandorx/internal/workspace/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/workspace"
 )
 
 type initOptions struct {
@@ -89,7 +87,7 @@ func runInitCommand(cmd *cobra.Command, args []string, opts initOptions) error {
 		dir = args[0]
 	}
 
-	res, err := workspaceapp.NewService(workspacefs.NewInitializerFS()).Run(domain.Request{Dir: dir})
+	res, err := workspace.NewService().Run(workspace.Request{Dir: dir})
 	if err != nil {
 		return err
 	}

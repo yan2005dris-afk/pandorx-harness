@@ -1,5 +1,5 @@
-// Package domain provides pure types for workspace management.
-package domain
+// Package workspace initializes the .pandorx metadata directory of a project.
+package workspace
 
 // Request carries the target directory.
 type Request struct{ Dir string }
