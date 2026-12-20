@@ -234,8 +234,8 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 		return nil, rpcError(-32602, "invalid params", "invalid_params")
 	}
 	switch request.Method {
-	case "tasks/list", "tasks/show":
-		return s.handleTaskRead(ctx, request.Method, params)
+	case "tasks/list", "tasks/show", "runs/show", "conversation/show":
+		return s.handleStudioRead(ctx, request.Method, params)
 	case "jobs/subscribe":
 		if strings.TrimSpace(params.JobID) == "" {
 			return nil, rpcError(-32602, "invalid params", "invalid_params")

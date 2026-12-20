@@ -79,7 +79,7 @@ Un flujo mínimo demostrable (crear→autorizar→ejecutar→responder→revisar
 ### WU2 - Lecturas A46 en Studio (S2, S9) - en curso
 - **Alcance:** métodos de lectura del broker IPC que proyectan los DTO de A46 (`tasks/list`, `tasks/show`; después `runs/show` y `conversation/show`), con su adaptador en `pkg/ipc`. La restricción de módulos de WU1 descarta abrir stores desde `studio/`.
 - **Pruebas:** broker real con base temporal; DTO con su `schema`; error tipado `task_not_found`; cliente falso en `pkg/ipc`.
-- **Estimación:** 350-450 líneas (WU2a entregada: lectura de Task).
+- **Estimación:** 350-450 líneas (WU2a: lectura de Task; WU2b: Run y conversación).
 
 ### WU3 - Autorizar y ejecutar (S3, S4)
 - **Alcance:** crear/aprobar tarea e iniciar el run por el caso de uso existente; guarda dentro del caso de uso.

@@ -6,8 +6,13 @@ import (
 	"fmt"
 	"strings"
 
+	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
+	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	board "github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	ipc "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 )
@@ -46,8 +51,11 @@ func studioTaskDetail(task board.Task) ipc.TaskDetail {
 
 // handleTaskRead serves the Studio task reads over IPC: the broker owns the
 // database and Studio only receives the A46 projection.
-func (s *jobStdioSession) handleTaskRead(ctx context.Context, method string, params jobProtocolParams) (any, *jobRPCError) {
-	expected := map[string]string{"tasks/list": "tasks_list", "tasks/show": "tasks_show"}[method]
+func (s *jobStdioSession) handleStudioRead(ctx context.Context, method string, params jobProtocolParams) (any, *jobRPCError) {
+	expected := map[string]string{
+		"tasks/list": "tasks_list", "tasks/show": "tasks_show",
+		"runs/show": "runs_show", "conversation/show": "conversation_show",
+	}[method]
 	if params.Type != expected {
 		return nil, rpcError(-32602, "invalid params", "invalid_params")
 	}
@@ -56,6 +64,40 @@ func (s *jobStdioSession) handleTaskRead(ctx context.Context, method string, par
 		return nil, rpcError(-32000, "tasks unavailable", "internal_error")
 	}
 	defer db.Close()
+	if method == "runs/show" {
+		if strings.TrimSpace(params.RunID) == "" {
+			return nil, rpcError(-32602, "invalid params", "invalid_params")
+		}
+		run, err := projectsqlite.NewExecutionRunRepositorySQLite(db.DB).Get(ctx, params.RunID)
+		if errors.Is(err, delegate_jobs.ErrRunNotFound) {
+			return nil, rpcError(-32004, "run not found", "run_not_found")
+		}
+		if err != nil {
+			_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: read run %s failed: %v\n", params.RunID, err)
+			return nil, rpcError(-32000, "run unavailable", "internal_error")
+		}
+		return studioRun(run), nil
+	}
+	if method == "conversation/show" {
+		if strings.TrimSpace(params.ConversationID) == "" {
+			return nil, rpcError(-32602, "invalid params", "invalid_params")
+		}
+		repo := chatsqlite.NewChatRepositorySQLite(db)
+		sess, err := repo.GetSession(ctx, params.ConversationID)
+		if err != nil {
+			_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: read conversation %s failed: %v\n", params.ConversationID, err)
+			return nil, rpcError(-32000, "conversation unavailable", "internal_error")
+		}
+		if sess == nil {
+			return nil, rpcError(-32004, "conversation not found", "conversation_not_found")
+		}
+		messages, err := repo.ListMessages(ctx, params.ConversationID, studioConversationMessages)
+		if err != nil {
+			_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: list messages of %s failed: %v\n", params.ConversationID, err)
+			return nil, rpcError(-32000, "conversation unavailable", "internal_error")
+		}
+		return studioConversation(*sess, messages), nil
+	}
 	store := pddsqlite.NewBoardStoreSQLite(db)
 	if method == "tasks/list" {
 		tasks, err := store.ListTasks(ctx, board.TaskStatus(params.Status))
@@ -77,4 +119,52 @@ func (s *jobStdioSession) handleTaskRead(ctx context.Context, method string, par
 		return nil, rpcError(-32000, "tasks unavailable", "internal_error")
 	}
 	return studioTaskDetail(task), nil
+}
+
+// studioConversationMessages bounds the conversation read: Studio pages the
+// newest turns and the whole thread never travels in one frame.
+const studioConversationMessages = 500
+
+// studioRun projects one ExecutionRun into the A46 contract.
+func studioRun(run project.ExecutionRun) ipc.Run {
+	return ipc.Run{
+		Schema: ipc.RunSchema,
+		ID:     run.ID,
+		Task: ipc.RunTask{
+			Slug: run.Task.Slug, Representation: string(run.Task.Representation),
+			Revision: int(run.Task.Revision), Status: string(run.Task.Status), PlanHash: run.Task.PlanHash,
+		},
+		Authorization: ipc.RunAuthorization{
+			Basis: string(run.Authorization.Basis), ApprovalID: run.Authorization.ApprovalID,
+			Scope: string(run.Authorization.Scope), Source: string(run.Authorization.Source), Reason: run.Authorization.Reason,
+		},
+		References: ipc.RunReferences{LineageID: run.References.LineageID, StepID: run.References.StepID},
+		State:      string(run.State), Generation: run.Generation,
+		CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
+	}
+}
+
+// studioConversation projects one conversation with its newest messages.
+func studioConversation(sess chat.ChatSession, messages []chat.ChatMessage) ipc.Conversation {
+	conversation := ipc.Conversation{
+		Schema: ipc.ConversationSchema, ID: sess.ID, TaskID: sess.TaskID, LineageID: sess.LineageID,
+		UpdatedAt: sess.UpdatedAt, MessageCount: sess.MessageCount, Messages: make([]ipc.Message, 0, len(messages)),
+	}
+	for _, message := range messages {
+		projected := ipc.Message{
+			Schema: ipc.MessageSchema, ID: message.ID, ConversationID: message.SessionID, Role: string(message.Role),
+			Content: message.Content, Formal: message.Formal, TaskID: message.TaskID, LineageID: message.LineageID,
+			Provider: message.Provider, Model: message.Model, TokensIn: message.TokensIn, TokensOut: message.TokensOut,
+			CostUSD: message.CostUSD, DurationMS: message.DurationMs, CreatedAt: message.CreatedAt,
+		}
+		if message.Compaction != nil {
+			projected.Compaction = &ipc.MessageCompaction{
+				Replaces: message.Compaction.Replaces, SourceHashes: message.Compaction.SourceHashes,
+				TokensBefore: message.Compaction.TokensBefore, TokensAfter: message.Compaction.TokensAfter,
+				Budget: message.Compaction.Budget, Threshold: message.Compaction.Threshold,
+			}
+		}
+		conversation.Messages = append(conversation.Messages, projected)
+	}
+	return conversation
 }
