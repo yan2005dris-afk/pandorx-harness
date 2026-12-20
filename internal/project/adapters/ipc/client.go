@@ -34,6 +34,16 @@ type jobSubscriptionClient struct {
 	Store jobSubscriptionCursorStore
 	// Consume receives each event in order; an error ends the session.
 	Consume func(context.Context, project.DelegateJobEvent) error
+	// Observe, when set, learns the lifecycle of each connection: Connected
+	// once the broker accepts, Disconnected with the error that ended it
+	// before a retry. A UI marks its data stale between the two.
+	Observe Observer
+}
+
+// Observer follows the lifecycle of a subscription.
+type Observer interface {
+	Connected()
+	Disconnected(err error)
 }
 
 // Client is the exported name of the subscription client.
@@ -76,7 +86,13 @@ func (c *jobSubscriptionClient) Run(ctx context.Context) error {
 				return nil
 			}
 			if !retry {
+				if c.Observe != nil && sessionErr != nil {
+					c.Observe.Disconnected(sessionErr)
+				}
 				return sessionErr
+			}
+			if c.Observe != nil {
+				c.Observe.Disconnected(sessionErr)
 			}
 		} else if ctx.Err() != nil {
 			return nil
@@ -133,6 +149,9 @@ func (c *jobSubscriptionClient) runSession(ctx context.Context, conn net.Conn, c
 	var accepted jobSubscriptionAccepted
 	if err != nil || json.Unmarshal(acceptedBytes, &accepted) != nil || accepted.Protocol != jobSubscriptionClientProtocol || accepted.Version != 1 || accepted.Type != "accepted" || accepted.RequestID != requestID || accepted.JobID != c.JobID || accepted.AfterCursor != cursor || accepted.SubscriptionID == "" {
 		return false, &jobSubscriptionPermanentError{fmt.Errorf("invalid job subscription acceptance")}
+	}
+	if c.Observe != nil {
+		c.Observe.Connected()
 	}
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -238,3 +257,7 @@ func DecodeJSON(frame []byte, target any) error { return decodeJobSubscriptionJS
 
 // WriteFrame writes one newline-delimited frame.
 func WriteFrame(conn net.Conn, frame []byte) error { return writeJobSubscriptionFrame(conn, frame) }
+
+// CursorStore persists the confirmed cursor of a subscription so a
+// reconnection resumes from it.
+type CursorStore = jobSubscriptionCursorStore
