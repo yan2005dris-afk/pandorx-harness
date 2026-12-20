@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/ipc"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
 )
 
 const jobUnixClientProtocol = ipc.Protocol
