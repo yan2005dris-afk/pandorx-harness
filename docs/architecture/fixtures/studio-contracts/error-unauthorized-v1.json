@@ -1,0 +1,4 @@
+{
+  "schema": "pandorx.studio.error/v1",
+  "error": {"code": "unauthorized", "message": "a delegated role cannot answer a checkpoint", "retryable": false, "details": {}}
+}

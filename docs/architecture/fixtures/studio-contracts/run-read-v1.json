@@ -1,0 +1,11 @@
+{
+  "schema": "pandorx.studio.run/v1",
+  "id": "run_00112233445566778899aabbccddeeff",
+  "task": {"slug": "example-feature", "representation": "sqlite", "revision": 4, "status": "progress", "plan_hash": "sha256:aa11bb22cc33"},
+  "authorization": {"basis": "approval", "approval_id": "apr_01HQ0000000000000000000005", "scope": "project", "source": "human", "reason": ""},
+  "references": {"lineage_id": "6f1c2a9e4b7d8031", "step_id": "s_01HQ0000000000000000000004"},
+  "state": "running",
+  "generation": 2,
+  "created_at": "2026-12-20T10:00:00Z",
+  "updated_at": "2026-12-20T10:30:00Z"
+}

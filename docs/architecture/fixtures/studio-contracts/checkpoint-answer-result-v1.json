@@ -1,0 +1,6 @@
+{
+  "schema": "pandorx.studio.checkpoint_answer_result/v1",
+  "command_id": "cmd_7f3a9c2e5b1d4a60",
+  "accepted": true,
+  "transition": {"confirmed": false, "job_state": "needs_input", "reason": "the answer is recorded and the worker will resume the job"}
+}

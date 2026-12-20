@@ -1,0 +1,29 @@
+{
+  "schema": "pandorx.studio.task/v1",
+  "id": "task-01HQ0000000000000000000001",
+  "slug": "example-feature",
+  "title": "Example feature",
+  "status": "progress",
+  "revision": 4,
+  "chat_session_id": "cs_01HQ0000000000000000000002",
+  "lineage_id": "6f1c2a9e4b7d8031",
+  "review_verdict": "",
+  "created_at": "2026-12-20T10:00:00Z",
+  "updated_at": "2026-12-20T10:30:00Z",
+  "plan_markdown": "# Plan: Example feature\n\nStatus: progress\n",
+  "subtasks": [
+    {
+      "id": "st_01HQ0000000000000000000003",
+      "seq": 1,
+      "title": "Define the contract",
+      "description": "Write the versioned DTO",
+      "role": "implementer",
+      "status": "done",
+      "job_id": "job-1797000000000000001",
+      "step_id": "s_01HQ0000000000000000000004",
+      "evidence": "docs/architecture/example.md",
+      "created_at": "2026-12-20T10:00:00Z",
+      "updated_at": "2026-12-20T10:20:00Z"
+    }
+  ]
+}
