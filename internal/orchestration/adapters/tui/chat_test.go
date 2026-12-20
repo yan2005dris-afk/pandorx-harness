@@ -1126,42 +1126,55 @@ func TestConversationHistoryKeepsRoleAndFormal(t *testing.T) {
 	}
 }
 
-// TestFailedResumedTurnDropsTheSession is the blocker the independent
-// verification found: a session that does not answer must not be sent again
-// on the next turn, or every turn fails the same way forever.
-func TestFailedResumedTurnDropsTheSession(t *testing.T) {
-	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
-		Provider: "claude", Model: "opus",
-		Response: run_flow.ProviderResponse{Output: "hola", SessionID: "sesion-1"},
-	}}
-	conversations := &fakeConversations{sessionID: "chat-1"}
-	m := chatWithOrchestrator(t, orchestrator, conversations)
-
-	m.Chat.Input.SetValue("hola")
+// chatTurn runs one conversational turn through the update loop.
+func chatTurn(t *testing.T, m Model, input string) Model {
+	t.Helper()
+	m.Chat.Input.SetValue(input)
 	up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = up.(Model)
+	if cmd == nil {
+		t.Fatal("the conversational turn did not dispatch")
+	}
 	up, _ = m.Update(cmd().(conversationalResponseMsg))
-	m = up.(Model)
-	if m.Chat.ProviderSessionID != "sesion-1" {
-		t.Fatalf("the session is %q, want the one the provider opened", m.Chat.ProviderSessionID)
-	}
+	return up.(Model)
+}
 
-	// The next turn resumes the session and the provider fails.
-	orchestrator.err = fmt.Errorf("claude: no conversation found")
-	m.Chat.Input.SetValue("otra cosa")
-	up, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	m = up.(Model)
-	up, _ = m.Update(cmd().(conversationalResponseMsg))
-	m = up.(Model)
+// TestSessionFailureKeepsOrRetiresTheHandle pins ADR 0048 D7 in the chat: an
+// expired session is retired instead of being sent again forever, and a
+// transient failure (network, timeout) keeps a valid one.
+func TestSessionFailureKeepsOrRetiresTheHandle(t *testing.T) {
+	tests := []struct {
+		name   string
+		err    error
+		retire bool
+	}{
+		{name: "expired", err: &orchdomain.SessionError{Kind: orchdomain.ErrSessionExpired, ID: "sesi…"}, retire: true},
+		{name: "transient", err: fmt.Errorf("claude: connection reset by peer")},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
+				Provider: "claude", Model: "opus",
+				Response: run_flow.ProviderResponse{Output: "hola", SessionID: "sesion-1"},
+			}}
+			conversations := &fakeConversations{sessionID: "chat-1"}
+			m := chatWithOrchestrator(t, orchestrator, conversations)
+			m = chatTurn(t, m, "hola")
 
-	if m.Chat.ProviderSessionID != "" {
-		t.Errorf("the session is %q, want it dropped: the next turn would fail the same way", m.Chat.ProviderSessionID)
-	}
-	if !strings.Contains(m.Chat.StatusMsg, "abrí una nueva") {
-		t.Errorf("the status line %q does not tell the person that a new session was opened", m.Chat.StatusMsg)
-	}
-	if conversations.providerSession != "" {
-		t.Errorf("the stored session is %q, want it cleared", conversations.providerSession)
+			orchestrator.err = test.err
+			m = chatTurn(t, m, "otra cosa")
+
+			want := "sesion-1"
+			if test.retire {
+				want = ""
+			}
+			if m.Chat.ProviderSessionID != want || conversations.providerSession != want {
+				t.Errorf("session = (%q, stored %q), want %q", m.Chat.ProviderSessionID, conversations.providerSession, want)
+			}
+			if test.retire && !strings.Contains(m.Chat.StatusMsg, "ya no es válida") {
+				t.Errorf("the status line %q does not tell the person that the session was retired", m.Chat.StatusMsg)
+			}
+		})
 	}
 }
 

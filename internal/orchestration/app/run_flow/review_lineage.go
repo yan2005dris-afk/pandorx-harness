@@ -199,7 +199,10 @@ func (s *Service) ReviewLineage(ctx context.Context, req ReviewLineageRequest) (
 	summaries := make([]LensReview, 0, len(lenses))
 	stepsExecuted := 0
 	match := stepKind(orchestration.StepKindLens)
-	path := historyPathFor(req.Provider, lastProviderSession(lineage, match), DefaultHistoryBudgetTokens, projectHistory(lineage))
+	path, err := lineageSessionPath(req.Provider, lineage, req.ProviderRef, lastProviderSession(lineage, match), DefaultHistoryBudgetTokens, projectHistory(lineage))
+	if err != nil {
+		return s.failReview(ctx, req, lineage, stepsExecuted, fmt.Errorf("reviewer: resume session: %w", err))
+	}
 
 	for _, lens := range lenses {
 		stepID, err := orchestration.NewStepID()

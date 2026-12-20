@@ -78,6 +78,17 @@ func (o setupOrchestrator) Complete(ctx context.Context, req run_flow.ProviderRe
 	// Resume or replay is decided once, by the declaration of the adapter
 	// (ADR 0044 D8), also in the chat.
 	path := run_flow.ChooseSessionPath(providers[0], req.SessionID, req.History)
+	if path.SessionID != "" && req.StoredSession != nil {
+		// A stored handle is verified against its owner, provider and
+		// model before it is sent: a mismatch is a typed refusal, never
+		// a silent new session (ADR 0048 D4).
+		id, err := orchestration.ResolveProviderSession(req.SessionOwner,
+			orchestration.ProviderRef{Provider: model.Provider, Model: model.ID}, req.StoredSession, true)
+		if err != nil {
+			return tui.OrchestratorTurn{}, err
+		}
+		path.SessionID = id
+	}
 	req.SessionID, req.History = path.SessionID, path.History
 
 	resp, err := providers[0].Complete(ctx, req)

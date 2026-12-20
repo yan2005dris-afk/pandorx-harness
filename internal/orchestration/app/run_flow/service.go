@@ -1394,7 +1394,10 @@ func (s *Service) runOrchestrator(
 	_ = req.Sink.Save(ctx, lineage)
 
 	match := stepKind(orchestration.StepKindOrchestrator)
-	path := historyPath(req, provider, lastProviderSession(lineage, match), ref.Model, projectHistory(lineage))
+	path, err := historyPath(req, provider, lineage, ref, lastProviderSession(lineage, match), projectHistory(lineage))
+	if err != nil {
+		return fmt.Errorf("orchestrator %q: resume session: %w", step.Name, err)
+	}
 
 	resp, err := provider.Complete(ctx, ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Vars: promptVars,
@@ -1475,11 +1478,10 @@ func (s *Service) runPlanner(
 	lineage.SetCurrentStep(stepID, orchestration.StepKindPlanner, "", startedAt)
 	_ = req.Sink.Save(ctx, lineage)
 
-	var resumeSessionID string
-	if len(lineage.PlanRevisions) > 0 {
-		resumeSessionID = lineage.PlanRevisions[len(lineage.PlanRevisions)-1].ProviderSessionID
+	path, err := historyPath(req, provider, lineage, ref, planRevisionSession(lineage), projectHistory(lineage))
+	if err != nil {
+		return fmt.Errorf("planner %q: resume session: %w", step.Name, err)
 	}
-	path := historyPath(req, provider, resumeSessionID, ref.Model, projectHistory(lineage))
 	resp, err := provider.Complete(ctx, ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt,
 		WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef],
@@ -1720,7 +1722,10 @@ func (s *Service) runPlanReview(
 
 	promptHash := HashPrompt(prompt)
 	match := stepKind(orchestration.StepKindPlanReview)
-	path := historyPath(req, provider, lastProviderSession(lineage, match), ref.Model, projectHistory(lineage))
+	path, err := historyPath(req, provider, lineage, ref, lastProviderSession(lineage, match), projectHistory(lineage))
+	if err != nil {
+		return orchestration.PlanReviewResult{Valid: false, Error: fmt.Sprintf("plan review resume session: %v", err), Cause: err}, ""
+	}
 	resp, err := provider.Complete(ctx, ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt,
 		WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[reviewerStep.ProviderRef],
@@ -1972,7 +1977,10 @@ func (s *Service) runImplementer(
 	lineage.SetCurrentStep(stepID, kind, "", startedAt)
 	_ = req.Sink.Save(ctx, lineage)
 
-	path := historyPath(req, provider, lastProviderSession(lineage, workStep), ref.Model, projectHistory(lineage))
+	path, err := historyPath(req, provider, lineage, ref, lastProviderSession(lineage, workStep), projectHistory(lineage))
+	if err != nil {
+		return "", fmt.Errorf("implementer %q: resume session: %w", step.Name, err)
+	}
 	providerReq := ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[step.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[step.ProviderRef]), Vars: promptVars, ContextPackage: call.Package,
 		SessionID: path.SessionID, History: path.History, HistoryDegraded: path.Degraded,
@@ -2164,7 +2172,10 @@ func (s *Service) runCorrection(
 	lineage.SetCurrentStep(stepID, orchestration.StepKindCorrection, "", startedAt)
 	_ = req.Sink.Save(ctx, lineage)
 
-	path := historyPath(req, provider, lastProviderSession(lineage, workStep), ref.Model, projectHistory(lineage))
+	path, err := historyPath(req, provider, lineage, ref, lastProviderSession(lineage, workStep), projectHistory(lineage))
+	if err != nil {
+		return "", fmt.Errorf("correction: resume session: %w", err)
+	}
 	resp, err := provider.Complete(ctx, ProviderRequest{
 		Provider: ref.Provider, Model: ref.Model, Prompt: prompt, WorkspaceDir: req.WorkspaceDir, Capabilities: capabilities[implStep.ProviderRef], CapabilityRecords: capabilityRecords(req.capabilityRecords, capabilities[implStep.ProviderRef]), Vars: promptVars, ContextPackage: call.Package,
 		SessionID: path.SessionID, History: path.History, HistoryDegraded: path.Degraded,
@@ -2500,17 +2511,57 @@ type historyProjection struct {
 	Degraded []string
 }
 
-// historyPath decides the session path of a route and bounds its replay by
-// the tokens of the step's model budget.
-func historyPath(req RunFlowRequest, provider Provider, sessionID, model string, projection historyProjection) SessionPath {
-	return historyPathFor(provider, sessionID, req.replayBudget(model), projection)
+// ResumeSessionPath is ChooseSessionPath with verified resumption: a handle is
+// checked against its owner, provider and model before it is sent, and a
+// mismatch is a typed error instead of a silent new session (ADR 0048 D4). A
+// provider without continuity replays and the handle is neither sent nor
+// retired.
+func ResumeSessionPath(p Provider, owner orchestration.SessionOwner, ref orchestration.ProviderRef, stored *orchestration.ProviderSession, ownerResumable bool, history []Turn) (SessionPath, error) {
+	if stored == nil {
+		return ChooseSessionPath(p, "", history), nil
+	}
+	path := ChooseSessionPath(p, stored.ID, history)
+	if path.SessionID == "" {
+		return path, nil
+	}
+	id, err := orchestration.ResolveProviderSession(owner, ref, stored, ownerResumable)
+	if err != nil {
+		return SessionPath{}, err
+	}
+	path.SessionID = id
+	return path, nil
 }
 
-// historyPathFor is historyPath with an explicit budget for routes without a RunFlowRequest.
-func historyPathFor(provider Provider, sessionID string, budget int, projection historyProjection) SessionPath {
-	path := ChooseSessionPath(provider, sessionID, BoundHistory(projection.Turns, budget))
+// lineageSessionPath decides the session path of a lineage route: the owner is
+// the lineage, not the attempt or the worktree, and a terminal lineage cannot
+// resume it (ADR 0048 D2, D4).
+func lineageSessionPath(provider Provider, lineage *orchestration.Lineage, ref orchestration.ProviderRef, stored *orchestration.ProviderSession, budget int, projection historyProjection) (SessionPath, error) {
+	path, err := ResumeSessionPath(provider,
+		orchestration.SessionOwner{Kind: orchestration.SessionOwnerLineage, ID: lineage.ID},
+		ref, stored, !lineage.State.Terminal(), BoundHistory(projection.Turns, budget))
+	if err != nil {
+		return SessionPath{}, err
+	}
 	path.Degraded = projection.Degraded
-	return path
+	return path, nil
+}
+
+// historyPath is lineageSessionPath with the replay budget of the step's model.
+func historyPath(req RunFlowRequest, provider Provider, lineage *orchestration.Lineage, ref *orchestration.ProviderRef, stored *orchestration.ProviderSession, projection historyProjection) (SessionPath, error) {
+	return lineageSessionPath(provider, lineage, *ref, stored, req.replayBudget(ref.Model), projection)
+}
+
+// readProviderSession reads a stored identity and keeps the legacy handle: a
+// string without metadata is read as an identity with only its id, to be
+// adopted once after a successful turn (ADR 0048 D3).
+func readProviderSession(id string, typed *orchestration.ProviderSession) *orchestration.ProviderSession {
+	if typed != nil && strings.TrimSpace(typed.ID) != "" {
+		return typed
+	}
+	if strings.TrimSpace(id) == "" {
+		return nil
+	}
+	return &orchestration.ProviderSession{ID: id}
 }
 
 // stepKind matches the sealed steps of one kind.
@@ -2524,16 +2575,37 @@ func workStep(step *orchestration.StepRecord) bool {
 	return step.Kind == orchestration.StepKindImplementer || step.Kind == orchestration.StepKindCorrection
 }
 
-// lastProviderSession returns the session of the most recent sealed step that
-// matches, so a route resumes the session it opened and never invents one.
-func lastProviderSession(lineage *orchestration.Lineage, match func(*orchestration.StepRecord) bool) string {
+// lastProviderSession returns the identity of the session of the most recent
+// sealed step that matches, so a route resumes the session it opened and never
+// invents one. A legacy step reads its handle as an ownerless identity.
+func lastProviderSession(lineage *orchestration.Lineage, match func(*orchestration.StepRecord) bool) *orchestration.ProviderSession {
 	steps := lineage.StepsList()
 	for i := len(steps) - 1; i >= 0; i-- {
-		if match(steps[i]) && steps[i].ProviderSessionID != "" {
-			return steps[i].ProviderSessionID
+		if !match(steps[i]) {
+			continue
 		}
+		stored := readProviderSession(steps[i].ProviderSessionID, steps[i].ProviderSession)
+		if stored == nil {
+			continue
+		}
+		if !stored.HasOwner() && stored.Provider == "" {
+			// A step sealed before identity existed still names who ran it:
+			// the pair is metadata, not an owner (ADR 0048 D3-D4).
+			stored = &orchestration.ProviderSession{ID: stored.ID, Provider: steps[i].Provider, Model: steps[i].Model}
+		}
+		return stored
 	}
-	return ""
+	return nil
+}
+
+// planRevisionSession returns the identity of the session of the latest plan
+// revision, typed when it exists and legacy otherwise.
+func planRevisionSession(lineage *orchestration.Lineage) *orchestration.ProviderSession {
+	if len(lineage.PlanRevisions) == 0 {
+		return nil
+	}
+	revision := lineage.PlanRevisions[len(lineage.PlanRevisions)-1]
+	return readProviderSession(revision.ProviderSessionID, revision.ProviderSession)
 }
 
 // formalStep marks the turns that decide: a plan and its review are formal,
@@ -2716,6 +2788,11 @@ func (s *Service) invokeProviderWithFailover(
 			return lastResp, err
 		}
 
+		// A session belongs to the provider and model that opened it: a
+		// fallback never receives another adapter's handle (ADR 0048 D2/D4).
+		if nextRef.Provider != currentRef.Provider || nextRef.Model != currentRef.Model {
+			providerReq.SessionID = ""
+		}
 		currentProvider = nextProvider
 		currentRef = &nextRef
 		// Update the request to target the new provider.

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -140,6 +141,96 @@ func RedactProviderSessionID(id string) string {
 		return "…"
 	}
 	return string(runes[:keep]) + "…"
+}
+
+// Typed session failures (ADR 0048 D7). Callers decide with errors.Is and
+// never by matching the message: an untyped failure is read as unavailable
+// (transient) and keeps the handle.
+var (
+	// ErrSessionExpired: the provider no longer knows the session.
+	ErrSessionExpired = errors.New("provider session expired")
+	// ErrSessionClosed: the harness closed the session (tombstone).
+	ErrSessionClosed = errors.New("provider session closed")
+	// ErrSessionForeign: another owner, provider or model.
+	ErrSessionForeign = errors.New("provider session is foreign")
+	// ErrSessionUnavailable: transient; the handle is not retired.
+	ErrSessionUnavailable = errors.New("provider session unavailable")
+)
+
+// SessionError is a typed session failure with the identity that was
+// presented. It unwraps to one of the sentinels above, and it never prints the
+// handle whole (ADR 0013, 0048 D7/S10).
+type SessionError struct {
+	Kind     error
+	ID       string
+	Owner    SessionOwner
+	Provider string
+	Model    string
+	Reason   string
+}
+
+// Error names the failure, the redacted handle and what was presented.
+func (e *SessionError) Error() string {
+	msg := e.Kind.Error()
+	if e.ID != "" {
+		msg += " " + e.ID
+	}
+	if e.Owner.ID != "" {
+		msg += fmt.Sprintf(" for %s %q", e.Owner.Kind, e.Owner.ID)
+	}
+	if e.Provider != "" || e.Model != "" {
+		msg += fmt.Sprintf(" (want %s/%s)", e.Provider, e.Model)
+	}
+	if e.Reason != "" {
+		msg += ": " + e.Reason
+	}
+	return msg
+}
+
+// Unwrap exposes the sentinel so errors.Is classifies the failure.
+func (e *SessionError) Unwrap() error { return e.Kind }
+
+// ResolveProviderSession decides the handle one turn may send, or the typed
+// error that forbids sending it (ADR 0048 D4). stored is the durable identity
+// the owner saved, ref the provider and model of the step and ownerResumable
+// whether the owner still exists and is not closed.
+//
+// A nil or empty identity is the first turn: the provider opens the session.
+// A legacy handle without owner, provider or model cannot be verified; it is
+// returned and adopted after a successful turn (D3). Anything else must match
+// the owner and the provider/model pair: it never resumes by resemblance and
+// never falls back to a new session in silence.
+func ResolveProviderSession(owner SessionOwner, ref ProviderRef, stored *ProviderSession, ownerResumable bool) (string, error) {
+	if stored == nil || strings.TrimSpace(stored.ID) == "" {
+		return "", nil
+	}
+	fail := func(kind error, reason string) (string, error) {
+		return "", &SessionError{
+			Kind: kind, ID: RedactProviderSessionID(stored.ID),
+			Owner: owner, Provider: ref.Provider, Model: ref.Model, Reason: reason,
+		}
+	}
+	if !ownerResumable {
+		return fail(ErrSessionClosed, "the owner is absent or no longer resumable")
+	}
+	if stored.HasOwner() && !stored.OwnedBy(owner) {
+		return fail(ErrSessionForeign, fmt.Sprintf("it belongs to %s %q", stored.OwnerKind, stored.OwnerID))
+	}
+	if stored.Provider != "" && stored.Provider != ref.Provider {
+		return fail(ErrSessionForeign, fmt.Sprintf("it was opened by provider %q", stored.Provider))
+	}
+	if stored.Model != "" && stored.Model != ref.Model {
+		return fail(ErrSessionForeign, fmt.Sprintf("it was opened by model %q", stored.Model))
+	}
+	return stored.ID, nil
+}
+
+// RetireProviderSession reports whether a failed turn retires the stored
+// handle: a session the provider no longer knows or one already closed is
+// retired; a foreign or unavailable failure keeps it (ADR 0048 D7), so a
+// transient failure or a temporarily changed model never destroys it.
+func RetireProviderSession(err error) bool {
+	return errors.Is(err, ErrSessionExpired) || errors.Is(err, ErrSessionClosed)
 }
 
 // adoptProviderSessionLocked seals the identity of the provider session a

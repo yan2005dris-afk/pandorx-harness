@@ -155,24 +155,27 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 			}
 		}
 
+		// The adapter verifies the stored handle against its owner, provider
+		// and model before sending it: another one is a typed refusal, never
+		// a silent new session (ADR 0048 D4). A legacy handle has no metadata
+		// to verify; it is adopted after a successful turn (D3).
 		turn, err := orchestrator.Complete(ctx, run_flow.ProviderRequest{
-			Prompt:    conversationalPrompt(input),
-			SessionID: session,
-			History:   history,
+			Prompt:        conversationalPrompt(input),
+			SessionID:     session,
+			SessionOwner:  orchestration.SessionOwner{Kind: orchestration.SessionOwnerChat, ID: chatSessionID},
+			StoredSession: stored,
+			History:       history,
 		})
 		if err != nil {
-			// A session that does not answer is worse than no session: the
-			// next turn would fail exactly the same way, forever. The
-			// session is dropped and the person is told.
-			if session != "" {
-				if conversations != nil && chatSessionID != "" {
-					if dropErr := conversations.SetProviderSession(ctx, chatSessionID, nil); dropErr != nil {
-						persistErr = fmt.Errorf("no se pudo soltar la sesión: %w", dropErr)
-					}
-				}
-				return conversationalResponseMsg{Err: err, PersistErr: persistErr, SessionDropped: true}
+			// Only a session the provider no longer knows (or one already
+			// closed) is retired: a transient failure keeps it, and a foreign
+			// one stays for when the role returns to its provider and model
+			// (ADR 0048 D7).
+			retired := orchestration.RetireProviderSession(err)
+			if retired {
+				retireProviderSession(ctx, conversations, chatSessionID, err, &persistErr)
 			}
-			return conversationalResponseMsg{Err: err, PersistErr: persistErr}
+			return conversationalResponseMsg{Err: err, PersistErr: persistErr, SessionDropped: retired}
 		}
 
 		provenance := TurnProvenance{
@@ -223,6 +226,17 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 			PersistErr: persistErr,
 			Truncated:  truncated,
 		}
+	}
+}
+
+// retireProviderSession drops the stored handle only when the failure retires
+// it (expired or closed), never on a transient or foreign one (ADR 0048 D7).
+func retireProviderSession(ctx context.Context, conversations Conversations, chatSessionID string, err error, persistErr *error) {
+	if !orchestration.RetireProviderSession(err) || conversations == nil || chatSessionID == "" {
+		return
+	}
+	if dropErr := conversations.SetProviderSession(ctx, chatSessionID, nil); dropErr != nil {
+		*persistErr = fmt.Errorf("no se pudo soltar la sesión: %w", dropErr)
 	}
 }
 
