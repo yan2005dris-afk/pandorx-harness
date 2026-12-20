@@ -88,10 +88,13 @@ func TestPddDoctorReportsChatFindings(t *testing.T) {
 	if err == nil {
 		t.Fatalf("doctor should report R8 findings:\n%s", out)
 	}
-	for _, want := range []string{"[R8]", "pandorx.chat/v9", "cm_no_identity", `task "task-a"`, "prov-orphan", "ghost-task", "cs_missing", "cm_unsequenced"} {
+	for _, want := range []string{"[R8]", "pandorx.chat/v9", "cm_no_identity", `task "task-a"`, "prov…", "ghost-task", "cs_missing", "cm_unsequenced"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("doctor output does not contain %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "prov-orphan") {
+		t.Errorf("doctor printed the whole provider handle:\n%s", out)
 	}
 	if after := fileHash(t, path); after != before {
 		t.Fatal("doctor modified the workspace database; R8 must be read-only")

@@ -149,6 +149,11 @@ type StepRecord struct {
 	// zero, and its seal identity is unchanged (ADR 0046 D3).
 	EstimatedTokens int    `json:"estimated_tokens,omitempty"`
 	EstimateCounter string `json:"estimate_counter,omitempty"`
+
+	// ProviderSession is the durable identity of the provider handle above:
+	// its owner, provider, model and opening date (ADR 0048 D1). It is
+	// outside the seal, so a step sealed before it keeps its identity (D9).
+	ProviderSession *ProviderSession `json:"provider_session,omitempty"`
 }
 
 // ExecutionEntryOfStep projects one step onto the ledger (ADR 0046 D2/D3).

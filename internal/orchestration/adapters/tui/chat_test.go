@@ -841,6 +841,8 @@ type fakeConversations struct {
 	readFrom []string
 	// saveErr, when set, fails every store write.
 	saveErr error
+	// providerSessionValue is the typed identity stored after adoption.
+	providerSessionValue *orchdomain.ProviderSession
 }
 
 func (c *fakeConversations) SessionID(_ context.Context, scope ConversationScope) (string, error) {
@@ -855,12 +857,22 @@ func (c *fakeConversations) Scopes(_ context.Context) ([]StoredConversation, err
 	return c.scopes, nil
 }
 
-func (c *fakeConversations) ProviderSessionID(_ context.Context, _ string) (string, error) {
-	return c.providerSession, nil
+func (c *fakeConversations) ProviderSession(_ context.Context, _ string) (*orchdomain.ProviderSession, error) {
+	if c.providerSessionValue != nil {
+		return c.providerSessionValue, nil
+	}
+	if c.providerSession == "" {
+		return nil, nil
+	}
+	return &orchdomain.ProviderSession{ID: c.providerSession}, nil
 }
 
-func (c *fakeConversations) SetProviderSessionID(_ context.Context, _, providerSessionID string) error {
-	c.providerSession = providerSessionID
+func (c *fakeConversations) SetProviderSession(_ context.Context, _ string, session *orchdomain.ProviderSession) error {
+	c.providerSessionValue = session
+	c.providerSession = ""
+	if session != nil {
+		c.providerSession = session.ID
+	}
 	return nil
 }
 
@@ -964,6 +976,43 @@ func TestConversationalTurnKeepsOneSessionAcrossTurns(t *testing.T) {
 	}
 	if !m.Chat.LastTurn.SessionResumed {
 		t.Error("the chat does not know that the session was continued")
+	}
+}
+
+// TestLegacyChatSessionIsAdoptedOnce pins that a legacy handle is sealed once
+// with the owner, provider and model of the successful turn, that resuming
+// never rewrites it, and that a failing turn adopts nothing (ADR 0048 D2-D3).
+func TestLegacyChatSessionIsAdoptedOnce(t *testing.T) {
+	orchestrator := &fakeOrchestrator{turn: OrchestratorTurn{
+		Provider: "claude", Model: "opus",
+		Response: run_flow.ProviderResponse{Output: "hola", SessionID: "sesion-1", SessionResumed: true},
+	}}
+	conversations := &fakeConversations{sessionID: "chat-1", providerSession: "sesion-1"}
+	m := chatWithOrchestrator(t, orchestrator, conversations)
+	turn := func() {
+		m.Chat.Input.SetValue("hola")
+		up, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		m = up.(Model)
+		up, _ = m.Update(cmd().(conversationalResponseMsg))
+		m = up.(Model)
+	}
+	turn()
+	adopted := conversations.providerSessionValue
+	owner := orchdomain.SessionOwner{Kind: orchdomain.SessionOwnerChat, ID: "chat-1"}
+	if adopted == nil || !adopted.OwnedBy(owner) || adopted.Provider != "claude" || adopted.Model != "opus" {
+		t.Fatalf("adopted = %+v, want the turn's owner, provider and model", adopted)
+	}
+	turn()
+	if conversations.providerSessionValue != adopted {
+		t.Error("a resumed turn rewrote the adopted identity")
+	}
+
+	conversations = &fakeConversations{sessionID: "chat-1", providerSession: "legacy-1"}
+	orchestrator.err = errors.New("provider down")
+	m = chatWithOrchestrator(t, orchestrator, conversations)
+	turn()
+	if conversations.providerSessionValue != nil {
+		t.Fatalf("a failed turn adopted %+v", conversations.providerSessionValue)
 	}
 }
 
