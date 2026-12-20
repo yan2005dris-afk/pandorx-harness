@@ -1,0 +1,12 @@
+{
+  "schema": "pandorx.studio.conversation/v1",
+  "id": "cs_01HQ0000000000000000000002",
+  "task_id": "task-01HQ0000000000000000000001",
+  "lineage_id": "6f1c2a9e4b7d8031",
+  "updated_at": "2026-12-20T10:30:00Z",
+  "message_count": 2,
+  "messages": [
+    {"schema": "pandorx.studio.message/v1", "id": "cm_01HQ0000000000000000000006", "conversation_id": "cs_01HQ0000000000000000000002", "role": "user", "content": "Implementa la unidad 1", "formal": false, "provider": "", "model": "", "tokens_in": 0, "tokens_out": 0, "cost_usd": 0, "duration_ms": 0, "created_at": "2026-12-20T10:00:00Z"},
+    {"schema": "pandorx.studio.message/v1", "id": "cm_01HQ0000000000000000000007", "conversation_id": "cs_01HQ0000000000000000000002", "role": "assistant", "content": "Unidad 1 entregada.", "formal": true, "provider": "anthropic", "model": "claude-sonnet", "tokens_in": 1200, "tokens_out": 300, "cost_usd": 0.01, "duration_ms": 4200, "compaction": {"replaces": ["cm_01HQ0000000000000000000006"], "source_hashes": ["sha256:dd44"], "tokens_before": 9000, "tokens_after": 1200, "budget": 200000, "threshold": 160000}, "created_at": "2026-12-20T10:05:00Z"}
+  ]
+}

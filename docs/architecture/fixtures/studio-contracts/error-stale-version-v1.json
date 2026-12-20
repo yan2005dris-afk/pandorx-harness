@@ -1,0 +1,4 @@
+{
+  "schema": "pandorx.studio.error/v1",
+  "error": {"code": "stale_version", "message": "the task revision moved", "retryable": false, "details": {"expected": 3, "current": 4}}
+}

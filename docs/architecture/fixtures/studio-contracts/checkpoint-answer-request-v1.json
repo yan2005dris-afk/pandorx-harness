@@ -1,0 +1,8 @@
+{
+  "schema": "pandorx.studio.checkpoint_answer/v1",
+  "command_id": "cmd_7f3a9c2e5b1d4a60",
+  "job_id": "job-1797000000000000001",
+  "checkpoint_id": "9c1e5a7b3d2f40681a2b3c4d5e6f7081",
+  "expected_generation": 2,
+  "answer": "Sí, aplica el cambio"
+}
