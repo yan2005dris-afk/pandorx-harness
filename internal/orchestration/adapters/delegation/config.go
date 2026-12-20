@@ -3,10 +3,10 @@ package delegation
 import (
 	"context"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"io"
@@ -67,7 +67,7 @@ type Config struct {
 	Approvals pdd.Ledger
 	// Runs is the durable execution-run store of the workspace. Optional:
 	// without it a dispatch keeps the pre-run behaviour.
-	Runs delegate_jobs.RunRepository
+	Runs jobs.RunRepository
 	// Projector writes an applied review approval to its task revision.
 	// Optional: without it the approval closes without a task revision.
 	Projector *pdd.Projector
@@ -206,25 +206,25 @@ type Config struct {
 
 // JobStore is the interface for a delegation job store.
 type JobStore interface {
-	Enqueue(ctx context.Context, job *project.DelegateJob) error
-	Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error)
-	Complete(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error
-	Fail(ctx context.Context, lease delegate_jobs.Lease, errorMessage string, finishedAt time.Time) error
-	FailProvider(ctx context.Context, lease delegate_jobs.Lease, lineageID, code, message string, finishedAt time.Time) error
+	Enqueue(ctx context.Context, job *jobs.DelegateJob) error
+	Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*jobs.DelegateJob, error)
+	Complete(ctx context.Context, lease jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error
+	Fail(ctx context.Context, lease jobs.Lease, errorMessage string, finishedAt time.Time) error
+	FailProvider(ctx context.Context, lease jobs.Lease, lineageID, code, message string, finishedAt time.Time) error
 	Expire(ctx context.Context, id string, reason string, finishedAt time.Time) error
-	ExpireClaimed(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error
-	Skip(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error
-	Get(ctx context.Context, id string) (*project.DelegateJob, error)
-	List(ctx context.Context, kind ...string) ([]project.DelegateJob, error)
-	Heartbeat(ctx context.Context, lease delegate_jobs.Lease, leaseExpiresAt time.Time) error
+	ExpireClaimed(ctx context.Context, lease jobs.Lease, reason string, finishedAt time.Time) error
+	Skip(ctx context.Context, lease jobs.Lease, reason string, finishedAt time.Time) error
+	Get(ctx context.Context, id string) (*jobs.DelegateJob, error)
+	List(ctx context.Context, kind ...string) ([]jobs.DelegateJob, error)
+	Heartbeat(ctx context.Context, lease jobs.Lease, leaseExpiresAt time.Time) error
 	LastHeartbeat(ctx context.Context, id string) (time.Time, error)
 	CountQueued(ctx context.Context) (int, error)
 	MaxSeq(ctx context.Context) (int, error)
 	ResumeWithAnswer(ctx context.Context, id string, answer string) error
-	AnswerInputCheckpoint(ctx context.Context, job *project.DelegateJob, answer string, detail project.CheckpointAnswerDetail) error
-	FindByIdempotencyKey(ctx context.Context, key string) (*project.DelegateJob, error)
-	PauseNeedsInput(ctx context.Context, lease delegate_jobs.Lease, question string, lineageID string, stepID string) error
-	PauseAwaitingReview(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string) error
+	AnswerInputCheckpoint(ctx context.Context, job *jobs.DelegateJob, answer string, detail jobs.CheckpointAnswerDetail) error
+	FindByIdempotencyKey(ctx context.Context, key string) (*jobs.DelegateJob, error)
+	PauseNeedsInput(ctx context.Context, lease jobs.Lease, question string, lineageID string, stepID string) error
+	PauseAwaitingReview(ctx context.Context, lease jobs.Lease, lineageID string, stepID string, output string) error
 	ResolveSuspendedJob(ctx context.Context, id, lineageID, stepID, output string, awaitingReview bool) error
 }
 

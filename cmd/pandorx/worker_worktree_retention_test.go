@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // newRetentionWorktree creates a real worktree in a throwaway repository so
@@ -150,7 +149,7 @@ func TestExecuteJobCancellationWorktreeRetention(t *testing.T) {
 			finished := make(chan error, 1)
 			go func() { finished <- executeJob(ctx, cmd, cfg, jobSvc, job, 150*time.Millisecond) }()
 			waitWorkerLeaseSignal(t, provider.started, "provider start")
-			if _, err := delegate_jobs.NewService(repoB).RequestCancellation(ctx, job.ID, ""); err != nil {
+			if _, err := jobs.NewService(repoB).RequestCancellation(ctx, job.ID, ""); err != nil {
 				t.Fatalf("request cancellation: %v", err)
 			}
 			waitWorkerLeaseCause(t, provider.canceled)
@@ -160,7 +159,7 @@ func TestExecuteJobCancellationWorktreeRetention(t *testing.T) {
 			}
 
 			got, err := jobSvc.Get(ctx, job.ID)
-			if err != nil || got.State != string(project.DelegateJobCancelled) {
+			if err != nil || got.State != string(jobs.DelegateJobCancelled) {
 				t.Fatalf("job after cancellation = %+v, %v; want cancelled", got, err)
 			}
 			wtDir := wtDirForJobWithTask(cfg.WorkspaceDir, job.ID, job.Task)

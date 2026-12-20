@@ -4,12 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"net"
 	"path/filepath"
 	"testing"
 	"time"
-
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // serveSubscription plays the broker: it reads one subscription request and
@@ -50,7 +49,7 @@ func serveSubscription(t *testing.T, conn net.Conn, jobID string, cursor int64, 
 	}
 	envelope := EventEnvelope{
 		Protocol: Protocol, Version: 1, Type: "job_event", SubscriptionID: accepted.SubscriptionID,
-		Event: project.DelegateJobEvent{JobID: jobID, Cursor: cursor + 1},
+		Event: jobs.DelegateJobEvent{JobID: jobID, Cursor: cursor + 1},
 	}
 	if err := encoder.Encode(jobRPCNotification{JSONRPC: "2.0", Method: "jobs/event", Params: envelope}); err != nil {
 		t.Errorf("%s: write event: %v", jobID, err)
@@ -106,7 +105,7 @@ func TestSessionKeepsABoundedEventWindow(t *testing.T) {
 	session := NewSession(func(context.Context) (net.Conn, error) { return nil, nil }, nil, "bounded-job")
 	session.max = 3
 	for cursor := int64(1); cursor <= 5; cursor++ {
-		if err := session.consume(context.Background(), project.DelegateJobEvent{JobID: "bounded-job", Cursor: cursor}); err != nil {
+		if err := session.consume(context.Background(), jobs.DelegateJobEvent{JobID: "bounded-job", Cursor: cursor}); err != nil {
 			t.Fatal(err)
 		}
 	}

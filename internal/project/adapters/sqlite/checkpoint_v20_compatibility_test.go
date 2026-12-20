@@ -10,9 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -97,13 +95,13 @@ func TestV20WorkspaceCheckpointCompatibility(t *testing.T) {
 	if got, err := db.SchemaVersion(ctx, sqlite.ScopeWorkspace); err != nil || got != sqlite.WorkspaceSchemaVersion() {
 		t.Fatalf("migrated version = %d (err %v), want %d", got, err, sqlite.WorkspaceSchemaVersion())
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 
 	paused, err := repo.Get(ctx, "job-paused")
 	if err != nil {
 		t.Fatalf("get migrated paused job: %v", err)
 	}
-	if paused.State != string(project.DelegateJobNeedsInput) || paused.Question != "Which queue?" || paused.StepID != "step-2" ||
+	if paused.State != string(jobs.DelegateJobNeedsInput) || paused.Question != "Which queue?" || paused.StepID != "step-2" ||
 		paused.LineageID != "lin-2" || paused.CheckpointID != "" || paused.AnswerCommandID != "" || paused.UserAnswer != "" {
 		t.Fatalf("migrated paused job changed: %+v", paused)
 	}
@@ -114,17 +112,17 @@ func TestV20WorkspaceCheckpointCompatibility(t *testing.T) {
 
 	// The legacy pause has no recorded identity; the first answer derives it
 	// and records the command without copying the answer into the journal.
-	if err := delegate_jobs.AnswerCheckpoint(ctx, repo, delegate_jobs.AnswerInput{
-		JobID: "job-paused", Selections: []string{"Kafka"}, Surface: project.AnswerSurfaceCLI,
+	if err := jobs.AnswerCheckpoint(ctx, repo, jobs.AnswerInput{
+		JobID: "job-paused", Selections: []string{"Kafka"}, Surface: jobs.AnswerSurfaceCLI,
 	}, "tester"); err != nil {
 		t.Fatalf("answer migrated legacy pause: %v", err)
 	}
-	identity, err := project.InputCheckpointIdentityOf(*paused)
+	identity, err := jobs.InputCheckpointIdentityOf(*paused)
 	if err != nil {
 		t.Fatalf("derive legacy identity: %v", err)
 	}
 	after, err := repo.Get(ctx, "job-paused")
-	if err != nil || after.State != string(project.DelegateJobQueued) || after.CheckpointID != identity.CheckpointID() ||
+	if err != nil || after.State != string(jobs.DelegateJobQueued) || after.CheckpointID != identity.CheckpointID() ||
 		after.AnswerCommandID == "" || after.AnsweredBy != "tester" || after.AnsweredAt.IsZero() {
 		t.Fatalf("legacy answer = %+v (err %v), want queued with identity, command and attribution", after, err)
 	}
@@ -133,21 +131,21 @@ func TestV20WorkspaceCheckpointCompatibility(t *testing.T) {
 		t.Fatalf("list answer events: %v", err)
 	}
 	last := events[len(events)-1]
-	if last.Actor != project.JobEventActorHuman || last.CauseCode != project.JobEventCauseHumanAnswer ||
+	if last.Actor != jobs.JobEventActorHuman || last.CauseCode != jobs.JobEventCauseHumanAnswer ||
 		last.Detail == "" || strings.Contains(last.Detail, "Kafka") {
 		t.Fatalf("answer event = %+v, want human/human_answer with a digest only", last)
 	}
 
 	// A retry of the same command is a replay: no second run, no second event.
 	beforeRetry := len(events)
-	err = delegate_jobs.AnswerCheckpoint(ctx, repo, delegate_jobs.AnswerInput{
-		JobID: "job-paused", Selections: []string{"Kafka"}, Surface: project.AnswerSurfaceStdio,
+	err = jobs.AnswerCheckpoint(ctx, repo, jobs.AnswerInput{
+		JobID: "job-paused", Selections: []string{"Kafka"}, Surface: jobs.AnswerSurfaceStdio,
 	}, "tester")
-	if !errors.Is(err, delegate_jobs.ErrAlreadyAnswered) {
+	if !errors.Is(err, jobs.ErrAlreadyAnswered) {
 		t.Fatalf("retry = %v, want ErrAlreadyAnswered", err)
 	}
 	retried, err := repo.Get(ctx, "job-paused")
-	if err != nil || retried.State != string(project.DelegateJobQueued) || retried.AnswerCommandID != after.AnswerCommandID {
+	if err != nil || retried.State != string(jobs.DelegateJobQueued) || retried.AnswerCommandID != after.AnswerCommandID {
 		t.Fatalf("retried job = %+v (err %v), want the first outcome", retried, err)
 	}
 	if events, err = repo.ListJobEvents(ctx, "job-paused", 0, 100); err != nil || len(events) != beforeRetry {

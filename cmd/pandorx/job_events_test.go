@@ -5,13 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -21,8 +20,8 @@ func TestJobEventsCommandPaginatesJSONWithoutJobContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	if err := repo.Enqueue(context.Background(), &project.DelegateJob{ID: "cli-event", Role: "implementer", Task: "private prompt", State: "queued"}); err != nil {
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	if err := repo.Enqueue(context.Background(), &jobs.DelegateJob{ID: "cli-event", Role: "implementer", Task: "private prompt", State: "queued"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("CREATE TABLE a20_writer_probe (id INTEGER PRIMARY KEY)"); err != nil {
@@ -52,14 +51,14 @@ func TestJobEventsCommandPaginatesJSONWithoutJobContent(t *testing.T) {
 	if strings.Contains(out.output.String(), "private prompt") {
 		t.Fatalf("command leaked job content: %s", out.output.String())
 	}
-	var events []project.DelegateJobEvent
+	var events []jobs.DelegateJobEvent
 	if err := json.Unmarshal(out.output.Bytes(), &events); err != nil {
 		t.Fatalf("decode JSON: %v (%s)", err, out.output.String())
 	}
-	if len(events) != 1 || events[0].CauseCode != project.JobEventCauseCreated {
+	if len(events) != 1 || events[0].CauseCode != jobs.JobEventCauseCreated {
 		t.Fatalf("events = %+v", events)
 	}
-	if events[0].Cursor <= 0 || events[0].Kind != project.GroupEventJobState || events[0].State != string(project.DelegateJobQueued) {
+	if events[0].Cursor <= 0 || events[0].Kind != jobs.GroupEventJobState || events[0].State != string(jobs.DelegateJobQueued) {
 		t.Fatalf("event does not describe a durable lifecycle transition: %+v", events[0])
 	}
 	var payload []map[string]json.RawMessage
@@ -79,8 +78,8 @@ func TestListDurableJobEventsResumesExclusivelyAndClosesReadOnlyDatabase(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	job := &project.DelegateJob{ID: "checkpoint-events", Role: "implementer", Task: "private prompt", State: "queued"}
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	job := &jobs.DelegateJob{ID: "checkpoint-events", Role: "implementer", Task: "private prompt", State: "queued"}
 	if err := repo.Enqueue(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
@@ -96,11 +95,11 @@ func TestListDurableJobEventsResumesExclusivelyAndClosesReadOnlyDatabase(t *test
 	}
 	t.Setenv("PANDORX_DB", dbPath)
 	events, err := listDurableJobEvents(context.Background(), t.TempDir(), job.ID, 0, 10)
-	if err != nil || len(events) != 2 || events[0].CauseCode != project.JobEventCauseCreated || events[1].CauseCode != project.JobEventCauseClaimed {
+	if err != nil || len(events) != 2 || events[0].CauseCode != jobs.JobEventCauseCreated || events[1].CauseCode != jobs.JobEventCauseClaimed {
 		t.Fatalf("initial events = %+v, error = %v", events, err)
 	}
 	resumed, err := listDurableJobEvents(context.Background(), t.TempDir(), job.ID, events[0].Cursor, 1)
-	if err != nil || len(resumed) != 1 || resumed[0].Cursor <= events[0].Cursor || resumed[0].CauseCode != project.JobEventCauseClaimed {
+	if err != nil || len(resumed) != 1 || resumed[0].Cursor <= events[0].Cursor || resumed[0].CauseCode != jobs.JobEventCauseClaimed {
 		t.Fatalf("resumed events = %+v, error = %v", resumed, err)
 	}
 	writer, err := sqlite.OpenReadWrite(dbPath)

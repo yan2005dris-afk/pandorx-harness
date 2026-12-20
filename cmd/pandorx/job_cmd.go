@@ -18,9 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -125,20 +123,20 @@ func newJobWatchCmd() *cobra.Command {
 			}
 			defer func() { _ = db.Close() }()
 
-			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-			jobSvc := delegate_jobs.NewService(repo)
+			repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+			jobSvc := jobs.NewService(repo)
 
 			// Initial read of job
 			initialJob, err := jobSvc.Get(ctx, jobID)
 			if err != nil {
-				if err == delegate_jobs.ErrNotFound {
+				if err == jobs.ErrNotFound {
 					return fmt.Errorf("job %q not found", jobID)
 				}
 				return fmt.Errorf("read job %q: %w", jobID, err)
 			}
 
 			out := cmd.OutOrStdout()
-			var terminalJob *project.DelegateJob
+			var terminalJob *jobs.DelegateJob
 
 			isTerminal := func() bool {
 				j, err := jobSvc.Get(ctx, jobID)
@@ -147,8 +145,8 @@ func newJobWatchCmd() *cobra.Command {
 				}
 				now := time.Now().UTC()
 				// Check for dead worker lease expiration
-				if j.State == string(project.DelegateJobRunning) && !j.LeaseExpiresAt.IsZero() && now.After(j.LeaseExpiresAt) {
-					j.State = string(project.DelegateJobFailed)
+				if j.State == string(jobs.DelegateJobRunning) && !j.LeaseExpiresAt.IsZero() && now.After(j.LeaseExpiresAt) {
+					j.State = string(jobs.DelegateJobFailed)
 					terminalJob = j
 					return true
 				}
@@ -168,10 +166,10 @@ func newJobWatchCmd() *cobra.Command {
 			if jsonOutput {
 				logOut = io.Discard
 			}
-			watchErr := delegate_jobs.WatchLog(ctx, jobID, logOut, func() bool {
+			watchErr := jobs.WatchLog(ctx, jobID, logOut, func() bool {
 				return isTerminal()
-			}, delegate_jobs.WatchOptions{
-				LogDir: delegate_jobs.JobLogDir(),
+			}, jobs.WatchOptions{
+				LogDir: jobs.JobLogDir(),
 			})
 
 			if watchErr != nil && !errors.Is(watchErr, context.Canceled) && !errors.Is(watchErr, context.DeadlineExceeded) {
@@ -193,8 +191,8 @@ func newJobWatchCmd() *cobra.Command {
 
 			jobState := terminalJob.State
 			now := time.Now().UTC()
-			if jobState == string(project.DelegateJobRunning) && !terminalJob.LeaseExpiresAt.IsZero() && now.After(terminalJob.LeaseExpiresAt) {
-				jobState = string(project.DelegateJobFailed)
+			if jobState == string(jobs.DelegateJobRunning) && !terminalJob.LeaseExpiresAt.IsZero() && now.After(terminalJob.LeaseExpiresAt) {
+				jobState = string(jobs.DelegateJobFailed)
 			}
 
 			if jsonOutput {
@@ -206,8 +204,8 @@ func newJobWatchCmd() *cobra.Command {
 				}
 				return fmt.Errorf("job %s finished with state %s", jobID, jobState)
 			}
-			if jobState == string(project.DelegateJobNeedsInput) {
-				if strings.HasPrefix(terminalJob.Question, project.ChildDelegationPrefix) {
+			if jobState == string(jobs.DelegateJobNeedsInput) {
+				if strings.HasPrefix(terminalJob.Question, jobs.ChildDelegationPrefix) {
 					return fmt.Errorf("job %s requested a child batch; inspect it with pandorx job children %s", jobID, jobID)
 				}
 				q := state.InputQuestion{Question: terminalJob.Question, Options: terminalJob.Options, MultiSelect: terminalJob.MultiSelect}
@@ -230,9 +228,9 @@ func newJobWatchCmd() *cobra.Command {
 						return err
 					}
 				}
-				if err := delegate_jobs.AnswerCheckpoint(ctx, repo, delegate_jobs.AnswerInput{
-					JobID: jobID, Answer: answer, Selections: selections, Surface: project.AnswerSurfaceCLI,
-				}, delegate_jobs.OSAccount()); err != nil && !errors.Is(err, delegate_jobs.ErrAlreadyAnswered) {
+				if err := jobs.AnswerCheckpoint(ctx, repo, jobs.AnswerInput{
+					JobID: jobID, Answer: answer, Selections: selections, Surface: jobs.AnswerSurfaceCLI,
+				}, jobs.OSAccount()); err != nil && !errors.Is(err, jobs.ErrAlreadyAnswered) {
 					return err
 				}
 				_, err = orchprocess.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
@@ -247,7 +245,7 @@ func newJobWatchCmd() *cobra.Command {
 			}
 			_, _ = fmt.Fprintln(out, summaryLine)
 
-			if jobState != string(project.DelegateJobDone) {
+			if jobState != string(jobs.DelegateJobDone) {
 				return fmt.Errorf("job %s finished with state %s", jobID, jobState)
 			}
 			return nil
@@ -308,13 +306,13 @@ func promptJobAnswer(input io.Reader, out io.Writer, q state.InputQuestion) (str
 
 func isTerminalJobState(state string) bool {
 	switch state {
-	case string(project.DelegateJobDone),
-		string(project.DelegateJobFailed),
-		string(project.DelegateJobExpired),
-		string(project.DelegateJobSkipped),
-		string(project.DelegateJobCancelled),
-		string(project.DelegateJobNeedsInput),
-		string(project.DelegateJobAwaitingReviewApproval):
+	case string(jobs.DelegateJobDone),
+		string(jobs.DelegateJobFailed),
+		string(jobs.DelegateJobExpired),
+		string(jobs.DelegateJobSkipped),
+		string(jobs.DelegateJobCancelled),
+		string(jobs.DelegateJobNeedsInput),
+		string(jobs.DelegateJobAwaitingReviewApproval):
 		return true
 	default:
 		return false
@@ -404,7 +402,7 @@ func newJobWaitCmd() *cobra.Command {
 			}
 			defer func() { _ = db.Close() }()
 
-			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+			repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 			if groupID != "" {
 				groupResult, err := waitForGroup(ctx, dbPath, repo, groupID, groupCursor)
 				if err != nil {
@@ -429,13 +427,13 @@ func newJobWaitCmd() *cobra.Command {
 				}
 				return writeGroupWaitText(cmd, groupResult)
 			}
-			jobSvc := delegate_jobs.NewService(repo)
+			jobSvc := jobs.NewService(repo)
 
 			out := cmd.OutOrStdout()
 			// Initial read
 			job, err := jobSvc.Get(ctx, jobID)
 			if err != nil {
-				if err == delegate_jobs.ErrNotFound {
+				if err == jobs.ErrNotFound {
 					return fmt.Errorf("job %q not found", jobID)
 				}
 				return fmt.Errorf("read job %q: %w", jobID, err)
@@ -447,8 +445,8 @@ func newJobWaitCmd() *cobra.Command {
 				now := time.Now().UTC()
 				state := job.State
 				// Check for dead worker lease expiration
-				if state == string(project.DelegateJobRunning) && !job.LeaseExpiresAt.IsZero() && now.After(job.LeaseExpiresAt) {
-					state = string(project.DelegateJobFailed)
+				if state == string(jobs.DelegateJobRunning) && !job.LeaseExpiresAt.IsZero() && now.After(job.LeaseExpiresAt) {
+					state = string(jobs.DelegateJobFailed)
 				}
 				if isTerminalJobState(state) {
 					job.State = state
@@ -465,7 +463,7 @@ func newJobWaitCmd() *cobra.Command {
 				}
 				job, err = jobSvc.Get(ctx, jobID)
 				if err != nil {
-					if err == delegate_jobs.ErrNotFound {
+					if err == jobs.ErrNotFound {
 						return fmt.Errorf("job %q disappeared during wait", jobID)
 					}
 					return fmt.Errorf("read job %q: %w", jobID, err)
@@ -479,7 +477,7 @@ func newJobWaitCmd() *cobra.Command {
 					return err
 				}
 				switch job.State {
-				case string(project.DelegateJobNeedsInput), string(project.DelegateJobAwaitingReviewApproval):
+				case string(jobs.DelegateJobNeedsInput), string(jobs.DelegateJobAwaitingReviewApproval):
 					return nil
 				}
 			} else {
@@ -498,7 +496,7 @@ func newJobWaitCmd() *cobra.Command {
 				}
 			}
 
-			if job.State != string(project.DelegateJobDone) {
+			if job.State != string(jobs.DelegateJobDone) {
 				return fmt.Errorf("job %s finished with state %s", jobID, job.State)
 			}
 			return nil

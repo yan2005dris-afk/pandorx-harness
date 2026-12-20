@@ -7,15 +7,13 @@ import (
 	"testing"
 	"time"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type runWorkspace struct {
-	runs delegate_jobs.RunRepository
-	jobs *projectsqlite.DelegateJobRepositorySQLite
+	runs jobs.RunRepository
+	jobs *jobs.DelegateJobRepositorySQLite
 	raw  *sql.DB
 }
 
@@ -28,21 +26,21 @@ func openRunWorkspace(t *testing.T, path string) runWorkspace {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return runWorkspace{
-		runs: projectsqlite.NewExecutionRunRepositorySQLite(db.DB),
-		jobs: projectsqlite.NewDelegateJobRepositorySQLite(db.DB),
+		runs: jobs.NewExecutionRunRepositorySQLite(db.DB),
+		jobs: jobs.NewDelegateJobRepositorySQLite(db.DB),
 		raw:  db.DB,
 	}
 }
 
-func newAuthorizedRun(t *testing.T, runs delegate_jobs.RunRepository, key string) project.ExecutionRun {
+func newAuthorizedRun(t *testing.T, runs jobs.RunRepository, key string) jobs.ExecutionRun {
 	t.Helper()
-	run := project.ExecutionRun{
-		Task: project.FrozenTask{
-			Slug: "task-a", Representation: project.TaskRepresentationMarkdown,
+	run := jobs.ExecutionRun{
+		Task: jobs.FrozenTask{
+			Slug: "task-a", Representation: jobs.TaskRepresentationMarkdown,
 			Revision: 3, Status: "progress", PlanHash: "sha256:plan-a",
 		},
-		Authorization: project.Authorization{
-			Basis: project.AuthorizationBasisApproval, ApprovalID: "ap_1",
+		Authorization: jobs.Authorization{
+			Basis: jobs.AuthorizationBasisApproval, ApprovalID: "ap_1",
 			Scope: "project", Source: "policy", Reason: "allowed",
 		},
 		IdempotencyKey: key,
@@ -54,13 +52,13 @@ func newAuthorizedRun(t *testing.T, runs delegate_jobs.RunRepository, key string
 	return stored
 }
 
-func enqueueJobForRun(t *testing.T, jobs delegate_jobs.JobRepository, runID string) *project.DelegateJob {
+func enqueueJobForRun(t *testing.T, repo jobs.JobRepository, runID string) *jobs.DelegateJob {
 	t.Helper()
-	job := &project.DelegateJob{
+	job := &jobs.DelegateJob{
 		ID: "job-" + runID, Role: "implementer", Provider: "mock", Model: "m",
 		Task: "do it", TicketID: "task-a", IdempotencyKey: "run:" + runID,
 	}
-	if err := jobs.Enqueue(t.Context(), job); err != nil {
+	if err := repo.Enqueue(t.Context(), job); err != nil {
 		t.Fatalf("enqueue job: %v", err)
 	}
 	return job
@@ -78,13 +76,13 @@ func TestReconcileRecoversCrashPoints(t *testing.T) {
 		run := newAuthorizedRun(t, stores.runs, "key-1")
 
 		got, err := svc.Reconcile(t.Context(), run.ID)
-		if err != nil || !got.PendingDispatch || got.Run.State != project.RunStateAuthorized || got.Run.Generation != 0 {
+		if err != nil || !got.PendingDispatch || got.Run.State != jobs.RunStateAuthorized || got.Run.Generation != 0 {
 			t.Fatalf("before job = %+v err=%v, want pending authorized", got, err)
 		}
 		// The retry dispatches: the Job appears under the key derived from the run.
 		enqueueJobForRun(t, stores.jobs, run.ID)
 		got, err = svc.Reconcile(t.Context(), run.ID)
-		if err != nil || got.Run.State != project.RunStateDispatched || got.Run.References.JobID == "" || !got.Changed {
+		if err != nil || got.Run.State != jobs.RunStateDispatched || got.Run.References.JobID == "" || !got.Changed {
 			t.Fatalf("after job = %+v err=%v, want dispatched", got, err)
 		}
 	})
@@ -96,7 +94,7 @@ func TestReconcileRecoversCrashPoints(t *testing.T) {
 		job := enqueueJobForRun(t, stores.jobs, run.ID)
 
 		got, err := svc.Reconcile(t.Context(), run.ID)
-		if err != nil || got.Run.State != project.RunStateDispatched || got.Run.References.JobID != job.ID {
+		if err != nil || got.Run.State != jobs.RunStateDispatched || got.Run.References.JobID != job.ID {
 			t.Fatalf("reconcile = %+v err=%v, want job %s bound", got, err, job.ID)
 		}
 		again, err := svc.Reconcile(t.Context(), run.ID)
@@ -115,7 +113,7 @@ func TestReconcileRecoversCrashPoints(t *testing.T) {
 		}
 
 		got, err := svc.Reconcile(t.Context(), run.ID)
-		if err != nil || got.PendingDispatch || got.Changed || got.Run.State != project.RunStateDispatched || got.Run.Generation != 1 {
+		if err != nil || got.PendingDispatch || got.Changed || got.Run.State != jobs.RunStateDispatched || got.Run.Generation != 1 {
 			t.Fatalf("reconcile = %+v err=%v, want unchanged dispatched", got, err)
 		}
 		listed, err := stores.jobs.List(t.Context())
@@ -140,7 +138,7 @@ func TestReconcileProjectsClaimAndLostAttempt(t *testing.T) {
 	}
 
 	got, err := svc.Reconcile(t.Context(), run.ID)
-	if err != nil || got.Run.State != project.RunStateRunning || got.Run.References.AttemptID == "" {
+	if err != nil || got.Run.State != jobs.RunStateRunning || got.Run.References.AttemptID == "" {
 		t.Fatalf("claimed = %+v err=%v, want running with an attempt", got, err)
 	}
 
@@ -150,11 +148,11 @@ func TestReconcileProjectsClaimAndLostAttempt(t *testing.T) {
 		t.Fatalf("expire lease: %v", err)
 	}
 	got, err = svc.Reconcile(t.Context(), run.ID)
-	if err != nil || got.Run.State != project.RunStateIndeterminate {
+	if err != nil || got.Run.State != jobs.RunStateIndeterminate {
 		t.Fatalf("lost attempt = %+v err=%v, want indeterminate", got, err)
 	}
 	again, err := svc.Reconcile(t.Context(), run.ID)
-	if err != nil || again.Changed || again.Run.State != project.RunStateIndeterminate {
+	if err != nil || again.Changed || again.Run.State != jobs.RunStateIndeterminate {
 		t.Fatalf("terminal replay = %+v err=%v, want unchanged indeterminate", again, err)
 	}
 }
@@ -165,14 +163,14 @@ func TestReconcileClosesFromDurableJobState(t *testing.T) {
 		name       string
 		state      string
 		resultCode string
-		want       project.RunState
+		want       jobs.RunState
 	}{
-		{"done", "done", "", project.RunStateSucceeded},
-		{"failed", "failed", "provider_error", project.RunStateFailed},
-		{"indeterminate", "failed", "lease_expired_indeterminate", project.RunStateIndeterminate},
-		{"cancelled", "cancelled", "", project.RunStateCancelled},
-		{"expired", "expired", "", project.RunStateExpired},
-		{"needs input", "needs_input", "", project.RunStatePaused},
+		{"done", "done", "", jobs.RunStateSucceeded},
+		{"failed", "failed", "provider_error", jobs.RunStateFailed},
+		{"indeterminate", "failed", "lease_expired_indeterminate", jobs.RunStateIndeterminate},
+		{"cancelled", "cancelled", "", jobs.RunStateCancelled},
+		{"expired", "expired", "", jobs.RunStateExpired},
+		{"needs input", "needs_input", "", jobs.RunStatePaused},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -192,7 +190,7 @@ func TestReconcileClosesFromDurableJobState(t *testing.T) {
 			if err != nil || got.Run.State != test.want {
 				t.Fatalf("reconcile = %+v err=%v, want %s", got, err, test.want)
 			}
-			if test.want == project.RunStateSucceeded && (got.Run.References.LineageID != "lin-1" || got.Run.References.StepID != "step-1") {
+			if test.want == jobs.RunStateSucceeded && (got.Run.References.LineageID != "lin-1" || got.Run.References.StepID != "step-1") {
 				t.Fatalf("succeeded run lost its lineage references: %+v", got.Run.References)
 			}
 		})
@@ -212,7 +210,7 @@ func TestReconcileBoundJobVanished(t *testing.T) {
 		t.Fatalf("delete job: %v", err)
 	}
 	got, err := svc.Reconcile(t.Context(), run.ID)
-	if err != nil || got.Run.State != project.RunStateIndeterminate {
+	if err != nil || got.Run.State != jobs.RunStateIndeterminate {
 		t.Fatalf("vanished job = %+v err=%v, want indeterminate", got, err)
 	}
 }
@@ -250,14 +248,14 @@ func TestReconcileTwoConnectionsObserveOnce(t *testing.T) {
 		if got.Changed {
 			changed++
 		}
-		if got.Run.State != project.RunStateRunning {
+		if got.Run.State != jobs.RunStateRunning {
 			t.Fatalf("observed %s, want running", got.Run.State)
 		}
 	}
 	if changed != 1 {
 		t.Fatalf("%d reconcilers applied the observation, want exactly 1", changed)
 	}
-	if final, err := first.runs.Get(t.Context(), run.ID); err != nil || final.State != project.RunStateRunning || final.Generation != 2 {
+	if final, err := first.runs.Get(t.Context(), run.ID); err != nil || final.State != jobs.RunStateRunning || final.Generation != 2 {
 		t.Fatalf("final = %+v err=%v, want running at generation 2", final, err)
 	}
 }
@@ -270,7 +268,7 @@ func TestExecutionRunIDForJobNamesUnboundRun(t *testing.T) {
 	if got := ExecutionRunIDForJob(t.Context(), stores.runs, job); got != run.ID {
 		t.Fatalf("unbound run = %q, want %q", got, run.ID)
 	}
-	other := &project.DelegateJob{ID: "job-other", IdempotencyKey: "run:" + run.ID}
+	other := &jobs.DelegateJob{ID: "job-other", IdempotencyKey: "run:" + run.ID}
 	if _, err := stores.runs.AttachJob(t.Context(), run.ID, job.ID, 0); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

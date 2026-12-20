@@ -6,10 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -21,18 +19,18 @@ func TestJobCancelCommandReportsIdempotentStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	for _, id := range []string{"running", "paused"} {
-		jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: id, Role: "implementer", Task: id}))
+		jobCancelTestNoError(t, repo.Enqueue(ctx, &jobs.DelegateJob{ID: id, Role: "implementer", Task: id}))
 	}
 	_, err = repo.Claim(ctx, "worker", time.Minute)
 	jobCancelTestNoError(t, err)
 	paused, err := repo.Claim(ctx, "worker", time.Minute)
 	jobCancelTestNoError(t, err)
-	lease := delegate_jobs.Lease{JobID: paused.ID, WorkerID: paused.ClaimedBy, Generation: paused.LeaseGeneration, AttemptID: paused.AttemptID}
+	lease := jobs.Lease{JobID: paused.ID, WorkerID: paused.ClaimedBy, Generation: paused.LeaseGeneration, AttemptID: paused.AttemptID}
 	jobCancelTestNoError(t, repo.PauseNeedsInput(ctx, lease, "question", "lineage", "step"))
-	jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "queued", Role: "implementer", Task: "queued"}))
+	jobCancelTestNoError(t, repo.Enqueue(ctx, &jobs.DelegateJob{ID: "queued", Role: "implementer", Task: "queued"}))
 	run := func(id string) (string, error) {
 		return executeCapability(t, "job", "cancel", id, "--workspace", workspace)
 	}
@@ -69,19 +67,19 @@ func TestJobCancelCascadeCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	// Pause one child first: Claim is FIFO and it must be the only queued Job.
-	jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "child-b", GroupID: "batch-cli", Role: "implementer", TicketID: "child-b", Task: "b"}))
+	jobCancelTestNoError(t, repo.Enqueue(ctx, &jobs.DelegateJob{ID: "child-b", GroupID: "batch-cli", Role: "implementer", TicketID: "child-b", Task: "b"}))
 	paused, err := repo.Claim(ctx, "worker", time.Minute)
 	jobCancelTestNoError(t, err)
-	jobCancelTestNoError(t, repo.PauseNeedsInput(ctx, delegate_jobs.Lease{JobID: paused.ID, WorkerID: paused.ClaimedBy, Generation: paused.LeaseGeneration, AttemptID: paused.AttemptID}, "question", "lineage", "step"))
+	jobCancelTestNoError(t, repo.PauseNeedsInput(ctx, jobs.Lease{JobID: paused.ID, WorkerID: paused.ClaimedBy, Generation: paused.LeaseGeneration, AttemptID: paused.AttemptID}, "question", "lineage", "step"))
 	for _, id := range []string{"child-a", "root"} {
 		group := ""
 		if id == "child-a" {
 			group = "batch-cli"
 		}
-		jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: id, GroupID: group, Role: "implementer", TicketID: id, Task: id}))
+		jobCancelTestNoError(t, repo.Enqueue(ctx, &jobs.DelegateJob{ID: id, GroupID: group, Role: "implementer", TicketID: id, Task: id}))
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO delegation_child_decisions(batch_id, parent_job_id, parent_step_id, decision, decided_at)
 		VALUES ('batch-cli', 'root', 'step', 'approve', ?)`, time.Now().UTC()); err != nil {
@@ -135,10 +133,10 @@ func TestJobCancelForceIndeterminate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	for _, id := range []string{"stuck", "running"} {
-		jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: id, Role: "implementer", Task: id}))
+		jobCancelTestNoError(t, repo.Enqueue(ctx, &jobs.DelegateJob{ID: id, Role: "implementer", Task: id}))
 	}
 	stuck, err := repo.Claim(ctx, "worker", time.Minute)
 	jobCancelTestNoError(t, err)
@@ -177,9 +175,9 @@ func TestJobCancelReasonIsSanitizedAndStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
-	jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "reason", Role: "implementer", Task: "task"}))
+	jobCancelTestNoError(t, repo.Enqueue(ctx, &jobs.DelegateJob{ID: "reason", Role: "implementer", Task: "task"}))
 	out, err := executeCapability(t, "job", "cancel", "reason", "--reason", "  deploy\x00 freeze token=abc123  ", "--workspace", workspace)
 	if err != nil {
 		t.Fatalf("cancel with reason: %v (%s)", err, out)
@@ -202,15 +200,15 @@ func TestJobCancelGroupCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	for _, id := range []string{"member-a", "member-b"} {
-		jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: id, GroupID: "group-cli", Role: "implementer", Task: id}))
+		jobCancelTestNoError(t, repo.Enqueue(ctx, &jobs.DelegateJob{ID: id, GroupID: "group-cli", Role: "implementer", Task: id}))
 	}
-	jobCancelTestNoError(t, repo.Enqueue(ctx, &project.DelegateJob{ID: "outside", Role: "implementer", Task: "outside"}))
+	jobCancelTestNoError(t, repo.Enqueue(ctx, &jobs.DelegateJob{ID: "outside", Role: "implementer", Task: "outside"}))
 	claimed, err := repo.Claim(ctx, "worker", time.Minute)
 	jobCancelTestNoError(t, err)
-	jobCancelTestNoError(t, repo.PauseNeedsInput(ctx, delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}, "question", "lineage", "step"))
+	jobCancelTestNoError(t, repo.PauseNeedsInput(ctx, jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}, "question", "lineage", "step"))
 
 	run := func(args ...string) (string, error) {
 		return executeCapability(t, append([]string{"job", "cancel"}, append(args, "--workspace", workspace)...)...)
@@ -228,7 +226,7 @@ func TestJobCancelGroupCommand(t *testing.T) {
 			t.Fatalf("group cancel output = %q, want %q", out, want)
 		}
 	}
-	if stored, err := repo.Get(ctx, "outside"); err != nil || stored.State != string(project.DelegateJobQueued) {
+	if stored, err := repo.Get(ctx, "outside"); err != nil || stored.State != string(jobs.DelegateJobQueued) {
 		t.Fatalf("job outside the group = %+v, %v", stored, err)
 	}
 	out, err = run("--group", "group-cli")

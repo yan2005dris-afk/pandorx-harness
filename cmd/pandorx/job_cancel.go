@@ -5,9 +5,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -59,7 +57,7 @@ func newJobCancelCmd() *cobra.Command {
 				return fmt.Errorf("open project database: %w", err)
 			}
 			defer db.Close()
-			service := delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB))
+			service := jobs.NewService(jobs.NewDelegateJobRepositorySQLite(db.DB))
 			if groupID != "" {
 				group, err := service.RequestGroupCancellation(cmd.Context(), groupID, reason)
 				if err != nil {
@@ -88,13 +86,13 @@ func newJobCancelCmd() *cobra.Command {
 				return writeCancellationResult(cmd, jobID, reconciled)
 			}
 			switch result.State {
-			case project.DelegateJobCancelled:
+			case jobs.DelegateJobCancelled:
 				message := "already_cancelled"
 				if result.Changed {
 					message = "cancelled_before_execution"
 				}
 				return writeCancellation(cmd, jobID, result.State, message, result.CancelReason)
-			case project.DelegateJobCancelling:
+			case jobs.DelegateJobCancelling:
 				// Force only applies to a job that was already cancelling: a
 				// fresh request must first give the worker its chance to stop
 				// the managed process.
@@ -102,7 +100,7 @@ func newJobCancelCmd() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("cancel job %s: reconcile: %w", jobID, err)
 				}
-				if reconciled.State != project.DelegateJobCancelling {
+				if reconciled.State != jobs.DelegateJobCancelling {
 					return writeCancellationResult(cmd, jobID, reconciled)
 				}
 				message := "request_accepted"
@@ -129,7 +127,7 @@ func newJobCancelCmd() *cobra.Command {
 	return cmd
 }
 
-func writeCancellation(cmd *cobra.Command, jobID string, state project.DelegateJobState, message, reason string) error {
+func writeCancellation(cmd *cobra.Command, jobID string, state jobs.DelegateJobState, message, reason string) error {
 	if reason != "" {
 		message += fmt.Sprintf(" reason=%q", reason)
 	}
@@ -139,7 +137,7 @@ func writeCancellation(cmd *cobra.Command, jobID string, state project.DelegateJ
 
 // writeGroupCancellation reports the aggregate and one line per member. A
 // member moved to cancelling only had its stop requested, never confirmed.
-func writeGroupCancellation(cmd *cobra.Command, result delegate_jobs.GroupCancellation) error {
+func writeGroupCancellation(cmd *cobra.Command, result jobs.GroupCancellation) error {
 	out := cmd.OutOrStdout()
 	if _, err := fmt.Fprintf(out, "group=%s members=%d changed=%d\n", result.GroupID, len(result.Members), result.Changed); err != nil {
 		return err
@@ -150,7 +148,7 @@ func writeGroupCancellation(cmd *cobra.Command, result delegate_jobs.GroupCancel
 			line += fmt.Sprintf(" reason=%q", member.CancelReason)
 		}
 		switch member.Outcome {
-		case delegate_jobs.GroupMemberCancelling, delegate_jobs.GroupMemberAlreadyCancelling:
+		case jobs.GroupMemberCancelling, jobs.GroupMemberAlreadyCancelling:
 			line += " process=termination_pending artifacts=may_be_partial external_rollback=not_performed"
 		}
 		if _, err := fmt.Fprintln(out, line); err != nil {
@@ -163,7 +161,7 @@ func writeGroupCancellation(cmd *cobra.Command, result delegate_jobs.GroupCancel
 // writeCascadeCancellation reports the aggregate and one line per visited Job,
 // target first, then the ledger seals of the batches the cascade closed. A
 // member moved to cancelling only had its stop requested.
-func writeCascadeCancellation(cmd *cobra.Command, result delegate_jobs.CascadeCancellation) error {
+func writeCascadeCancellation(cmd *cobra.Command, result jobs.CascadeCancellation) error {
 	out := cmd.OutOrStdout()
 	if _, err := fmt.Fprintf(out, "job=%s cascade members=%d changed=%d\n", result.RootID, len(result.Members), result.Changed); err != nil {
 		return err
@@ -174,7 +172,7 @@ func writeCascadeCancellation(cmd *cobra.Command, result delegate_jobs.CascadeCa
 			line += fmt.Sprintf(" reason=%q", member.CancelReason)
 		}
 		switch member.Outcome {
-		case delegate_jobs.GroupMemberCancelling, delegate_jobs.GroupMemberAlreadyCancelling:
+		case jobs.GroupMemberCancelling, jobs.GroupMemberAlreadyCancelling:
 			line += " process=termination_pending artifacts=may_be_partial external_rollback=not_performed"
 		}
 		if _, err := fmt.Fprintln(out, line); err != nil {
@@ -185,7 +183,7 @@ func writeCascadeCancellation(cmd *cobra.Command, result delegate_jobs.CascadeCa
 		line := fmt.Sprintf("batch=%s mode=%s sealed=%t", batch.BatchID, batch.Mode, batch.Sealed)
 		if batch.Sealed {
 			line += fmt.Sprintf(" outcome=%s units=%d", batch.Outcome, batch.Units)
-			if batch.Outcome == project.ChildBatchOutcomeHostOwned {
+			if batch.Outcome == jobs.ChildBatchOutcomeHostOwned {
 				line += " host_owned=true process=not_controlled"
 			}
 		}
@@ -200,15 +198,15 @@ func writeCascadeCancellation(cmd *cobra.Command, result delegate_jobs.CascadeCa
 }
 
 // writeCancellationResult reports a reconciliation without promising a stop.
-func writeCancellationResult(cmd *cobra.Command, jobID string, result delegate_jobs.CancellationReconciliation) error {
+func writeCancellationResult(cmd *cobra.Command, jobID string, result jobs.CancellationReconciliation) error {
 	message := ""
 	switch result.State {
-	case project.DelegateJobCancelled:
+	case jobs.DelegateJobCancelled:
 		message = "already_cancelled"
 		if result.Changed {
 			message = "cancelled_from_attempt_evidence"
 		}
-	case project.DelegateJobFailed:
+	case jobs.DelegateJobFailed:
 		message = "already_cancellation_indeterminate"
 		if result.Changed {
 			message = "cancellation_indeterminate process=unconfirmed artifacts=may_be_partial external_rollback=not_performed"

@@ -10,38 +10,37 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 type memJobStore struct {
-	jobs map[string]project.DelegateJob
+	jobs map[string]jobs.DelegateJob
 }
 
-func newMemJobStore(jobs ...project.DelegateJob) *memJobStore {
-	m := &memJobStore{jobs: map[string]project.DelegateJob{}}
-	for _, j := range jobs {
+func newMemJobStore(items ...jobs.DelegateJob) *memJobStore {
+	m := &memJobStore{jobs: map[string]jobs.DelegateJob{}}
+	for _, j := range items {
 		m.jobs[j.ID] = j
 	}
 	return m
 }
 
-func (m *memJobStore) Enqueue(ctx context.Context, job *project.DelegateJob) error {
+func (m *memJobStore) Enqueue(ctx context.Context, job *jobs.DelegateJob) error {
 	m.jobs[job.ID] = *job
 	return nil
 }
 
-func (m *memJobStore) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error) {
-	return nil, delegate_jobs.ErrNoQueuedJob
+func (m *memJobStore) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*jobs.DelegateJob, error) {
+	return nil, jobs.ErrNoQueuedJob
 }
 
-func (m *memJobStore) Complete(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error {
+func (m *memJobStore) Complete(ctx context.Context, lease jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error {
 	return nil
 }
 
-func (m *memJobStore) Fail(ctx context.Context, lease delegate_jobs.Lease, errorMessage string, finishedAt time.Time) error {
+func (m *memJobStore) Fail(ctx context.Context, lease jobs.Lease, errorMessage string, finishedAt time.Time) error {
 	return nil
 }
 
@@ -49,25 +48,25 @@ func (m *memJobStore) Expire(ctx context.Context, id string, reason string, fini
 	return nil
 }
 
-func (m *memJobStore) ExpireClaimed(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
+func (m *memJobStore) ExpireClaimed(ctx context.Context, lease jobs.Lease, reason string, finishedAt time.Time) error {
 	return nil
 }
 
-func (m *memJobStore) Skip(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
+func (m *memJobStore) Skip(ctx context.Context, lease jobs.Lease, reason string, finishedAt time.Time) error {
 	return nil
 }
 
-func (m *memJobStore) Get(ctx context.Context, id string) (*project.DelegateJob, error) {
+func (m *memJobStore) Get(ctx context.Context, id string) (*jobs.DelegateJob, error) {
 	job, ok := m.jobs[id]
 	if !ok {
-		return nil, delegate_jobs.ErrNotFound
+		return nil, jobs.ErrNotFound
 	}
 	cp := job
 	return &cp, nil
 }
 
-func (m *memJobStore) List(ctx context.Context, kind ...string) ([]project.DelegateJob, error) {
-	var out []project.DelegateJob
+func (m *memJobStore) List(ctx context.Context, kind ...string) ([]jobs.DelegateJob, error) {
+	var out []jobs.DelegateJob
 	for _, j := range m.jobs {
 		if len(kind) > 0 && kind[0] != "" && j.State != kind[0] {
 			continue
@@ -77,7 +76,7 @@ func (m *memJobStore) List(ctx context.Context, kind ...string) ([]project.Deleg
 	return out, nil
 }
 
-func (m *memJobStore) Heartbeat(ctx context.Context, lease delegate_jobs.Lease, leaseExpiresAt time.Time) error {
+func (m *memJobStore) Heartbeat(ctx context.Context, lease jobs.Lease, leaseExpiresAt time.Time) error {
 	return nil
 }
 
@@ -88,7 +87,7 @@ func (m *memJobStore) LastHeartbeat(ctx context.Context, id string) (time.Time, 
 func (m *memJobStore) CountQueued(ctx context.Context) (int, error) {
 	n := 0
 	for _, j := range m.jobs {
-		if j.State == string(project.DelegateJobQueued) {
+		if j.State == string(jobs.DelegateJobQueued) {
 			n++
 		}
 	}
@@ -98,36 +97,36 @@ func (m *memJobStore) CountQueued(ctx context.Context) (int, error) {
 func (m *memJobStore) MaxSeq(ctx context.Context) (int, error) { return 0, nil }
 
 func (m *memJobStore) ResumeWithAnswer(ctx context.Context, id string, answer string) error {
-	return m.AnswerInputCheckpoint(ctx, &project.DelegateJob{ID: id}, answer, project.CheckpointAnswerDetail{})
+	return m.AnswerInputCheckpoint(ctx, &jobs.DelegateJob{ID: id}, answer, jobs.CheckpointAnswerDetail{})
 }
 
-func (m *memJobStore) AnswerInputCheckpoint(ctx context.Context, job *project.DelegateJob, answer string, detail project.CheckpointAnswerDetail) error {
+func (m *memJobStore) AnswerInputCheckpoint(ctx context.Context, job *jobs.DelegateJob, answer string, detail jobs.CheckpointAnswerDetail) error {
 	j, ok := m.jobs[job.ID]
 	if !ok {
-		return delegate_jobs.ErrNotFound
+		return jobs.ErrNotFound
 	}
-	j.State = string(project.DelegateJobQueued)
+	j.State = string(jobs.DelegateJobQueued)
 	j.UserAnswer = answer
 	m.jobs[job.ID] = j
 	return nil
 }
 
-func (m *memJobStore) FindByIdempotencyKey(ctx context.Context, key string) (*project.DelegateJob, error) {
+func (m *memJobStore) FindByIdempotencyKey(ctx context.Context, key string) (*jobs.DelegateJob, error) {
 	for _, j := range m.jobs {
 		if j.IdempotencyKey == key {
 			cp := j
 			return &cp, nil
 		}
 	}
-	return nil, delegate_jobs.ErrNotFound
+	return nil, jobs.ErrNotFound
 }
 
-func (m *memJobStore) PauseNeedsInput(ctx context.Context, lease delegate_jobs.Lease, question string, lineageID string, stepID string) error {
+func (m *memJobStore) PauseNeedsInput(ctx context.Context, lease jobs.Lease, question string, lineageID string, stepID string) error {
 	j, ok := m.jobs[lease.JobID]
 	if !ok {
-		return delegate_jobs.ErrNotFound
+		return jobs.ErrNotFound
 	}
-	j.State = string(project.DelegateJobNeedsInput)
+	j.State = string(jobs.DelegateJobNeedsInput)
 	j.Question = question
 	j.LineageID = lineageID
 	j.StepID = stepID
@@ -135,12 +134,12 @@ func (m *memJobStore) PauseNeedsInput(ctx context.Context, lease delegate_jobs.L
 	return nil
 }
 
-func (m *memJobStore) PauseAwaitingReview(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string) error {
+func (m *memJobStore) PauseAwaitingReview(ctx context.Context, lease jobs.Lease, lineageID string, stepID string, output string) error {
 	j, ok := m.jobs[lease.JobID]
 	if !ok {
-		return delegate_jobs.ErrNotFound
+		return jobs.ErrNotFound
 	}
-	j.State = string(project.DelegateJobAwaitingReviewApproval)
+	j.State = string(jobs.DelegateJobAwaitingReviewApproval)
 	j.LineageID = lineageID
 	j.StepID = stepID
 	j.Output = output
@@ -151,12 +150,12 @@ func (m *memJobStore) PauseAwaitingReview(ctx context.Context, lease delegate_jo
 func (m *memJobStore) ResolveSuspendedJob(ctx context.Context, id, lineageID, stepID, output string, awaitingReview bool) error {
 	j, ok := m.jobs[id]
 	if !ok {
-		return delegate_jobs.ErrNotFound
+		return jobs.ErrNotFound
 	}
 	if awaitingReview {
-		j.State = string(project.DelegateJobAwaitingReviewApproval)
+		j.State = string(jobs.DelegateJobAwaitingReviewApproval)
 	} else {
-		j.State = string(project.DelegateJobDone)
+		j.State = string(jobs.DelegateJobDone)
 	}
 	j.LineageID = lineageID
 	j.StepID = stepID
@@ -172,7 +171,7 @@ func (m *memJobStore) ResolveSuspendedJob(ctx context.Context, id, lineageID, st
 func TestTaskStatusJobMeasuresTheJobStateInEveryState(t *testing.T) {
 	tests := []struct {
 		name       string
-		job        project.DelegateJob
+		job        jobs.DelegateJob
 		wantStatus string
 		wantTitle  string
 		wantRole   string
@@ -184,7 +183,7 @@ func TestTaskStatusJobMeasuresTheJobStateInEveryState(t *testing.T) {
 	}{
 		{
 			name:       "queued",
-			job:        project.DelegateJob{ID: "j-queued", Role: "implementer", Provider: "mock", Model: "a-model", Task: "queued task", State: string(project.DelegateJobQueued), Priority: 3},
+			job:        jobs.DelegateJob{ID: "j-queued", Role: "implementer", Provider: "mock", Model: "a-model", Task: "queued task", State: string(jobs.DelegateJobQueued), Priority: 3},
 			wantStatus: "queued",
 			wantTitle:  "queued task",
 			wantRole:   "implementer",
@@ -194,7 +193,7 @@ func TestTaskStatusJobMeasuresTheJobStateInEveryState(t *testing.T) {
 		},
 		{
 			name:       "running",
-			job:        project.DelegateJob{ID: "j-running", Role: "implementer", Provider: "mock", Model: "a-model", Task: "running task", State: string(project.DelegateJobRunning), LineageID: "lin-run"},
+			job:        jobs.DelegateJob{ID: "j-running", Role: "implementer", Provider: "mock", Model: "a-model", Task: "running task", State: string(jobs.DelegateJobRunning), LineageID: "lin-run"},
 			wantStatus: "running",
 			wantTitle:  "running task",
 			wantRole:   "implementer",
@@ -204,7 +203,7 @@ func TestTaskStatusJobMeasuresTheJobStateInEveryState(t *testing.T) {
 		},
 		{
 			name:       "done carries the truncated output",
-			job:        project.DelegateJob{ID: "j-done", Role: "implementer", Provider: "mock", Model: "a-model", Task: "done task", State: string(project.DelegateJobDone), LineageID: "lin-done", Output: strings.Repeat("x", 300)},
+			job:        jobs.DelegateJob{ID: "j-done", Role: "implementer", Provider: "mock", Model: "a-model", Task: "done task", State: string(jobs.DelegateJobDone), LineageID: "lin-done", Output: strings.Repeat("x", 300)},
 			wantStatus: "done",
 			wantTitle:  "done task",
 			wantRole:   "implementer",
@@ -215,7 +214,7 @@ func TestTaskStatusJobMeasuresTheJobStateInEveryState(t *testing.T) {
 		},
 		{
 			name:       "failed carries the error",
-			job:        project.DelegateJob{ID: "j-failed", Role: "reviewer", Provider: "mock", Model: "b-model", Task: "failed task", State: string(project.DelegateJobFailed), Error: "Junie could not authenticate", ResultCode: "provider_auth_failed", LineageID: "lin-auth"},
+			job:        jobs.DelegateJob{ID: "j-failed", Role: "reviewer", Provider: "mock", Model: "b-model", Task: "failed task", State: string(jobs.DelegateJobFailed), Error: "Junie could not authenticate", ResultCode: "provider_auth_failed", LineageID: "lin-auth"},
 			wantStatus: "failed",
 			wantTitle:  "failed task",
 			wantRole:   "reviewer",
@@ -262,8 +261,8 @@ func TestTaskStatusJobMeasuresTheJobStateInEveryState(t *testing.T) {
 // attempt has started. Unknown values stay nil instead of becoming zero.
 func TestTaskStatusJobExposesExecutionBudget(t *testing.T) {
 	started := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
-	job := project.DelegateJob{
-		ID: "j-budget", Role: "implementer", State: string(project.DelegateJobRunning),
+	job := jobs.DelegateJob{
+		ID: "j-budget", Role: "implementer", State: string(jobs.DelegateJobRunning),
 		ExecutionTimeoutMS: 90_000, StartedAt: started,
 	}
 	cfg := Config{Addr: "127.0.0.1:0", Token: probeToken, Jobs: newMemJobStore(job)}
@@ -278,7 +277,7 @@ func TestTaskStatusJobExposesExecutionBudget(t *testing.T) {
 		t.Fatalf("execution_deadline = %v, want the claim plus 90s", out.ExecutionDeadline)
 	}
 
-	queued := project.DelegateJob{ID: "j-budget-queued", State: string(project.DelegateJobQueued)}
+	queued := jobs.DelegateJob{ID: "j-budget-queued", State: string(jobs.DelegateJobQueued)}
 	cfg.Jobs = newMemJobStore(queued)
 	out, err = taskStatus(context.Background(), cfg, TaskStatusInput{Source: "job", TaskID: queued.ID})
 	if err != nil {
@@ -303,13 +302,13 @@ func TestTaskStatusJobWithLineagePopulatesCurrentStepAndSteps(t *testing.T) {
 	lin.SetCurrentStep("step_now", orchdomain.StepKindLens, orchdomain.LensSpecsContract, time.Now().UTC())
 	sink.Save(context.Background(), lin)
 
-	job := project.DelegateJob{
+	job := jobs.DelegateJob{
 		ID:        "j-prog",
 		Role:      "implementer",
 		Provider:  "mock",
 		Model:     "a-model",
 		Task:      "progress task",
-		State:     string(project.DelegateJobRunning),
+		State:     string(jobs.DelegateJobRunning),
 		LineageID: "lin-prog",
 	}
 
@@ -351,7 +350,7 @@ func TestTaskStatusJobWithoutStoreOrJob(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err=%v want containing %q", err, tc.want)
 			}
-			if err != nil && errors.Is(err, delegate_jobs.ErrNotFound) {
+			if err != nil && errors.Is(err, jobs.ErrNotFound) {
 				t.Fatalf("internal sentinel leaked: %v", err)
 			}
 		})
@@ -380,7 +379,7 @@ func TestTaskStatusJobLiveTailRunning(t *testing.T) {
 	jobID := "job-live-1"
 	writeJobLogForTest(t, dir, jobID, sb.String())
 
-	job := project.DelegateJob{ID: jobID, Role: "implementer", Provider: "mock", Model: "a-model", Task: "running task", State: string(project.DelegateJobRunning)}
+	job := jobs.DelegateJob{ID: jobID, Role: "implementer", Provider: "mock", Model: "a-model", Task: "running task", State: string(jobs.DelegateJobRunning)}
 	cfg := Config{Addr: "127.0.0.1:0", Token: probeToken, Jobs: newMemJobStore(job), JobLogDir: dir}
 	out, err := taskStatus(context.Background(), cfg, TaskStatusInput{Source: "job", TaskID: jobID})
 	if err != nil {
@@ -410,19 +409,19 @@ func TestTaskStatusJobProgressPhases(t *testing.T) {
 		state string
 		want  string
 	}{
-		{"queued", string(project.DelegateJobQueued), "queued"},
-		{"running", string(project.DelegateJobRunning), "running"},
-		{"done", string(project.DelegateJobDone), "completed"},
-		{"failed", string(project.DelegateJobFailed), "failed"},
-		{"expired", string(project.DelegateJobExpired), "failed"},
-		{"needs_input", string(project.DelegateJobNeedsInput), "waiting_for_input"},
-		{"awaiting_review_approval", string(project.DelegateJobAwaitingReviewApproval), "waiting_for_input"},
+		{"queued", string(jobs.DelegateJobQueued), "queued"},
+		{"running", string(jobs.DelegateJobRunning), "running"},
+		{"done", string(jobs.DelegateJobDone), "completed"},
+		{"failed", string(jobs.DelegateJobFailed), "failed"},
+		{"expired", string(jobs.DelegateJobExpired), "failed"},
+		{"needs_input", string(jobs.DelegateJobNeedsInput), "waiting_for_input"},
+		{"awaiting_review_approval", string(jobs.DelegateJobAwaitingReviewApproval), "waiting_for_input"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			jobID := "job-phase-" + tc.name
-			job := project.DelegateJob{ID: jobID, Role: "implementer", Provider: "mock", Model: "a-model", Task: "t", State: tc.state}
+			job := jobs.DelegateJob{ID: jobID, Role: "implementer", Provider: "mock", Model: "a-model", Task: "t", State: tc.state}
 			cfg := Config{Addr: "127.0.0.1:0", Token: probeToken, Jobs: newMemJobStore(job), JobLogDir: dir}
 			out, err := taskStatus(context.Background(), cfg, TaskStatusInput{Source: "job", TaskID: jobID})
 			if err != nil {
@@ -442,7 +441,7 @@ func TestTaskStatusJobProgressPhases(t *testing.T) {
 func TestTaskStatusJobMissingLogFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	jobID := "job-nolog-1"
-	job := project.DelegateJob{ID: jobID, Role: "implementer", Provider: "mock", Model: "a-model", Task: "t", State: string(project.DelegateJobRunning), Output: "some output"}
+	job := jobs.DelegateJob{ID: jobID, Role: "implementer", Provider: "mock", Model: "a-model", Task: "t", State: string(jobs.DelegateJobRunning), Output: "some output"}
 	cfg := Config{Addr: "127.0.0.1:0", Token: probeToken, Jobs: newMemJobStore(job), JobLogDir: dir}
 	out, err := taskStatus(context.Background(), cfg, TaskStatusInput{Source: "job", TaskID: jobID})
 	if err != nil {
@@ -463,6 +462,6 @@ func itoa(n int) string {
 	return fmt.Sprintf("%d", n)
 }
 
-func (m *memJobStore) FailProvider(context.Context, delegate_jobs.Lease, string, string, string, time.Time) error {
+func (m *memJobStore) FailProvider(context.Context, jobs.Lease, string, string, string, time.Time) error {
 	return errors.New("unexpected FailProvider")
 }

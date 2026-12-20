@@ -3,12 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"os"
 
 	"github.com/spf13/cobra"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -175,7 +175,7 @@ func taskShowCommand() *cobra.Command {
 					return err
 				}
 			}
-			if runs, err := projectsqlite.NewExecutionRunRepositorySQLite(db.DB).ListByTask(cmd.Context(), task.Slug); err != nil {
+			if runs, err := jobs.NewExecutionRunRepositorySQLite(db.DB).ListByTask(cmd.Context(), task.Slug); err != nil {
 				return err
 			} else if len(runs) > 0 {
 				latest := runs[0]

@@ -8,10 +8,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -81,8 +79,8 @@ func newRunShowCmd() *cobra.Command {
 			}
 			defer db.Close()
 
-			run, err := projectsqlite.NewExecutionRunRepositorySQLite(db.DB).Get(cmd.Context(), args[0])
-			if errors.Is(err, delegate_jobs.ErrRunNotFound) {
+			run, err := jobs.NewExecutionRunRepositorySQLite(db.DB).Get(cmd.Context(), args[0])
+			if errors.Is(err, jobs.ErrRunNotFound) {
 				return fmt.Errorf("run %q not found", args[0])
 			}
 			if err != nil {
@@ -102,7 +100,7 @@ func newRunShowCmd() *cobra.Command {
 
 // runJSON is the stable JSON shape of a run: snake_case keys, the frozen task
 // and the authorization flattened by meaning, and the opaque references grouped.
-func runJSON(run project.ExecutionRun) map[string]any {
+func runJSON(run jobs.ExecutionRun) map[string]any {
 	task, auth, refs := run.Task, run.Authorization, run.References
 	return map[string]any{
 		"id": run.ID, "state": run.State, "generation": run.Generation,
@@ -115,7 +113,7 @@ func runJSON(run project.ExecutionRun) map[string]any {
 }
 
 // writeRunText prints one run as stable key: value lines.
-func writeRunText(cmd *cobra.Command, run project.ExecutionRun) {
+func writeRunText(cmd *cobra.Command, run jobs.ExecutionRun) {
 	out := cmd.OutOrStdout()
 	_, _ = fmt.Fprintf(out, "run: %s\n", run.ID)
 	_, _ = fmt.Fprintf(out, "state: %s (generation %d)\n", run.State, run.Generation)
@@ -142,10 +140,10 @@ func newRunListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			runs := []project.ExecutionRun{}
+			runs := []jobs.ExecutionRun{}
 			if db != nil {
 				defer db.Close()
-				repo := projectsqlite.NewExecutionRunRepositorySQLite(db.DB)
+				repo := jobs.NewExecutionRunRepositorySQLite(db.DB)
 				if strings.TrimSpace(task) == "" {
 					runs, err = repo.ListAll(cmd.Context())
 				} else {

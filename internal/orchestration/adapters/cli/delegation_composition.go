@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
@@ -156,7 +157,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		ProjectWorkspace: workspaceDir,
 		PDDTasks:         pdd.NewBoardStoreSQLite(workspaceSink.DB()),
 		Approvals:        approvals,
-		Runs:             projectsqlite.NewExecutionRunRepositorySQLite(workspaceSink.DB().DB),
+		Runs:             jobs.NewExecutionRunRepositorySQLite(workspaceSink.DB().DB),
 		Projector: &pdd.Projector{
 			Ledger:       approvals,
 			Mirror:       pdd.NewBoardStoreSQLite(workspaceSink.DB()),
@@ -165,7 +166,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		Authorization: config.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),
 		ClaimHandoff:  projectRepo.ClaimHandoff,
 		Board:         worklog.NewService(projectRepo),
-		Jobs:          projectsqlite.NewDelegateJobRepositorySQLite(workspaceSink.DB().DB),
+		Jobs:          jobs.NewDelegateJobRepositorySQLite(workspaceSink.DB().DB),
 		MaxQueued:     opts.MaxQueued,
 		// Saturated background work goes to the caller's native subagent
 		// only when the project allowed it (.pandorx/native-overflow.json).

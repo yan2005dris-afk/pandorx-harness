@@ -12,9 +12,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -31,9 +29,9 @@ func TestJobWaitGroupReturnsAlreadyCompletedGroupWithCursorAndMetrics(t *testing
 		t.Fatalf("open database: %v", err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	authorizeReviews := true
-	job := &project.DelegateJob{
+	job := &jobs.DelegateJob{
 		ID: "job-group-wait", GroupID: "group-wait", AuthorizePRReview: &authorizeReviews,
 		Role: "implementer", Provider: "mock", Model: "m", Task: "fix issue 468", TicketID: "issue-468",
 	}
@@ -67,7 +65,7 @@ func TestJobWaitGroupReturnsAlreadyCompletedGroupWithCursorAndMetrics(t *testing
 	if result.GroupID != "group-wait" || !result.Complete || result.Cursor <= initial[0].Cursor {
 		t.Fatalf("group wait result = %+v", result)
 	}
-	if len(result.Events) != 2 || result.Events[len(result.Events)-1].State != string(project.DelegateJobDone) || result.Events[len(result.Events)-1].LineageID != "lineage-468" {
+	if len(result.Events) != 2 || result.Events[len(result.Events)-1].State != string(jobs.DelegateJobDone) || result.Events[len(result.Events)-1].LineageID != "lineage-468" {
 		t.Fatalf("group wait events = %+v", result.Events)
 	}
 	if len(result.Jobs) != 1 || result.Jobs[0].ID != job.ID || result.Jobs[0].Output != "finished" {
@@ -120,7 +118,7 @@ func TestWaitForGroupWakesOnCompletion(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("group wait did not wake for completion")
 	}
-	if !result.Complete || result.Cursor <= initial[0].Cursor || len(result.Events) < 1 || result.Events[len(result.Events)-1].State != string(project.DelegateJobDone) || result.Events[len(result.Events)-1].LineageID != "lineage-complete" {
+	if !result.Complete || result.Cursor <= initial[0].Cursor || len(result.Events) < 1 || result.Events[len(result.Events)-1].State != string(jobs.DelegateJobDone) || result.Events[len(result.Events)-1].LineageID != "lineage-complete" {
 		t.Fatalf("group wait result = %+v", result)
 	}
 	if result.Metrics.WaitNotifications == 0 {
@@ -132,7 +130,7 @@ func TestWaitForGroupWakesOnCompletion(t *testing.T) {
 }
 
 func TestWaitForGroupReturnsWhenJobNeedsAttention(t *testing.T) {
-	for _, state := range []project.DelegateJobState{project.DelegateJobNeedsInput, project.DelegateJobAwaitingReviewApproval} {
+	for _, state := range []jobs.DelegateJobState{jobs.DelegateJobNeedsInput, jobs.DelegateJobAwaitingReviewApproval} {
 		t.Run(string(state), func(t *testing.T) {
 			ctx := context.Background()
 			groupID := "group-" + string(state)
@@ -162,9 +160,9 @@ func TestWaitForGroupReturnsWhenJobNeedsAttention(t *testing.T) {
 				t.Fatalf("claim: %v", err)
 			}
 			switch state {
-			case project.DelegateJobNeedsInput:
+			case jobs.DelegateJobNeedsInput:
 				err = repo.PauseNeedsInput(ctx, leaseOf(claimed), "Which option?", "lineage", "step")
-			case project.DelegateJobAwaitingReviewApproval:
+			case jobs.DelegateJobAwaitingReviewApproval:
 				err = repo.PauseAwaitingReview(ctx, leaseOf(claimed), "lineage", "step", "completed")
 			}
 			if err != nil {
@@ -192,11 +190,11 @@ func TestWaitForGroupReturnsWhenJobNeedsAttention(t *testing.T) {
 }
 
 type groupWaitReadyRepository struct {
-	delegate_jobs.GroupRepository
+	jobs.GroupRepository
 	ready chan<- struct{}
 }
 
-func (r groupWaitReadyRepository) ListGroup(ctx context.Context, groupID string) ([]project.DelegateJob, error) {
+func (r groupWaitReadyRepository) ListGroup(ctx context.Context, groupID string) ([]jobs.DelegateJob, error) {
 	jobs, err := r.GroupRepository.ListGroup(ctx, groupID)
 	select {
 	case r.ready <- struct{}{}:
@@ -241,22 +239,22 @@ func TestWaitForGroupReturnsOnWatcherCreationFailure(t *testing.T) {
 }
 
 func TestGroupJobsCompleteTreatsCancelledAsTerminal(t *testing.T) {
-	jobs := func(states ...project.DelegateJobState) []project.DelegateJob {
-		out := make([]project.DelegateJob, 0, len(states))
+	makeJobs := func(states ...jobs.DelegateJobState) []jobs.DelegateJob {
+		out := make([]jobs.DelegateJob, 0, len(states))
 		for _, state := range states {
-			out = append(out, project.DelegateJob{State: string(state)})
+			out = append(out, jobs.DelegateJob{State: string(state)})
 		}
 		return out
 	}
-	if !groupJobsComplete(jobs(project.DelegateJobDone, project.DelegateJobCancelled)) {
+	if !groupJobsComplete(makeJobs(jobs.DelegateJobDone, jobs.DelegateJobCancelled)) {
 		t.Fatal("a cancelled job did not count as terminal")
 	}
-	if groupJobsComplete(jobs(project.DelegateJobDone, project.DelegateJobCancelling)) {
+	if groupJobsComplete(makeJobs(jobs.DelegateJobDone, jobs.DelegateJobCancelling)) {
 		t.Fatal("a cancelling job counted as terminal")
 	}
 }
 
-func newGroupWaitTestRepo(t *testing.T, jobID, groupID string) (string, *projectsqlite.DelegateJobRepositorySQLite, *project.DelegateJob) {
+func newGroupWaitTestRepo(t *testing.T, jobID, groupID string) (string, *jobs.DelegateJobRepositorySQLite, *jobs.DelegateJob) {
 	t.Helper()
 	workspace := t.TempDir()
 	dbPath := filepath.Join(workspace, ".pandorx", "pandorx.db")
@@ -268,8 +266,8 @@ func newGroupWaitTestRepo(t *testing.T, jobID, groupID string) (string, *project
 		t.Fatalf("open database: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	job := &project.DelegateJob{
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	job := &jobs.DelegateJob{
 		ID: jobID, GroupID: groupID, Role: "implementer", Provider: "mock", Model: "m", Task: "fixture task",
 	}
 	if err := repo.Enqueue(context.Background(), job); err != nil {

@@ -2,17 +2,16 @@ package main
 
 import (
 	"context"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-func openJobTreeTestRepo(t *testing.T) (*sqlite.DB, *projectsqlite.DelegateJobRepositorySQLite) {
+func openJobTreeTestRepo(t *testing.T) (*sqlite.DB, *jobs.DelegateJobRepositorySQLite) {
 	t.Helper()
 	globalHome(t)
 	t.Chdir(t.TempDir())
@@ -23,12 +22,12 @@ func openJobTreeTestRepo(t *testing.T) (*sqlite.DB, *projectsqlite.DelegateJobRe
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return db, projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	return db, jobs.NewDelegateJobRepositorySQLite(db.DB)
 }
 
-func enqueueTreeJob(t *testing.T, repo *projectsqlite.DelegateJobRepositorySQLite, id, group, role string) {
+func enqueueTreeJob(t *testing.T, repo *jobs.DelegateJobRepositorySQLite, id, group, role string) {
 	t.Helper()
-	if err := repo.Enqueue(context.Background(), &project.DelegateJob{
+	if err := repo.Enqueue(context.Background(), &jobs.DelegateJob{
 		ID: id, GroupID: group, Role: role, Provider: "mock", Model: "m", Task: "task " + id,
 	}); err != nil {
 		t.Fatal(err)
@@ -46,9 +45,9 @@ func TestJobTreeRendersMixedBatchAndJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := repo.SealChildBatch(ctx, "cli-batch-2", project.ChildBatchResults{
-		Schema: project.ChildBatchResultsSchema, Outcome: project.ChildBatchOutcomeHostOwned,
-		Units: []project.ChildBatchUnit{{Ticket: "host-ticket", Role: "implementer", Mode: project.ChildBatchModeNative, AgentID: "agent-9", State: "done"}},
+	if _, err := repo.SealChildBatch(ctx, "cli-batch-2", jobs.ChildBatchResults{
+		Schema: jobs.ChildBatchResultsSchema, Outcome: jobs.ChildBatchOutcomeHostOwned,
+		Units: []jobs.ChildBatchUnit{{Ticket: "host-ticket", Role: "implementer", Mode: jobs.ChildBatchModeNative, AgentID: "agent-9", State: "done"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +75,9 @@ func TestJobTreeRendersMixedBatchAndJSON(t *testing.T) {
 }
 func TestInspectChildBatchReportsUnitDispatchAndMode(t *testing.T) {
 	_, repo := openJobTreeTestRepo(t)
-	proposal := project.ChildDelegationProposal{Mode: "native", Units: []project.ChildDelegationUnit{{Role: "implementer", Ticket: "inspect-ticket"}}}
+	proposal := jobs.ChildDelegationProposal{Mode: "native", Units: []jobs.ChildDelegationUnit{{Role: "implementer", Ticket: "inspect-ticket"}}}
 	inspection, err := inspectChildBatch(context.Background(), repo, "inspect-batch", proposal)
-	if err != nil || inspection["mode"] != project.ChildBatchModeNative || inspection["sealed"] != false {
+	if err != nil || inspection["mode"] != jobs.ChildBatchModeNative || inspection["sealed"] != false {
 		t.Fatalf("inspection = %+v, %v", inspection, err)
 	}
 	if units := inspection["units"].([]map[string]string); len(units) != 1 || units[0]["dispatch"] != "missing" {

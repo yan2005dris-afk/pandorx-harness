@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"io"
 	"net"
@@ -18,8 +19,6 @@ import (
 	"testing"
 	"time"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"golang.org/x/sys/windows"
 )
@@ -214,7 +213,7 @@ func TestJobWindowsIPCClientReconnectsFromDurableCursorAndRedelivers(t *testing.
 	failure := errors.New("synthetic consumer failure")
 	failed := newTestJobWindowsClient(t, endpointName, workspace, dbPath, "windows-job")
 	var firstCursor int64
-	failed.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	failed.Consume = func(_ context.Context, event jobs.DelegateJobEvent) error {
 		firstCursor = event.Cursor
 		return failure
 	}
@@ -247,7 +246,7 @@ func TestJobWindowsIPCClientReconnectsFromDurableCursorAndRedelivers(t *testing.
 	stop = startJobWindowsBrokerForTest(t, endpointName, workspace, dbPath, defaultJobWindowsBrokerLimits)
 	failedAgain := newTestJobWindowsClient(t, endpointName, workspace, dbPath, "windows-job")
 	var secondCursor int64
-	failedAgain.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	failedAgain.Consume = func(_ context.Context, event jobs.DelegateJobEvent) error {
 		secondCursor = event.Cursor
 		return failure
 	}
@@ -378,7 +377,7 @@ func runJobWindowsClientOnce(t *testing.T, client *jobWindowsClient) int64 {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var cursor int64
-	client.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	client.Consume = func(_ context.Context, event jobs.DelegateJobEvent) error {
 		cursor = event.Cursor
 		cancel()
 		return nil
@@ -395,10 +394,10 @@ func seedInterleavedWindowsJobs(t *testing.T, dbPath, jobID, otherID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	for _, id := range []string{jobID, otherID} {
-		if err := repo.Enqueue(ctx, &project.DelegateJob{ID: id, Role: "implementer", Task: "synthetic", State: "queued"}); err != nil {
+		if err := repo.Enqueue(ctx, &jobs.DelegateJob{ID: id, Role: "implementer", Task: "synthetic", State: "queued"}); err != nil {
 			_ = db.Close()
 			t.Fatal(err)
 		}
@@ -413,7 +412,7 @@ func seedInterleavedWindowsJobs(t *testing.T, dbPath, jobID, otherID string) {
 		_ = db.Close()
 		t.Fatalf("claim other synthetic job = %+v, %v", other, err)
 	}
-	for _, job := range []*project.DelegateJob{claimed, other} {
+	for _, job := range []*jobs.DelegateJob{claimed, other} {
 		if err := repo.PauseNeedsInput(ctx, leaseOf(job), "Synthetic question", "synthetic-lineage", "synthetic-step"); err != nil {
 			_ = db.Close()
 			t.Fatal(err)

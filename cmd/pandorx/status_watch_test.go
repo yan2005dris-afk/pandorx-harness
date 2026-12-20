@@ -13,10 +13,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -188,12 +186,12 @@ func TestWatchTaskStatusHonoursCancellation(t *testing.T) {
 
 func TestFollowJobCheckpointsReplaysPagesAcrossHumanDecisions(t *testing.T) {
 	const after = int64(4)
-	page := make([]project.DelegateJobEvent, jobEventPageSize)
+	page := make([]jobs.DelegateJobEvent, jobEventPageSize)
 	for i := range page {
-		page[i] = project.DelegateJobEvent{Cursor: after + int64(i) + 1, JobID: "job-1", State: "running", CauseCode: "claimed"}
+		page[i] = jobs.DelegateJobEvent{Cursor: after + int64(i) + 1, JobID: "job-1", State: "running", CauseCode: "claimed"}
 	}
-	page[len(page)-1] = project.DelegateJobEvent{Cursor: after + jobEventPageSize, JobID: "job-1", FromState: "running", State: "needs_input", Actor: "worker", CauseCode: "needs_input"}
-	resumed := []project.DelegateJobEvent{
+	page[len(page)-1] = jobs.DelegateJobEvent{Cursor: after + jobEventPageSize, JobID: "job-1", FromState: "running", State: "needs_input", Actor: "worker", CauseCode: "needs_input"}
+	resumed := []jobs.DelegateJobEvent{
 		{Cursor: after + jobEventPageSize + 1, JobID: "job-1", FromState: "needs_input", State: "queued", Actor: "human", CauseCode: "human_answer"},
 		{Cursor: after + jobEventPageSize + 2, JobID: "job-1", FromState: "queued", State: "awaiting_review_approval", Actor: "worker", CauseCode: "awaiting_review"},
 		{Cursor: after + jobEventPageSize + 3, JobID: "job-1", FromState: "awaiting_review_approval", State: "running", Actor: "human", CauseCode: "review_approved"},
@@ -210,7 +208,7 @@ func TestFollowJobCheckpointsReplaysPagesAcrossHumanDecisions(t *testing.T) {
 		statusIndex++
 		return status, nil
 	}
-	list := func(_ context.Context, jobID string, cursor int64, limit int) ([]project.DelegateJobEvent, error) {
+	list := func(_ context.Context, jobID string, cursor int64, limit int) ([]jobs.DelegateJobEvent, error) {
 		if jobID != "job-1" || limit != jobEventPageSize {
 			t.Fatalf("ListJobEvents(job=%q, limit=%d)", jobID, limit)
 		}
@@ -249,8 +247,8 @@ func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing
 		load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
 			return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: state, ResultCode: "provider_auth_failed"}, nil
 		}
-		list := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
-			return []project.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: state, CauseCode: "worker_failed"}}, nil
+		list := func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error) {
+			return []jobs.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: state, CauseCode: "worker_failed"}}, nil
 		}
 		_, err := followJobCheckpoints(context.Background(), "job-1", 0, load, list, make(chan struct{}), time.Hour,
 			func(statusCheckpointEvent) error { return nil })
@@ -263,8 +261,8 @@ func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing
 		{"user_cancelled", "job-1 ended cancelled (user_cancelled)"},
 	} {
 		cancelled := orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "cancelled", ResultCode: tc.resultCode, Summary: "normal truncated job output"}
-		cancelList := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
-			return []project.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: "cancelling"}, {Cursor: 2, JobID: "job-1", State: "cancelled"}}, nil
+		cancelList := func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error) {
+			return []jobs.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: "cancelling"}, {Cursor: 2, JobID: "job-1", State: "cancelled"}}, nil
 		}
 		emitted := 0
 		final, err := followJobCheckpoints(context.Background(), "job-1", 0,
@@ -277,9 +275,9 @@ func TestFollowJobCheckpointsPreservesTerminalFailuresAndOutputErrors(t *testing
 		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 	}
 	listCalls := 0
-	list := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
+	list := func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error) {
 		listCalls++
-		return []project.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: "running", CauseCode: "claimed"}}, nil
+		return []jobs.DelegateJobEvent{{Cursor: 1, JobID: "job-1", State: "running", CauseCode: "claimed"}}, nil
 	}
 	_, err := followJobCheckpoints(context.Background(), "job-1", 0, load, list, make(chan struct{}), time.Hour,
 		func(statusCheckpointEvent) error { return io.ErrClosedPipe })
@@ -293,7 +291,7 @@ func TestFollowJobCheckpointsHonoursCancellationAndTimeout(t *testing.T) {
 	load := func(context.Context) (orchdelegation.TaskStatusOutput, error) {
 		return orchdelegation.TaskStatusOutput{JobID: "job-1", Status: "running"}, nil
 	}
-	list := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) {
+	list := func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error) {
 		cancel()
 		return nil, nil
 	}
@@ -302,7 +300,7 @@ func TestFollowJobCheckpointsHonoursCancellationAndTimeout(t *testing.T) {
 	}
 	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	idleList := func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error) { return nil, nil }
+	idleList := func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error) { return nil, nil }
 	if _, err := followJobCheckpoints(ctx, "job-1", 0, load, idleList, make(chan struct{}), time.Hour, func(statusCheckpointEvent) error { return nil }); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout error = %v", err)
 	}
@@ -316,8 +314,8 @@ func TestFollowJobCheckpointsSlowClientDoesNotBlockProducerAndCanResume(t *testi
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	job := &project.DelegateJob{ID: "slow-client-job", Role: "implementer", Task: "synthetic", State: "queued"}
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	job := &jobs.DelegateJob{ID: "slow-client-job", Role: "implementer", Task: "synthetic", State: "queued"}
 	if err := repo.Enqueue(ctx, job); err != nil {
 		t.Fatal(err)
 	}
@@ -325,13 +323,13 @@ func TestFollowJobCheckpointsSlowClientDoesNotBlockProducerAndCanResume(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease := delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}
+	lease := jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}
 	writerDB, err := sqlite.OpenReadWrite(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer writerDB.Close()
-	writerRepo := projectsqlite.NewDelegateJobRepositorySQLite(writerDB.DB)
+	writerRepo := jobs.NewDelegateJobRepositorySQLite(writerDB.DB)
 	t.Setenv("PANDORX_DB", dbPath)
 
 	load := func(ctx context.Context) (orchdelegation.TaskStatusOutput, error) {
@@ -341,7 +339,7 @@ func TestFollowJobCheckpointsSlowClientDoesNotBlockProducerAndCanResume(t *testi
 		}
 		return orchdelegation.TaskStatusOutput{JobID: job.ID, Status: current.State}, nil
 	}
-	list := func(ctx context.Context, jobID string, after int64, limit int) ([]project.DelegateJobEvent, error) {
+	list := func(ctx context.Context, jobID string, after int64, limit int) ([]jobs.DelegateJobEvent, error) {
 		if limit != jobEventPageSize {
 			t.Errorf("event page limit = %d, want bounded page size %d", limit, jobEventPageSize)
 		}

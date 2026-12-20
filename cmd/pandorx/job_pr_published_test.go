@@ -2,11 +2,10 @@ package main
 
 import (
 	"context"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"path/filepath"
 	"testing"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -17,14 +16,14 @@ func TestHandlePRPublishedRequiresExplicitGroupAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	if err := repo.Enqueue(ctx, &project.DelegateJob{
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	if err := repo.Enqueue(ctx, &jobs.DelegateJob{
 		ID: "job-1", GroupID: "group-no-review", Role: "implementer", Provider: "mock", Model: "m", Task: "work",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	dispatched := false
-	result, err := handlePRPublished(ctx, repo, project.PRPublishedEvent{
+	result, err := handlePRPublished(ctx, repo, jobs.PRPublishedEvent{
 		GroupID: "group-no-review", Repository: "owner/repo", Number: 12,
 		SHA: "0123456789abcdef0123456789abcdef01234567",
 	}, func(context.Context, string, string, string) (string, error) {
@@ -49,15 +48,15 @@ func TestHandlePRPublishedUsesStableDispatchKeyAndDeduplicatesEvent(t *testing.T
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	authorize := true
-	if err := repo.Enqueue(ctx, &project.DelegateJob{
+	if err := repo.Enqueue(ctx, &jobs.DelegateJob{
 		ID: "job-1", GroupID: "group-review", AuthorizePRReview: &authorize,
 		Role: "implementer", Provider: "mock", Model: "m", Task: "work",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	event := project.PRPublishedEvent{
+	event := jobs.PRPublishedEvent{
 		GroupID: "group-review", Repository: "owner/repo", Number: 468,
 		SHA: "abcdef0123456789abcdef0123456789abcdef01",
 	}
@@ -89,7 +88,7 @@ func TestHandlePRPublishedUsesStableDispatchKeyAndDeduplicatesEvent(t *testing.T
 	}
 	var published int
 	for _, event := range events {
-		if event.Kind == project.GroupEventPRPublished {
+		if event.Kind == jobs.GroupEventPRPublished {
 			published++
 		}
 	}
@@ -105,17 +104,17 @@ func TestHandlePRPublishedFromOtherGroupKeepsOriginalReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	authorize := true
 	for _, group := range []string{"group-a", "group-b"} {
-		if err := repo.Enqueue(ctx, &project.DelegateJob{
+		if err := repo.Enqueue(ctx, &jobs.DelegateJob{
 			ID: "job-" + group, GroupID: group, AuthorizePRReview: &authorize,
 			Role: "implementer", Provider: "mock", Model: "m", Task: "work",
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	event := project.PRPublishedEvent{
+	event := jobs.PRPublishedEvent{
 		GroupID: "group-a", Repository: "owner/repo", Number: 7,
 		SHA: "abcdef0123456789abcdef0123456789abcdef01",
 	}

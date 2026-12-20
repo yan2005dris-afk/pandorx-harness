@@ -11,11 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 func zeroJitter(time.Duration) time.Duration { return 0 }
@@ -24,13 +23,13 @@ func zeroJitter(time.Duration) time.Duration { return 0 }
 // timeout-before-effect cause is retryable, and an indeterminate timeout is
 // never retried.
 func TestWorkerRetryDecisionUsesTimeoutCauseOnlyBeforeEffect(t *testing.T) {
-	job := &project.DelegateJob{MaxAttempts: 4}
-	before := workerRetryDecision(job, project.DelegateRecoveryCauseTimeoutBeforeEffect, zeroJitter)
-	if !before.Retry || before.Class != project.DelegateRecoveryClassRetryableBeforeEffect {
+	job := &jobs.DelegateJob{MaxAttempts: 4}
+	before := workerRetryDecision(job, jobs.DelegateRecoveryCauseTimeoutBeforeEffect, zeroJitter)
+	if !before.Retry || before.Class != jobs.DelegateRecoveryClassRetryableBeforeEffect {
 		t.Fatalf("timeout-before-effect decision = %+v, want a retryable-before-effect retry", before)
 	}
-	after := workerRetryDecision(job, project.DelegateRecoveryCauseTimeoutIndeterminate, zeroJitter)
-	if after.Retry || after.Class != project.DelegateRecoveryClassIndeterminate {
+	after := workerRetryDecision(job, jobs.DelegateRecoveryCauseTimeoutIndeterminate, zeroJitter)
+	if after.Retry || after.Class != jobs.DelegateRecoveryClassIndeterminate {
 		t.Fatalf("indeterminate timeout decision = %+v, want no retry", after)
 	}
 }
@@ -39,7 +38,7 @@ func TestWorkerRetryDecisionUsesTimeoutCauseOnlyBeforeEffect(t *testing.T) {
 // says "unknown" instead of inventing zero consumption, and reports real
 // counters as valid JSON when a late provider result measured them.
 func TestExecutionTimeoutDetailReportsOnlyMeasuredUsage(t *testing.T) {
-	job := &project.DelegateJob{Provider: "mock", Model: "m", LeaseGeneration: 2}
+	job := &jobs.DelegateJob{Provider: "mock", Model: "m", LeaseGeneration: 2}
 	unknown := executionTimeoutDetail(job, time.Minute, 90*time.Second, executionUsage{})
 	for _, want := range []string{`"timeout_ms":60000`, `"elapsed_ms":90000`, `"attempt":2`, `"usage":"unknown"`} {
 		if !strings.Contains(unknown, want) {
@@ -64,9 +63,9 @@ func TestExecutionTimeoutDetailReportsOnlyMeasuredUsage(t *testing.T) {
 
 // enqueueAndClaimTimeoutJob creates a Job with an execution budget and claims
 // it, so started_at (the claim) is the start of the per-attempt budget.
-func enqueueAndClaimTimeoutJob(t *testing.T, ctx context.Context, service *delegate_jobs.Service, id, owner string, leaseTTL, timeout time.Duration) *project.DelegateJob {
+func enqueueAndClaimTimeoutJob(t *testing.T, ctx context.Context, service *jobs.Service, id, owner string, leaseTTL, timeout time.Duration) *jobs.DelegateJob {
 	t.Helper()
-	if err := service.Enqueue(ctx, &project.DelegateJob{
+	if err := service.Enqueue(ctx, &jobs.DelegateJob{
 		ID: id, Role: "implementer", Provider: "mock", Model: "a-model", Task: "exercise the execution deadline",
 		MaxAttempts: 4, RequireReviewApproval: new(bool), ExecutionTimeoutMS: timeout.Milliseconds(),
 	}); err != nil {
@@ -97,7 +96,7 @@ func TestExecutionDeadline(t *testing.T) {
 		{name: "missing claim falls back to now", timeoutMS: 90_000, bounded: true, want: now.Add(90 * time.Second)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			job := &project.DelegateJob{StartedAt: test.started, ExecutionTimeoutMS: test.timeoutMS}
+			job := &jobs.DelegateJob{StartedAt: test.started, ExecutionTimeoutMS: test.timeoutMS}
 			got, bounded := executionDeadline(job, now)
 			if bounded != test.bounded || (bounded && !got.Equal(test.want)) {
 				t.Fatalf("executionDeadline = %v, %t; want %v, %t", got, bounded, test.want, test.bounded)
@@ -120,11 +119,11 @@ func TestExecuteJobExecutionTimeoutAfterInvocationIsIndeterminate(t *testing.T) 
 	finished := make(chan error, 1)
 	go func() { finished <- executeJob(ctx, cmd, cfg, jobSvc, job, 300*time.Millisecond) }()
 	waitWorkerLeaseSignal(t, provider.started, "provider start")
-	if cause := waitWorkerLeaseCause(t, provider.canceled); !errors.Is(cause, delegate_jobs.ErrExecutionTimeout) {
+	if cause := waitWorkerLeaseCause(t, provider.canceled); !errors.Is(cause, jobs.ErrExecutionTimeout) {
 		t.Fatalf("provider cancellation cause = %v, want ErrExecutionTimeout", cause)
 	}
 	provider.finish()
-	if err := waitWorkerLeaseResult(t, finished); !errors.Is(err, delegate_jobs.ErrExecutionTimeout) {
+	if err := waitWorkerLeaseResult(t, finished); !errors.Is(err, jobs.ErrExecutionTimeout) {
 		t.Fatalf("executeJob error = %v, want the typed timeout cause", err)
 	}
 
@@ -132,7 +131,7 @@ func TestExecuteJobExecutionTimeoutAfterInvocationIsIndeterminate(t *testing.T) 
 	if err != nil {
 		t.Fatalf("get timed out job: %v", err)
 	}
-	if stored.State != string(project.DelegateJobFailed) || stored.ResultCode != delegate_jobs.ExecutionTimeoutIndeterminateResultCode || stored.RetryCount != 0 {
+	if stored.State != string(jobs.DelegateJobFailed) || stored.ResultCode != jobs.ExecutionTimeoutIndeterminateResultCode || stored.RetryCount != 0 {
 		t.Fatalf("timed out job = %+v, want a terminal indeterminate failure without retry", stored)
 	}
 	if stored.ClaimedBy != "" || !stored.LeaseExpiresAt.IsZero() {
@@ -142,7 +141,7 @@ func TestExecuteJobExecutionTimeoutAfterInvocationIsIndeterminate(t *testing.T) 
 	if err != nil {
 		t.Fatalf("list attempts: %v", err)
 	}
-	if len(attempts) != 1 || attempts[0].State != project.DelegateAttemptFailed || attempts[0].ResultCode != delegate_jobs.ExecutionTimeoutIndeterminateResultCode {
+	if len(attempts) != 1 || attempts[0].State != jobs.DelegateAttemptFailed || attempts[0].ResultCode != jobs.ExecutionTimeoutIndeterminateResultCode {
 		t.Fatalf("attempt history = %+v, want one failed indeterminate attempt", attempts)
 	}
 	jobEvents, err := repo.ListJobEvents(ctx, job.ID, 0, 100)
@@ -150,15 +149,15 @@ func TestExecuteJobExecutionTimeoutAfterInvocationIsIndeterminate(t *testing.T) 
 		t.Fatalf("list job events: %v", err)
 	}
 	last := jobEvents[len(jobEvents)-1]
-	if last.CauseCode != project.JobEventCauseExecutionTimeout || last.State != string(project.DelegateJobFailed) {
+	if last.CauseCode != jobs.JobEventCauseExecutionTimeout || last.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("last durable event = %+v, want execution_timeout -> failed", last)
 	}
 	for _, event := range jobEvents {
-		if event.CauseCode == project.JobEventCauseCompleted {
+		if event.CauseCode == jobs.JobEventCauseCompleted {
 			t.Fatalf("a timed out job published a completion event: %+v", event)
 		}
 	}
-	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobFailed) {
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("completion event = %+v, want failed", event)
 	}
 }
@@ -183,7 +182,7 @@ func TestExecuteJobExecutionTimeoutBeforeInvocationSchedulesRetry(t *testing.T) 
 	if err != nil {
 		t.Fatalf("get requeued job: %v", err)
 	}
-	if stored.State != string(project.DelegateJobQueued) || stored.RetryCount != 1 || stored.LastErrorCode != delegate_jobs.ExecutionTimeoutResultCode {
+	if stored.State != string(jobs.DelegateJobQueued) || stored.RetryCount != 1 || stored.LastErrorCode != jobs.ExecutionTimeoutResultCode {
 		t.Fatalf("requeued job = %+v, want queued with one execution_timeout retry", stored)
 	}
 	if stored.NextAttemptAt.IsZero() || stored.ClaimedBy != "" {
@@ -193,10 +192,10 @@ func TestExecuteJobExecutionTimeoutBeforeInvocationSchedulesRetry(t *testing.T) 
 	if err != nil {
 		t.Fatalf("list attempts: %v", err)
 	}
-	if len(attempts) != 1 || attempts[0].State != project.DelegateAttemptFailed || attempts[0].ResultCode != delegate_jobs.ExecutionTimeoutResultCode {
+	if len(attempts) != 1 || attempts[0].State != jobs.DelegateAttemptFailed || attempts[0].ResultCode != jobs.ExecutionTimeoutResultCode {
 		t.Fatalf("attempt history = %+v, want one failed execution_timeout attempt", attempts)
 	}
-	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobQueued) || event.ResultCode != delegate_jobs.ExecutionTimeoutResultCode {
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(jobs.DelegateJobQueued) || event.ResultCode != jobs.ExecutionTimeoutResultCode {
 		t.Fatalf("retry event = %+v, want queued/execution_timeout", event)
 	}
 }
@@ -256,7 +255,7 @@ func (s detachedSink) Load(ctx context.Context, lineageID string) (*orchestratio
 
 // waitLateProviderStart waits for the first provider call, reporting an early
 // worker return instead of hiding it behind a five-second timeout.
-func waitLateProviderStart(t *testing.T, provider *lateProvider, finished <-chan error, stderr fmt.Stringer, jobSvc *delegate_jobs.Service, jobID string) {
+func waitLateProviderStart(t *testing.T, provider *lateProvider, finished <-chan error, stderr fmt.Stringer, jobSvc *jobs.Service, jobID string) {
 	t.Helper()
 	select {
 	case <-provider.started:
@@ -290,13 +289,13 @@ func TestExecuteJobExecutionTimeoutGatesCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get job: %v", err)
 	}
-	if stored.State == string(project.DelegateJobDone) {
+	if stored.State == string(jobs.DelegateJobDone) {
 		t.Fatalf("a job completed after its deadline: %+v", stored)
 	}
-	if stored.State != string(project.DelegateJobFailed) || stored.ResultCode != delegate_jobs.ExecutionTimeoutIndeterminateResultCode {
+	if stored.State != string(jobs.DelegateJobFailed) || stored.ResultCode != jobs.ExecutionTimeoutIndeterminateResultCode {
 		t.Fatalf("late success = %+v, want failed/execution_timeout_indeterminate", stored)
 	}
-	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State == string(project.DelegateJobDone) {
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State == string(jobs.DelegateJobDone) {
 		t.Fatalf("completion event = %+v, want a non-done outcome", event)
 	}
 }
@@ -323,14 +322,14 @@ func TestExecuteJobExecutionTimeoutGatesPause(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get job: %v", err)
 	}
-	if stored.State == string(project.DelegateJobNeedsInput) {
+	if stored.State == string(jobs.DelegateJobNeedsInput) {
 		t.Fatalf("a job paused after its deadline: %+v", stored)
 	}
-	if stored.State != string(project.DelegateJobFailed) {
+	if stored.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("late pause = %+v, want a terminal failure", stored)
 	}
 	for _, event := range events.snapshot() {
-		if event.JobID == job.ID && event.State == string(project.DelegateJobNeedsInput) {
+		if event.JobID == job.ID && event.State == string(jobs.DelegateJobNeedsInput) {
 			t.Fatalf("a timed out job emitted a needs_input event: %+v", event)
 		}
 	}

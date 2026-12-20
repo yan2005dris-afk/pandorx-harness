@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"io"
 	"strings"
 
@@ -45,12 +46,12 @@ func NewPrompterTerminal(in io.Reader, out io.Writer) *PrompterTerminal {
 
 // Confirm shows a derived proposal with its evidence and asks whether it
 // holds. A human that says no gets the open question instead.
-func (p *PrompterTerminal) Confirm(ctx context.Context, proposal project.StageProposal, question project.Question) (project.Answer, error) {
+func (p *PrompterTerminal) Confirm(ctx context.Context, proposal project.StageProposal, question project.Question) (jobs.Answer, error) {
 	if err := ctx.Err(); err != nil {
-		return project.Answer{}, err
+		return jobs.Answer{}, err
 	}
 	if err := p.requireTerminal(); err != nil {
-		return project.Answer{}, err
+		return jobs.Answer{}, err
 	}
 	fmt.Fprintf(p.out, "\n[%d/8] %s\n", stageNumber(proposal.Stage), question.Title)
 	fmt.Fprintf(p.out, "  %s\n\n", question.Text)
@@ -65,22 +66,22 @@ func (p *PrompterTerminal) Confirm(ctx context.Context, proposal project.StagePr
 	fmt.Fprintf(p.out, "\n  Keep it? [Y/n] ")
 	line, err := p.readLine()
 	if err != nil {
-		return project.Answer{}, err
+		return jobs.Answer{}, err
 	}
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "", "y", "yes":
-		return project.Answer{Option: proposal.Option}, nil
+		return jobs.Answer{Option: proposal.Option}, nil
 	}
 	return p.Ask(ctx, question)
 }
 
 // Ask shows a question and reads the answer.
-func (p *PrompterTerminal) Ask(ctx context.Context, question project.Question) (project.Answer, error) {
+func (p *PrompterTerminal) Ask(ctx context.Context, question project.Question) (jobs.Answer, error) {
 	if err := ctx.Err(); err != nil {
-		return project.Answer{}, err
+		return jobs.Answer{}, err
 	}
 	if err := p.requireTerminal(); err != nil {
-		return project.Answer{}, err
+		return jobs.Answer{}, err
 	}
 	fmt.Fprintf(p.out, "\n%s\n", question.Text)
 	fmt.Fprintf(p.out, "\n")
@@ -93,18 +94,18 @@ func (p *PrompterTerminal) Ask(ctx context.Context, question project.Question) (
 	fmt.Fprintf(p.out, "\n  Answer: ")
 	line, err := p.readLine()
 	if err != nil {
-		return project.Answer{}, err
+		return jobs.Answer{}, err
 	}
-	answer := project.Answer{Option: strings.ToUpper(strings.TrimSpace(line))}
+	answer := jobs.Answer{Option: strings.ToUpper(strings.TrimSpace(line))}
 	if _, ok := question.Find(answer.Option); !ok {
-		return project.Answer{}, fmt.Errorf("prompt: unknown option %q", answer.Option)
+		return jobs.Answer{}, fmt.Errorf("prompt: unknown option %q", answer.Option)
 	}
 	option, _ := question.Find(answer.Option)
 	if option.FreeText {
 		fmt.Fprintf(p.out, "  Specify: ")
 		detail, err := p.readLine()
 		if err != nil {
-			return project.Answer{}, err
+			return jobs.Answer{}, err
 		}
 		answer.Other = strings.TrimSpace(detail)
 	}

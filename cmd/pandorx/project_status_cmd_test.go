@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,8 +10,6 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -57,9 +56,9 @@ func TestProjectStatusReadsJobsAndDoesNotModifyDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	created := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
-	if err := repo.Enqueue(t.Context(), &project.DelegateJob{ID: "job-running", Role: "implementer", Provider: "codex", Model: "gpt-test", Task: "run tests", State: string(project.DelegateJobQueued), CreatedAt: created}); err != nil {
+	if err := repo.Enqueue(t.Context(), &jobs.DelegateJob{ID: "job-running", Role: "implementer", Provider: "codex", Model: "gpt-test", Task: "run tests", State: string(jobs.DelegateJobQueued), CreatedAt: created}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -82,7 +81,7 @@ func TestProjectStatusReadsJobsAndDoesNotModifyDatabase(t *testing.T) {
 	if !got.Workspace.Initialized || len(got.Jobs) != 1 {
 		t.Fatalf("status missing DB/job data: %+v", got)
 	}
-	if got.Jobs[0].ID != "job-running" || got.Jobs[0].Role != "implementer" || got.Jobs[0].Model != "gpt-test" || got.Jobs[0].State != string(project.DelegateJobQueued) {
+	if got.Jobs[0].ID != "job-running" || got.Jobs[0].Role != "implementer" || got.Jobs[0].Model != "gpt-test" || got.Jobs[0].State != string(jobs.DelegateJobQueued) {
 		t.Fatalf("unexpected job summary: %+v", got.Jobs[0])
 	}
 	after, err := os.ReadFile(dbPath)

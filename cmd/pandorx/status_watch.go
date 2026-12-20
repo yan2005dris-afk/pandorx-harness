@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"reflect"
 	"time"
 
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // errWorkerLost ends a watch whose running job stopped renewing its lease.
@@ -97,7 +97,7 @@ type statusCheckpointEvent struct {
 
 func followJobCheckpoints(ctx context.Context, jobID string, afterCursor int64,
 	load func(context.Context) (orchdelegation.TaskStatusOutput, error),
-	list func(context.Context, string, int64, int) ([]project.DelegateJobEvent, error),
+	list func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error),
 	wake <-chan struct{}, tick time.Duration, emit func(statusCheckpointEvent) error) (orchdelegation.TaskStatusOutput, error) {
 	if jobID == "" {
 		return orchdelegation.TaskStatusOutput{}, fmt.Errorf("job checkpoint watch: job id is required")

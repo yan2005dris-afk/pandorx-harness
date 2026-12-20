@@ -7,13 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"io"
 	"net"
 	"strconv"
 	"sync"
 	"time"
-
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 const jobSubscriptionClientProtocol = "pandorx.job-subscription"
@@ -34,7 +33,7 @@ type jobSubscriptionClient struct {
 	// Store persists the confirmed cursor across reconnections.
 	Store jobSubscriptionCursorStore
 	// Consume receives each event in order; an error ends the session.
-	Consume func(context.Context, project.DelegateJobEvent) error
+	Consume func(context.Context, jobs.DelegateJobEvent) error
 	// Observe, when set, learns the lifecycle of each connection: Connected
 	// once the broker accepts, Disconnected with the error that ended it
 	// before a retry. A UI marks its data stale between the two.
@@ -56,11 +55,11 @@ type Observer interface {
 type Client = jobSubscriptionClient
 
 type jobSubscriptionEventEnvelope struct {
-	Protocol       string                   `json:"protocol"`
-	Version        int                      `json:"version"`
-	Type           string                   `json:"type"`
-	SubscriptionID string                   `json:"subscription_id"`
-	Event          project.DelegateJobEvent `json:"event"`
+	Protocol       string                `json:"protocol"`
+	Version        int                   `json:"version"`
+	Type           string                `json:"type"`
+	SubscriptionID string                `json:"subscription_id"`
+	Event          jobs.DelegateJobEvent `json:"event"`
 }
 
 type jobSubscriptionPermanentError struct{ err error }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"net"
 	"os"
@@ -15,8 +16,6 @@ import (
 	"testing"
 	"time"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -28,7 +27,7 @@ func TestJobStdioUnixClientDeliversOrderedFilteredEventsAndResumes(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 	entered, release := make(chan struct{}), make(chan struct{})
 	first := make(chan int64, 1)
-	client.Consume = func(ctx context.Context, event project.DelegateJobEvent) error {
+	client.Consume = func(ctx context.Context, event jobs.DelegateJobEvent) error {
 		first <- event.Cursor
 		close(entered)
 		select {
@@ -61,7 +60,7 @@ func TestJobStdioUnixClientDeliversOrderedFilteredEventsAndResumes(t *testing.T)
 	resumed := newTestJobUnixClient(t, socket, workspace, dbPath, "client-job")
 	resumeCtx, stop := context.WithCancel(context.Background())
 	var got []int64
-	resumed.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	resumed.Consume = func(_ context.Context, event jobs.DelegateJobEvent) error {
 		got = append(got, event.Cursor)
 		if len(got) == 2 {
 			stop()
@@ -86,7 +85,7 @@ func TestJobStdioUnixClientRedeliversEventAfterDeliveryFailure(t *testing.T) {
 	client := newTestJobUnixClient(t, socket, workspace, dbPath, "redelivery-job")
 	failure := errors.New("synthetic consumer failure after observing event")
 	var delivered int64
-	client.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	client.Consume = func(_ context.Context, event jobs.DelegateJobEvent) error {
 		delivered = event.Cursor
 		return failure
 	}
@@ -100,7 +99,7 @@ func TestJobStdioUnixClientRedeliversEventAfterDeliveryFailure(t *testing.T) {
 	restarted := newTestJobUnixClient(t, socket, workspace, dbPath, "redelivery-job")
 	ctx, cancel := context.WithCancel(context.Background())
 	var redelivered int64
-	restarted.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	restarted.Consume = func(_ context.Context, event jobs.DelegateJobEvent) error {
 		redelivered = event.Cursor
 		cancel()
 		return nil
@@ -125,7 +124,7 @@ func TestJobStdioUnixClientReconnectsFromConfirmedCursor(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var delivered []int64
-	client.Consume = func(_ context.Context, event project.DelegateJobEvent) error {
+	client.Consume = func(_ context.Context, event jobs.DelegateJobEvent) error {
 		delivered = append(delivered, event.Cursor)
 		if len(delivered) == 1 {
 			stopBroker()
@@ -173,12 +172,12 @@ func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *tes
 	clientConn, serverConn := net.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	events := make(chan project.DelegateJobEvent, 1)
+	events := make(chan jobs.DelegateJobEvent, 1)
 	client := &ipcclient.Client{
 		Dial:  func(context.Context) (net.Conn, error) { return clientConn, nil },
 		JobID: "shared-client-job",
 		Store: store,
-		Consume: func(_ context.Context, event project.DelegateJobEvent) error {
+		Consume: func(_ context.Context, event jobs.DelegateJobEvent) error {
 			events <- event
 			cancel()
 			return nil
@@ -215,7 +214,7 @@ func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *tes
 		envelope := ipcclient.EventEnvelope{
 			Protocol: ipcclient.Protocol, Version: 1, Type: "job_event",
 			SubscriptionID: accepted.SubscriptionID,
-			Event:          project.DelegateJobEvent{JobID: params.JobID, Cursor: 42},
+			Event:          jobs.DelegateJobEvent{JobID: params.JobID, Cursor: 42},
 		}
 		if err := encoder.Encode(jobRPCNotification{JSONRPC: "2.0", Method: "jobs/event", Params: envelope}); err != nil {
 			serverErr <- err
@@ -259,10 +258,10 @@ func seedInterleavedJobs(t *testing.T, dbPath, jobID, otherID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	for _, id := range []string{jobID, otherID} {
-		if err := repo.Enqueue(ctx, &project.DelegateJob{ID: id, Role: "implementer", Task: "synthetic", State: "queued"}); err != nil {
+		if err := repo.Enqueue(ctx, &jobs.DelegateJob{ID: id, Role: "implementer", Task: "synthetic", State: "queued"}); err != nil {
 			_ = db.Close()
 			t.Fatal(err)
 		}
@@ -287,8 +286,8 @@ func seedQueuedJob(t *testing.T, dbPath, jobID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	if err := repo.Enqueue(context.Background(), &project.DelegateJob{ID: jobID, Role: "implementer", Task: "synthetic", State: "queued"}); err != nil {
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	if err := repo.Enqueue(context.Background(), &jobs.DelegateJob{ID: jobID, Role: "implementer", Task: "synthetic", State: "queued"}); err != nil {
 		_ = db.Close()
 		t.Fatal(err)
 	}
@@ -303,7 +302,7 @@ func addJobEventsAfterReconnect(t *testing.T, dbPath, jobID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	claimed, err := repo.Claim(ctx, "reconnect-test-worker", time.Minute)
 	if err != nil || claimed == nil || claimed.ID != jobID {

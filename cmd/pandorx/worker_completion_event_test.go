@@ -12,13 +12,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/junie"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // jobCompletionEvent returns the terminal job event of a job id, if recorded.
@@ -58,8 +57,8 @@ func TestWorkerEmitsJobCompletionEventOnSuccess(t *testing.T) {
 	rec := &recordingEvents{}
 	cfg.Events = rec
 
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{ID: "job-event-done", RequireReviewApproval: new(bool), Role: "implementer", Task: "emit completion", Provider: "mock", Model: "a-model"}); err != nil {
+	jobSvc := jobs.NewService(cfg.Jobs)
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{ID: "job-event-done", RequireReviewApproval: new(bool), Role: "implementer", Task: "emit completion", Provider: "mock", Model: "a-model"}); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	claimed, err := jobSvc.Claim(ctx, "w", time.Minute)
@@ -75,7 +74,7 @@ func TestWorkerEmitsJobCompletionEventOnSuccess(t *testing.T) {
 	if event == nil {
 		t.Fatalf("no terminal job event among %+v", rec.events)
 	}
-	if event.State != string(project.DelegateJobDone) {
+	if event.State != string(jobs.DelegateJobDone) {
 		t.Fatalf("completion state = %q, want done", event.State)
 	}
 	if event.LineageID != done.LineageID || event.LineageID == "" {
@@ -113,8 +112,8 @@ func TestWorkerEmitsJobCompletionEventOnFailure(t *testing.T) {
 	rec := &recordingEvents{}
 	cfg.Events = rec
 
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{ID: "job-event-failed", Role: "implementer", Task: "fail", Provider: "mock", Model: "a-model"}); err != nil {
+	jobSvc := jobs.NewService(cfg.Jobs)
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{ID: "job-event-failed", Role: "implementer", Task: "fail", Provider: "mock", Model: "a-model"}); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	claimed, err := jobSvc.Claim(ctx, "w", time.Minute)
@@ -129,7 +128,7 @@ func TestWorkerEmitsJobCompletionEventOnFailure(t *testing.T) {
 	if event == nil {
 		t.Fatalf("no terminal job event among %+v", rec.events)
 	}
-	if event.State != string(project.DelegateJobFailed) {
+	if event.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("completion state = %q, want failed", event.State)
 	}
 	if event.Warning == "" {
@@ -184,8 +183,8 @@ func TestWorkerReportsJunieAuthFailureFromItsWorktree(t *testing.T) {
 	cfg.Events = rec
 	cfg.JobLogDir = t.TempDir()
 
-	svc := delegate_jobs.NewService(cfg.Jobs)
-	job := &project.DelegateJob{ID: "job-junie-auth", RequireReviewApproval: new(bool), Role: "implementer", Task: "OK", Provider: "junie", Model: "a-model"}
+	svc := jobs.NewService(cfg.Jobs)
+	job := &jobs.DelegateJob{ID: "job-junie-auth", RequireReviewApproval: new(bool), Role: "implementer", Task: "OK", Provider: "junie", Model: "a-model"}
 	if err := svc.Enqueue(ctx, job); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +211,7 @@ func TestWorkerReportsJunieAuthFailureFromItsWorktree(t *testing.T) {
 			t.Fatal("review ran after the implementer failed authentication")
 		}
 	}
-	log, err := delegate_jobs.TailLogInDir(cfg.JobLogDir, job.ID, 30)
+	log, err := jobs.TailLogInDir(cfg.JobLogDir, job.ID, 30)
 	if err != nil || !strings.Contains(log, "result_code=provider_auth_failed") || strings.Contains(log, "credential-marker") {
 		t.Fatalf("unexpected job log: %s, %v", log, err)
 	}

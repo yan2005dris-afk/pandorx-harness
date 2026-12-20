@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,23 +24,23 @@ type scriptedPrompter struct {
 	asked []string
 }
 
-func (p *scriptedPrompter) Ask(_ context.Context, question project.Question) (project.Answer, error) {
+func (p *scriptedPrompter) Ask(_ context.Context, question project.Question) (jobs.Answer, error) {
 	p.asked = append(p.asked, question.ID)
 	return firstPlainAnswer(question), nil
 }
 
-func (p *scriptedPrompter) Confirm(_ context.Context, _ project.StageProposal, question project.Question) (project.Answer, error) {
+func (p *scriptedPrompter) Confirm(_ context.Context, _ project.StageProposal, question project.Question) (jobs.Answer, error) {
 	p.asked = append(p.asked, question.ID)
 	return firstPlainAnswer(question), nil
 }
 
-func firstPlainAnswer(question project.Question) project.Answer {
+func firstPlainAnswer(question project.Question) jobs.Answer {
 	for _, option := range question.Options {
 		if !option.FreeText {
-			return project.Answer{Option: option.Letter}
+			return jobs.Answer{Option: option.Letter}
 		}
 	}
-	return project.Answer{Option: "A"}
+	return jobs.Answer{Option: "A"}
 }
 
 func wizardWorkspace(t *testing.T) string {
@@ -639,7 +640,7 @@ func TestShouldSyncDocsPromptsOnlyForInteractiveMode(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			prompter := &syncDocsPromptStub{answer: project.Answer{Option: tc.answer}}
+			prompter := &syncDocsPromptStub{answer: jobs.Answer{Option: tc.answer}}
 			got, err := shouldSyncDocs(context.Background(), tc.flag, tc.interactive, prompter)
 			if err != nil {
 				t.Fatalf("shouldSyncDocs: %v", err)
@@ -658,16 +659,16 @@ func TestShouldSyncDocsPromptsOnlyForInteractiveMode(t *testing.T) {
 }
 
 type syncDocsPromptStub struct {
-	answer    project.Answer
+	answer    jobs.Answer
 	questions []project.Question
 }
 
-func (p *syncDocsPromptStub) Ask(_ context.Context, question project.Question) (project.Answer, error) {
+func (p *syncDocsPromptStub) Ask(_ context.Context, question project.Question) (jobs.Answer, error) {
 	p.questions = append(p.questions, question)
 	return p.answer, nil
 }
 
-func (p *syncDocsPromptStub) Confirm(_ context.Context, _ project.StageProposal, question project.Question) (project.Answer, error) {
+func (p *syncDocsPromptStub) Confirm(_ context.Context, _ project.StageProposal, question project.Question) (jobs.Answer, error) {
 	p.questions = append(p.questions, question)
 	return p.answer, nil
 }

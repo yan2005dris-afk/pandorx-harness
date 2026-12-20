@@ -9,34 +9,32 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // jobAttemptView is the stable CLI projection of one durable attempt.
 // Durations are IntMetric so a missing timestamp is unknown, never zero.
 type jobAttemptView struct {
-	AttemptID       string                  `json:"attempt_id"`
-	Number          int64                   `json:"number"`
-	LeaseGeneration int64                   `json:"lease_generation"`
-	Worker          string                  `json:"worker"`
-	Provider        string                  `json:"provider"`
-	Model           string                  `json:"model"`
-	State           string                  `json:"state"`
-	ResultCode      string                  `json:"result_code,omitempty"`
-	ErrorCode       string                  `json:"error_code,omitempty"`
-	ClaimedAt       time.Time               `json:"claimed_at"`
-	StartedAt       *time.Time              `json:"started_at,omitempty"`
-	FinishedAt      *time.Time              `json:"finished_at,omitempty"`
-	WaitToStart     delegate_jobs.IntMetric `json:"wait_to_start_ms"`
-	Execution       delegate_jobs.IntMetric `json:"execution_ms"`
-	Total           delegate_jobs.IntMetric `json:"total_ms"`
-	LineageID       string                  `json:"lineage_id,omitempty"`
-	StepID          string                  `json:"step_id,omitempty"`
-	Usage           delegate_jobs.Usage     `json:"usage"`
-	UsageAmbiguous  bool                    `json:"usage_ambiguous,omitempty"`
+	AttemptID       string         `json:"attempt_id"`
+	Number          int64          `json:"number"`
+	LeaseGeneration int64          `json:"lease_generation"`
+	Worker          string         `json:"worker"`
+	Provider        string         `json:"provider"`
+	Model           string         `json:"model"`
+	State           string         `json:"state"`
+	ResultCode      string         `json:"result_code,omitempty"`
+	ErrorCode       string         `json:"error_code,omitempty"`
+	ClaimedAt       time.Time      `json:"claimed_at"`
+	StartedAt       *time.Time     `json:"started_at,omitempty"`
+	FinishedAt      *time.Time     `json:"finished_at,omitempty"`
+	WaitToStart     jobs.IntMetric `json:"wait_to_start_ms"`
+	Execution       jobs.IntMetric `json:"execution_ms"`
+	Total           jobs.IntMetric `json:"total_ms"`
+	LineageID       string         `json:"lineage_id,omitempty"`
+	StepID          string         `json:"step_id,omitempty"`
+	Usage           jobs.Usage     `json:"usage"`
+	UsageAmbiguous  bool           `json:"usage_ambiguous,omitempty"`
 }
 
 func newJobAttemptsCmd() *cobra.Command {
@@ -61,10 +59,10 @@ func newJobAttemptsCmd() *cobra.Command {
 			}
 			defer func() { _ = db.Close() }()
 			jobID := strings.TrimSpace(args[0])
-			service := delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB))
+			service := jobs.NewService(jobs.NewDelegateJobRepositorySQLite(db.DB))
 			attempts, err := service.ListAttempts(ctx, jobID)
 			if err != nil {
-				if errors.Is(err, delegate_jobs.ErrNotFound) {
+				if errors.Is(err, jobs.ErrNotFound) {
 					return fmt.Errorf("job %q not found", jobID)
 				}
 				return err
@@ -89,8 +87,8 @@ func newJobAttemptsCmd() *cobra.Command {
 // model, worker and codes that were not recorded are "unknown"; a duration
 // without both timestamps is unknown, never zero. Measured usage comes from
 // the Job stats projection keyed by the durable attempt id.
-func projectJobAttempts(attempts []project.DelegateAttempt, stats []delegate_jobs.AttemptStats) []jobAttemptView {
-	byID := make(map[string]delegate_jobs.AttemptStats, len(stats))
+func projectJobAttempts(attempts []jobs.DelegateAttempt, stats []jobs.AttemptStats) []jobAttemptView {
+	byID := make(map[string]jobs.AttemptStats, len(stats))
 	for _, entry := range stats {
 		byID[entry.AttemptID] = entry
 	}
@@ -115,11 +113,11 @@ func projectJobAttempts(attempts []project.DelegateAttempt, stats []delegate_job
 }
 
 // spanMetric measures the interval only when both endpoints exist.
-func spanMetric(from, to *time.Time) delegate_jobs.IntMetric {
+func spanMetric(from, to *time.Time) jobs.IntMetric {
 	if from == nil || to == nil || from.IsZero() || to.IsZero() || to.Before(*from) {
-		return delegate_jobs.IntMetric{}
+		return jobs.IntMetric{}
 	}
-	return delegate_jobs.KnownInt(to.Sub(*from).Milliseconds())
+	return jobs.KnownInt(to.Sub(*from).Milliseconds())
 }
 
 func renderJobAttemptsText(out io.Writer, jobID string, views []jobAttemptView) error {
@@ -143,7 +141,7 @@ func renderJobAttemptsText(out io.Writer, jobID string, views []jobAttemptView) 
 
 func formatTime(value *time.Time) string {
 	if value == nil || value.IsZero() {
-		return delegate_jobs.UnknownText
+		return jobs.UnknownText
 	}
 	return value.Format(time.RFC3339)
 }

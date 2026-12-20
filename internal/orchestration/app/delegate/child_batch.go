@@ -6,8 +6,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -76,7 +75,7 @@ type ChildBatchAdmission struct {
 // ValidateChildBatch decides admission of one batch before any mutation: depth of the children it would create,
 // units of the proposal, whole subtree below the parent, and queue capacity of the units still to dispatch.
 // Zero limits fall back to the conservative defaults, exactly as the configuration resolution does.
-func ValidateChildBatch(parent *project.DelegateJob, proposal project.ChildDelegationProposal, limits config.DelegationLimitsConfig, admission ChildBatchAdmission) error {
+func ValidateChildBatch(parent *jobs.DelegateJob, proposal jobs.ChildDelegationProposal, limits config.DelegationLimitsConfig, admission ChildBatchAdmission) error {
 	if parent == nil {
 		return fmt.Errorf("delegate: child batch needs a parent job")
 	}
@@ -116,7 +115,7 @@ func ValidateChildBatch(parent *project.DelegateJob, proposal project.ChildDeleg
 // and attempts are the parent's (both are caps), review is never downgraded, PR
 // review is never inherited, and the correction budget carries the parent's cap
 // so execute can take the tightest of it and the child ticket's.
-func InheritChildRequest(parent *project.DelegateJob, unit project.ChildDelegationUnit, parentBudget int) Request {
+func InheritChildRequest(parent *jobs.DelegateJob, unit jobs.ChildDelegationUnit, parentBudget int) Request {
 	task := unit.Task
 	if task == "" {
 		task = "Execute approved PDD item " + unit.Ticket + " as " + unit.Role
@@ -144,7 +143,7 @@ func InheritChildRequest(parent *project.DelegateJob, unit project.ChildDelegati
 // RemainingChildBudget tightens a child's budget to what the parent has left.
 // The child inherits the remaining budget, not the declared maximum, so a
 // retry or a sibling cannot reset the spend (ADR 0046 D1).
-func RemainingChildBudget(parent *project.DelegateJob, usage state.ExecutionUsage) state.ExecutionBudget {
+func RemainingChildBudget(parent *jobs.DelegateJob, usage state.ExecutionUsage) state.ExecutionBudget {
 	if parent == nil {
 		return state.ExecutionBudget{}
 	}
@@ -179,7 +178,7 @@ func effectiveBudgetLines(ticketBudget, inherited int) int {
 // one per dispatched Job plus every ledger unit that has no Job row, which is
 // how native units are represented. It is the number max_descendants_total
 // caps.
-func DescendantUnits(tree delegate_jobs.DelegationTree) int {
+func DescendantUnits(tree jobs.DelegationTree) int {
 	jobs := make(map[string]bool, len(tree.Nodes))
 	for _, node := range tree.Nodes[min(1, len(tree.Nodes)):] {
 		jobs[node.JobID] = true

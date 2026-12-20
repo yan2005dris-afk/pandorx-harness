@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"strings"
 	"testing"
 
@@ -38,7 +39,7 @@ func TestPrompterTUIModelTransitions(t *testing.T) {
 		wantTextInput bool
 		wantDone      bool
 		wantCancelled bool
-		wantAnswer    project.Answer
+		wantAnswer    jobs.Answer
 		viewContains  []string
 	}{
 		{
@@ -69,14 +70,14 @@ func TestPrompterTUIModelTransitions(t *testing.T) {
 			question:   question,
 			keys:       []tea.KeyMsg{{Type: tea.KeyEnter}},
 			wantDone:   true,
-			wantAnswer: project.Answer{Option: "A"},
+			wantAnswer: jobs.Answer{Option: "A"},
 		},
 		{
 			name:         "free text option enters and completes text input",
 			question:     freeTextQuestion,
 			keys:         []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeyRunes, Runes: []rune("custom details")}, {Type: tea.KeyEnter}},
 			wantDone:     true,
-			wantAnswer:   project.Answer{Option: "A", Other: "custom details"},
+			wantAnswer:   jobs.Answer{Option: "A", Other: "custom details"},
 			viewContains: []string{"Specify:"},
 		},
 		{
@@ -99,7 +100,7 @@ func TestPrompterTUIModelTransitions(t *testing.T) {
 			keys:         []tea.KeyMsg{{Type: tea.KeyEnter}},
 			wantCursor:   3,
 			wantDone:     true,
-			wantAnswer:   project.Answer{Option: "D"},
+			wantAnswer:   jobs.Answer{Option: "D"},
 			viewContains: []string{"Detected recommendation: [D] CLI tool", "go.mod"},
 		},
 	}

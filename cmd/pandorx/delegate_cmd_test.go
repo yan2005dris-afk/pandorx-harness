@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,6 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -441,7 +441,7 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 		t.Fatalf("open workspace database: %v", err)
 	}
 	defer db.Close()
-	jobs := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	jobs := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	stored, err := jobs.List(t.Context())
 	if err != nil {
 		t.Fatalf("list queued jobs: %v", err)
@@ -602,7 +602,7 @@ func TestDelegateBackgroundGroupAuthorizationPersistsAndIsInherited(t *testing.T
 		t.Fatalf("open workspace database: %v", err)
 	}
 	defer db.Close()
-	group, err := projectsqlite.NewDelegateJobRepositorySQLite(db.DB).Group(t.Context(), "issue-468")
+	group, err := jobs.NewDelegateJobRepositorySQLite(db.DB).Group(t.Context(), "issue-468")
 	if err != nil || !group.AuthorizePRReview {
 		t.Fatalf("persisted group authorization = %+v, %v", group, err)
 	}

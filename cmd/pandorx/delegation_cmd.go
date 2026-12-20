@@ -9,9 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -199,10 +197,10 @@ func runDelegationJobStatus(cmd *cobra.Command, jobID string, tail bool) error {
 		return fmt.Errorf("open the project database: %w", err)
 	}
 	defer func() { _ = db.Close() }()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	job, err := delegate_jobs.NewService(repo).Get(ctx, jobID)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	job, err := jobs.NewService(repo).Get(ctx, jobID)
 	if err != nil {
-		if err == delegate_jobs.ErrNotFound {
+		if err == jobs.ErrNotFound {
 			return fmt.Errorf("job %q not found", jobID)
 		}
 		return fmt.Errorf("read job %q: %w", jobID, err)
@@ -215,8 +213,8 @@ func runDelegationJobStatus(cmd *cobra.Command, jobID string, tail bool) error {
 		summary = truncateJobOutput(job.Output, 200)
 	}
 	recent := ""
-	if tail || job.State == string(project.DelegateJobRunning) {
-		if t, terr := delegate_jobs.TailLog(jobID, delegate_jobs.DefaultRecentOutputLines); terr == nil {
+	if tail || job.State == string(jobs.DelegateJobRunning) {
+		if t, terr := jobs.TailLog(jobID, jobs.DefaultRecentOutputLines); terr == nil {
 			recent = t
 		}
 	}

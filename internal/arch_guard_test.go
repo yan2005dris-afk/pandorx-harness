@@ -118,8 +118,10 @@ var archRules = []archRule{
 			// depends on the state and sqlite leaves, so domains that are not
 			// migrated yet may import it. internal/pdd is the collapsed PDD
 			// context: orchestration/domain still consumes its value objects
-			// until the orchestration packages migrate.
-			return !hasSegment(imported, "domain") && imported != "internal/state" && imported != "internal/config" && imported != "internal/pdd"
+			// until the orchestration packages migrate. internal/jobs is the
+			// collapsed jobs context: the project domain's work log still
+			// carries its WorkSpec until the memory context migrates.
+			return !hasSegment(imported, "domain") && imported != "internal/state" && imported != "internal/config" && imported != "internal/pdd" && imported != "internal/jobs"
 		},
 	},
 	{

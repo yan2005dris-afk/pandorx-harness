@@ -5,9 +5,9 @@ package ipc
 import (
 	"context"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"net"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 )
 
@@ -20,7 +20,7 @@ type jobUnixClient struct {
 	store      *ipcclient.FileCursorStore
 }
 
-func newJobUnixClient(socketPath, workspace, dbPath, jobID string, consume func(context.Context, project.DelegateJobEvent) error) (*jobUnixClient, error) {
+func newJobUnixClient(socketPath, workspace, dbPath, jobID string, consume func(context.Context, jobs.DelegateJobEvent) error) (*jobUnixClient, error) {
 	if socketPath == "" || jobID == "" {
 		return nil, fmt.Errorf("job unix client requires socket and job id")
 	}

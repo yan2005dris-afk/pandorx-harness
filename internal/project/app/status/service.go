@@ -3,6 +3,7 @@ package status
 import (
 	"context"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"time"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
@@ -81,14 +82,14 @@ func (s *Service) Status(ctx context.Context) (Report, error) {
 	if !workspace.Initialized || s.jobs == nil {
 		return out, nil
 	}
-	jobs, err := s.jobs.List(ctx)
+	jobList, err := s.jobs.List(ctx)
 	if err != nil {
 		return Report{}, fmt.Errorf("project status: read jobs: %w", err)
 	}
-	out.Jobs = make([]Job, 0, len(jobs))
-	for _, job := range jobs {
+	out.Jobs = make([]Job, 0, len(jobList))
+	for _, job := range jobList {
 		activity := defaultActivity(job)
-		if job.State == string(project.DelegateJobRunning) && s.activity != nil {
+		if job.State == string(jobs.DelegateJobRunning) && s.activity != nil {
 			if recent, err := s.activity.LastActivity(ctx, job); err == nil && recent != "" {
 				activity = recent
 			}
@@ -102,21 +103,21 @@ func (s *Service) Status(ctx context.Context) (Report, error) {
 	return out, nil
 }
 
-func defaultActivity(job project.DelegateJob) string {
+func defaultActivity(job jobs.DelegateJob) string {
 	switch job.State {
-	case string(project.DelegateJobDone):
+	case string(jobs.DelegateJobDone):
 		return "completed"
-	case string(project.DelegateJobFailed):
+	case string(jobs.DelegateJobFailed):
 		return job.Error
-	case string(project.DelegateJobQueued):
+	case string(jobs.DelegateJobQueued):
 		return "queued"
-	case string(project.DelegateJobRunning):
+	case string(jobs.DelegateJobRunning):
 		return "running"
-	case string(project.DelegateJobExpired):
+	case string(jobs.DelegateJobExpired):
 		return "expired"
-	case string(project.DelegateJobSkipped):
+	case string(jobs.DelegateJobSkipped):
 		return "skipped"
-	case string(project.DelegateJobCancelled):
+	case string(jobs.DelegateJobCancelled):
 		return "cancelled"
 	default:
 		return job.State

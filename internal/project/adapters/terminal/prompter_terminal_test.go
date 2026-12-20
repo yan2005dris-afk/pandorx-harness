@@ -3,6 +3,7 @@ package terminal_test
 import (
 	"bytes"
 	"context"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"io"
 	"os"
 	"strings"
@@ -43,40 +44,40 @@ func TestPrompterTerminalWithoutTerminal(t *testing.T) {
 	tests := []struct {
 		name string
 		in   func(t *testing.T) io.Reader
-		call func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error)
+		call func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error)
 	}{
 		{
 			name: "ask fails on pipe input even when data is buffered",
 			in:   func(t *testing.T) io.Reader { return newPipeWithData(t, "D\n") },
-			call: func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error) {
+			call: func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error) {
 				return p.Ask(ctx, question)
 			},
 		},
 		{
 			name: "confirm fails on pipe input even when data is buffered",
 			in:   func(t *testing.T) io.Reader { return newPipeWithData(t, "y\n") },
-			call: func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error) {
+			call: func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error) {
 				return p.Confirm(ctx, proposal, question)
 			},
 		},
 		{
 			name: "ask fails on empty reader without terminal",
 			in:   func(_ *testing.T) io.Reader { return strings.NewReader("") },
-			call: func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error) {
+			call: func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error) {
 				return p.Ask(ctx, question)
 			},
 		},
 		{
 			name: "confirm fails on empty reader without terminal",
 			in:   func(_ *testing.T) io.Reader { return strings.NewReader("") },
-			call: func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error) {
+			call: func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error) {
 				return p.Confirm(ctx, proposal, question)
 			},
 		},
 		{
 			name: "ask fails on nil reader",
 			in:   func(_ *testing.T) io.Reader { return nil },
-			call: func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error) {
+			call: func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error) {
 				return p.Ask(ctx, question)
 			},
 		},
@@ -116,14 +117,14 @@ func TestPrompterTerminalWithReaderInput(t *testing.T) {
 	tests := []struct {
 		name       string
 		input      string
-		call       func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error)
+		call       func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error)
 		wantOption string
 		wantOther  string
 	}{
 		{
 			name:  "ask reads selected option",
 			input: "D\n",
-			call: func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error) {
+			call: func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error) {
 				return p.Ask(ctx, question)
 			},
 			wantOption: "D",
@@ -131,7 +132,7 @@ func TestPrompterTerminalWithReaderInput(t *testing.T) {
 		{
 			name:  "ask reads free text detail",
 			input: "F\ncustom runtime\n",
-			call: func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error) {
+			call: func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error) {
 				return p.Ask(ctx, question)
 			},
 			wantOption: "F",
@@ -140,7 +141,7 @@ func TestPrompterTerminalWithReaderInput(t *testing.T) {
 		{
 			name:  "confirm keeps proposal on yes",
 			input: "y\n",
-			call: func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error) {
+			call: func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error) {
 				return p.Confirm(ctx, proposal, question)
 			},
 			wantOption: "D",
@@ -148,7 +149,7 @@ func TestPrompterTerminalWithReaderInput(t *testing.T) {
 		{
 			name:  "confirm falls back to ask on no",
 			input: "n\nA\n",
-			call: func(ctx context.Context, p *terminal.PrompterTerminal) (project.Answer, error) {
+			call: func(ctx context.Context, p *terminal.PrompterTerminal) (jobs.Answer, error) {
 				return p.Confirm(ctx, proposal, question)
 			},
 			wantOption: "A",

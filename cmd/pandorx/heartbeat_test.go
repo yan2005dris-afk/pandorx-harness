@@ -7,10 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/workerpool"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -22,11 +19,11 @@ func TestHeartbeatReportsLostLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	svc := delegate_jobs.NewService(repo)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	svc := jobs.NewService(repo)
 	ctx := context.Background()
 
-	if err := svc.Enqueue(ctx, &project.DelegateJob{
+	if err := svc.Enqueue(ctx, &jobs.DelegateJob{
 		ID: "hb-job", Role: "implementer", Provider: "mock", Model: "m", Task: "x",
 	}); err != nil {
 		t.Fatal(err)
@@ -40,7 +37,7 @@ func TestHeartbeatReportsLostLease(t *testing.T) {
 	if err := repo.Heartbeat(ctx, leaseOf(claimedA), time.Now().UTC().Add(-time.Hour)); err != nil {
 		t.Fatalf("expire lease: %v", err)
 	}
-	if _, err := svc.Claim(ctx, "worker-b", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+	if _, err := svc.Claim(ctx, "worker-b", time.Minute); !errors.Is(err, jobs.ErrNoQueuedJob) {
 		t.Fatalf("claim after expired lease = %v, want ErrNoQueuedJob", err)
 	}
 
@@ -48,7 +45,7 @@ func TestHeartbeatReportsLostLease(t *testing.T) {
 	defer stop()
 	select {
 	case err, ok := <-errs:
-		if !ok || !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		if !ok || !errors.Is(err, jobs.ErrLeaseLost) {
 			t.Fatalf("heartbeat reported %v (open=%v), want ErrLeaseLost", err, ok)
 		}
 	case <-time.After(5 * time.Second):
@@ -58,14 +55,14 @@ func TestHeartbeatReportsLostLease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get expired job: %v", err)
 	}
-	if got.State != string(project.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != claimedA.LeaseGeneration {
+	if got.State != string(jobs.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != claimedA.LeaseGeneration {
 		t.Fatalf("expired job = %+v, want terminal indeterminate failure without another generation", got)
 	}
 	attempts, err := repo.ListAttempts(ctx, claimedA.ID)
 	if err != nil {
 		t.Fatalf("list attempts: %v", err)
 	}
-	if len(attempts) != 1 || attempts[0].ID != claimedA.AttemptID || attempts[0].State != project.DelegateAttemptLeaseLost {
+	if len(attempts) != 1 || attempts[0].ID != claimedA.AttemptID || attempts[0].State != jobs.DelegateAttemptLeaseLost {
 		t.Fatalf("expired lease attempts = %+v, want only the original lease-lost attempt", attempts)
 	}
 }
@@ -75,11 +72,11 @@ func TestHeartbeatReportsDatabaseFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB))
+	svc := jobs.NewService(jobs.NewDelegateJobRepositorySQLite(db.DB))
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	errs, stop := startHeartbeatForTest(t, context.Background(), svc, delegate_jobs.Lease{JobID: "job", WorkerID: "worker", Generation: 1}, 30*time.Millisecond)
+	errs, stop := startHeartbeatForTest(t, context.Background(), svc, jobs.Lease{JobID: "job", WorkerID: "worker", Generation: 1}, 30*time.Millisecond)
 	defer stop()
 	select {
 	case err, ok := <-errs:
@@ -150,7 +147,7 @@ func TestRenewLeaseDoesNotRetryPermanentError(t *testing.T) {
 	}
 }
 
-func newHeartbeatRetryFixture(t *testing.T, jobID string, failures []error) (*delegate_jobs.Service, *workerLeaseHeartbeatRetryRepository, delegate_jobs.Lease, time.Time) {
+func newHeartbeatRetryFixture(t *testing.T, jobID string, failures []error) (*jobs.Service, *workerLeaseHeartbeatRetryRepository, jobs.Lease, time.Time) {
 	t.Helper()
 	ctx := context.Background()
 	db, err := sqlite.Open(filepath.Join(t.TempDir(), "jobs.db"))
@@ -159,11 +156,11 @@ func newHeartbeatRetryFixture(t *testing.T, jobID string, failures []error) (*de
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	repository := &workerLeaseHeartbeatRetryRepository{
-		JobRepository: projectsqlite.NewDelegateJobRepositorySQLite(db.DB),
+		JobRepository: jobs.NewDelegateJobRepositorySQLite(db.DB),
 		failures:      failures,
 	}
-	service := delegate_jobs.NewService(repository)
-	if err := service.Enqueue(ctx, &project.DelegateJob{
+	service := jobs.NewService(repository)
+	if err := service.Enqueue(ctx, &jobs.DelegateJob{
 		ID: jobID, Role: "implementer", Provider: "mock", Model: "m", Task: "renew heartbeat",
 	}); err != nil {
 		t.Fatal(err)
@@ -180,12 +177,12 @@ func newHeartbeatRetryFixture(t *testing.T, jobID string, failures []error) (*de
 }
 
 type workerLeaseHeartbeatRetryRepository struct {
-	delegate_jobs.JobRepository
+	jobs.JobRepository
 	failures []error
 	calls    int
 }
 
-func (r *workerLeaseHeartbeatRetryRepository) Heartbeat(ctx context.Context, lease delegate_jobs.Lease, expiry time.Time) error {
+func (r *workerLeaseHeartbeatRetryRepository) Heartbeat(ctx context.Context, lease jobs.Lease, expiry time.Time) error {
 	r.calls++
 	if r.calls <= len(r.failures) {
 		return r.failures[r.calls-1]
@@ -198,9 +195,9 @@ func (r *workerLeaseHeartbeatRetryRepository) attempts() int {
 }
 
 // newHeartbeatWriter starts a writer around mutator and joins it at cleanup.
-func newHeartbeatWriter(t *testing.T, mutator workerpool.JobStateMutator) *workerpool.JobWriter {
+func newHeartbeatWriter(t *testing.T, mutator jobs.JobStateMutator) *jobs.JobWriter {
 	t.Helper()
-	writer := workerpool.NewJobWriter(mutator, 1)
+	writer := jobs.NewJobWriter(mutator, 1)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -210,7 +207,7 @@ func newHeartbeatWriter(t *testing.T, mutator workerpool.JobStateMutator) *worke
 	})
 	return writer
 }
-func startHeartbeatForTest(t *testing.T, ctx context.Context, svc *delegate_jobs.Service, lease delegate_jobs.Lease, ttl time.Duration) (<-chan error, func()) {
+func startHeartbeatForTest(t *testing.T, ctx context.Context, svc *jobs.Service, lease jobs.Lease, ttl time.Duration) (<-chan error, func()) {
 	t.Helper()
 	errs := make(chan error, 1)
 	stop := startHeartbeat(ctx, newHeartbeatWriter(t, svc), lease, ttl, func(err error) {

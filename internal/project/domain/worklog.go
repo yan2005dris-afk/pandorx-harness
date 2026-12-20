@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -154,7 +155,7 @@ type WorkLogEntry struct {
 	// requirements, the acceptance criteria, the tests and the deliverables.
 	// It is what an agent receives when the work is delegated, and what
 	// anyone checks the result against.
-	Spec *WorkSpec `json:"spec,omitempty" yaml:"spec,omitempty"`
+	Spec *jobs.WorkSpec `json:"spec,omitempty" yaml:"spec,omitempty"`
 
 	// CorrectionBudgetLines is the cap of the correction cycle of this work,
 	// measured in changed lines, the same unit the engine counts. Zero means

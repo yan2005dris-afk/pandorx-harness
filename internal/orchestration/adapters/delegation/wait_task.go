@@ -8,8 +8,7 @@ import (
 	"strings"
 	"time"
 
-	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 )
 
 // WaitTaskInput is the input of the wait_task tool.
@@ -52,7 +51,7 @@ type WaitTaskOutput struct {
 // jobExecutionBudget returns the durable per-attempt budget and, when the
 // attempt is bounded and has started, its deadline. Pointers keep "unknown"
 // (nil) distinct from "disabled" (0).
-func jobExecutionBudget(job *project.DelegateJob) (timeoutMS *int64, deadline *time.Time) {
+func jobExecutionBudget(job *jobs.DelegateJob) (timeoutMS *int64, deadline *time.Time) {
 	ms := job.ExecutionTimeoutMS
 	timeoutMS = &ms
 	if ms <= 0 || job.StartedAt.IsZero() {
@@ -65,11 +64,11 @@ func jobExecutionBudget(job *project.DelegateJob) (timeoutMS *int64, deadline *t
 // isTerminalJobState reports whether the job state is terminal.
 func isTerminalJobState(state string) bool {
 	switch state {
-	case string(project.DelegateJobDone),
-		string(project.DelegateJobFailed),
-		string(project.DelegateJobExpired),
-		string(project.DelegateJobSkipped), string(project.DelegateJobCancelled),
-		string(project.DelegateJobNeedsInput), string(project.DelegateJobAwaitingReviewApproval):
+	case string(jobs.DelegateJobDone),
+		string(jobs.DelegateJobFailed),
+		string(jobs.DelegateJobExpired),
+		string(jobs.DelegateJobSkipped), string(jobs.DelegateJobCancelled),
+		string(jobs.DelegateJobNeedsInput), string(jobs.DelegateJobAwaitingReviewApproval):
 		return true
 	}
 	return false
@@ -104,7 +103,7 @@ func WaitTask(ctx context.Context, cfg Config, in WaitTaskInput) (WaitTaskOutput
 	for {
 		job, err := cfg.Jobs.Get(ctx, jobID)
 		if err != nil {
-			if err == delegate_jobs.ErrNotFound {
+			if err == jobs.ErrNotFound {
 				return WaitTaskOutput{}, fmt.Errorf("wait_task: job %q not found", jobID)
 			}
 			return WaitTaskOutput{}, fmt.Errorf("wait_task: read job %q: %w", jobID, err)
@@ -126,7 +125,7 @@ func WaitTask(ctx context.Context, cfg Config, in WaitTaskInput) (WaitTaskOutput
 }
 
 // JobWaitResult maps a DelegateJob to the wait_task output.
-func JobWaitResult(job *project.DelegateJob) WaitTaskOutput {
+func JobWaitResult(job *jobs.DelegateJob) WaitTaskOutput {
 	timeoutMS, deadline := jobExecutionBudget(job)
 	return WaitTaskOutput{
 		JobID: job.ID, Question: job.Question, Options: job.Options, MultiSelect: job.MultiSelect,

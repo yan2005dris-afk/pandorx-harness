@@ -9,6 +9,7 @@ package wizard
 import (
 	"context"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"strings"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -95,7 +96,7 @@ func (s *Service) run(ctx context.Context, dir string, reconfigure bool) (*Resul
 		}
 
 		var (
-			answer   project.Answer
+			answer   jobs.Answer
 			source   project.Provenance
 			proposal project.StageProposal
 			derived  bool
@@ -144,7 +145,7 @@ func (s *Service) run(ctx context.Context, dir string, reconfigure bool) (*Resul
 // askFollowUp asks every conditional question of the chosen option, when the
 // option has any. A business-critical stage can carry several follow-ups
 // (for example protected-contracts plus justification plus guardrails).
-func (s *Service) askFollowUp(ctx context.Context, question project.Question, answer project.Answer) ([]project.FollowUpAnswer, error) {
+func (s *Service) askFollowUp(ctx context.Context, question project.Question, answer jobs.Answer) ([]project.FollowUpAnswer, error) {
 	option, ok := question.Find(answer.Option)
 	if !ok || len(option.FollowUps) == 0 {
 		return nil, nil
@@ -175,7 +176,7 @@ func buildDecision(
 	stage project.Stage,
 	question project.Question,
 	option project.Option,
-	answer project.Answer,
+	answer jobs.Answer,
 	followUps []project.FollowUpAnswer,
 	source project.Provenance,
 	proposal project.StageProposal,
@@ -240,7 +241,7 @@ func renderContent(
 	stage project.Stage,
 	question project.Question,
 	option project.Option,
-	answer project.Answer,
+	answer jobs.Answer,
 	followUps []project.FollowUpAnswer,
 	source project.Provenance,
 	evidence []string,

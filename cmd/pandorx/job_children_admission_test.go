@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,8 +13,6 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -22,8 +21,8 @@ import (
 type admissionFixture struct {
 	home, workspace string
 	db              *sqlite.DB
-	repo            *projectsqlite.DelegateJobRepositorySQLite
-	parent          *project.DelegateJob
+	repo            *jobs.DelegateJobRepositorySQLite
+	parent          *jobs.DelegateJob
 	batch           string
 }
 
@@ -51,17 +50,17 @@ func newAdmissionFixtureMode(t *testing.T, units int, mode string) *admissionFix
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	ctx := t.Context()
-	proposal := project.ChildDelegationProposal{Mode: mode}
+	proposal := jobs.ChildDelegationProposal{Mode: mode}
 	boardStore := pdd.NewBoardStoreSQLite(db)
 	for index := range units {
 		ticket := fmt.Sprintf("fixture-%d", index+1)
 		if _, err := boardStore.UpsertTask(ctx, pdd.Task{Slug: ticket, Title: ticket, PlanMarkdown: "# " + ticket, Status: pdd.TaskStatusProgress}); err != nil {
 			t.Fatal(err)
 		}
-		proposal.Units = append(proposal.Units, project.ChildDelegationUnit{Role: "implementer", Ticket: ticket})
+		proposal.Units = append(proposal.Units, jobs.ChildDelegationUnit{Role: "implementer", Ticket: ticket})
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	if err := repo.Enqueue(ctx, &project.DelegateJob{ID: "parent", Role: "orchestrator", Provider: "mock", Model: "a-model", Task: "coordinate", State: "queued"}); err != nil {
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	if err := repo.Enqueue(ctx, &jobs.DelegateJob{ID: "parent", Role: "orchestrator", Provider: "mock", Model: "a-model", Task: "coordinate", State: "queued"}); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := repo.Claim(ctx, "single-slot", time.Minute)
@@ -72,7 +71,7 @@ func newAdmissionFixtureMode(t *testing.T, units int, mode string) *admissionFix
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.PauseNeedsInput(ctx, leaseOf(claimed), project.ChildDelegationPrefix+string(raw), "lineage-parent", "step-parent"); err != nil {
+	if err := repo.PauseNeedsInput(ctx, leaseOf(claimed), jobs.ChildDelegationPrefix+string(raw), "lineage-parent", "step-parent"); err != nil {
 		t.Fatal(err)
 	}
 	parent, err := repo.Get(ctx, "parent")
@@ -111,20 +110,20 @@ func (f *admissionFixture) approve(t *testing.T, extra ...string) (string, error
 // still the same paused checkpoint.
 func (f *admissionFixture) assertNoMutation(t *testing.T) {
 	t.Helper()
-	var decisions, groups, jobs, events int
+	var decisions, groups, jobRows, events int
 	if err := f.db.DB.QueryRowContext(t.Context(), `SELECT
 		(SELECT COUNT(*) FROM delegation_child_decisions WHERE batch_id = ?),
 		(SELECT COUNT(*) FROM delegation_job_groups WHERE id = ?),
 		(SELECT COUNT(*) FROM delegation_jobs WHERE group_id = ?),
 		(SELECT COUNT(*) FROM delegation_group_events WHERE group_id = ?)`,
-		f.batch, f.batch, f.batch, f.batch).Scan(&decisions, &groups, &jobs, &events); err != nil {
+		f.batch, f.batch, f.batch, f.batch).Scan(&decisions, &groups, &jobRows, &events); err != nil {
 		t.Fatal(err)
 	}
-	if decisions+groups+jobs+events != 0 {
-		t.Fatalf("rejected batch left rows: decisions=%d groups=%d jobs=%d events=%d", decisions, groups, jobs, events)
+	if decisions+groups+jobRows+events != 0 {
+		t.Fatalf("rejected batch left rows: decisions=%d groups=%d jobs=%d events=%d", decisions, groups, jobRows, events)
 	}
 	parent, err := f.repo.Get(t.Context(), f.parent.ID)
-	if err != nil || parent.State != string(project.DelegateJobNeedsInput) || parent.Question != f.parent.Question {
+	if err != nil || parent.State != string(jobs.DelegateJobNeedsInput) || parent.Question != f.parent.Question {
 		t.Fatalf("rejected batch changed the parent: %+v, %v", parent, err)
 	}
 }
@@ -148,7 +147,7 @@ func TestJobChildrenOversizedBatchLeavesNoMutation(t *testing.T) {
 func TestJobChildrenAppliesTreeLimits(t *testing.T) {
 	f := newAdmissionFixture(t, 1)
 	ctx := t.Context()
-	if err := f.repo.Enqueue(ctx, &project.DelegateJob{ID: "ancestor", Role: "orchestrator", Task: "root"}); err != nil {
+	if err := f.repo.Enqueue(ctx, &jobs.DelegateJob{ID: "ancestor", Role: "orchestrator", Task: "root"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.db.DB.ExecContext(ctx, "UPDATE delegation_jobs SET group_id = ? WHERE id = ?", "ancestor-batch", f.parent.ID); err != nil {
@@ -161,7 +160,7 @@ func TestJobChildrenAppliesTreeLimits(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"old-1", "old-2"} {
-		if err := f.repo.Enqueue(ctx, &project.DelegateJob{ID: id, GroupID: "old-batch", Role: "implementer", Task: "old child"}); err != nil {
+		if err := f.repo.Enqueue(ctx, &jobs.DelegateJob{ID: id, GroupID: "old-batch", Role: "implementer", Task: "old child"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -262,7 +261,7 @@ func TestJobChildrenNeverInheritsPRReviewAuthorization(t *testing.T) {
 
 func TestJobChildrenQueuePreflightRejectsWholeBatch(t *testing.T) {
 	f := newAdmissionFixture(t, 2)
-	if err := f.repo.Enqueue(t.Context(), &project.DelegateJob{ID: "queued-1", Role: "implementer", Task: "queued"}); err != nil {
+	if err := f.repo.Enqueue(t.Context(), &jobs.DelegateJob{ID: "queued-1", Role: "implementer", Task: "queued"}); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := f.approve(t, "--max-queued", "1"); err == nil || !strings.Contains(err.Error(), "max-queued") {

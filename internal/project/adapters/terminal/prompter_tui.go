@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"io"
 	"strings"
 
@@ -26,22 +27,22 @@ func NewPrompterTUI(in io.Reader, out io.Writer) *PrompterTUI {
 }
 
 // Ask presents the question and returns the selected answer.
-func (p *PrompterTUI) Ask(ctx context.Context, question project.Question) (project.Answer, error) {
+func (p *PrompterTUI) Ask(ctx context.Context, question project.Question) (jobs.Answer, error) {
 	return p.run(ctx, newPrompterTUIModel(question, nil))
 }
 
 // Confirm presents a detected answer as the initial selection. The human can
 // accept it with Enter or choose a different option.
-func (p *PrompterTUI) Confirm(ctx context.Context, proposal project.StageProposal, question project.Question) (project.Answer, error) {
+func (p *PrompterTUI) Confirm(ctx context.Context, proposal project.StageProposal, question project.Question) (jobs.Answer, error) {
 	return p.run(ctx, newPrompterTUIModel(question, &proposal))
 }
 
-func (p *PrompterTUI) run(ctx context.Context, model *prompterTUIModel) (project.Answer, error) {
+func (p *PrompterTUI) run(ctx context.Context, model *prompterTUIModel) (jobs.Answer, error) {
 	if err := ctx.Err(); err != nil {
-		return project.Answer{}, err
+		return jobs.Answer{}, err
 	}
 	if p == nil || p.in == nil || p.out == nil {
-		return project.Answer{}, fmt.Errorf("prompt: TUI input and output are required")
+		return jobs.Answer{}, fmt.Errorf("prompt: TUI input and output are required")
 	}
 	program := tea.NewProgram(model,
 		tea.WithInput(p.in),
@@ -50,17 +51,17 @@ func (p *PrompterTUI) run(ctx context.Context, model *prompterTUIModel) (project
 	)
 	final, err := program.Run()
 	if err != nil {
-		return project.Answer{}, fmt.Errorf("prompt: TUI: %w", err)
+		return jobs.Answer{}, fmt.Errorf("prompt: TUI: %w", err)
 	}
 	result, ok := final.(*prompterTUIModel)
 	if !ok {
-		return project.Answer{}, fmt.Errorf("prompt: TUI returned an unexpected model")
+		return jobs.Answer{}, fmt.Errorf("prompt: TUI returned an unexpected model")
 	}
 	if result.cancelled {
-		return project.Answer{}, errPromptCancelled
+		return jobs.Answer{}, errPromptCancelled
 	}
 	if !result.done {
-		return project.Answer{}, fmt.Errorf("prompt: TUI ended without an answer")
+		return jobs.Answer{}, fmt.Errorf("prompt: TUI ended without an answer")
 	}
 	return result.answer, nil
 }
@@ -73,7 +74,7 @@ type prompterTUIModel struct {
 	cursor    int
 	textInput bool
 	input     []rune
-	answer    project.Answer
+	answer    jobs.Answer
 	done      bool
 	cancelled bool
 }

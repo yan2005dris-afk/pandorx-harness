@@ -3,11 +3,10 @@ package delegate
 import (
 	"context"
 	"errors"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"strings"
 	"testing"
 	"time"
-
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 type capacityJobs struct {
@@ -18,22 +17,22 @@ type capacityJobs struct {
 	executionTimeout int64
 }
 
-func (c *capacityJobs) List(_ context.Context, states ...string) ([]project.DelegateJob, error) {
-	var out []project.DelegateJob
+func (c *capacityJobs) List(_ context.Context, states ...string) ([]jobs.DelegateJob, error) {
+	var out []jobs.DelegateJob
 	for _, s := range states {
-		if s == string(project.DelegateJobRunning) {
+		if s == string(jobs.DelegateJobRunning) {
 			for i := 0; i < c.running; i++ {
-				out = append(out, project.DelegateJob{State: s, LeaseExpiresAt: time.Now().Add(time.Hour)})
+				out = append(out, jobs.DelegateJob{State: s, LeaseExpiresAt: time.Now().Add(time.Hour)})
 			}
 		}
 	}
 	return out, nil
 }
 func (c *capacityJobs) CountQueued(context.Context) (int, error) { return c.queued, nil }
-func (c *capacityJobs) FindByIdempotencyKey(context.Context, string) (*project.DelegateJob, error) {
+func (c *capacityJobs) FindByIdempotencyKey(context.Context, string) (*jobs.DelegateJob, error) {
 	return nil, errNotFoundForTest
 }
-func (c *capacityJobs) Enqueue(_ context.Context, job *project.DelegateJob) error {
+func (c *capacityJobs) Enqueue(_ context.Context, job *jobs.DelegateJob) error {
 	c.enqueued++
 	c.maxAttempts = job.MaxAttempts
 	c.executionTimeout = job.ExecutionTimeoutMS
@@ -84,8 +83,8 @@ func TestBackgroundDelegationOverflowsToNativeWhenSaturated(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			jobs := &capacityJobs{running: tt.running, queued: tt.queue}
-			cfg := Config{Authorization: allowedAuthorization{}, Jobs: jobs}
+			store := &capacityJobs{running: tt.running, queued: tt.queue}
+			cfg := Config{Authorization: allowedAuthorization{}, Jobs: store}
 			if tt.overflow != nil {
 				cfg.NativeOverflow = tt.overflow
 			}
@@ -97,7 +96,7 @@ func TestBackgroundDelegationOverflowsToNativeWhenSaturated(t *testing.T) {
 				if out.ResultCode != ResultCapacitySaturated || out.NativeOverflow == nil || out.NativeOverflow.Agent != "senior-dev" {
 					t.Fatalf("out = %+v", out)
 				}
-				if jobs.enqueued != 0 {
+				if store.enqueued != 0 {
 					t.Fatal("an overflowed delegation must not be enqueued")
 				}
 			} else if err == nil || !strings.Contains(err.Error(), "catalog") {

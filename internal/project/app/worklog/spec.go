@@ -2,9 +2,8 @@ package worklog
 
 import (
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"strings"
-
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // specSections maps the title of a section of the specification to the field
@@ -63,8 +62,8 @@ type specSection struct {
 // A title that is not part of the specification is refused. Silently dropping
 // what a person wrote is worse than refusing it: the person would believe the
 // section travelled with the ticket, and it did not.
-func ParseSpec(markdown string) (*project.WorkSpec, error) {
-	spec := &project.WorkSpec{}
+func ParseSpec(markdown string) (*jobs.WorkSpec, error) {
+	spec := &jobs.WorkSpec{}
 	lines := strings.Split(markdown, "\n")
 
 	var (
@@ -73,7 +72,7 @@ func ParseSpec(markdown string) (*project.WorkSpec, error) {
 		known        bool
 		prose        []string
 		items        []string
-		groups       []project.WorkTestGroup
+		groups       []jobs.WorkTestGroup
 		groupKind    string
 		groupItems   []string
 	)
@@ -99,7 +98,7 @@ func ParseSpec(markdown string) (*project.WorkSpec, error) {
 			spec.Deliverables = append(spec.Deliverables, items...)
 		case "tests":
 			if groupKind != "" {
-				groups = append(groups, project.WorkTestGroup{Kind: groupKind, Items: groupItems})
+				groups = append(groups, jobs.WorkTestGroup{Kind: groupKind, Items: groupItems})
 			}
 			spec.Tests = append(spec.Tests, groups...)
 		}
@@ -126,7 +125,7 @@ func ParseSpec(markdown string) (*project.WorkSpec, error) {
 		}
 		if strings.HasPrefix(trimmed, "### ") && known && section.grouped {
 			if groupKind != "" {
-				groups = append(groups, project.WorkTestGroup{Kind: groupKind, Items: groupItems})
+				groups = append(groups, jobs.WorkTestGroup{Kind: groupKind, Items: groupItems})
 			}
 			groupKind = strings.TrimSpace(strings.TrimPrefix(trimmed, "### "))
 			groupItems = nil

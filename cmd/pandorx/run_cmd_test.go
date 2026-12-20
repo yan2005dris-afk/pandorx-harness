@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,16 +10,14 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type runTestWorkspace struct {
 	root      string
-	runs      *projectsqlite.ExecutionRunRepositorySQLite
-	jobs      *projectsqlite.DelegateJobRepositorySQLite
+	runs      *jobs.ExecutionRunRepositorySQLite
+	jobs      *jobs.DelegateJobRepositorySQLite
 	approvals *pdd.ApprovalStoreSQLite
 	mirror    *pdd.BoardStoreSQLite
 }
@@ -39,20 +38,20 @@ func newRunTestWorkspace(t *testing.T) *runTestWorkspace {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return &runTestWorkspace{
-		root: root, runs: projectsqlite.NewExecutionRunRepositorySQLite(db.DB),
-		jobs:      projectsqlite.NewDelegateJobRepositorySQLite(db.DB),
+		root: root, runs: jobs.NewExecutionRunRepositorySQLite(db.DB),
+		jobs:      jobs.NewDelegateJobRepositorySQLite(db.DB),
 		approvals: pdd.NewApprovalStoreSQLite(db), mirror: pdd.NewBoardStoreSQLite(db),
 	}
 }
 
-func (w *runTestWorkspace) createRun(t *testing.T, key, slug string, revision int64, approvalID string) project.ExecutionRun {
+func (w *runTestWorkspace) createRun(t *testing.T, key, slug string, revision int64, approvalID string) jobs.ExecutionRun {
 	t.Helper()
-	auth := project.Authorization{Basis: project.AuthorizationBasisLegacyTaskStatus, Scope: "project", Source: "policy", Reason: "test window"}
+	auth := jobs.Authorization{Basis: jobs.AuthorizationBasisLegacyTaskStatus, Scope: "project", Source: "policy", Reason: "test window"}
 	if approvalID != "" {
-		auth.Basis, auth.ApprovalID, auth.Reason = project.AuthorizationBasisApproval, approvalID, "allowed"
+		auth.Basis, auth.ApprovalID, auth.Reason = jobs.AuthorizationBasisApproval, approvalID, "allowed"
 	}
-	run := project.ExecutionRun{
-		Task: project.FrozenTask{Slug: slug, Representation: project.TaskRepresentationMarkdown,
+	run := jobs.ExecutionRun{
+		Task: jobs.FrozenTask{Slug: slug, Representation: jobs.TaskRepresentationMarkdown,
 			Revision: revision, Status: "progress", PlanHash: "sha256:plan"},
 		Authorization: auth, IdempotencyKey: key,
 	}
@@ -124,7 +123,7 @@ func TestPddDoctorReportsRunFindings(t *testing.T) {
 
 	// A dispatched run that never bound a Job.
 	unbound := env.createRun(t, "key-unbound", "demo", task.Revision, "")
-	if _, err := env.runs.Transition(ctx, unbound.ID, project.RunStateAuthorized, 0, project.RunStateDispatched, time.Now().UTC()); err != nil {
+	if _, err := env.runs.Transition(ctx, unbound.ID, jobs.RunStateAuthorized, 0, jobs.RunStateDispatched, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -133,7 +132,7 @@ func TestPddDoctorReportsRunFindings(t *testing.T) {
 
 	// A closed run whose Job is still queued.
 	terminal := env.createRun(t, "key-terminal", "demo", task.Revision, "ap_terminal")
-	job := &project.DelegateJob{
+	job := &jobs.DelegateJob{
 		ID: "job-live", Role: "implementer", Provider: "mock", Model: "m",
 		Task: "do it", TicketID: "demo", IdempotencyKey: "run:" + terminal.ID,
 	}
@@ -143,7 +142,7 @@ func TestPddDoctorReportsRunFindings(t *testing.T) {
 	if _, err := env.runs.AttachJob(ctx, terminal.ID, job.ID, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.runs.Transition(ctx, terminal.ID, project.RunStateDispatched, 1, project.RunStateSucceeded, time.Now().UTC()); err != nil {
+	if _, err := env.runs.Transition(ctx, terminal.ID, jobs.RunStateDispatched, 1, jobs.RunStateSucceeded, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 

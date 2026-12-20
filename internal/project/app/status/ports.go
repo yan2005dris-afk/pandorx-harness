@@ -2,11 +2,11 @@ package status
 
 import (
 	"context"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // WorkItemRef is the lightweight summary of a work item the status reports.
@@ -26,7 +26,7 @@ type WorkItemReader interface {
 }
 
 type JobReader interface {
-	List(context.Context, ...string) ([]project.DelegateJob, error)
+	List(context.Context, ...string) ([]jobs.DelegateJob, error)
 }
 
 type RoleReader interface {
@@ -38,7 +38,7 @@ type WorkspaceReader interface {
 }
 
 type ActivityReader interface {
-	LastActivity(context.Context, project.DelegateJob) (string, error)
+	LastActivity(context.Context, jobs.DelegateJob) (string, error)
 }
 
 // Workspace contains only non-secret workspace facts.

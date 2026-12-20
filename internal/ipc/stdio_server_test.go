@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"io"
 	"os"
 	"os/exec"
@@ -17,8 +18,6 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -31,7 +30,7 @@ func TestJobStdioProcessHelper(t *testing.T) {
 	if err != nil {
 		os.Exit(1)
 	}
-	if err := ServeStdioWithDB(context.Background(), os.Stdin, os.Stdout, os.Stderr, workspace, dbPath, project.AnswerSurfaceStdio); err != nil {
+	if err := ServeStdioWithDB(context.Background(), os.Stdin, os.Stdout, os.Stderr, workspace, dbPath, jobs.AnswerSurfaceStdio); err != nil {
 		os.Exit(1)
 	}
 	os.Exit(0)
@@ -582,7 +581,7 @@ func TestJobStdioContextCancellationClosesInput(t *testing.T) {
 }
 
 func TestJobAnswerRejectsTextAndSelectionsTogether(t *testing.T) {
-	if err := resumeJobInputCheckpoint(context.Background(), nil, "job", "answer", []string{"choice"}, "", project.AnswerSurfaceCLI); !errors.Is(err, errJobAnswerInvalid) {
+	if err := resumeJobInputCheckpoint(context.Background(), nil, "job", "answer", []string{"choice"}, "", jobs.AnswerSurfaceCLI); !errors.Is(err, errJobAnswerInvalid) {
 		t.Fatalf("answer with selections error = %v, want invalid-answer error", err)
 	}
 }
@@ -731,9 +730,9 @@ func seedNeedsInputJob(t *testing.T, dbPath, id, question string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
-	if err := repo.Enqueue(ctx, &project.DelegateJob{ID: id, Role: "implementer", Task: "synthetic private task", State: "queued"}); err != nil {
+	if err := repo.Enqueue(ctx, &jobs.DelegateJob{ID: id, Role: "implementer", Task: "synthetic private task", State: "queued"}); err != nil {
 		db.Close()
 		t.Fatal(err)
 	}
@@ -751,14 +750,14 @@ func seedNeedsInputJob(t *testing.T, dbPath, id, question string) {
 	}
 }
 
-func getJob(t *testing.T, dbPath, id string) *project.DelegateJob {
+func getJob(t *testing.T, dbPath, id string) *jobs.DelegateJob {
 	t.Helper()
 	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	job, err := projectsqlite.NewDelegateJobRepositorySQLite(db.DB).Get(context.Background(), id)
+	job, err := jobs.NewDelegateJobRepositorySQLite(db.DB).Get(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -808,7 +807,7 @@ func TestJobStdioAnswerReplaysTheSameRequestID(t *testing.T) {
 	}
 	humanAnswers := 0
 	for _, event := range events {
-		if event.CauseCode == project.JobEventCauseHumanAnswer {
+		if event.CauseCode == jobs.JobEventCauseHumanAnswer {
 			humanAnswers++
 		}
 	}

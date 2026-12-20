@@ -5,29 +5,28 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func TestJobStatusReportsHeartbeatActivityAgeAndReview(t *testing.T) {
 	logDir := t.TempDir()
-	if err := delegate_jobs.AppendJobLogInDir(logDir, "job-1", "▸ go test ./..."); err != nil {
+	if err := jobs.AppendJobLogInDir(logDir, "job-1", "▸ go test ./..."); err != nil {
 		t.Fatal(err)
 	}
 	sink := newMemorySink()
 	sink.Save(context.Background(), &orchdomain.Lineage{
 		ID: "lin_9", Task: "t", State: state.StateApproved, Status: orchdomain.StatusApproved,
 	})
-	jobs := newMemJobStore(
-		project.DelegateJob{ID: "job-1", State: string(project.DelegateJobRunning), Role: "implementer",
+	store := newMemJobStore(
+		jobs.DelegateJob{ID: "job-1", State: string(jobs.DelegateJobRunning), Role: "implementer",
 			Provider: "junie", Model: "m", LeaseExpiresAt: time.Now().Add(10 * time.Minute)},
-		project.DelegateJob{ID: "job-2", State: string(project.DelegateJobRunning), LeaseExpiresAt: time.Now().Add(-time.Minute)},
-		project.DelegateJob{ID: "job-3", State: string(project.DelegateJobDone), LineageID: "lin_9"},
-		project.DelegateJob{ID: "job-4", State: string(project.DelegateJobCancelled), CancelReason: "human_requested: deploy freeze"},
+		jobs.DelegateJob{ID: "job-2", State: string(jobs.DelegateJobRunning), LeaseExpiresAt: time.Now().Add(-time.Minute)},
+		jobs.DelegateJob{ID: "job-3", State: string(jobs.DelegateJobDone), LineageID: "lin_9"},
+		jobs.DelegateJob{ID: "job-4", State: string(jobs.DelegateJobCancelled), CancelReason: "human_requested: deploy freeze"},
 	)
-	cfg := Config{Jobs: jobs, Sink: sink, JobLogDir: logDir}
+	cfg := Config{Jobs: store, Sink: sink, JobLogDir: logDir}
 
 	live, err := TaskStatus(context.Background(), cfg, "job", "job-1")
 	if err != nil {

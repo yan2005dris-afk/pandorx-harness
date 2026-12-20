@@ -9,8 +9,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -36,9 +35,9 @@ func newJobStatsCmd() *cobra.Command {
 			}
 			defer func() { _ = db.Close() }()
 			jobID := strings.TrimSpace(args[0])
-			stats, err := delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB)).ReadJobStats(ctx, jobID)
+			stats, err := jobs.NewService(jobs.NewDelegateJobRepositorySQLite(db.DB)).ReadJobStats(ctx, jobID)
 			if err != nil {
-				if errors.Is(err, delegate_jobs.ErrNotFound) {
+				if errors.Is(err, jobs.ErrNotFound) {
 					return fmt.Errorf("job %q not found", jobID)
 				}
 				return err
@@ -54,7 +53,7 @@ func newJobStatsCmd() *cobra.Command {
 	return cmd
 }
 
-func renderJobStatsText(out io.Writer, stats delegate_jobs.JobStats) error {
+func renderJobStatsText(out io.Writer, stats jobs.JobStats) error {
 	finished := "open"
 	if stats.FinishedAt != nil {
 		finished = stats.FinishedAt.Format(time.RFC3339)
@@ -95,9 +94,9 @@ func renderJobStatsText(out io.Writer, stats delegate_jobs.JobStats) error {
 }
 
 // formatDuration renders a millisecond metric as a duration, keeping unknown.
-func formatDuration(metric delegate_jobs.IntMetric) string {
+func formatDuration(metric jobs.IntMetric) string {
 	if !metric.Known {
-		return delegate_jobs.UnknownText
+		return jobs.UnknownText
 	}
 	return (time.Duration(metric.Value) * time.Millisecond).String()
 }
@@ -105,7 +104,7 @@ func formatDuration(metric delegate_jobs.IntMetric) string {
 // formatUsage renders measured token and cost usage. Unknown values print as
 // "unknown" and are never shown as zero; the measured counts say how many
 // steps contributed to each sum.
-func formatUsage(usage delegate_jobs.Usage) string {
+func formatUsage(usage jobs.Usage) string {
 	return fmt.Sprintf("tokens_in=%s tokens_out=%s total_tokens=%s cost_usd=%s steps=%d measured(in/out/cost)=%d/%d/%d",
 		usage.TokensIn, usage.TokensOut, usage.TotalTokens, usage.CostUSD, usage.Count,
 		usage.TokensInMeasured, usage.TokensOutMeasured, usage.CostMeasured)
@@ -114,7 +113,7 @@ func formatUsage(usage delegate_jobs.Usage) string {
 // orUnknown renders an empty recorded dimension honestly.
 func orUnknown(value string) string {
 	if value == "" {
-		return delegate_jobs.UnknownText
+		return jobs.UnknownText
 	}
 	return value
 }

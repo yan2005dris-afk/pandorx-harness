@@ -11,12 +11,11 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	projectstatus "github.com/yan2005dris-afk/pandorx/internal/project/app/status"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -169,7 +168,7 @@ func collectProjectStatus(ctx context.Context, workspace string, now time.Time) 
 		if err != nil {
 			return projectStatus{}, fmt.Errorf("open project database read-only: %w", err)
 		}
-		jobReader = delegate_jobs.NewService(projectsqlite.NewDelegateJobRepositorySQLite(db.DB))
+		jobReader = jobs.NewService(jobs.NewDelegateJobRepositorySQLite(db.DB))
 		defer func() { _ = db.Close() }()
 	} else if !os.IsNotExist(err) {
 		return projectStatus{}, fmt.Errorf("inspect project database: %w", err)
@@ -264,8 +263,8 @@ func (w statusWorkspace) Workspace(context.Context) (projectstatus.Workspace, er
 
 type statusJobLogs struct{}
 
-func (statusJobLogs) LastActivity(_ context.Context, job project.DelegateJob) (string, error) {
-	return delegate_jobs.TailLogInDir(delegate_jobs.JobLogDir(), job.ID, delegate_jobs.DefaultRecentOutputLines)
+func (statusJobLogs) LastActivity(_ context.Context, job jobs.DelegateJob) (string, error) {
+	return jobs.TailLogInDir(jobs.JobLogDir(), job.ID, jobs.DefaultRecentOutputLines)
 }
 
 func effectiveStatusAssignments(r config.RoleAssignments) config.RoleAssignments {

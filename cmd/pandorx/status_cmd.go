@@ -11,9 +11,8 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // newStatusCmd returns `pandorx status [<id>]`: the project overview without an
@@ -216,7 +215,7 @@ func runStatusWatch(cmd *cobra.Command, workspaceFlag, id string, jsonOut bool) 
 
 	logDir := cfg.JobLogDir
 	if logDir == "" {
-		logDir = delegate_jobs.JobLogDir()
+		logDir = jobs.JobLogDir()
 	}
 	wake, closeWatcher := statusWatchWakeups(ctx, workspace, logDir)
 	defer closeWatcher()
@@ -264,14 +263,14 @@ func runStatusFollowCheckpoints(cmd *cobra.Command, workspaceFlag, id string, js
 	id = strings.TrimSpace(id)
 	logDir := cfg.JobLogDir
 	if logDir == "" {
-		logDir = delegate_jobs.JobLogDir()
+		logDir = jobs.JobLogDir()
 	}
 	wake, closeWatcher := statusWatchWakeups(ctx, workspace, logDir)
 	defer closeWatcher()
 	load := func(ctx context.Context) (orchdelegation.TaskStatusOutput, error) {
 		return orchdelegation.TaskStatus(ctx, cfg, "job", id)
 	}
-	list := func(ctx context.Context, jobID string, after int64, limit int) ([]project.DelegateJobEvent, error) {
+	list := func(ctx context.Context, jobID string, after int64, limit int) ([]jobs.DelegateJobEvent, error) {
 		return listDurableJobEvents(ctx, workspace, jobID, after, limit)
 	}
 	out := cmd.OutOrStdout()

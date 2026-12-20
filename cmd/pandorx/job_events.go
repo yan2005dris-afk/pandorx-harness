@@ -3,10 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/ipc"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 func newJobEventsCmd() *cobra.Command {
@@ -47,10 +47,10 @@ func newJobEventsCmd() *cobra.Command {
 	return cmd
 }
 
-func listDurableJobEvents(ctx context.Context, workspace, jobID string, after int64, limit int) ([]project.DelegateJobEvent, error) {
+func listDurableJobEvents(ctx context.Context, workspace, jobID string, after int64, limit int) ([]jobs.DelegateJobEvent, error) {
 	return listDurableJobEventsFromDB(ctx, workerDBPath(workspace), jobID, after, limit)
 }
 
-func listDurableJobEventsFromDB(ctx context.Context, dbPath, jobID string, after int64, limit int) ([]project.DelegateJobEvent, error) {
+func listDurableJobEventsFromDB(ctx context.Context, dbPath, jobID string, after int64, limit int) ([]jobs.DelegateJobEvent, error) {
 	return ipc.ListDurableJobEventsFromDB(ctx, dbPath, jobID, after, limit)
 }

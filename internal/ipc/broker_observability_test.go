@@ -7,6 +7,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"math"
 	"net"
@@ -19,8 +20,6 @@ import (
 	"testing"
 	"time"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	moderncsqlite "modernc.org/sqlite"
 )
@@ -97,7 +96,7 @@ func TestJobSubscriptionPollQueryCount(t *testing.T) {
 	t.Logf("one poll: intercepted_query_calls=%d sqlite_pings=%d; modernc Ping issues one additional `select 1`, so physical_sql_statements=5; source opens/closes a reader for every poll", counts.queryCalls.Load(), counts.pings.Load())
 }
 
-func instrumentedReadOnlyEventPoll(ctx context.Context, dbPath, jobID string, counts *subscriptionQueryCounts) ([]project.DelegateJobEvent, error) {
+func instrumentedReadOnlyEventPoll(ctx context.Context, dbPath, jobID string, counts *subscriptionQueryCounts) ([]jobs.DelegateJobEvent, error) {
 	if _, err := os.Stat(dbPath); err != nil {
 		return nil, err
 	}
@@ -134,7 +133,7 @@ func instrumentedReadOnlyEventPoll(ctx context.Context, dbPath, jobID string, co
 			}
 		}
 	}
-	return projectsqlite.NewDelegateJobRepositorySQLite(db).ListJobEvents(ctx, jobID, 0, jobStdioEventPollLimit)
+	return jobs.NewDelegateJobRepositorySQLite(db).ListJobEvents(ctx, jobID, 0, jobStdioEventPollLimit)
 }
 
 // TestJobSubscriptionObservabilityReport produces host-specific descriptive
@@ -147,7 +146,7 @@ func TestJobSubscriptionObservabilityReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx, cancel := context.WithCancel(context.Background())
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -188,7 +187,7 @@ func TestJobSubscriptionObservabilityReport(t *testing.T) {
 		}
 		committedAt := time.Now()
 		event := readObservedJobEvent(t, scanner, jobID)
-		if event.State != string(project.DelegateJobQueued) || event.FromState != string(project.DelegateJobNeedsInput) {
+		if event.State != string(jobs.DelegateJobQueued) || event.FromState != string(jobs.DelegateJobNeedsInput) {
 			t.Fatalf("received event = %s -> %s, want needs_input -> queued", event.FromState, event.State)
 		}
 		latencies = append(latencies, time.Since(committedAt))
@@ -247,25 +246,25 @@ func subscribeForObservation(t *testing.T, address, jobID string, cursor int64) 
 	return conn, scanner
 }
 
-func readObservedJobEvent(t *testing.T, scanner *bufio.Scanner, jobID string) project.DelegateJobEvent {
+func readObservedJobEvent(t *testing.T, scanner *bufio.Scanner, jobID string) jobs.DelegateJobEvent {
 	t.Helper()
 	for polls := 1; scanner.Scan(); polls++ {
 		var notification struct {
 			Method string `json:"method"`
 			Params struct {
-				Event project.DelegateJobEvent `json:"event"`
+				Event jobs.DelegateJobEvent `json:"event"`
 			} `json:"params"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &notification); err != nil {
 			t.Fatal(err)
 		}
 		if notification.Method == "jobs/event" && notification.Params.Event.JobID == jobID &&
-			notification.Params.Event.FromState == string(project.DelegateJobNeedsInput) && notification.Params.Event.State == string(project.DelegateJobQueued) {
+			notification.Params.Event.FromState == string(jobs.DelegateJobNeedsInput) && notification.Params.Event.State == string(jobs.DelegateJobQueued) {
 			return notification.Params.Event
 		}
 	}
 	t.Fatalf("read event: %v", scanner.Err())
-	return project.DelegateJobEvent{}
+	return jobs.DelegateJobEvent{}
 }
 
 type subscriptionHeapPoint struct {
@@ -273,7 +272,7 @@ type subscriptionHeapPoint struct {
 	delta       int64
 }
 
-func measureSubscriptionHeap(t *testing.T, dbPath, address string, repo *projectsqlite.DelegateJobRepositorySQLite) []subscriptionHeapPoint {
+func measureSubscriptionHeap(t *testing.T, dbPath, address string, repo *jobs.DelegateJobRepositorySQLite) []subscriptionHeapPoint {
 	t.Helper()
 	const repetitions = 3
 	subscriberCounts := []int{0, 1, 2, 4, 8}

@@ -7,8 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/fsnotify/fsnotify"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 )
 
 const groupEventBatchSize = 1000
@@ -25,16 +24,16 @@ type groupWaitMetrics struct {
 }
 
 type groupWaitOutput struct {
-	GroupID  string                          `json:"group_id"`
-	Cursor   int64                           `json:"cursor"`
-	Complete bool                            `json:"complete"`
-	TimedOut bool                            `json:"timed_out"`
-	Events   []project.DelegateJobGroupEvent `json:"events"`
-	Jobs     []project.DelegateJob           `json:"jobs"`
-	Metrics  groupWaitMetrics                `json:"metrics"`
+	GroupID  string                       `json:"group_id"`
+	Cursor   int64                        `json:"cursor"`
+	Complete bool                         `json:"complete"`
+	TimedOut bool                         `json:"timed_out"`
+	Events   []jobs.DelegateJobGroupEvent `json:"events"`
+	Jobs     []jobs.DelegateJob           `json:"jobs"`
+	Metrics  groupWaitMetrics             `json:"metrics"`
 }
 
-func waitForGroup(ctx context.Context, dbPath string, groups delegate_jobs.GroupRepository, groupID string, cursor int64) (groupWaitOutput, error) {
+func waitForGroup(ctx context.Context, dbPath string, groups jobs.GroupRepository, groupID string, cursor int64) (groupWaitOutput, error) {
 	if cursor < 0 {
 		return groupWaitOutput{}, fmt.Errorf("job wait: group cursor must not be negative")
 	}
@@ -52,13 +51,13 @@ func waitForGroup(ctx context.Context, dbPath string, groups delegate_jobs.Group
 	}
 	group, err := groups.Group(ctx, groupID)
 	if err != nil {
-		if errors.Is(err, delegate_jobs.ErrGroupNotFound) {
+		if errors.Is(err, jobs.ErrGroupNotFound) {
 			return groupWaitOutput{}, fmt.Errorf("job wait: group %q not found", groupID)
 		}
 		return groupWaitOutput{}, fmt.Errorf("job wait: read group %q: %w", groupID, err)
 	}
 
-	out := groupWaitOutput{GroupID: group.ID, Cursor: cursor, Events: []project.DelegateJobGroupEvent{}}
+	out := groupWaitOutput{GroupID: group.ID, Cursor: cursor, Events: []jobs.DelegateJobGroupEvent{}}
 	out.Metrics.DatabaseQueries = 1 // initial group existence and policy read
 	for {
 		events, err := groups.ListGroupEvents(ctx, groupID, out.Cursor, groupEventBatchSize)
@@ -118,27 +117,27 @@ func groupDatabaseChanged(changedPath, dbPath string) bool {
 	return changedPath == dbPath || changedPath == dbPath+"-wal" || changedPath == dbPath+"-shm"
 }
 
-func groupEventsNeedAttention(events []project.DelegateJobGroupEvent) bool {
+func groupEventsNeedAttention(events []jobs.DelegateJobGroupEvent) bool {
 	for _, event := range events {
-		if event.Kind == project.GroupEventPRPublished {
+		if event.Kind == jobs.GroupEventPRPublished {
 			return true
 		}
 		switch event.State {
-		case string(project.DelegateJobNeedsInput), string(project.DelegateJobAwaitingReviewApproval),
-			string(project.DelegateJobFailed), string(project.DelegateJobExpired), string(project.DelegateJobSkipped):
+		case string(jobs.DelegateJobNeedsInput), string(jobs.DelegateJobAwaitingReviewApproval),
+			string(jobs.DelegateJobFailed), string(jobs.DelegateJobExpired), string(jobs.DelegateJobSkipped):
 			return true
 		}
 	}
 	return false
 }
 
-func groupJobsComplete(jobs []project.DelegateJob) bool {
-	if len(jobs) == 0 {
+func groupJobsComplete(members []jobs.DelegateJob) bool {
+	if len(members) == 0 {
 		return false
 	}
-	for _, job := range jobs {
+	for _, job := range members {
 		switch job.State {
-		case string(project.DelegateJobDone), string(project.DelegateJobFailed), string(project.DelegateJobExpired), string(project.DelegateJobSkipped), string(project.DelegateJobCancelled):
+		case string(jobs.DelegateJobDone), string(jobs.DelegateJobFailed), string(jobs.DelegateJobExpired), string(jobs.DelegateJobSkipped), string(jobs.DelegateJobCancelled):
 		default:
 			return false
 		}

@@ -7,11 +7,10 @@ import (
 	"io/fs"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 var (
@@ -45,12 +44,12 @@ type PDDTaskReader interface {
 
 // JobStore persists and resumes background delegation jobs.
 type JobStore interface {
-	Enqueue(context.Context, *project.DelegateJob) error
-	Get(context.Context, string) (*project.DelegateJob, error)
-	List(context.Context, ...string) ([]project.DelegateJob, error)
+	Enqueue(context.Context, *jobs.DelegateJob) error
+	Get(context.Context, string) (*jobs.DelegateJob, error)
+	List(context.Context, ...string) ([]jobs.DelegateJob, error)
 	CountQueued(context.Context) (int, error)
-	AnswerInputCheckpoint(context.Context, *project.DelegateJob, string, project.CheckpointAnswerDetail) error
-	FindByIdempotencyKey(context.Context, string) (*project.DelegateJob, error)
+	AnswerInputCheckpoint(context.Context, *jobs.DelegateJob, string, jobs.CheckpointAnswerDetail) error
+	FindByIdempotencyKey(context.Context, string) (*jobs.DelegateJob, error)
 	ResolveSuspendedJob(context.Context, string, string, string, string, bool) error
 }
 
@@ -123,7 +122,7 @@ type Config struct {
 	Authorization DelegationAuthorizer
 	// Runs is the durable execution-run store. Nil keeps the pre-run
 	// dispatch behaviour: the short-circuit of a retry is then the Job key.
-	Runs delegate_jobs.RunRepository
+	Runs jobs.RunRepository
 	// Approvals is the refinement approval ledger of the workspace. Nil
 	// keeps the pre-ledger review behaviour.
 	Approvals pdd.Ledger

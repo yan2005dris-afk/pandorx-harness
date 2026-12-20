@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"os"
 	"path/filepath"
@@ -16,7 +17,6 @@ import (
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -70,20 +70,20 @@ func newDelegateCmd() *cobra.Command {
 			if strings.TrimSpace(role) == "" {
 				return fmt.Errorf("--role is required")
 			}
-			if maxAttempts < 1 || maxAttempts > int(project.DelegateRecoveryDefaultMaxAttempts) {
-				return fmt.Errorf("--max-attempts must be between 1 and %d", project.DelegateRecoveryDefaultMaxAttempts)
+			if maxAttempts < 1 || maxAttempts > int(jobs.DelegateRecoveryDefaultMaxAttempts) {
+				return fmt.Errorf("--max-attempts must be between 1 and %d", jobs.DelegateRecoveryDefaultMaxAttempts)
 			}
 			if cmd.Flags().Changed("max-attempts") && !background {
 				return fmt.Errorf("--max-attempts requires --background")
 			}
-			if err := project.ValidateDelegateJobPriority(priority); err != nil {
-				return fmt.Errorf("--priority must be between %d and %d", project.DelegateJobPriorityMin, project.DelegateJobPriorityMax)
+			if err := jobs.ValidateDelegateJobPriority(priority); err != nil {
+				return fmt.Errorf("--priority must be between %d and %d", jobs.DelegateJobPriorityMin, jobs.DelegateJobPriorityMax)
 			}
 			if cmd.Flags().Changed("priority") && !background {
 				return fmt.Errorf("--priority requires --background")
 			}
-			if executionTimeout < 0 || executionTimeout > project.MaxExecutionTimeout {
-				return fmt.Errorf("--execution-timeout must be between 0 and %s", project.MaxExecutionTimeout)
+			if executionTimeout < 0 || executionTimeout > jobs.MaxExecutionTimeout {
+				return fmt.Errorf("--execution-timeout must be between 0 and %s", jobs.MaxExecutionTimeout)
 			}
 			if cmd.Flags().Changed("execution-timeout") && !background {
 				return fmt.Errorf("--execution-timeout requires --background")
@@ -148,7 +148,7 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&requireApproval, "require-review-approval", true, "pause after worker completes without executing reviewer lenses (default true)")
 	cmd.Flags().BoolVar(&autoReview, "auto-review", false, "bypass human review checkpoint and automatically execute reviewer lenses")
 	cmd.Flags().BoolVar(&background, "background", false, "enqueue the delegation as a job and return immediately")
-	cmd.Flags().IntVar(&maxAttempts, "max-attempts", int(project.DelegateRecoveryDefaultMaxAttempts), "maximum total executions for a background job (1 disables retries; A14 caps this at 4)")
+	cmd.Flags().IntVar(&maxAttempts, "max-attempts", int(jobs.DelegateRecoveryDefaultMaxAttempts), "maximum total executions for a background job (1 disables retries; A14 caps this at 4)")
 	cmd.Flags().IntVar(&priority, "priority", 0, "claim priority for a background job (-100..100, higher runs first)")
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "per-attempt execution timeout for a background job (0 disables; defaults to 60m when omitted)")
 	cmd.Flags().IntVar(&maxTokens, "max-tokens", 0, "cap of tokens for the execution (0 disables; the ticket can only tighten it)")

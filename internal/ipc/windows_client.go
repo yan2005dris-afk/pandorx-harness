@@ -6,13 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"net"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"golang.org/x/sys/windows"
 )
@@ -38,7 +38,7 @@ type jobWindowsClientConn struct {
 func (c *jobWindowsClientConn) LocalAddr() net.Addr  { return jobWindowsPipeAddr("named-pipe-client") }
 func (c *jobWindowsClientConn) RemoteAddr() net.Addr { return jobWindowsPipeAddr(c.name) }
 
-func newJobWindowsClient(endpoint, workspace, dbPath, jobID string, consume func(context.Context, project.DelegateJobEvent) error) (*jobWindowsClient, error) {
+func newJobWindowsClient(endpoint, workspace, dbPath, jobID string, consume func(context.Context, jobs.DelegateJobEvent) error) (*jobWindowsClient, error) {
 	if !validJobWindowsPipeName(endpoint) || jobID == "" {
 		return nil, fmt.Errorf("job Windows client requires a named-pipe endpoint and job id")
 	}

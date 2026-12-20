@@ -11,9 +11,7 @@ import (
 	"testing"
 	"time"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -31,11 +29,11 @@ func TestJobWatchCmdDoneExitsZero(t *testing.T) {
 	}
 	defer db.Close()
 
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	jobSvc := delegate_jobs.NewService(repo)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	jobSvc := jobs.NewService(repo)
 
 	jobID := "job-watch-done-1"
-	job := &project.DelegateJob{
+	job := &jobs.DelegateJob{
 		ID:       jobID,
 		Role:     "implementer",
 		Provider: "mock",
@@ -62,9 +60,9 @@ func TestJobWatchCmdDoneExitsZero(t *testing.T) {
 	}()
 
 	time.Sleep(50 * time.Millisecond)
-	_ = delegate_jobs.AppendJobLog(jobID, "streaming activity line 1")
+	_ = jobs.AppendJobLog(jobID, "streaming activity line 1")
 	time.Sleep(50 * time.Millisecond)
-	_ = delegate_jobs.AppendJobLog(jobID, "streaming activity line 2")
+	_ = jobs.AppendJobLog(jobID, "streaming activity line 2")
 	time.Sleep(50 * time.Millisecond)
 
 	if err := jobSvc.Complete(context.Background(), leaseOf(claimed), "lin-done-123", "step-1", "all good", time.Now().UTC()); err != nil {
@@ -106,11 +104,11 @@ func TestJobWatchCmdFailedExitsNonZero(t *testing.T) {
 	}
 	defer db.Close()
 
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	jobSvc := delegate_jobs.NewService(repo)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	jobSvc := jobs.NewService(repo)
 
 	jobID := "job-watch-fail-1"
-	job := &project.DelegateJob{
+	job := &jobs.DelegateJob{
 		ID:       jobID,
 		Role:     "implementer",
 		Provider: "mock",
@@ -136,7 +134,7 @@ func TestJobWatchCmdFailedExitsNonZero(t *testing.T) {
 	}()
 
 	time.Sleep(50 * time.Millisecond)
-	_ = delegate_jobs.AppendJobLog(jobID, "error encountered")
+	_ = jobs.AppendJobLog(jobID, "error encountered")
 	time.Sleep(50 * time.Millisecond)
 
 	if err := jobSvc.Fail(context.Background(), leaseOf(claimed), "quota exceeded", time.Now().UTC()); err != nil {
@@ -194,11 +192,11 @@ func TestJobWatchCmdAlreadyTerminalExitsImmediately(t *testing.T) {
 	}
 	defer db.Close()
 
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	jobSvc := delegate_jobs.NewService(repo)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	jobSvc := jobs.NewService(repo)
 
 	jobID := "job-watch-already-done"
-	job := &project.DelegateJob{
+	job := &jobs.DelegateJob{
 		ID:        jobID,
 		Role:      "implementer",
 		Provider:  "mock",
@@ -216,7 +214,7 @@ func TestJobWatchCmdAlreadyTerminalExitsImmediately(t *testing.T) {
 	if err := jobSvc.Complete(context.Background(), leaseOf(claimed), "lin-early", "step-early", "", time.Now().UTC()); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
-	_ = delegate_jobs.AppendJobLog(jobID, "past output line")
+	_ = jobs.AppendJobLog(jobID, "past output line")
 
 	cmd := newJobWatchCmd()
 	var outBuf bytes.Buffer
@@ -267,16 +265,16 @@ func TestWatchQuestionWithoutTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	jobs := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	job := &project.DelegateJob{ID: "paused", Role: "implementer", Task: "choose"}
-	if err := jobs.Enqueue(t.Context(), job); err != nil {
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	job := &jobs.DelegateJob{ID: "paused", Role: "implementer", Task: "choose"}
+	if err := repo.Enqueue(t.Context(), job); err != nil {
 		t.Fatal(err)
 	}
-	claimed, err := jobs.Claim(t.Context(), "test-worker", time.Minute)
+	claimed, err := repo.Claim(t.Context(), "test-worker", time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := jobs.PauseNeedsInput(t.Context(), leaseOf(claimed), `PANDORX_NEEDS_INPUT {"question":"Choose","options":[{"label":"A"}]}`, "lin", "step"); err != nil {
+	if err := repo.PauseNeedsInput(t.Context(), leaseOf(claimed), `PANDORX_NEEDS_INPUT {"question":"Choose","options":[{"label":"A"}]}`, "lin", "step"); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"paused"}, {"paused", "--json"}} {
@@ -310,13 +308,13 @@ func TestJobWaitJSONUsesStableResultContract(t *testing.T) {
 	}
 	defer db.Close()
 
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	for _, tc := range []struct{ state, want string }{
 		{"done", "done"}, {"needs_input", "needs_input"},
 		{"awaiting_review_approval", "awaiting_review_approval"}, {"running", "failed"},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
-			job := &project.DelegateJob{
+			job := &jobs.DelegateJob{
 				ID: tc.state, Role: "implementer", Provider: "mock", Model: "m",
 				Task:   "return the structured result",
 				Output: "completed", LineageID: "lin-1", StepID: "step-1",
@@ -329,13 +327,13 @@ func TestJobWaitJSONUsesStableResultContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			switch tc.state {
-			case string(project.DelegateJobDone):
+			case string(jobs.DelegateJobDone):
 				err = repo.Complete(t.Context(), leaseOf(claimed), job.LineageID, job.StepID, job.Output, time.Now().UTC())
-			case string(project.DelegateJobNeedsInput):
+			case string(jobs.DelegateJobNeedsInput):
 				err = repo.PauseNeedsInput(t.Context(), leaseOf(claimed), "Which option?", job.LineageID, job.StepID)
-			case string(project.DelegateJobAwaitingReviewApproval):
+			case string(jobs.DelegateJobAwaitingReviewApproval):
 				err = repo.PauseAwaitingReview(t.Context(), leaseOf(claimed), job.LineageID, job.StepID, job.Output)
-			case string(project.DelegateJobRunning):
+			case string(jobs.DelegateJobRunning):
 				_, err = db.DB.ExecContext(t.Context(), `UPDATE delegation_jobs SET lease_expires_at = ? WHERE id = ?`, time.Now().UTC().Add(-time.Minute), job.ID)
 			}
 			if err != nil {
@@ -384,12 +382,12 @@ func TestJobStatusJSONUsesExplicitWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := &project.DelegateJob{
+	job := &jobs.DelegateJob{
 		ID: "job-status-json", Role: "reviewer", Provider: "mock", Model: "m",
 		Task:   "inspect the result",
 		Output: "reviewed", LineageID: "lin-2", StepID: "step-2",
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	if err := repo.Enqueue(t.Context(), job); err != nil {
 		db.Close()
 		t.Fatal(err)
@@ -433,8 +431,8 @@ func TestJobWaitJSONReturnsFailedResultAndError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := &project.DelegateJob{ID: "job-wait-failed-json"}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	job := &jobs.DelegateJob{ID: "job-wait-failed-json"}
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	if err := repo.Enqueue(t.Context(), job); err != nil {
 		db.Close()
 		t.Fatal(err)
@@ -444,7 +442,7 @@ func TestJobWaitJSONReturnsFailedResultAndError(t *testing.T) {
 		db.Close()
 		t.Fatal(err)
 	}
-	jobs := delegate_jobs.NewService(repo)
+	jobs := jobs.NewService(repo)
 	if err := jobs.FailProvider(t.Context(), leaseOf(claimed), "lin-failed", "provider_auth_failed", "provider failed", time.Now().UTC()); err != nil {
 		db.Close()
 		t.Fatal(err)

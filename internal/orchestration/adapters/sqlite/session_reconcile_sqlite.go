@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"strings"
 	"time"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -145,7 +145,7 @@ func (s *LineageStoreSQLite) lineageJobFacts(ctx context.Context, lineageID stri
 		if !found {
 			id, state, found = jobID, jobState, true
 		}
-		if !project.DelegateJobState(jobState).Terminal() {
+		if !jobs.DelegateJobState(jobState).Terminal() {
 			terminal = false
 		}
 	}

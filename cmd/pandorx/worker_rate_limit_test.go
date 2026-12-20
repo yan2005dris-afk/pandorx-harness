@@ -3,12 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"testing"
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // rateLimitProvider returns the typed signal an adapter builds, with no
@@ -33,7 +33,7 @@ func TestExecuteJobNeverRetriesPostEffectRateLimitButCoolsProvider(t *testing.T)
 		BeforeEffect: false, Err: errors.New("429 after start"),
 	}}
 	cfg, cmd, jobSvc, _, _ := newWorkerLeaseFixture(t, provider)
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{
 		ID: "job-rate", Role: "implementer", Provider: "mock", Model: "a-model",
 		Task: "rate limited", MaxAttempts: 4, RequireReviewApproval: new(bool),
 	}); err != nil {
@@ -47,7 +47,7 @@ func TestExecuteJobNeverRetriesPostEffectRateLimitButCoolsProvider(t *testing.T)
 		t.Fatal("post-effect rate limit was reported as a successful retry")
 	}
 	stored, err := jobSvc.Get(ctx, job.ID)
-	if err != nil || stored.State != string(project.DelegateJobFailed) || stored.RetryCount != 0 || stored.ResultCode != run_flow.ProviderRateLimited {
+	if err != nil || stored.State != string(jobs.DelegateJobFailed) || stored.RetryCount != 0 || stored.ResultCode != run_flow.ProviderRateLimited {
 		t.Fatalf("failed job = %+v, %v; want no retry and the sanitized code", stored, err)
 	}
 }

@@ -12,10 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
@@ -66,7 +64,7 @@ type jobStdioSession struct {
 	subscription  *jobSubscription
 	closeDatabase func(close func() error) error
 	ensureRunner  func(context.Context, string, string) error
-	surface       project.AnswerSurface
+	surface       jobs.AnswerSurface
 }
 
 type jobStdioWriter struct {
@@ -79,11 +77,11 @@ func serveJobStdio(ctx context.Context, input io.Reader, output, diagnostics io.
 	if err != nil {
 		return err
 	}
-	return ServeStdioWithDB(ctx, input, output, diagnostics, workspace, dbPath, project.AnswerSurfaceStdio)
+	return ServeStdioWithDB(ctx, input, output, diagnostics, workspace, dbPath, jobs.AnswerSurfaceStdio)
 }
 
 // ServeStdioWithDB serves the job subscription protocol over STDIO.
-func ServeStdioWithDB(ctx context.Context, input io.Reader, output, diagnostics io.Writer, workspace, dbPath string, surface project.AnswerSurface) error {
+func ServeStdioWithDB(ctx context.Context, input io.Reader, output, diagnostics io.Writer, workspace, dbPath string, surface jobs.AnswerSurface) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -245,7 +243,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 				return nil, rpcError(-32000, "job unavailable", "internal_error")
 			}
 			checkpoint := jobCheckpoint{Protocol: params.Protocol, Version: 1, Type: "checkpoint", RequestID: params.RequestID, JobID: job.ID, State: job.State}
-			if job.State == string(project.DelegateJobNeedsInput) && !strings.HasPrefix(job.Question, project.ChildDelegationPrefix) {
+			if job.State == string(jobs.DelegateJobNeedsInput) && !strings.HasPrefix(job.Question, jobs.ChildDelegationPrefix) {
 				checkpoint.Question, checkpoint.Options, checkpoint.MultiSelect = job.Question, job.Options, job.MultiSelect
 			}
 			return checkpoint, nil
@@ -254,9 +252,9 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 			if err != nil {
 				return nil, rpcError(-32000, "job unavailable", "internal_error")
 			}
-			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+			repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 			err = resumeJobInputCheckpoint(ctx, repo, params.JobID, params.Answer, params.Selections, params.RequestID, s.surface)
-			alreadyAnswered := errors.Is(err, delegate_jobs.ErrAlreadyAnswered)
+			alreadyAnswered := errors.Is(err, jobs.ErrAlreadyAnswered)
 			if alreadyAnswered {
 				err = nil
 			}
@@ -303,13 +301,13 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 	}
 }
 
-func getJobReadOnly(ctx context.Context, dbPath, jobID string) (*project.DelegateJob, error) {
+func getJobReadOnly(ctx context.Context, dbPath, jobID string) (*jobs.DelegateJob, error) {
 	db, err := sqlite.OpenReadOnly(dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	return projectsqlite.NewDelegateJobRepositorySQLite(db.DB).Get(ctx, jobID)
+	return jobs.NewDelegateJobRepositorySQLite(db.DB).Get(ctx, jobID)
 }
 
 func rpcError(code int, message, appCode string) *jobRPCError {

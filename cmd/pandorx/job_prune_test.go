@@ -2,13 +2,12 @@ package main
 
 import (
 	"context"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -19,8 +18,8 @@ func TestJobPruneCommandDryRunApplyAndRequiredCutoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err := projectsqlite.NewDelegateJobRepositorySQLite(db.DB).Enqueue(ctx,
-		&project.DelegateJob{ID: "cli-prune", Role: "implementer", Provider: "mock", Model: "m", Task: "t"}); err != nil {
+	if err := jobs.NewDelegateJobRepositorySQLite(db.DB).Enqueue(ctx,
+		&jobs.DelegateJob{ID: "cli-prune", Role: "implementer", Provider: "mock", Model: "m", Task: "t"}); err != nil {
 		t.Fatal(err)
 	}
 	old := time.Now().UTC().Add(-48 * time.Hour)

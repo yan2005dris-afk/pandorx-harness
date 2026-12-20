@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -42,7 +42,7 @@ func newJobPruneCmd() *cobra.Command {
 				return fmt.Errorf("open project database: %w", err)
 			}
 			defer func() { _ = db.Close() }()
-			report, err := projectsqlite.NewDelegateJobRepositorySQLite(db.DB).PruneJobs(ctx, cutoff, apply)
+			report, err := jobs.NewDelegateJobRepositorySQLite(db.DB).PruneJobs(ctx, cutoff, apply)
 			if err != nil {
 				return err
 			}

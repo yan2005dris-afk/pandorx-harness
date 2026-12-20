@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"os"
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -105,7 +105,7 @@ FROM delegation_jobs ORDER BY seq;`)
 		}
 		path := "sqlite:delegation_jobs/" + id
 
-		if state == string(project.DelegateJobNeedsInput) && !strings.HasPrefix(question, project.ChildDelegationPrefix) {
+		if state == string(jobs.DelegateJobNeedsInput) && !strings.HasPrefix(question, jobs.ChildDelegationPrefix) {
 			switch {
 			case question == "":
 				add(path, "paused checkpoint has no question; its identity cannot be derived")
@@ -165,8 +165,8 @@ JOIN delegation_jobs j ON j.id = e.job_id;`)
 			return nil, err
 		}
 		path := "sqlite:delegation_jobs/" + jobID
-		if actor != project.JobEventActorHuman {
-			add(path, fmt.Sprintf("human_answer event was written by actor %q, want %q", actor, project.JobEventActorHuman))
+		if actor != jobs.JobEventActorHuman {
+			add(path, fmt.Sprintf("human_answer event was written by actor %q, want %q", actor, jobs.JobEventActorHuman))
 		}
 		switch {
 		case rowCommand == "" || command == "":
@@ -194,7 +194,7 @@ func checkpointIdentity(jobID, stepID, question, details string) (string, error)
 			return "", err
 		}
 	}
-	identity, err := project.NewInputCheckpointIdentity(jobID, stepID, typed)
+	identity, err := jobs.NewInputCheckpointIdentity(jobID, stepID, typed)
 	if err != nil {
 		return "", err
 	}

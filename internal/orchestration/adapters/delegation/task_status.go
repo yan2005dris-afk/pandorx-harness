@@ -9,14 +9,13 @@ package delegation
 import (
 	"context"
 	"fmt"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -159,13 +158,13 @@ func taskStatusFromLineage(ctx context.Context, sink run_flow.LineageSink, linea
 
 // taskStatusFromJob reads the state of a delegation job from the job store,
 // plus the trailing lines of its per-job log as recent_output.
-func taskStatusFromJob(ctx context.Context, jobs JobStore, sink run_flow.LineageSink, taskID string, jobLogDir string) (TaskStatusOutput, error) {
-	if jobs == nil {
+func taskStatusFromJob(ctx context.Context, store JobStore, sink run_flow.LineageSink, taskID string, jobLogDir string) (TaskStatusOutput, error) {
+	if store == nil {
 		return TaskStatusOutput{}, fmt.Errorf("task_status: the server has no job store configured for background delegation")
 	}
-	job, err := jobs.Get(ctx, taskID)
+	job, err := store.Get(ctx, taskID)
 	if err != nil {
-		if err == delegate_jobs.ErrNotFound {
+		if err == jobs.ErrNotFound {
 			return TaskStatusOutput{}, fmt.Errorf("task_status: job %q not found", taskID)
 		}
 		return TaskStatusOutput{}, fmt.Errorf("task_status: read job %q: %w", taskID, err)
@@ -199,7 +198,7 @@ func taskStatusFromJob(ctx context.Context, jobs JobStore, sink run_flow.Lineage
 			out.Review = string(lin.Status)
 		}
 	}
-	if job.State == string(project.DelegateJobRunning) && !job.LeaseExpiresAt.IsZero() {
+	if job.State == string(jobs.DelegateJobRunning) && !job.LeaseExpiresAt.IsZero() {
 		out.Heartbeat = &JobHeartbeat{LeaseExpiresAt: job.LeaseExpiresAt, Alive: job.LeaseExpiresAt.After(time.Now())}
 	}
 	out.LastActivityAt = jobLogModTime(jobLogDir, taskID)
@@ -219,9 +218,9 @@ func jobLogModTime(jobLogDir, jobID string) *time.Time {
 	var path string
 	var err error
 	if strings.TrimSpace(jobLogDir) != "" {
-		path, err = delegate_jobs.JobLogPathInDir(jobLogDir, jobID)
+		path, err = jobs.JobLogPathInDir(jobLogDir, jobID)
 	} else {
-		path, err = delegate_jobs.JobLogPath(jobID)
+		path, err = jobs.JobLogPath(jobID)
 	}
 	if err != nil {
 		return nil
@@ -240,9 +239,9 @@ func readJobTail(jobLogDir, taskID string) string {
 	var tail string
 	var err error
 	if strings.TrimSpace(jobLogDir) != "" {
-		tail, err = delegate_jobs.TailLogInDir(jobLogDir, taskID, delegate_jobs.DefaultRecentOutputLines)
+		tail, err = jobs.TailLogInDir(jobLogDir, taskID, jobs.DefaultRecentOutputLines)
 	} else {
-		tail, err = delegate_jobs.TailLog(taskID, delegate_jobs.DefaultRecentOutputLines)
+		tail, err = jobs.TailLog(taskID, jobs.DefaultRecentOutputLines)
 	}
 	if err != nil {
 		return ""

@@ -2,6 +2,7 @@ package wizard
 
 import (
 	"context"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
@@ -22,10 +23,10 @@ type Prompter interface {
 	// Confirm shows a proposal the inspector derived, with the evidence it
 	// rests on, and asks whether it holds. The human may confirm it or
 	// correct it.
-	Confirm(ctx context.Context, proposal project.StageProposal, question project.Question) (project.Answer, error)
+	Confirm(ctx context.Context, proposal project.StageProposal, question project.Question) (jobs.Answer, error)
 
 	// Ask shows a question and returns the answer.
-	Ask(ctx context.Context, question project.Question) (project.Answer, error)
+	Ask(ctx context.Context, question project.Question) (jobs.Answer, error)
 }
 
 // DecisionStore reads and persists the decisions of the profile.

@@ -14,14 +14,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/workerpool"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -77,10 +75,10 @@ func TestWorkerEnqueueClaimCycle(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	defer db.Close()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	svc := delegate_jobs.NewService(repo)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	svc := jobs.NewService(repo)
 	ctx := context.Background()
-	if err := svc.Enqueue(ctx, &project.DelegateJob{ID: "job-cyc", Role: "implementer", Provider: "mock", Model: "m", Task: "x"}); err != nil {
+	if err := svc.Enqueue(ctx, &jobs.DelegateJob{ID: "job-cyc", Role: "implementer", Provider: "mock", Model: "m", Task: "x"}); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	claimed, err := svc.Claim(ctx, "worker-1", time.Minute)
@@ -100,9 +98,9 @@ func TestWorkerEnqueueClaimCycle(t *testing.T) {
 }
 
 func TestWorkerRetryDecisionUsesInjectedJitter(t *testing.T) {
-	job := &project.DelegateJob{MaxAttempts: 4, RetryCount: 1}
+	job := &jobs.DelegateJob{MaxAttempts: 4, RetryCount: 1}
 	called := false
-	decision := workerRetryDecision(job, project.DelegateRecoveryCauseTransientBeforeEffect, func(delay time.Duration) time.Duration {
+	decision := workerRetryDecision(job, jobs.DelegateRecoveryCauseTransientBeforeEffect, func(delay time.Duration) time.Duration {
 		called = true
 		return delay / 2
 	})
@@ -153,9 +151,9 @@ func TestWorkerExecuteJobUnauthorizedFails(t *testing.T) {
 	}
 	defer closeFn()
 	cfg.Authorization = denyAuth{}
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
-	job := &project.DelegateJob{ID: "job-unauth", Role: "implementer", Task: "x", State: "running", ClaimedBy: "w"}
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{ID: "job-unauth", Role: "implementer", Task: "x"}); err != nil {
+	jobSvc := jobs.NewService(cfg.Jobs)
+	job := &jobs.DelegateJob{ID: "job-unauth", Role: "implementer", Task: "x", State: "running", ClaimedBy: "w"}
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{ID: "job-unauth", Role: "implementer", Task: "x"}); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	claimed, err := jobSvc.Claim(ctx, "w", time.Minute)
@@ -220,7 +218,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 		t.Fatalf("background out %+v", out)
 	}
 	// Claim and execute via worker path.
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
+	jobSvc := jobs.NewService(cfg.Jobs)
 	claimed, err := jobSvc.Claim(ctx, "w", time.Minute)
 	if err != nil || claimed == nil {
 		t.Fatalf("claim: %v %+v", err, claimed)
@@ -303,7 +301,7 @@ func TestWorkerExecuteEmitsProgressEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
+	jobSvc := jobs.NewService(cfg.Jobs)
 	claimed, err := jobSvc.Claim(ctx, "w", time.Minute)
 	if err != nil || claimed == nil || claimed.ID != out.JobID {
 		t.Fatalf("claim: %v %+v", err, claimed)
@@ -369,7 +367,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 				t.Fatal("first enqueue without any runner must warn about waiting for runner")
 			}
 			if tc.runnerLive {
-				jobSvc := delegate_jobs.NewService(cfg.Jobs)
+				jobSvc := jobs.NewService(cfg.Jobs)
 				if _, err := jobSvc.Claim(ctx, "w", time.Minute); err != nil {
 					t.Fatalf("claim first to simulate a live runner: %v", err)
 				}
@@ -425,7 +423,7 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	if out.TicketID != "wl-budget" {
 		t.Fatalf("ticket_id=%q want wl-budget", out.TicketID)
 	}
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
+	jobSvc := jobs.NewService(cfg.Jobs)
 	claimed, err := jobSvc.Claim(ctx, "w", time.Minute)
 	if err != nil || claimed == nil {
 		t.Fatalf("claim: %v %+v", err, claimed)
@@ -489,7 +487,7 @@ func (b *blockingProvider) concurrency() (active, max int) {
 	return b.active, b.max
 }
 
-func newWorkerTestHarness(t *testing.T, provider run_flow.Provider) (*cobra.Command, orchdelegation.Config, *delegate_jobs.Service) {
+func newWorkerTestHarness(t *testing.T, provider run_flow.Provider) (*cobra.Command, orchdelegation.Config, *jobs.Service) {
 	t.Helper()
 	ctx := context.Background()
 	work := t.TempDir()
@@ -519,18 +517,18 @@ func newWorkerTestHarness(t *testing.T, provider run_flow.Provider) (*cobra.Comm
 	t.Cleanup(closeFn)
 	cfg.Authorization = allowAuth{}
 	cfg.WorkspaceDir = work
-	return cmd, cfg, delegate_jobs.NewService(cfg.Jobs)
+	return cmd, cfg, jobs.NewService(cfg.Jobs)
 }
 
 type claimPausingRepository struct {
-	delegate_jobs.JobRepository
+	jobs.JobRepository
 	pauseAt int32
 	calls   atomic.Int32
 	entered chan struct{}
 	release <-chan struct{}
 }
 
-func (r *claimPausingRepository) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error) {
+func (r *claimPausingRepository) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*jobs.DelegateJob, error) {
 	if r.calls.Add(1) == r.pauseAt {
 		select {
 		case r.entered <- struct{}{}:
@@ -545,10 +543,10 @@ func (r *claimPausingRepository) Claim(ctx context.Context, claimedBy string, le
 	return r.JobRepository.Claim(ctx, claimedBy, leaseTTL)
 }
 
-func (r *claimPausingRepository) StartAttempt(ctx context.Context, lease delegate_jobs.Lease, startedAt time.Time) error {
-	lifecycle, ok := r.JobRepository.(delegate_jobs.AttemptLifecycleRepository)
+func (r *claimPausingRepository) StartAttempt(ctx context.Context, lease jobs.Lease, startedAt time.Time) error {
+	lifecycle, ok := r.JobRepository.(jobs.AttemptLifecycleRepository)
 	if !ok {
-		return delegate_jobs.ErrAttemptLifecycleUnavailable
+		return jobs.ErrAttemptLifecycleUnavailable
 	}
 	return lifecycle.StartAttempt(ctx, lease, startedAt)
 }
@@ -567,7 +565,7 @@ func TestWorkerRunOnceAdmissionConcurrency(t *testing.T) {
 
 			for i := 0; i < jobCount; i++ {
 				id := fmt.Sprintf("job-capacity-%d", i)
-				if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{ID: id, RequireReviewApproval: new(bool), Role: "implementer", Task: id}); err != nil {
+				if err := jobSvc.Enqueue(context.Background(), &jobs.DelegateJob{ID: id, RequireReviewApproval: new(bool), Role: "implementer", Task: id}); err != nil {
 					t.Fatalf("enqueue %s: %v", id, err)
 				}
 			}
@@ -660,7 +658,7 @@ func TestWorkerAdmissionReservationPrecedesClaim(t *testing.T) {
 	provider := &blockingProvider{started: make(chan struct{}, 2), release: make(chan struct{}), inner: mock.New()}
 	cmd, cfg, jobSvc := newWorkerTestHarness(t, provider)
 	for _, id := range []string{"job-reserve-1", "job-reserve-2"} {
-		if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{ID: id, RequireReviewApproval: new(bool), Role: "implementer", Task: id}); err != nil {
+		if err := jobSvc.Enqueue(context.Background(), &jobs.DelegateJob{ID: id, RequireReviewApproval: new(bool), Role: "implementer", Task: id}); err != nil {
 			t.Fatalf("enqueue %s: %v", id, err)
 		}
 	}
@@ -669,7 +667,7 @@ func TestWorkerAdmissionReservationPrecedesClaim(t *testing.T) {
 	unpauseClaim := func() { claimReleaseOnce.Do(func() { close(claimRelease) }) }
 	t.Cleanup(unpauseClaim)
 	claimEntered := make(chan struct{}, 1)
-	observedJobs := delegate_jobs.NewService(&claimPausingRepository{
+	observedJobs := jobs.NewService(&claimPausingRepository{
 		JobRepository: cfg.Jobs, pauseAt: 2, entered: claimEntered, release: claimRelease,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -787,10 +785,10 @@ func TestWorkerRunOnceContinuousDrain(t *testing.T) {
 	cfg.Authorization = allowAuth{}
 	cfg.WorkspaceDir = work
 
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
+	jobSvc := jobs.NewService(cfg.Jobs)
 
 	// Enqueue initial job
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{ID: "job-drain-1", RequireReviewApproval: new(bool), Role: "implementer", Task: "task 1"}); err != nil {
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{ID: "job-drain-1", RequireReviewApproval: new(bool), Role: "implementer", Task: "task 1"}); err != nil {
 		t.Fatalf("enqueue 1: %v", err)
 	}
 
@@ -803,10 +801,10 @@ func TestWorkerRunOnceContinuousDrain(t *testing.T) {
 	<-started
 
 	// While worker 1 is actively executing job 1, enqueue jobs 2 and 3
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{ID: "job-drain-2", RequireReviewApproval: new(bool), Role: "implementer", Task: "task 2"}); err != nil {
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{ID: "job-drain-2", RequireReviewApproval: new(bool), Role: "implementer", Task: "task 2"}); err != nil {
 		t.Fatalf("enqueue 2: %v", err)
 	}
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{ID: "job-drain-3", RequireReviewApproval: new(bool), Role: "implementer", Task: "task 3"}); err != nil {
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{ID: "job-drain-3", RequireReviewApproval: new(bool), Role: "implementer", Task: "task 3"}); err != nil {
 		t.Fatalf("enqueue 3: %v", err)
 	}
 
@@ -847,7 +845,7 @@ func TestRunContinuouslyDrainsActiveJobBeforeShutdown(t *testing.T) {
 	})
 
 	for _, id := range []string{"job-shutdown-active", "job-shutdown-queued"} {
-		if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{ID: id, RequireReviewApproval: new(bool), Role: "implementer", Task: id}); err != nil {
+		if err := jobSvc.Enqueue(context.Background(), &jobs.DelegateJob{ID: id, RequireReviewApproval: new(bool), Role: "implementer", Task: id}); err != nil {
 			t.Fatalf("enqueue %s: %v", id, err)
 		}
 	}
@@ -879,11 +877,11 @@ func TestRunContinuouslyDrainsActiveJobBeforeShutdown(t *testing.T) {
 	}
 
 	active, err := jobSvc.Get(context.Background(), "job-shutdown-active")
-	if err != nil || active.State != string(project.DelegateJobDone) {
+	if err != nil || active.State != string(jobs.DelegateJobDone) {
 		t.Fatalf("active job = %+v, %v; want done", active, err)
 	}
 	queued, err := jobSvc.Get(context.Background(), "job-shutdown-queued")
-	if err != nil || queued.State != string(project.DelegateJobQueued) {
+	if err != nil || queued.State != string(jobs.DelegateJobQueued) {
 		t.Fatalf("queued job = %+v, %v; want queued after local shutdown", queued, err)
 	}
 }
@@ -910,7 +908,7 @@ func TestRunContinuouslySecondSignalForcesActiveJob(t *testing.T) {
 			t.Error("continuous worker did not stop during cleanup")
 		}
 	})
-	if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{ID: "job-forced-active", RequireReviewApproval: new(bool), Role: "implementer", Task: "forced"}); err != nil {
+	if err := jobSvc.Enqueue(context.Background(), &jobs.DelegateJob{ID: "job-forced-active", RequireReviewApproval: new(bool), Role: "implementer", Task: "forced"}); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	go func() {
@@ -926,7 +924,7 @@ func TestRunContinuouslySecondSignalForcesActiveJob(t *testing.T) {
 	force()  // second signal: cancel runs now
 	select {
 	case err := <-runDone:
-		if !errors.Is(err, workerpool.ErrShutdownForced) {
+		if !errors.Is(err, jobs.ErrShutdownForced) {
 			t.Fatalf("runContinuously error = %v, want ErrShutdownForced", err)
 		}
 	case <-time.After(5 * time.Second):
@@ -936,7 +934,7 @@ func TestRunContinuouslySecondSignalForcesActiveJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get forced job: %v", err)
 	}
-	if job.State != string(project.DelegateJobFailed) {
+	if job.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("forced job state = %q, want failed under the existing cancellation policy", job.State)
 	}
 }
@@ -1009,8 +1007,8 @@ func TestWorkerPreFlightSkipsCompletedTicketWithZeroTokens(t *testing.T) {
 		},
 	}
 
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{
+	jobSvc := jobs.NewService(cfg.Jobs)
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{
 		ID:       "job-done-ticket",
 		Role:     "implementer",
 		Provider: "mock",
@@ -1036,8 +1034,8 @@ func TestWorkerPreFlightSkipsCompletedTicketWithZeroTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	if got.State != string(project.DelegateJobSkipped) {
-		t.Fatalf("job state = %q, want %q", got.State, project.DelegateJobSkipped)
+	if got.State != string(jobs.DelegateJobSkipped) {
+		t.Fatalf("job state = %q, want %q", got.State, jobs.DelegateJobSkipped)
 	}
 	if got.Error != "ticket already completed" {
 		t.Fatalf("job error = %q, want %q", got.Error, "ticket already completed")

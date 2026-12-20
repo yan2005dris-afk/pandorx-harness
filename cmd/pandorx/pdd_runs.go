@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // runFindings is R7: the run, the Job it dispatched and the task revision it
@@ -21,8 +19,8 @@ func runFindings(ctx context.Context, rootDir string) ([]pdd.Finding, error) {
 	}
 	defer db.Close()
 
-	runs := projectsqlite.NewExecutionRunRepositorySQLite(db.DB)
-	jobs := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	runs := jobs.NewExecutionRunRepositorySQLite(db.DB)
+	jobRepo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	mirror := pdd.NewBoardStoreSQLite(db)
 	ledger := pdd.NewApprovalStoreSQLite(db)
 
@@ -48,7 +46,7 @@ func runFindings(ctx context.Context, rootDir string) ([]pdd.Finding, error) {
 		if approval.Decision != pdd.DecisionApprove {
 			continue
 		}
-		if _, err := runs.GetByApproval(ctx, approval.ID); errors.Is(err, delegate_jobs.ErrRunNotFound) {
+		if _, err := runs.GetByApproval(ctx, approval.ID); errors.Is(err, jobs.ErrRunNotFound) {
 			add("sqlite:refinement_approvals/"+approval.ID, fmt.Sprintf(
 				"approval %s for %s is applied but no run consumed it; authorize the run or record why the revision did not run", approval.ID, approval.TaskSlug))
 		} else if err != nil {
@@ -58,16 +56,16 @@ func runFindings(ctx context.Context, rootDir string) ([]pdd.Finding, error) {
 
 	for _, run := range all {
 		path := "sqlite:execution_runs/" + run.ID
-		var job *project.DelegateJob
+		var job *jobs.DelegateJob
 		if run.References.JobID != "" {
-			job, err = jobs.Get(ctx, run.References.JobID)
-			if err != nil && !errors.Is(err, delegate_jobs.ErrNotFound) {
+			job, err = jobRepo.Get(ctx, run.References.JobID)
+			if err != nil && !errors.Is(err, jobs.ErrNotFound) {
 				return nil, err
 			}
 		}
 		switch {
 		// Only authorized is expected to be unbound after a crash.
-		case !run.State.Terminal() && run.State != project.RunStateAuthorized && job == nil:
+		case !run.State.Terminal() && run.State != jobs.RunStateAuthorized && job == nil:
 			add(path, fmt.Sprintf("run is %s without a job; a dispatched run has an enqueued and bound job", run.State))
 		// A closed run whose Job is still live contradicts the projection.
 		case run.State.Terminal() && job != nil && jobIsLive(job.State):
@@ -111,9 +109,9 @@ func currentTaskRevision(ctx context.Context, rootDir string, mirror *pdd.BoardS
 // jobIsLive reports whether a Job can still change. Only its closed states
 // stop it: waiting for a human is still live.
 func jobIsLive(state string) bool {
-	switch project.DelegateJobState(state) {
-	case project.DelegateJobDone, project.DelegateJobFailed, project.DelegateJobExpired,
-		project.DelegateJobSkipped, project.DelegateJobCancelled:
+	switch jobs.DelegateJobState(state) {
+	case jobs.DelegateJobDone, jobs.DelegateJobFailed, jobs.DelegateJobExpired,
+		jobs.DelegateJobSkipped, jobs.DelegateJobCancelled:
 		return false
 	}
 	return true

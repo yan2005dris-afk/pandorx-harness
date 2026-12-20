@@ -3,6 +3,7 @@ package status_test
 import (
 	"context"
 	"errors"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"testing"
 	"time"
 
@@ -39,11 +40,11 @@ func TestStatusAnnotatesRecentBoardStateAndRole(t *testing.T) {
 }
 
 type jobsStub struct {
-	jobs []project.DelegateJob
+	jobs []jobs.DelegateJob
 	err  error
 }
 
-func (s jobsStub) List(context.Context, ...string) ([]project.DelegateJob, error) {
+func (s jobsStub) List(context.Context, ...string) ([]jobs.DelegateJob, error) {
 	return s.jobs, s.err
 }
 
@@ -67,7 +68,7 @@ func (s workspaceStub) Workspace(context.Context) (status.Workspace, error) {
 
 type activityStub string
 
-func (s activityStub) LastActivity(context.Context, project.DelegateJob) (string, error) {
+func (s activityStub) LastActivity(context.Context, jobs.DelegateJob) (string, error) {
 	return string(s), nil
 }
 
@@ -87,7 +88,7 @@ func TestStatusReportsStableEmptyStateForUninitializedWorkspace(t *testing.T) {
 
 func TestStatusReportsJobsAndRunningActivity(t *testing.T) {
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
-	jobs := []project.DelegateJob{
+	jobs := []jobs.DelegateJob{
 		{ID: "run", State: "running", Role: "implementer", Model: "gpt-test", CreatedAt: now.Add(-time.Minute)},
 		{ID: "bad", State: "failed", Role: "reviewer", Error: "provider failed", CreatedAt: now.Add(-time.Hour)},
 	}

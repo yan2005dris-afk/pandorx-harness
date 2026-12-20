@@ -16,13 +16,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
@@ -331,8 +331,8 @@ func TestWorkerExecuteJobWithoutGitWorkspaceKeepsTheWorkInTheWorkspace(t *testin
 	defer closeFn()
 	cfg.Authorization = allowAuth{}
 
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
-	job := &project.DelegateJob{ID: "job-no-git", RequireReviewApproval: new(bool), Role: "implementer", Task: "write a marker", Provider: "mock", Model: "a-model"}
+	jobSvc := jobs.NewService(cfg.Jobs)
+	job := &jobs.DelegateJob{ID: "job-no-git", RequireReviewApproval: new(bool), Role: "implementer", Task: "write a marker", Provider: "mock", Model: "a-model"}
 	if err := jobSvc.Enqueue(ctx, job); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
@@ -346,7 +346,7 @@ func TestWorkerExecuteJobWithoutGitWorkspaceKeepsTheWorkInTheWorkspace(t *testin
 	}
 
 	done, err := jobSvc.Get(ctx, claimed.ID)
-	if err != nil || done.State != string(project.DelegateJobDone) {
+	if err != nil || done.State != string(jobs.DelegateJobDone) {
 		t.Fatalf("job state = %+v err %v", done, err)
 	}
 
@@ -490,7 +490,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 	defer closeFn()
 	cfg.Authorization = allowAuth{}
 
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
+	jobSvc := jobs.NewService(cfg.Jobs)
 	queued, err := orchdelegation.DelegationService(cfg).Execute(ctx, orchdelegate.Request{
 		Role: "implementer", Task: "write a marker", Ticket: slug, Background: true, RequireReviewApproval: new(bool),
 	})
@@ -520,7 +520,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 		}
 	}
 	done, err := jobSvc.Get(ctx, claimed.ID)
-	if err != nil || done.State != string(project.DelegateJobDone) {
+	if err != nil || done.State != string(jobs.DelegateJobDone) {
 		t.Fatalf("job state = %+v err %v", done, err)
 	}
 	if _, err := os.Stat(filepath.Join(repo, "worktree-marker.txt")); !os.IsNotExist(err) {
@@ -633,8 +633,8 @@ func TestWorkerExecuteJobPreservesWorktreeOnFailure(t *testing.T) {
 	// what this test validates.
 	cfg.WorktreeStrategy = &run_flow.PersistentStrategy{}
 
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
-	job := &project.DelegateJob{ID: "job-failed-review", RequireReviewApproval: new(bool), Role: "implementer", Task: "write and fail review", Provider: "mock", Model: "a-model"}
+	jobSvc := jobs.NewService(cfg.Jobs)
+	job := &jobs.DelegateJob{ID: "job-failed-review", RequireReviewApproval: new(bool), Role: "implementer", Task: "write and fail review", Provider: "mock", Model: "a-model"}
 	if err := jobSvc.Enqueue(ctx, job); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
@@ -744,8 +744,8 @@ func TestWorkerTicketJobRetainsWorktreeAfterSuccess(t *testing.T) {
 				}
 			}
 
-			jobSvc := delegate_jobs.NewService(cfg.Jobs)
-			job := &project.DelegateJob{
+			jobSvc := jobs.NewService(cfg.Jobs)
+			job := &jobs.DelegateJob{
 				ID: "job-retention", TicketID: tc.ticketID, BaseBranch: tc.baseBranch,
 				RequireReviewApproval: new(bool), Role: "implementer", Task: "verify retained worktree",
 				Provider: "mock", Model: "a-model",
@@ -820,8 +820,8 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 	defer closeFn()
 	cfg.Authorization = allowAuth{}
 
-	jobSvc := delegate_jobs.NewService(cfg.Jobs)
-	job := &project.DelegateJob{ID: "job-failed-review", RequireReviewApproval: new(bool), Role: "implementer", Task: "write and fail review", Provider: "mock", Model: "a-model"}
+	jobSvc := jobs.NewService(cfg.Jobs)
+	job := &jobs.DelegateJob{ID: "job-failed-review", RequireReviewApproval: new(bool), Role: "implementer", Task: "write and fail review", Provider: "mock", Model: "a-model"}
 	if err := jobSvc.Enqueue(ctx, job); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
@@ -837,7 +837,7 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if paused.State != string(project.DelegateJobAwaitingReviewApproval) || !strings.Contains(paused.Output, "429") {
+	if paused.State != string(jobs.DelegateJobAwaitingReviewApproval) || !strings.Contains(paused.Output, "429") {
 		t.Fatalf("expected paused job with provider diagnosis: %+v", paused)
 	}
 	lineage, err := cfg.Sink.Load(ctx, paused.LineageID)
@@ -859,30 +859,30 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 		t.Fatalf("expected approval of the original work without rerunning it: %+v, work calls %d", out, provider.workCalls)
 	}
 	done, err := cfg.Jobs.Get(ctx, job.ID)
-	if err != nil || done.State != string(project.DelegateJobDone) {
+	if err != nil || done.State != string(jobs.DelegateJobDone) {
 		t.Fatalf("the original job did not complete: %+v, %v", done, err)
 	}
 }
 
-type failingPauseRepository struct{ delegate_jobs.JobRepository }
+type failingPauseRepository struct{ jobs.JobRepository }
 
-func (r failingPauseRepository) StartAttempt(ctx context.Context, lease delegate_jobs.Lease, startedAt time.Time) error {
-	lifecycle, ok := r.JobRepository.(delegate_jobs.AttemptLifecycleRepository)
+func (r failingPauseRepository) StartAttempt(ctx context.Context, lease jobs.Lease, startedAt time.Time) error {
+	lifecycle, ok := r.JobRepository.(jobs.AttemptLifecycleRepository)
 	if !ok {
-		return delegate_jobs.ErrAttemptLifecycleUnavailable
+		return jobs.ErrAttemptLifecycleUnavailable
 	}
 	return lifecycle.StartAttempt(ctx, lease, startedAt)
 }
 
-func (r failingPauseRepository) VerifyLease(ctx context.Context, lease delegate_jobs.Lease) error {
-	verifier, ok := r.JobRepository.(delegate_jobs.LeaseVerifier)
+func (r failingPauseRepository) VerifyLease(ctx context.Context, lease jobs.Lease) error {
+	verifier, ok := r.JobRepository.(jobs.LeaseVerifier)
 	if !ok {
-		return delegate_jobs.ErrLeaseVerificationUnavailable
+		return jobs.ErrLeaseVerificationUnavailable
 	}
 	return verifier.VerifyLease(ctx, lease)
 }
 
-func (r failingPauseRepository) PauseAwaitingReview(context.Context, delegate_jobs.Lease, string, string, string) error {
+func (r failingPauseRepository) PauseAwaitingReview(context.Context, jobs.Lease, string, string, string) error {
 	return os.ErrPermission
 }
 
@@ -937,13 +937,13 @@ func TestWorkerHonorsQueuedReviewApproval(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			svc := delegate_jobs.NewService(cfg.Jobs)
+			svc := jobs.NewService(cfg.Jobs)
 			job, err := svc.Claim(ctx, "w", time.Minute)
 			if err != nil || job == nil || job.ID != queued.JobID {
 				t.Fatalf("claim: %+v, %v", job, err)
 			}
 			if tc.pauseFailure {
-				svc = delegate_jobs.NewService(failingPauseRepository{cfg.Jobs})
+				svc = jobs.NewService(failingPauseRepository{cfg.Jobs})
 			}
 			err = executeJob(ctx, cmd, cfg, svc, job, time.Minute)
 			if tc.pauseFailure {
@@ -1154,7 +1154,7 @@ func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
 				t.Fatalf("idempotent answers = %v, %v; want both accepted", first, second)
 			}
 		}
-		jobs := delegate_jobs.NewService(cfg.Jobs)
+		jobs := jobs.NewService(cfg.Jobs)
 		job, err := jobs.Claim(ctx, "test", time.Minute)
 		if err != nil || job == nil {
 			t.Fatalf("claim: %v", err)

@@ -17,16 +17,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/workerpool"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -47,20 +44,20 @@ func TestExecuteJobLeaseExpiryCancelsProviderAndFailsIndeterminate(t *testing.T)
 
 	// Expire A's fenced lease, then let an independent SQLite connection
 	// terminalize it before A's provider is allowed to return.
-	if err := repoB.Heartbeat(ctx, leaseOf(jobA), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+	if err := repoB.Heartbeat(ctx, leaseOf(jobA), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, jobs.ErrLeaseLost) {
 		t.Fatalf("expire A lease: %v", err)
 	}
-	jobSvcB := delegate_jobs.NewService(repoB)
-	if _, err := jobSvcB.Claim(ctx, "worker-b", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+	jobSvcB := jobs.NewService(repoB)
+	if _, err := jobSvcB.Claim(ctx, "worker-b", time.Minute); !errors.Is(err, jobs.ErrNoQueuedJob) {
 		t.Fatalf("worker B claim after expired lease = %v, want ErrNoQueuedJob", err)
 	}
 
 	cause := waitWorkerLeaseCause(t, provider.canceled)
-	if !errors.Is(cause, delegate_jobs.ErrLeaseLost) {
+	if !errors.Is(cause, jobs.ErrLeaseLost) {
 		t.Fatalf("provider cancellation cause = %v, want ErrLeaseLost", cause)
 	}
 	provider.finish()
-	if err := waitWorkerLeaseResult(t, finished); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+	if err := waitWorkerLeaseResult(t, finished); !errors.Is(err, jobs.ErrLeaseLost) {
 		t.Fatalf("executeJob error = %v, want ErrLeaseLost", err)
 	}
 
@@ -68,7 +65,7 @@ func TestExecuteJobLeaseExpiryCancelsProviderAndFailsIndeterminate(t *testing.T)
 	if err != nil {
 		t.Fatalf("get expired job: %v", err)
 	}
-	if got.State != string(project.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != jobA.LeaseGeneration {
+	if got.State != string(jobs.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != jobA.LeaseGeneration {
 		t.Fatalf("expired job = %+v, want terminal indeterminate failure without another generation", got)
 	}
 	if event := workerLeaseCompletion(events.snapshot(), jobA.ID); event != nil {
@@ -80,7 +77,7 @@ func TestExecuteJobSchedulesPreEffectRetryWithInjectedJitter(t *testing.T) {
 	ctx := context.Background()
 	provider := &workerRetryStartFailureProvider{Provider: mock.New()}
 	cfg, cmd, jobSvc, repo, _ := newWorkerLeaseFixture(t, provider)
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{
 		ID: "job-retry-jitter", Role: "implementer", Provider: "mock", Model: "a-model",
 		Task: "retry before provider effect", MaxAttempts: 4, RequireReviewApproval: new(bool),
 	}); err != nil {
@@ -113,7 +110,7 @@ func TestExecuteJobSchedulesPreEffectRetryWithInjectedJitter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get scheduled retry: %v", err)
 	}
-	if got.State != string(project.DelegateJobQueued) || got.RetryCount != 1 || got.MaxAttempts != 4 || got.LastErrorCode != "provider_start_transient" {
+	if got.State != string(jobs.DelegateJobQueued) || got.RetryCount != 1 || got.MaxAttempts != 4 || got.LastErrorCode != "provider_start_transient" {
 		t.Fatalf("scheduled retry = %+v", got)
 	}
 	remaining := got.NextAttemptAt.Sub(jitterCalledAt)
@@ -124,7 +121,7 @@ func TestExecuteJobSchedulesPreEffectRetryWithInjectedJitter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list attempts: %v", err)
 	}
-	if len(attempts) != 1 || attempts[0].Number != 1 || attempts[0].State != project.DelegateAttemptFailed || attempts[0].ResultCode != "provider_start_transient" {
+	if len(attempts) != 1 || attempts[0].Number != 1 || attempts[0].State != jobs.DelegateAttemptFailed || attempts[0].ResultCode != "provider_start_transient" {
 		t.Fatalf("pre-effect attempt history = %+v, want one failed attempt", attempts)
 	}
 }
@@ -157,7 +154,7 @@ func TestExecuteJobHeartbeatFailureCancelsProvider(t *testing.T) {
 		release:       releaseHeartbeat,
 		err:           heartbeatFailure,
 	}
-	jobSvc := delegate_jobs.NewService(failingRepo)
+	jobSvc := jobs.NewService(failingRepo)
 	job := enqueueAndClaimWorkerLeaseJob(t, ctx, jobSvc, "job-heartbeat-failure", "worker-a", 3*time.Second)
 
 	finished := make(chan error, 1)
@@ -175,14 +172,14 @@ func TestExecuteJobHeartbeatFailureCancelsProvider(t *testing.T) {
 		t.Fatalf("executeJob error = %v, want heartbeat failure", err)
 	}
 
-	got, err := delegate_jobs.NewService(repoB).Get(ctx, job.ID)
+	got, err := jobs.NewService(repoB).Get(ctx, job.ID)
 	if err != nil {
 		t.Fatalf("get failed job: %v", err)
 	}
-	if got.State != string(project.DelegateJobFailed) {
+	if got.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("job state = %q, want failed", got.State)
 	}
-	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobFailed) {
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("heartbeat failure completion = %+v, want failed", event)
 	}
 }
@@ -224,10 +221,10 @@ func TestExecuteJobExternalCancellationStopsProviderAndCleansUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get cancelled job: %v", err)
 	}
-	if got.State != string(project.DelegateJobFailed) {
+	if got.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("cancelled job state = %q, want failed", got.State)
 	}
-	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobFailed) {
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("cancelled job completion = %+v, want failed and not done", event)
 	}
 	if _, err := os.Stat(tempDir); !os.IsNotExist(err) {
@@ -244,15 +241,15 @@ func TestExecuteJobCancellationWaitsForProviderReturn(t *testing.T) {
 	finished := make(chan error, 1)
 	go func() { finished <- executeJob(ctx, cmd, cfg, jobSvc, job, 150*time.Millisecond) }()
 	waitWorkerLeaseSignal(t, provider.started, "provider start")
-	requested, err := delegate_jobs.NewService(repoB).RequestCancellation(ctx, job.ID, "")
-	if err != nil || requested.State != project.DelegateJobCancelling || requested.AttemptID != job.AttemptID || requested.LeaseGeneration != job.LeaseGeneration {
+	requested, err := jobs.NewService(repoB).RequestCancellation(ctx, job.ID, "")
+	if err != nil || requested.State != jobs.DelegateJobCancelling || requested.AttemptID != job.AttemptID || requested.LeaseGeneration != job.LeaseGeneration {
 		t.Fatalf("cancellation request = %+v, %v", requested, err)
 	}
-	if cause := waitWorkerLeaseCause(t, provider.canceled); !errors.Is(cause, delegate_jobs.ErrCancellationRequested) {
+	if cause := waitWorkerLeaseCause(t, provider.canceled); !errors.Is(cause, jobs.ErrCancellationRequested) {
 		t.Fatalf("provider cancellation cause = %v", cause)
 	}
 	beforeReturn, err := jobSvc.Get(ctx, job.ID)
-	if err != nil || beforeReturn.State != string(project.DelegateJobCancelling) {
+	if err != nil || beforeReturn.State != string(jobs.DelegateJobCancelling) {
 		t.Fatalf("job before provider return = %+v, %v", beforeReturn, err)
 	}
 	provider.finish()
@@ -260,10 +257,10 @@ func TestExecuteJobCancellationWaitsForProviderReturn(t *testing.T) {
 		t.Fatalf("executeJob after confirmed cancellation = %v", err)
 	}
 	got, err := jobSvc.Get(ctx, job.ID)
-	if err != nil || got.State != string(project.DelegateJobCancelled) {
+	if err != nil || got.State != string(jobs.DelegateJobCancelled) {
 		t.Fatalf("job after provider return = %+v, %v", got, err)
 	}
-	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobCancelled) {
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(jobs.DelegateJobCancelled) {
 		t.Fatalf("cancellation completion = %+v", event)
 	}
 }
@@ -278,7 +275,7 @@ func TestRunContinuouslyDeadlineWaitsForRunnerCleanup(t *testing.T) {
 	cmd.SetErr(&output)
 
 	jobID := "job-shutdown-deadline"
-	if err := jobSvc.Enqueue(context.Background(), &project.DelegateJob{
+	if err := jobSvc.Enqueue(context.Background(), &jobs.DelegateJob{
 		ID: jobID, Role: "implementer", Provider: "mock", Model: "a-model", Task: "shutdown cleanup",
 		RequireReviewApproval: new(bool),
 	}); err != nil {
@@ -317,7 +314,7 @@ func TestRunContinuouslyDeadlineWaitsForRunnerCleanup(t *testing.T) {
 	default:
 	}
 	active, err := jobSvc.Get(context.Background(), jobID)
-	if err != nil || active.State != string(project.DelegateJobRunning) {
+	if err != nil || active.State != string(jobs.DelegateJobRunning) {
 		t.Fatalf("active job before provider return = %+v, %v; want running", active, err)
 	}
 	if _, err := os.Stat(tempDir); err != nil {
@@ -326,14 +323,14 @@ func TestRunContinuouslyDeadlineWaitsForRunnerCleanup(t *testing.T) {
 
 	provider.finish()
 	err = waitWorkerLeaseResult(t, runDone)
-	if !errors.Is(err, workerpool.ErrDrainDeadlineExceeded) {
+	if !errors.Is(err, jobs.ErrDrainDeadlineExceeded) {
 		t.Fatalf("runContinuously error = %v, want ErrDrainDeadlineExceeded", err)
 	}
 	if !strings.Contains(output.String(), "worker shutdown grace expired; active jobs were asked to stop and cleanup completed") {
 		t.Fatalf("shutdown output = %q, want explicit expired-grace message", output.String())
 	}
 	failed, err := jobSvc.Get(context.Background(), jobID)
-	if err != nil || failed.State != string(project.DelegateJobFailed) {
+	if err != nil || failed.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("job after canceled execution = %+v, %v; want failed under existing policy", failed, err)
 	}
 	if _, err := os.Stat(tempDir); !os.IsNotExist(err) {
@@ -354,10 +351,10 @@ func TestExecuteJobSuccessfulFlowPublishesCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get completed job: %v", err)
 	}
-	if got.State != string(project.DelegateJobDone) {
+	if got.State != string(jobs.DelegateJobDone) {
 		t.Fatalf("job state = %q, want done", got.State)
 	}
-	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobDone) {
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(jobs.DelegateJobDone) {
 		t.Fatalf("successful completion = %+v, want done", event)
 	}
 }
@@ -372,12 +369,12 @@ func TestExecuteJobDoesNotCheckpointAfterLeaseExpires(t *testing.T) {
 	job := enqueueAndClaimWorkerLeaseJob(t, ctx, jobSvc, "job-checkpoint-before", "worker-a", time.Hour)
 	claimed := make(chan error, 1)
 	provider.afterWrite = func(_ context.Context, _ string) {
-		if err := repoB.Heartbeat(ctx, leaseOf(job), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+		if err := repoB.Heartbeat(ctx, leaseOf(job), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, jobs.ErrLeaseLost) {
 			t.Errorf("expire A lease: %v", err)
 			claimed <- err
 			return
 		}
-		_, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute)
+		_, err := jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute)
 		claimed <- err
 	}
 
@@ -391,10 +388,10 @@ func TestExecuteJobDoesNotCheckpointAfterLeaseExpires(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for worker B to inspect the expired lease")
 	}
-	if !errors.Is(claimErr, delegate_jobs.ErrNoQueuedJob) {
+	if !errors.Is(claimErr, jobs.ErrNoQueuedJob) {
 		t.Fatalf("worker B claim after expired lease = %v, want ErrNoQueuedJob", claimErr)
 	}
-	if !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+	if !errors.Is(err, jobs.ErrLeaseLost) {
 		t.Fatalf("executeJob error = %v, want ErrLeaseLost", err)
 	}
 	worktree := provider.workspaceDir()
@@ -407,7 +404,7 @@ func TestExecuteJobDoesNotCheckpointAfterLeaseExpires(t *testing.T) {
 	if got := strings.TrimSpace(runWorkerGit(t, worktree, "status", "--porcelain")); got == "" {
 		t.Fatal("worktree changes were checkpointed or removed after lease loss")
 	}
-	if got, err := jobSvc.Get(ctx, job.ID); err != nil || got.State != string(project.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != job.LeaseGeneration {
+	if got, err := jobSvc.Get(ctx, job.ID); err != nil || got.State != string(jobs.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != job.LeaseGeneration {
 		t.Fatalf("expired job state = %+v, %v; want terminal indeterminate failure without a new generation", got, err)
 	}
 	if event := workerLeaseCompletion(events.snapshot(), job.ID); event != nil {
@@ -432,13 +429,13 @@ func TestExecuteJobCancelsGitCheckpointWhenLeaseIsLost(t *testing.T) {
 	finished := make(chan error, 1)
 	go func() { finished <- executeJob(ctx, cmd, cfg, jobSvc, job, 600*time.Millisecond) }()
 	waitForFile(t, started, "Git checkpoint start")
-	if err := repoB.Heartbeat(ctx, leaseOf(job), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+	if err := repoB.Heartbeat(ctx, leaseOf(job), time.Now().UTC().Add(-time.Hour)); err != nil && !errors.Is(err, jobs.ErrLeaseLost) {
 		t.Fatalf("expire A lease: %v", err)
 	}
-	if _, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) {
+	if _, err := jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute); !errors.Is(err, jobs.ErrNoQueuedJob) {
 		t.Fatalf("worker B claim after expired lease = %v, want ErrNoQueuedJob", err)
 	}
-	if err := waitWorkerLeaseResult(t, finished); !errors.Is(err, delegate_jobs.ErrLeaseLost) {
+	if err := waitWorkerLeaseResult(t, finished); !errors.Is(err, jobs.ErrLeaseLost) {
 		t.Fatalf("executeJob error = %v, want ErrLeaseLost", err)
 	}
 	worktree := provider.workspaceDir()
@@ -448,7 +445,7 @@ func TestExecuteJobCancelsGitCheckpointWhenLeaseIsLost(t *testing.T) {
 	if got := strings.TrimSpace(runWorkerGit(t, worktree, "status", "--porcelain")); got == "" {
 		t.Fatal("worktree changes were removed after checkpoint cancellation")
 	}
-	if got, err := jobSvc.Get(ctx, job.ID); err != nil || got.State != string(project.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != job.LeaseGeneration {
+	if got, err := jobSvc.Get(ctx, job.ID); err != nil || got.State != string(jobs.DelegateJobFailed) || got.ResultCode != "lease_expired_indeterminate" || got.LeaseGeneration != job.LeaseGeneration {
 		t.Fatalf("expired job state = %+v, %v; want terminal indeterminate failure without a new generation", got, err)
 	}
 	if event := workerLeaseCompletion(events.snapshot(), job.ID); event != nil {
@@ -477,7 +474,7 @@ func TestExecuteJobFailsWhenGitCheckpointTimesOut(t *testing.T) {
 
 	// The heartbeat must keep the lease valid while Git remains blocked.
 	time.Sleep(4 * time.Second)
-	if reclaimed, err := delegate_jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute); !errors.Is(err, delegate_jobs.ErrNoQueuedJob) || reclaimed != nil {
+	if reclaimed, err := jobs.NewService(repoB).Claim(ctx, "worker-b", time.Minute); !errors.Is(err, jobs.ErrNoQueuedJob) || reclaimed != nil {
 		t.Fatalf("another worker claimed the job while checkpoint Git was blocked: job=%+v err=%v", reclaimed, err)
 	}
 
@@ -497,7 +494,7 @@ func TestExecuteJobFailsWhenGitCheckpointTimesOut(t *testing.T) {
 	if !errors.Is(executeErr, context.DeadlineExceeded) {
 		t.Fatalf("executeJob error = %v, want checkpoint timeout", executeErr)
 	}
-	if errors.Is(executeErr, delegate_jobs.ErrLeaseLost) {
+	if errors.Is(executeErr, jobs.ErrLeaseLost) {
 		t.Fatalf("checkpoint timeout replaced lease state: %v", executeErr)
 	}
 
@@ -505,10 +502,10 @@ func TestExecuteJobFailsWhenGitCheckpointTimesOut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get timed out job: %v", err)
 	}
-	if got.State != string(project.DelegateJobFailed) {
+	if got.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("job state = %q, want failed after partial checkpoint", got.State)
 	}
-	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(project.DelegateJobFailed) {
+	if event := workerLeaseCompletion(events.snapshot(), job.ID); event == nil || event.State != string(jobs.DelegateJobFailed) {
 		t.Fatalf("timeout completion = %+v, want failed", event)
 	}
 	worktree := provider.workspaceDir()
@@ -641,7 +638,7 @@ func (p *leaseCheckpointProvider) writeError() error {
 	return p.writeErr
 }
 
-func newWorkerLeaseFixture(t *testing.T, provider run_flow.Provider) (orchdelegation.Config, *cobra.Command, *delegate_jobs.Service, *projectsqlite.DelegateJobRepositorySQLite, *workerLeaseEventSink) {
+func newWorkerLeaseFixture(t *testing.T, provider run_flow.Provider) (orchdelegation.Config, *cobra.Command, *jobs.Service, *jobs.DelegateJobRepositorySQLite, *workerLeaseEventSink) {
 	t.Helper()
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -682,13 +679,13 @@ func newWorkerLeaseFixture(t *testing.T, provider run_flow.Provider) (orchdelega
 		t.Fatalf("open second worker database connection: %v", err)
 	}
 	t.Cleanup(func() { _ = secondDB.Close() })
-	repoB := projectsqlite.NewDelegateJobRepositorySQLite(secondDB.DB)
-	return cfg, cmd, delegate_jobs.NewService(cfg.Jobs), repoB, events
+	repoB := jobs.NewDelegateJobRepositorySQLite(secondDB.DB)
+	return cfg, cmd, jobs.NewService(cfg.Jobs), repoB, events
 }
 
-func enqueueAndClaimWorkerLeaseJob(t *testing.T, ctx context.Context, service *delegate_jobs.Service, id, owner string, leaseTTL time.Duration) *project.DelegateJob {
+func enqueueAndClaimWorkerLeaseJob(t *testing.T, ctx context.Context, service *jobs.Service, id, owner string, leaseTTL time.Duration) *jobs.DelegateJob {
 	t.Helper()
-	if err := service.Enqueue(ctx, &project.DelegateJob{
+	if err := service.Enqueue(ctx, &jobs.DelegateJob{
 		ID: id, Role: "implementer", Provider: "mock", Model: "a-model", Task: "exercise worker lease", RequireReviewApproval: new(bool),
 	}); err != nil {
 		t.Fatalf("enqueue: %v", err)
@@ -701,20 +698,20 @@ func enqueueAndClaimWorkerLeaseJob(t *testing.T, ctx context.Context, service *d
 }
 
 type workerLeaseHeartbeatFailureRepository struct {
-	delegate_jobs.JobRepository
+	jobs.JobRepository
 	release <-chan struct{}
 	err     error
 }
 
-func (r *workerLeaseHeartbeatFailureRepository) StartAttempt(ctx context.Context, lease delegate_jobs.Lease, startedAt time.Time) error {
-	lifecycle, ok := r.JobRepository.(delegate_jobs.AttemptLifecycleRepository)
+func (r *workerLeaseHeartbeatFailureRepository) StartAttempt(ctx context.Context, lease jobs.Lease, startedAt time.Time) error {
+	lifecycle, ok := r.JobRepository.(jobs.AttemptLifecycleRepository)
 	if !ok {
-		return delegate_jobs.ErrAttemptLifecycleUnavailable
+		return jobs.ErrAttemptLifecycleUnavailable
 	}
 	return lifecycle.StartAttempt(ctx, lease, startedAt)
 }
 
-func (r *workerLeaseHeartbeatFailureRepository) Heartbeat(context.Context, delegate_jobs.Lease, time.Time) error {
+func (r *workerLeaseHeartbeatFailureRepository) Heartbeat(context.Context, jobs.Lease, time.Time) error {
 	<-r.release
 	return r.err
 }
@@ -809,7 +806,7 @@ func waitWorkerLeaseResult(t *testing.T, results <-chan error) error {
 func TestExecuteJobBudgetExhaustionIsTerminalWithoutRetry(t *testing.T) {
 	ctx := context.Background()
 	cfg, cmd, jobSvc, _, events := newWorkerLeaseFixture(t, mock.New())
-	if err := jobSvc.Enqueue(ctx, &project.DelegateJob{
+	if err := jobSvc.Enqueue(ctx, &jobs.DelegateJob{
 		ID: "job-budget", Role: "implementer", Provider: "mock", Model: "a-model",
 		Task: "stop before spending", MaxAttempts: 4, MaxTokens: 1, RequireReviewApproval: new(bool),
 	}); err != nil {
@@ -826,7 +823,7 @@ func TestExecuteJobBudgetExhaustionIsTerminalWithoutRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.State != string(project.DelegateJobFailed) || stored.ResultCode != state.ExecutionBudgetExceededResultCode ||
+	if stored.State != string(jobs.DelegateJobFailed) || stored.ResultCode != state.ExecutionBudgetExceededResultCode ||
 		stored.RetryCount != 0 || stored.LineageID == "" {
 		t.Fatalf("stored job = %+v, want a terminal budget failure without retry and its lineage", stored)
 	}

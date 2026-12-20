@@ -5,9 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 )
 
 var (
@@ -23,19 +21,19 @@ type jobAnswerFailure struct {
 func (e jobAnswerFailure) Error() string { return e.message }
 func (e jobAnswerFailure) Unwrap() error { return e.kind }
 
-func resumeJobInputCheckpoint(ctx context.Context, repo *projectsqlite.DelegateJobRepositorySQLite, jobID, answer string, selections []string, commandID string, surface project.AnswerSurface) error {
+func resumeJobInputCheckpoint(ctx context.Context, repo *jobs.DelegateJobRepositorySQLite, jobID, answer string, selections []string, commandID string, surface jobs.AnswerSurface) error {
 	if strings.TrimSpace(answer) != "" && len(selections) > 0 {
 		return jobAnswerFailure{message: "answer and selections are mutually exclusive", kind: errJobAnswerInvalid}
 	}
-	err := delegate_jobs.AnswerCheckpoint(ctx, repo, delegate_jobs.AnswerInput{
+	err := jobs.AnswerCheckpoint(ctx, repo, jobs.AnswerInput{
 		JobID: jobID, Answer: answer, Selections: selections, Surface: surface, CommandID: commandID,
-	}, delegate_jobs.OSAccount())
+	}, jobs.OSAccount())
 	switch {
-	case err == nil, errors.Is(err, delegate_jobs.ErrAlreadyAnswered):
+	case err == nil, errors.Is(err, jobs.ErrAlreadyAnswered):
 		return err
-	case errors.Is(err, delegate_jobs.ErrInvalidCheckpointAnswer), errors.Is(err, delegate_jobs.ErrAnswerCommandConflict):
+	case errors.Is(err, jobs.ErrInvalidCheckpointAnswer), errors.Is(err, jobs.ErrAnswerCommandConflict):
 		return jobAnswerFailure{message: err.Error(), kind: errJobAnswerInvalid}
-	case errors.Is(err, delegate_jobs.ErrCheckpointObsolete), errors.Is(err, delegate_jobs.ErrCheckpointChildBatch):
+	case errors.Is(err, jobs.ErrCheckpointObsolete), errors.Is(err, jobs.ErrCheckpointChildBatch):
 		return jobAnswerFailure{message: err.Error(), kind: errJobAnswerNotRespondable}
 	default:
 		return err
@@ -43,6 +41,6 @@ func resumeJobInputCheckpoint(ctx context.Context, repo *projectsqlite.DelegateJ
 }
 
 // ResumeJobInputCheckpoint records a human answer for a paused job checkpoint.
-func ResumeJobInputCheckpoint(ctx context.Context, repo *projectsqlite.DelegateJobRepositorySQLite, jobID, answer string, selections []string, commandID string, surface project.AnswerSurface) error {
+func ResumeJobInputCheckpoint(ctx context.Context, repo *jobs.DelegateJobRepositorySQLite, jobID, answer string, selections []string, commandID string, surface jobs.AnswerSurface) error {
 	return resumeJobInputCheckpoint(ctx, repo, jobID, answer, selections, commandID, surface)
 }

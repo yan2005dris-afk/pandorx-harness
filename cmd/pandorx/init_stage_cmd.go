@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"io"
 	"os"
 	"path/filepath"
@@ -384,7 +385,7 @@ func runAnswer(ctx context.Context, dir, stage, option, text, justification stri
 	if err != nil {
 		return fmt.Errorf("stage key: %w", err)
 	}
-	answer := project.Answer{
+	answer := jobs.Answer{
 		Option: option,
 		Other:  text,
 	}
@@ -467,7 +468,7 @@ func finalizeAnswer(dir string) ([]string, error) {
 }
 
 // renderDecisionContent renders the markdown body of a decision.
-func renderDecisionContent(question project.Question, option project.Option, answer project.Answer, source project.Provenance, evidence []string) string {
+func renderDecisionContent(question project.Question, option project.Option, answer jobs.Answer, source project.Provenance, evidence []string) string {
 	lines := []string{
 		fmt.Sprintf("## %s", question.Title),
 		"",

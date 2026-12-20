@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -29,7 +29,7 @@ type delegateOutput = Result
 func delegateUnavailable(profile config.AgentProfile, available []string) (DelegateOutput, error) {
 	out := DelegateOutput{
 		Role: profile.ID, Provider: profile.Provider, Model: profile.Model,
-		State: string(project.DelegateJobFailed), ResultCode: orchdomain.NativeCauseUnavailable,
+		State: string(jobs.DelegateJobFailed), ResultCode: orchdomain.NativeCauseUnavailable,
 		Output: fmt.Sprintf("delegate: the role %q names the provider %q, which this server does not run; it runs: %s",
 			profile.ID, profile.Provider, strings.Join(available, ", ")),
 	}
@@ -66,7 +66,7 @@ func delegatePDDGateFailure(result *run_flow.DelegatedRunResult, err error, prof
 	}, true
 }
 
-func reconcileDelegateJob(in DelegateInput, job *project.DelegateJob) (DelegateOutput, error) {
+func reconcileDelegateJob(in DelegateInput, job *jobs.DelegateJob) (DelegateOutput, error) {
 	reviewApproval := in.RequireReviewApproval == nil || *in.RequireReviewApproval
 	maxAttempts := effectiveMaxAttempts(in.MaxAttempts)
 	executionTimeout, err := effectiveExecutionTimeout(in.ExecutionTimeout)
@@ -85,13 +85,13 @@ func reconcileDelegateJob(in DelegateInput, job *project.DelegateJob) (DelegateO
 	}
 	return DelegateOutput{
 		Role: job.Role, Provider: job.Provider, Model: job.Model, State: job.State,
-		JobID: job.ID, TicketID: job.TicketID, GroupID: job.GroupID, Priority: job.Priority, LineageID: job.LineageID, NeedsInput: job.State == string(project.DelegateJobNeedsInput), Question: job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
+		JobID: job.ID, TicketID: job.TicketID, GroupID: job.GroupID, Priority: job.Priority, LineageID: job.LineageID, NeedsInput: job.State == string(jobs.DelegateJobNeedsInput), Question: job.Question, Options: job.Options, MultiSelect: job.MultiSelect,
 	}, nil
 }
 
 func effectiveMaxAttempts(maxAttempts int) int {
 	if maxAttempts == 0 {
-		return int(project.DelegateRecoveryDefaultMaxAttempts)
+		return int(jobs.DelegateRecoveryDefaultMaxAttempts)
 	}
 	return maxAttempts
 }
@@ -101,10 +101,10 @@ func effectiveMaxAttempts(maxAttempts int) int {
 // validated against the durable range.
 func effectiveExecutionTimeout(requested *time.Duration) (int64, error) {
 	if requested == nil {
-		return int64(project.DefaultExecutionTimeout / time.Millisecond), nil
+		return int64(jobs.DefaultExecutionTimeout / time.Millisecond), nil
 	}
-	if *requested < 0 || *requested > project.MaxExecutionTimeout {
-		return 0, fmt.Errorf("delegate: execution timeout must be between 0 and %s", project.MaxExecutionTimeout)
+	if *requested < 0 || *requested > jobs.MaxExecutionTimeout {
+		return 0, fmt.Errorf("delegate: execution timeout must be between 0 and %s", jobs.MaxExecutionTimeout)
 	}
 	return requested.Milliseconds(), nil
 }
@@ -211,7 +211,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	if in.Priority != 0 && !in.Background {
 		return DelegateOutput{}, fmt.Errorf("delegate: priority requires background mode")
 	}
-	if err := project.ValidateDelegateJobPriority(in.Priority); err != nil {
+	if err := jobs.ValidateDelegateJobPriority(in.Priority); err != nil {
 		return DelegateOutput{}, fmt.Errorf("delegate: %w", err)
 	}
 	if in.ExecutionTimeout != nil && !in.Background {
@@ -255,7 +255,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			switch {
 			case err == nil && job != nil:
 				if in.AuthorizePRReview != nil {
-					groups, ok := cfg.Jobs.(delegate_jobs.GroupRepository)
+					groups, ok := cfg.Jobs.(jobs.GroupRepository)
 					if !ok {
 						return DelegateOutput{}, missingPort("delegate: the job store cannot read group authorization")
 					}
@@ -268,7 +268,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 					}
 				}
 				return reconcileDelegateJob(in, job)
-			case err != nil && !errors.Is(err, delegate_jobs.ErrNotFound):
+			case err != nil && !errors.Is(err, jobs.ErrNotFound):
 				return DelegateOutput{}, fmt.Errorf("delegate: reconcile job: %w", err)
 			}
 		}
@@ -366,7 +366,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 		}
 
 		// Create the delegation job.
-		job := &project.DelegateJob{
+		job := &jobs.DelegateJob{
 			ID:                    generateJobID(),
 			Role:                  in.Role,
 			Provider:              profile.Provider,
@@ -389,7 +389,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			MaxTurns:              executionBudget.MaxTurns,
 			BudgetLines:           budget,
 			RequiredCapabilities:  required,
-			State:                 string(project.DelegateJobQueued),
+			State:                 string(jobs.DelegateJobQueued),
 			CreatedAt:             now,
 		}
 
@@ -451,11 +451,11 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			return DelegateOutput{}, missingPort("delegate: the server has no job store configured to resume jobs")
 		}
 		targetID := strings.TrimSpace(in.TargetID)
-		err := delegate_jobs.AnswerCheckpoint(ctx, cfg.Jobs, delegate_jobs.AnswerInput{
-			JobID: targetID, Answer: in.Answer, Selections: in.SelectedOptions, Surface: project.AnswerSurfaceTool,
+		err := jobs.AnswerCheckpoint(ctx, cfg.Jobs, jobs.AnswerInput{
+			JobID: targetID, Answer: in.Answer, Selections: in.SelectedOptions, Surface: jobs.AnswerSurfaceTool,
 			CommandID: strings.TrimSpace(in.IdempotencyKey),
-		}, delegate_jobs.OSAccount())
-		if err != nil && !errors.Is(err, delegate_jobs.ErrAlreadyAnswered) {
+		}, jobs.OSAccount())
+		if err != nil && !errors.Is(err, jobs.ErrAlreadyAnswered) {
 			return DelegateOutput{}, fmt.Errorf("delegate: answer job checkpoint: %w", err)
 		}
 		job, err := cfg.Jobs.Get(ctx, targetID)
@@ -661,7 +661,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 	}
 	workPrompt := delegatePrompt(profile, in.Task, ticketPath, cfg.WorkspaceDir, contextFiles)
 	if profile.ID == "orchestrator" && in.Phase == "" && cfg.ReviewJobID != "" {
-		workPrompt += "\n\nFor a new child batch, ask the parent for approval using PANDORX_NEEDS_INPUT. Set question to " + project.ChildDelegationPrefix +
+		workPrompt += "\n\nFor a new child batch, ask the parent for approval using PANDORX_NEEDS_INPUT. Set question to " + jobs.ChildDelegationPrefix +
 			`followed by JSON {"mode":"pandorx","units":[{"role":"implementer","ticket":"approved-ticket-slug","task":"optional extra instruction"}]}. Use mode "native" when requesting the parent's native host. The parent will send the decision or results through this job; release your worker slot by returning the question and waiting for resume.`
 	}
 	if in.Phase == "planning" {
@@ -746,7 +746,7 @@ func execute(ctx context.Context, cfg Config, in delegateInput) (delegateOutput,
 			return DelegateOutput{
 				LineageID: result.Lineage.ID,
 				Role:      profile.ID, Provider: profile.Provider, Model: profile.Model,
-				State: string(project.DelegateJobFailed), ResultCode: failure.Code,
+				State: string(jobs.DelegateJobFailed), ResultCode: failure.Code,
 				Output: failure.Message,
 			}, nil
 		}
@@ -1713,16 +1713,16 @@ func generateJobID() string {
 // runnerAlive reports whether there is a live worker by checking for a
 // running job with an unexpired lease. A job that is merely queued is not a
 // job in progress.
-func runnerAlive(ctx context.Context, jobs JobStore) bool {
-	return activeRunnersCount(ctx, jobs) > 0
+func runnerAlive(ctx context.Context, store JobStore) bool {
+	return activeRunnersCount(ctx, store) > 0
 }
 
 // activeRunnersCount counts the number of running jobs with an unexpired lease.
-func activeRunnersCount(ctx context.Context, jobs JobStore) int {
-	if jobs == nil {
+func activeRunnersCount(ctx context.Context, store JobStore) int {
+	if store == nil {
 		return 0
 	}
-	running, err := jobs.List(ctx, string(project.DelegateJobRunning))
+	running, err := store.List(ctx, string(jobs.DelegateJobRunning))
 	if err != nil || len(running) == 0 {
 		return 0
 	}
@@ -1767,7 +1767,7 @@ func validateAdapterCapabilities(cfg Config, profile config.AgentProfile, requir
 func capabilityUnavailable(profile config.AgentProfile, err error) (DelegateOutput, error) {
 	out := DelegateOutput{
 		Role: profile.ID, Provider: profile.Provider, Model: profile.Model,
-		State: string(project.DelegateJobFailed), ResultCode: run_flow.ProviderCapabilityUnavailable,
+		State: string(jobs.DelegateJobFailed), ResultCode: run_flow.ProviderCapabilityUnavailable,
 		Output: err.Error(),
 	}
 	return out, err

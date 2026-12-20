@@ -5,12 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"io"
 	"net"
 	"sync"
 	"time"
-
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 const (
@@ -110,7 +109,7 @@ func serveJobSubscriptionBroker(ctx context.Context, listener net.Listener, work
 			}()
 
 			client := &jobSubscriptionBrokerConn{Conn: conn, readTimeout: limits.readTimeout, writeTimeout: limits.writeTimeout}
-			_ = ServeStdioWithDB(ctx, client, client, diagnostics, workspace, dbPath, project.AnswerSurfaceBroker)
+			_ = ServeStdioWithDB(ctx, client, client, diagnostics, workspace, dbPath, jobs.AnswerSurfaceBroker)
 		}(conn)
 	}
 

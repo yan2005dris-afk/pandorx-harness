@@ -10,10 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -33,10 +31,10 @@ type prPublishedResult struct {
 	Notice                 string `json:"notice,omitempty"`
 }
 
-func handlePRPublished(ctx context.Context, groups delegate_jobs.GroupRepository, event project.PRPublishedEvent, dispatch prReviewDispatcher) (prPublishedResult, error) {
+func handlePRPublished(ctx context.Context, groups jobs.GroupRepository, event jobs.PRPublishedEvent, dispatch prReviewDispatcher) (prPublishedResult, error) {
 	group, err := groups.Group(ctx, event.GroupID)
 	if err != nil {
-		if errors.Is(err, delegate_jobs.ErrGroupNotFound) {
+		if errors.Is(err, jobs.ErrGroupNotFound) {
 			return prPublishedResult{}, fmt.Errorf("job pr-published: group %q not found", event.GroupID)
 		}
 		return prPublishedResult{}, fmt.Errorf("job pr-published: read group: %w", err)
@@ -83,12 +81,12 @@ func handlePRPublished(ctx context.Context, groups delegate_jobs.GroupRepository
 	return result, nil
 }
 
-func prReviewIdempotencyKey(event project.PRPublishedEvent) string {
+func prReviewIdempotencyKey(event jobs.PRPublishedEvent) string {
 	return "pr-review:" + strings.ToLower(strings.TrimSpace(event.Repository)) + ":" +
 		strconv.Itoa(event.Number) + ":" + strings.ToLower(strings.TrimSpace(event.SHA))
 }
 
-func prReviewTask(event project.PRPublishedEvent) string {
+func prReviewTask(event jobs.PRPublishedEvent) string {
 	repository := strings.ToLower(strings.TrimSpace(event.Repository))
 	sha := strings.ToLower(strings.TrimSpace(event.SHA))
 	url := strings.ToLower(strings.TrimSpace(event.URL))
@@ -126,8 +124,8 @@ func newJobPRPublishedCmd() *cobra.Command {
 				return fmt.Errorf("open project database: %w", err)
 			}
 			defer func() { _ = db.Close() }()
-			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-			result, err := handlePRPublished(ctx, repo, project.PRPublishedEvent{
+			repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+			result, err := handlePRPublished(ctx, repo, jobs.PRPublishedEvent{
 				GroupID: groupID, Repository: repository, Number: number, SHA: sha, URL: prURL,
 			}, func(ctx context.Context, reviewGroupID, idempotencyKey, task string) (string, error) {
 				return enqueuePRReview(cmd, ctx, workspace, reviewGroupID, idempotencyKey, task)

@@ -9,9 +9,7 @@ import (
 	"testing"
 	"time"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -21,10 +19,10 @@ func TestJobAttemptsAndEventDetailCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	ctx := context.Background()
 	detail := `{"delay_ms":90000,"capped":true,"jitter_ms":5000,"source":"retry_after","retry_after_ms":120000}`
-	if err := repo.Enqueue(ctx, &project.DelegateJob{ID: "cli-attempts", Role: "implementer", Task: "private prompt", State: "queued", MaxAttempts: 4}); err != nil {
+	if err := repo.Enqueue(ctx, &jobs.DelegateJob{ID: "cli-attempts", Role: "implementer", Task: "private prompt", State: "queued", MaxAttempts: 4}); err != nil {
 		t.Fatal(err)
 	}
 	first, err := repo.Claim(ctx, "worker-a", time.Minute)
@@ -35,7 +33,7 @@ func TestJobAttemptsAndEventDetailCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	failedAt := time.Now().UTC()
-	decision := project.EvaluateDelegateRecovery(project.DelegateRecoveryCauseTransientBeforeEffect, 0)
+	decision := jobs.EvaluateDelegateRecovery(jobs.DelegateRecoveryCauseTransientBeforeEffect, 0)
 	if err := repo.ScheduleRetryWithDetail(ctx, leaseOf(first), decision, "transient_before_effect", failedAt, failedAt.Add(decision.Delay), detail); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +75,7 @@ func TestJobAttemptsAndEventDetailCommands(t *testing.T) {
 	if views[0].LeaseGeneration != first.LeaseGeneration || views[1].LeaseGeneration != second.LeaseGeneration {
 		t.Fatalf("attempt generations = %d/%d", views[0].LeaseGeneration, views[1].LeaseGeneration)
 	}
-	if views[0].Provider != delegate_jobs.UnknownText || views[0].Model != delegate_jobs.UnknownText {
+	if views[0].Provider != jobs.UnknownText || views[0].Model != jobs.UnknownText {
 		t.Fatalf("unrecorded provider/model = %q/%q, want unknown", views[0].Provider, views[0].Model)
 	}
 	if !views[1].WaitToStart.Known || !views[1].Execution.Known || !views[1].Total.Known {

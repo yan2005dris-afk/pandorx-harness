@@ -16,15 +16,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/workerpool"
-	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -121,8 +119,8 @@ func newWorkerCmd() *cobra.Command {
 				return errors.New("the workspace database is not open")
 			}
 			rawDB := db.DB
-			jobsRepo := sqlite.NewDelegateJobRepositorySQLite(rawDB)
-			jobSvc := delegate_jobs.NewService(jobsRepo).WithQueueTTL(queueTTL)
+			jobsRepo := jobs.NewDelegateJobRepositorySQLite(rawDB)
+			jobSvc := jobs.NewService(jobsRepo).WithQueueTTL(queueTTL)
 			if cfg.Jobs == nil {
 				cfg.Jobs = jobsRepo
 			}
@@ -143,7 +141,7 @@ func newWorkerCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			jobSvc = jobSvc.WithSchedulingPolicy(project.SchedulingPolicy{
+			jobSvc = jobSvc.WithSchedulingPolicy(jobs.SchedulingPolicy{
 				GlobalLimit: policy.GlobalLimit, ProviderLimits: policy.ProviderLimits, ModelLimits: policy.ModelLimits,
 				PriorityAgingWait: agingWait,
 			})
@@ -181,7 +179,7 @@ func newWorkerCmd() *cobra.Command {
 	c.Flags().StringVar(&concurrencyFlag, "concurrency", "auto", "jobs in parallel: \"auto\" (up to 5, or PANDORX_WORKER_CONCURRENCY) or a fixed number; a new job also waits for PANDORX_WORKER_MIN_FREE_MB (default 2048) of free RAM")
 	c.Flags().IntVar(&maxQueued, "max-queued", 0, "maximum queued jobs allowed (0 = unlimited)")
 	c.Flags().DurationVar(&leaseDuration, "lease", 30*time.Minute, "lease TTL for claimed jobs")
-	c.Flags().DurationVar(&queueTTL, "queue-ttl", delegate_jobs.DefaultQueuedTTL, "expiration TTL for stale queued jobs (0 = unlimited)")
+	c.Flags().DurationVar(&queueTTL, "queue-ttl", jobs.DefaultQueuedTTL, "expiration TTL for stale queued jobs (0 = unlimited)")
 	c.Flags().DurationVar(&shutdownGrace, "shutdown-grace", 30*time.Second, "time for active jobs to finish after continuous worker shutdown is requested")
 	c.Flags().StringVar(&worktreeRetention, "worktree-retention", string(run_flow.WorktreeRetentionPreserve), "what a cancelled job does with its worktree: \"preserve\" keeps it for diagnosis, \"cleanup\" removes it as maintenance")
 	return c
@@ -229,10 +227,10 @@ func workerWorkspace() (string, error) {
 	return workspace, nil
 }
 
-func runOnce(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
-	writer := workerpool.NewJobWriter(jobSvc, concurrency)
+func runOnce(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
+	writer := jobs.NewJobWriter(jobSvc, concurrency)
 	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration, nil).Drain(ctx)
-	if errors.Is(err, workerpool.ErrJobsFailed) {
+	if errors.Is(err, jobs.ErrJobsFailed) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), err)
 	}
 	return err
@@ -241,16 +239,16 @@ func runOnce(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config,
 // runContinuously serves until the drain context ends (first shutdown
 // signal), then graces active runs. forceCtx ends the grace early (second
 // signal) by canceling active runs; the join and cleanup still happen.
-func runContinuously(ctx, forceCtx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, gate *admissionGate, concurrency int, leaseDuration, shutdownGrace time.Duration) error {
+func runContinuously(ctx, forceCtx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *jobs.Service, gate *admissionGate, concurrency int, leaseDuration, shutdownGrace time.Duration) error {
 	if shutdownGrace <= 0 {
 		return errors.New("--shutdown-grace must be positive")
 	}
-	writer := workerpool.NewJobWriter(jobSvc, concurrency)
+	writer := jobs.NewJobWriter(jobSvc, concurrency)
 	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration, forceCtx).ServeGracefully(ctx, shutdownGrace)
 	switch {
-	case errors.Is(err, workerpool.ErrShutdownForced):
+	case errors.Is(err, jobs.ErrShutdownForced):
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker shutdown forced by a second signal; active jobs were asked to stop and cleanup completed")
-	case errors.Is(err, workerpool.ErrDrainDeadlineExceeded):
+	case errors.Is(err, jobs.ErrDrainDeadlineExceeded):
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "worker shutdown grace expired; active jobs were asked to stop and cleanup completed")
 	}
 	return err
@@ -258,15 +256,15 @@ func runContinuously(ctx, forceCtx context.Context, cmd *cobra.Command, cfg orch
 
 // closeJobWriter joins the process writer after the pool finished. The
 // cleanup context keeps a canceled worker context from abandoning the join.
-func closeJobWriter(writer *workerpool.JobWriter) error {
+func closeJobWriter(writer *jobs.JobWriter) error {
 	ctx, cancel := cleanupContext()
 	defer cancel()
 	return writer.Close(ctx)
 }
 
 // submitJobWrite sends one Job-state mutation through the single writer.
-func submitJobWrite(ctx context.Context, writer *workerpool.JobWriter, lease delegate_jobs.Lease, kind workerpool.WriteKind, run func(workerpool.JobStateMutator) error) error {
-	return writer.Submit(ctx, workerpool.WriteOp{JobID: lease.JobID, Generation: lease.Generation, Kind: kind, Run: run})
+func submitJobWrite(ctx context.Context, writer *jobs.JobWriter, lease jobs.Lease, kind jobs.WriteKind, run func(jobs.JobStateMutator) error) error {
+	return writer.Submit(ctx, jobs.WriteOp{JobID: lease.JobID, Generation: lease.Generation, Kind: kind, Run: run})
 }
 
 type commandAdmission struct{ gate *admissionGate }
@@ -274,7 +272,7 @@ type commandAdmission struct{ gate *admissionGate }
 func (a commandAdmission) Acquire(ctx context.Context) error { return a.gate.acquire(ctx) }
 func (a commandAdmission) Release()                          { a.gate.release() }
 
-func workerRetryDecision(job *project.DelegateJob, cause project.DelegateRecoveryCause, jitter func(time.Duration) time.Duration) project.DelegateRecoveryDecision {
+func workerRetryDecision(job *jobs.DelegateJob, cause jobs.DelegateRecoveryCause, jitter func(time.Duration) time.Duration) jobs.DelegateRecoveryDecision {
 	retriesUsed := uint(0)
 	if job.RetryCount > 0 {
 		retriesUsed = uint(job.RetryCount)
@@ -283,7 +281,7 @@ func workerRetryDecision(job *project.DelegateJob, cause project.DelegateRecover
 	if job.MaxAttempts > 0 {
 		maxAttempts = uint(job.MaxAttempts)
 	}
-	return project.EvaluateDelegateRecoveryWithPolicy(cause, retriesUsed, maxAttempts, jitter)
+	return jobs.EvaluateDelegateRecoveryWithPolicy(cause, retriesUsed, maxAttempts, jitter)
 }
 
 func workerRetryJitter(max time.Duration) time.Duration {
@@ -296,7 +294,7 @@ func workerRetryJitter(max time.Duration) time.Duration {
 // executionDeadline is the per-attempt deadline derived from the claim time.
 // The budget is configured per Job but restarts at every claim, so queue wait,
 // retry backoff and human pauses do not consume it. A zero timeout disables it.
-func executionDeadline(job *project.DelegateJob, now time.Time) (time.Time, bool) {
+func executionDeadline(job *jobs.DelegateJob, now time.Time) (time.Time, bool) {
 	timeout := job.ExecutionTimeout()
 	if timeout <= 0 {
 		return time.Time{}, false
@@ -308,9 +306,9 @@ func executionDeadline(job *project.DelegateJob, now time.Time) (time.Time, bool
 	return startedAt.Add(timeout), true
 }
 
-func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, writer *workerpool.JobWriter, gate *admissionGate, concurrency int, leaseDuration time.Duration, forceCtx context.Context) *workerpool.Pool {
-	return workerpool.New(
-		workerpool.Config{
+func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *jobs.Service, writer *jobs.JobWriter, gate *admissionGate, concurrency int, leaseDuration time.Duration, forceCtx context.Context) *jobs.Pool {
+	return jobs.NewPool(
+		jobs.Config{
 			Concurrency: concurrency,
 			LeaseTTL:    leaseDuration,
 			WorkerID:    workerID,
@@ -323,15 +321,15 @@ func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc 
 		},
 		jobSvc,
 		commandAdmission{gate: gate},
-		workerpool.RunnerFunc(func(ctx context.Context, job *project.DelegateJob, leaseTTL time.Duration) error {
+		jobs.RunnerFunc(func(ctx context.Context, job *jobs.DelegateJob, leaseTTL time.Duration) error {
 			return executeJobWithWriter(ctx, cmd, cfg, jobSvc, writer, job, leaseTTL, workerRetryJitter)
 		}),
-		workerpool.Observer{
+		jobs.Observer{
 			ClaimError: func(err error) { _, _ = fmt.Fprintf(cmd.ErrOrStderr(), "claim job: %v\n", err) },
-			Started: func(job *project.DelegateJob) {
+			Started: func(job *jobs.DelegateJob) {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=running\n", job.ID, job.Role)
 			},
-			Failed: func(job *project.DelegateJob, _ error) {
+			Failed: func(job *jobs.DelegateJob, _ error) {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s role=%s state=failed\n", job.ID, job.Role)
 			},
 			PoolStart: func() {
@@ -348,26 +346,26 @@ func newCommandWorkerPool(cmd *cobra.Command, cfg orchdelegation.Config, jobSvc 
 // A job runs inside an isolated git worktree when the workspace is a git
 // repository, so concurrent workers never collide in the parent working tree.
 // When the workspace is not a repository the job runs in the shared workspace.
-func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, job *project.DelegateJob, leaseDuration time.Duration) error {
+func executeJob(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *jobs.Service, job *jobs.DelegateJob, leaseDuration time.Duration) error {
 	return executeJobWithRetryJitter(ctx, cmd, cfg, jobSvc, job, leaseDuration, workerRetryJitter)
 }
 
 // executeJobWithRetryJitter runs one job with a writer scoped to that job. The
 // worker pool shares one writer across every job of the process instead.
-func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, job *project.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) error {
-	writer := workerpool.NewJobWriter(jobSvc, 1)
+func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *jobs.Service, job *jobs.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) error {
+	writer := jobs.NewJobWriter(jobSvc, 1)
 	defer func() { _ = closeJobWriter(writer) }()
 	return executeJobWithWriter(ctx, cmd, cfg, jobSvc, writer, job, leaseDuration, jitter)
 }
 
 func scheduleWorkerRetry(
 	persistCtx context.Context,
-	writer *workerpool.JobWriter,
-	job *project.DelegateJob,
-	lease delegate_jobs.Lease,
+	writer *jobs.JobWriter,
+	job *jobs.DelegateJob,
+	lease jobs.Lease,
 	finishedAt time.Time,
 	resultCode string,
-	decision project.DelegateRecoveryDecision,
+	decision jobs.DelegateRecoveryDecision,
 	detailJSON string,
 	jobEvents *jobLogEventSink,
 ) (string, error, bool) {
@@ -378,15 +376,15 @@ func scheduleWorkerRetry(
 		resultCode = "provider_start_transient"
 	}
 	nextAttemptAt := finishedAt.Add(decision.Delay)
-	persistErr := submitJobWrite(persistCtx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+	persistErr := submitJobWrite(persistCtx, writer, lease, jobs.WriteTerminal, func(m jobs.JobStateMutator) error {
 		return m.ScheduleRetryWithDetail(persistCtx, lease, decision, resultCode, finishedAt, nextAttemptAt, detailJSON)
 	})
 	if persistErr == nil {
 		logJob(job.ID, fmt.Sprintf("job=%s state=queued retry_count=%d next_attempt_at=%s result_code=%s", job.ID, decision.NextRetryOrdinal, nextAttemptAt.Format(time.RFC3339Nano), resultCode))
-		jobEvents.Emit(run_flow.Event{JobID: job.ID, Step: "job", State: string(project.DelegateJobQueued), ResultCode: resultCode, Phase: run_flow.EventPhaseEnd})
+		jobEvents.Emit(run_flow.Event{JobID: job.ID, Step: "job", State: string(jobs.DelegateJobQueued), ResultCode: resultCode, Phase: run_flow.EventPhaseEnd})
 		return resultCode, nil, true
 	}
-	if errors.Is(persistErr, delegate_jobs.ErrRetryNotAllowed) || errors.Is(persistErr, delegate_jobs.ErrRetryUnavailable) {
+	if errors.Is(persistErr, jobs.ErrRetryNotAllowed) || errors.Is(persistErr, jobs.ErrRetryUnavailable) {
 		return resultCode, nil, false
 	}
 	return resultCode, persistErr, false
@@ -395,7 +393,7 @@ func scheduleWorkerRetry(
 // executionSeedForJob projects the durable ledger seed of a Job from its
 // sealed steps, the same projection `job stats` shows. A Job without a
 // declared budget pays no extra read because nothing is gated.
-func executionSeedForJob(ctx context.Context, jobs *delegate_jobs.Service, job *project.DelegateJob) ([]state.ExecutionEntry, error) {
+func executionSeedForJob(ctx context.Context, jobs *jobs.Service, job *jobs.DelegateJob) ([]state.ExecutionEntry, error) {
 	if job == nil || job.ExecutionBudget().IsZero() {
 		return nil, nil
 	}
@@ -410,7 +408,7 @@ func executionSeedForJob(ctx context.Context, jobs *delegate_jobs.Service, job *
 	return seed, nil
 }
 
-func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *delegate_jobs.Service, writer *workerpool.JobWriter, job *project.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) (err error) {
+func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdelegation.Config, jobSvc *jobs.Service, writer *jobs.JobWriter, job *jobs.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) (err error) {
 	// The agent and its test runs get a temp dir on disk, removed at the end.
 	if jobCtx, cleanupTemp, tmpErr := prepareJobTempDir(ctx, job.ID); tmpErr != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s %v; using the inherited temp dir\n", job.ID, tmpErr)
@@ -423,7 +421,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	// (another worker claimed the job or the lease expired), it cancels the
 	// execution so no result is published by a worker that no longer owns it.
 	// Every write goes through the writer: terminal and heartbeat never overlap.
-	lease := delegate_jobs.Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration, AttemptID: job.AttemptID}
+	lease := jobs.Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration, AttemptID: job.AttemptID}
 	defer writer.Release(lease.JobID, lease.Generation)
 	// The run this Job executes, if any. A crash between enqueue and the
 	// AttachJob CAS leaves it unbound; the Job key still names it, so
@@ -450,7 +448,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	// A zero timeout keeps the historical unbounded execution.
 	if deadline, bounded := executionDeadline(job, time.Now().UTC()); bounded {
 		var cancelDeadline context.CancelFunc
-		execCtx, cancelDeadline = context.WithDeadlineCause(execCtx, deadline, delegate_jobs.ErrExecutionTimeout)
+		execCtx, cancelDeadline = context.WithDeadlineCause(execCtx, deadline, jobs.ErrExecutionTimeout)
 		defer cancelDeadline()
 	}
 	stopHeartbeat := startHeartbeat(execCtx, writer, lease, leaseDuration, func(hbErr error) {
@@ -459,7 +457,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	})
 	defer stopHeartbeat()
 	ctx = execCtx
-	if err := submitJobWrite(ctx, writer, lease, workerpool.WriteAttemptStart, func(m workerpool.JobStateMutator) error {
+	if err := submitJobWrite(ctx, writer, lease, jobs.WriteAttemptStart, func(m jobs.JobStateMutator) error {
 		return m.StartAttempt(ctx, lease, time.Now().UTC())
 	}); err != nil {
 		return fmt.Errorf("start job attempt: %w", err)
@@ -472,7 +470,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 
 	logDir := cfg.JobLogDir
 	if logDir == "" {
-		logDir = delegate_jobs.JobLogDir()
+		logDir = jobs.JobLogDir()
 	}
 	jobEvents := &jobLogEventSink{jobID: job.ID, logDir: logDir, upstream: cfg.Events}
 
@@ -504,15 +502,15 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 		persistCtx, cancel := cleanupContext()
 		defer cancel()
 		cancellationRequested := writer.CancellationRequested(job.ID, lease.Generation) ||
-			errors.Is(context.Cause(execCtx), delegate_jobs.ErrCancellationRequested)
+			errors.Is(context.Cause(execCtx), jobs.ErrCancellationRequested)
 		rateLimit, rateLimited := run_flow.RateLimitOf(err)
-		decision := workerRetryDecision(job, project.DelegateRecoveryCauseTransientBeforeEffect, jitter)
+		decision := workerRetryDecision(job, jobs.DelegateRecoveryCauseTransientBeforeEffect, jitter)
 		detailJSON := ""
 		if rateLimited {
 			resultCode = run_flow.ProviderRateLimited
 			_, cap, jitterMax, _ := cfg.SchedulingPolicy.Durations()
-			detail := project.RetryAfterDelay(project.DelegateRecoveryBackoff(uint(job.RetryCount)+1),
-				rateLimit.RetryAfter, rateLimit.RetryAfterKnown, project.RetryAfterPolicy{Cap: cap, Jitter: jitterMax}, jitter)
+			detail := jobs.RetryAfterDelay(jobs.DelegateRecoveryBackoff(uint(job.RetryCount)+1),
+				rateLimit.RetryAfter, rateLimit.RetryAfterKnown, jobs.RetryAfterPolicy{Cap: cap, Jitter: jitterMax}, jitter)
 			decision.Delay = detail.Delay
 			source := "backoff"
 			if detail.Known {
@@ -526,14 +524,14 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 				scope = strings.TrimSpace(job.Provider)
 			}
 			if scope != "" {
-				cooldown := delegate_jobs.ProviderCooldown{Scope: scope, Until: finishedAt.Add(detail.Delay), ReasonCode: run_flow.ProviderRateLimited, Source: source, JobID: job.ID, Capped: detail.Capped}
+				cooldown := jobs.ProviderCooldown{Scope: scope, Until: finishedAt.Add(detail.Delay), ReasonCode: run_flow.ProviderRateLimited, Source: source, JobID: job.ID, Capped: detail.Capped}
 				if cooldownErr := jobSvc.SetProviderCooldown(persistCtx, cooldown); cooldownErr != nil {
 					logJob(job.ID, fmt.Sprintf("job=%s provider_cooldown=failed error=%q", job.ID, cooldownErr.Error()))
 				}
 			}
 		}
 		var persistErr error
-		if errors.Is(context.Cause(execCtx), delegate_jobs.ErrExecutionTimeout) {
+		if errors.Is(context.Cause(execCtx), jobs.ErrExecutionTimeout) {
 			// The attempt deadline fired. The invocation marker is set before
 			// the first provider call, so only a provider that was provably
 			// never invoked is retried; an invoked or unprovable one is
@@ -548,13 +546,13 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 			detail := executionTimeoutDetail(job, timeout, elapsed, executionUsage{
 				TokensIn: providerResult.TokensIn, TokensOut: providerResult.TokensOut, CostUSD: providerResult.CostUSD,
 			})
-			resultCode = delegate_jobs.ExecutionTimeoutResultCode
+			resultCode = jobs.ExecutionTimeoutResultCode
 			if invoked {
-				resultCode = delegate_jobs.ExecutionTimeoutIndeterminateResultCode
+				resultCode = jobs.ExecutionTimeoutIndeterminateResultCode
 			} else {
 				// The provider was provably never invoked, so the retry policy
 				// applies under the timeout-before-effect cause.
-				decision := workerRetryDecision(job, project.DelegateRecoveryCauseTimeoutBeforeEffect, jitter)
+				decision := workerRetryDecision(job, jobs.DelegateRecoveryCauseTimeoutBeforeEffect, jitter)
 				var retryScheduled bool
 				resultCode, persistErr, retryScheduled = scheduleWorkerRetry(persistCtx, writer, job, lease, finishedAt, resultCode, decision, detail, jobEvents)
 				if retryScheduled {
@@ -563,7 +561,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 				}
 			}
 			if persistErr == nil {
-				persistErr = submitJobWrite(persistCtx, writer, lease, workerpool.WriteTimeout, func(m workerpool.JobStateMutator) error {
+				persistErr = submitJobWrite(persistCtx, writer, lease, jobs.WriteTimeout, func(m jobs.JobStateMutator) error {
 					return m.FailExecutionTimeout(persistCtx, lease, lineageID, stepID, partialOutput, resultCode, executionTimeoutMessage(invoked), detail, finishedAt)
 				})
 			}
@@ -583,27 +581,27 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 				}
 			}
 			if persistErr == nil && resultCode != "" {
-				persistErr = submitJobWrite(persistCtx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+				persistErr = submitJobWrite(persistCtx, writer, lease, jobs.WriteTerminal, func(m jobs.JobStateMutator) error {
 					return m.FailProvider(persistCtx, lease, lineageID, resultCode, err.Error(), finishedAt)
 				})
 			} else if persistErr == nil {
-				persistErr = submitJobWrite(persistCtx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+				persistErr = submitJobWrite(persistCtx, writer, lease, jobs.WriteTerminal, func(m jobs.JobStateMutator) error {
 					return m.Fail(persistCtx, lease, err.Error(), finishedAt)
 				})
 			}
 		}
-		if errors.Is(persistErr, delegate_jobs.ErrLeaseLost) {
+		if errors.Is(persistErr, jobs.ErrLeaseLost) {
 			if !cancellationRequested {
 				// A lost lease publishes no terminal, but cancellation still
 				// outranks it: one probe heartbeat tells them apart.
-				probeErr := submitJobWrite(persistCtx, writer, lease, workerpool.WriteHeartbeat, func(m workerpool.JobStateMutator) error {
+				probeErr := submitJobWrite(persistCtx, writer, lease, jobs.WriteHeartbeat, func(m jobs.JobStateMutator) error {
 					return m.Heartbeat(persistCtx, lease, time.Now().UTC().Add(leaseDuration))
 				})
-				cancellationRequested = errors.Is(probeErr, delegate_jobs.ErrCancellationRequested)
+				cancellationRequested = errors.Is(probeErr, jobs.ErrCancellationRequested)
 			}
 		}
 		if cancellationRequested {
-			confirmErr := submitJobWrite(persistCtx, writer, lease, workerpool.WriteCancellation, func(m workerpool.JobStateMutator) error {
+			confirmErr := submitJobWrite(persistCtx, writer, lease, jobs.WriteCancellation, func(m jobs.JobStateMutator) error {
 				return m.ConfirmCancellation(persistCtx, lease, lineageID, stepID, partialOutput, finishedAt)
 			})
 			if confirmErr != nil {
@@ -616,7 +614,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 				return
 			}
 			logJob(job.ID, fmt.Sprintf("job=%s state=cancelled managed_process=stopped artifacts=partial external_rollback=not_performed", job.ID))
-			emitJobCompletion(jobEvents, job, string(project.DelegateJobCancelled), lineageID, "managed process stopped; artifacts may be partial; external effects were not rolled back")
+			emitJobCompletion(jobEvents, job, string(jobs.DelegateJobCancelled), lineageID, "managed process stopped; artifacts may be partial; external effects were not rolled back")
 			if cleanupCancelledWorktree != nil {
 				// The cancellation is durable: only now is the worktree of
 				// the job removed when the retention policy asks for it.
@@ -625,7 +623,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 			err = nil
 			return
 		}
-		if errors.Is(persistErr, delegate_jobs.ErrLeaseLost) {
+		if errors.Is(persistErr, jobs.ErrLeaseLost) {
 			// Another worker owns the job now: keep the local error but do not
 			// publish a failure event for an execution that no longer owns it.
 			logJob(job.ID, fmt.Sprintf("job=%s lease=lost error=%q", job.ID, err.Error()))
@@ -636,7 +634,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 			return
 		}
 		logJob(job.ID, fmt.Sprintf("job=%s state=failed error=%q", job.ID, err.Error()))
-		event := run_flow.JobCompletionEvent(job.ID, lineageID, string(project.DelegateJobFailed), err.Error())
+		event := run_flow.JobCompletionEvent(job.ID, lineageID, string(jobs.DelegateJobFailed), err.Error())
 		event.ResultCode = resultCode
 		jobEvents.Emit(event)
 	}()
@@ -659,12 +657,12 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	// any LLM provider.
 	if ticketCompleted(ctx, cfg.Board, job.TicketID) {
 		logJob(job.ID, "job="+job.ID+" state=skipped reason=ticket_completed")
-		if err := submitJobWrite(ctx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+		if err := submitJobWrite(ctx, writer, lease, jobs.WriteTerminal, func(m jobs.JobStateMutator) error {
 			return m.Skip(ctx, lease, "ticket already completed", time.Now().UTC())
 		}); err != nil {
 			return fmt.Errorf("skip job: %w", err)
 		}
-		emitJobCompletion(jobEvents, job, string(project.DelegateJobSkipped), "", "ticket already completed")
+		emitJobCompletion(jobEvents, job, string(jobs.DelegateJobSkipped), "", "ticket already completed")
 		return nil
 	}
 
@@ -733,8 +731,8 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 			if keepForReview || isTicketWorktreeJob(job) {
 				return
 			}
-			if cause := context.Cause(ctx); cause != nil || errors.Is(err, delegate_jobs.ErrLeaseLost) {
-				if errors.Is(cause, delegate_jobs.ErrCancellationRequested) && cfg.WorktreeRetention == run_flow.WorktreeRetentionCleanup {
+			if cause := context.Cause(ctx); cause != nil || errors.Is(err, jobs.ErrLeaseLost) {
+				if errors.Is(cause, jobs.ErrCancellationRequested) && cfg.WorktreeRetention == run_flow.WorktreeRetentionCleanup {
 					// The policy asks for maintenance, but the job is not
 					// cancelled durably yet: the outer defer confirms the
 					// cancellation and then removes the worktree.
@@ -822,7 +820,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	lineageID = out.LineageID
 	resultCode = out.ResultCode
 	stepID, partialOutput = out.StepID, out.Output
-	if cancellationCause := context.Cause(ctx); errors.Is(cancellationCause, delegate_jobs.ErrCancellationRequested) {
+	if cancellationCause := context.Cause(ctx); errors.Is(cancellationCause, jobs.ErrCancellationRequested) {
 		return cancellationCause
 	}
 	if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
@@ -870,7 +868,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	}
 
 	// Check if the delegation ended in awaiting_review_approval or needs_input pause state
-	if out.AwaitingReviewApproval || out.State == string(project.DelegateJobAwaitingReviewApproval) {
+	if out.AwaitingReviewApproval || out.State == string(jobs.DelegateJobAwaitingReviewApproval) {
 		keepForReview = true
 		output := out.Output
 		if out.ReviewPauseReason != "" {
@@ -880,7 +878,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 		if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
 			return timeoutCause
 		}
-		if err := submitJobWrite(ctx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+		if err := submitJobWrite(ctx, writer, lease, jobs.WriteTerminal, func(m jobs.JobStateMutator) error {
 			return m.PauseAwaitingReview(ctx, lease, out.LineageID, out.StepID, output)
 		}); err != nil {
 			return fmt.Errorf("pause awaiting review: %w", err)
@@ -890,11 +888,11 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 			message += fmt.Sprintf(" reason=%q", out.ReviewPauseReason)
 		}
 		logJob(job.ID, message)
-		emitJobCompletion(jobEvents, job, string(project.DelegateJobAwaitingReviewApproval), out.LineageID, "")
+		emitJobCompletion(jobEvents, job, string(jobs.DelegateJobAwaitingReviewApproval), out.LineageID, "")
 		return nil
 	}
 
-	if out.NeedsInput || out.State == string(project.DelegateJobNeedsInput) {
+	if out.NeedsInput || out.State == string(jobs.DelegateJobNeedsInput) {
 		keepForReview = true
 		q := out.Output
 		if q == "" {
@@ -903,13 +901,13 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 		if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
 			return timeoutCause
 		}
-		if err := submitJobWrite(ctx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+		if err := submitJobWrite(ctx, writer, lease, jobs.WriteTerminal, func(m jobs.JobStateMutator) error {
 			return m.PauseNeedsInput(ctx, lease, q, out.LineageID, out.StepID)
 		}); err != nil {
 			return fmt.Errorf("pause needs input: %w", err)
 		}
 		logJob(job.ID, fmt.Sprintf("job=%s state=needs_input question=%q lineage=%s", job.ID, q, out.LineageID))
-		emitJobCompletion(jobEvents, job, string(project.DelegateJobNeedsInput), out.LineageID, "")
+		emitJobCompletion(jobEvents, job, string(jobs.DelegateJobNeedsInput), out.LineageID, "")
 		return nil
 	}
 
@@ -918,13 +916,13 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg orchdeleg
 	if timeoutCause := executionTimeoutCause(ctx); timeoutCause != nil {
 		return timeoutCause
 	}
-	if err := submitJobWrite(ctx, writer, lease, workerpool.WriteTerminal, func(m workerpool.JobStateMutator) error {
+	if err := submitJobWrite(ctx, writer, lease, jobs.WriteTerminal, func(m jobs.JobStateMutator) error {
 		return m.Complete(ctx, lease, out.LineageID, out.StepID, boundedJobOutput(out.Output, out.LineageID, out.StepID), time.Now().UTC())
 	}); err != nil {
 		return fmt.Errorf("complete job: %w", err)
 	}
 	logJob(job.ID, fmt.Sprintf("job=%s state=done lineage=%s", job.ID, out.LineageID))
-	emitJobCompletion(jobEvents, job, string(project.DelegateJobDone), out.LineageID, "")
+	emitJobCompletion(jobEvents, job, string(jobs.DelegateJobDone), out.LineageID, "")
 	return nil
 }
 
@@ -1012,7 +1010,7 @@ func (u executionUsage) jsonValue() string {
 // executionTimeoutDetail is the bounded audit payload of a fired deadline. It
 // carries no prompt, provider output or secret, and reports usage only when it
 // was measured.
-func executionTimeoutDetail(job *project.DelegateJob, timeout, elapsed time.Duration, usage executionUsage) string {
+func executionTimeoutDetail(job *jobs.DelegateJob, timeout, elapsed time.Duration, usage executionUsage) string {
 	return fmt.Sprintf(`{"timeout_ms":%d,"elapsed_ms":%d,"attempt":%d,"provider":%q,"model":%q,"usage":%s}`,
 		timeout.Milliseconds(), elapsed.Milliseconds(), job.LeaseGeneration, job.Provider, job.Model, usage.jsonValue())
 }
@@ -1028,7 +1026,7 @@ func executionTimeoutMessage(invoked bool) string {
 // logJob appends one line to the per-job log read back by task_status as
 // recent_output. It is best-effort and never fails the job.
 func logJob(jobID, line string) {
-	_ = delegate_jobs.AppendJobLog(jobID, line)
+	_ = jobs.AppendJobLog(jobID, line)
 }
 
 type jobLogAppender struct {
@@ -1042,7 +1040,7 @@ func (j *jobLogAppender) Write(p []byte) (n int, err error) {
 	for _, l := range lines {
 		l = strings.TrimSpace(l)
 		if l != "" {
-			_ = delegate_jobs.AppendJobLogInDir(j.dir, j.jobID, l)
+			_ = jobs.AppendJobLogInDir(j.dir, j.jobID, l)
 		}
 	}
 	return len(p), nil
@@ -1066,7 +1064,7 @@ func (s *jobLogEventSink) Emit(e run_flow.Event) {
 	if e.ResultCode != "" {
 		line += " result_code=" + e.ResultCode
 	}
-	_ = delegate_jobs.AppendJobLogInDir(s.logDir, s.jobID, line)
+	_ = jobs.AppendJobLogInDir(s.logDir, s.jobID, line)
 	if s.upstream != nil {
 		s.upstream.Emit(e)
 	}
@@ -1076,7 +1074,7 @@ func (s *jobLogEventSink) Emit(e run_flow.Event) {
 // event an agent waits for instead of blocking on the delegation: one event
 // per job, carrying the job id, the lineage (when one was sealed), the terminal
 // state and the warning of a failure.
-func emitJobCompletion(sink run_flow.EventSink, job *project.DelegateJob, state, lineageID, warning string) {
+func emitJobCompletion(sink run_flow.EventSink, job *jobs.DelegateJob, state, lineageID, warning string) {
 	if sink == nil || job == nil {
 		return
 	}
@@ -1104,7 +1102,7 @@ func cleanupContext() (context.Context, context.CancelFunc) {
 // fired. It gates every write that could close the Job after the deadline: a
 // pause or a completion must never hide a timeout.
 func executionTimeoutCause(ctx context.Context) error {
-	if cause := context.Cause(ctx); errors.Is(cause, delegate_jobs.ErrExecutionTimeout) {
+	if cause := context.Cause(ctx); errors.Is(cause, jobs.ErrExecutionTimeout) {
 		return cause
 	}
 	return nil
@@ -1112,7 +1110,7 @@ func executionTimeoutCause(ctx context.Context) error {
 
 // startHeartbeat renews the lease through the process writer. A failed renewal
 // is reported to onFailure; the stop function waits for the goroutine.
-func startHeartbeat(ctx context.Context, writer *workerpool.JobWriter, lease delegate_jobs.Lease, leaseTTL time.Duration, onFailure func(error)) func() {
+func startHeartbeat(ctx context.Context, writer *jobs.JobWriter, lease jobs.Lease, leaseTTL time.Duration, onFailure func(error)) func() {
 	done := make(chan struct{})
 	var stopOnce sync.Once
 	var wg sync.WaitGroup
@@ -1167,17 +1165,17 @@ const heartbeatAttempts = 3
 // renewLease renews the lease through the writer, retrying only SQLite
 // contention. It returns ErrLeaseLost or ErrCancellationRequested when the
 // worker no longer owns the job.
-func renewLease(ctx context.Context, writer *workerpool.JobWriter, lease delegate_jobs.Lease, leaseTTL time.Duration) error {
+func renewLease(ctx context.Context, writer *jobs.JobWriter, lease jobs.Lease, leaseTTL time.Duration) error {
 	var err error
 	backoff := 50 * time.Millisecond
 	for attempt := 0; attempt < heartbeatAttempts; attempt++ {
-		err = submitJobWrite(ctx, writer, lease, workerpool.WriteHeartbeat, func(m workerpool.JobStateMutator) error {
+		err = submitJobWrite(ctx, writer, lease, jobs.WriteHeartbeat, func(m jobs.JobStateMutator) error {
 			return m.Heartbeat(ctx, lease, time.Now().UTC().Add(leaseTTL))
 		})
 		if err == nil {
 			return nil
 		}
-		if errors.Is(err, delegate_jobs.ErrLeaseLost) || errors.Is(err, delegate_jobs.ErrCancellationRequested) || ctx.Err() != nil {
+		if errors.Is(err, jobs.ErrLeaseLost) || errors.Is(err, jobs.ErrCancellationRequested) || ctx.Err() != nil {
 			return err
 		}
 		if !sqliteContention(err) {
@@ -1237,6 +1235,6 @@ var _ = strings.TrimSpace
 // isTicketWorktreeJob reports whether the job runs in a persistent ticket
 // worktree. Jobs with a ticket but no base branch (MCP delegations, legacy
 // work-log tickets) still use a transient worktree that must be cleaned up.
-func isTicketWorktreeJob(job *project.DelegateJob) bool {
+func isTicketWorktreeJob(job *jobs.DelegateJob) bool {
 	return job.TicketID != "" && job.BaseBranch != ""
 }

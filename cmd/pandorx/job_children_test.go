@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,8 +12,6 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -23,8 +22,8 @@ func TestSealedChildResultsTreatsCancelledAsTerminal(t *testing.T) {
 	}
 	defer db.Close()
 	ctx := context.Background()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-	cancelled := &project.DelegateJob{ID: "cancelled-child", GroupID: "batch-cancelled", Role: "implementer", Task: "child"}
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	cancelled := &jobs.DelegateJob{ID: "cancelled-child", GroupID: "batch-cancelled", Role: "implementer", Task: "child"}
 	if err := repo.Enqueue(ctx, cancelled); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +36,7 @@ func TestSealedChildResultsTreatsCancelledAsTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sealed cancelled child: %v", err)
 	}
-	if len(results.Units) != 1 || results.Units[0].JobID != cancelled.ID || results.Units[0].State != string(project.DelegateJobCancelled) {
+	if len(results.Units) != 1 || results.Units[0].JobID != cancelled.ID || results.Units[0].State != string(jobs.DelegateJobCancelled) {
 		t.Fatalf("child results = %+v", results)
 	}
 }
@@ -60,13 +59,13 @@ func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	}
 	defer db.Close()
 	ctx := t.Context()
-	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
 	if _, err := pdd.NewBoardStoreSQLite(db).UpsertTask(ctx, pdd.Task{
 		Slug: "fixture", Title: "Approved fixture", PlanMarkdown: "# Approved fixture", Status: pdd.TaskStatusProgress,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	parent := &project.DelegateJob{ID: "parent", Role: "orchestrator", Provider: "mock", Model: "a-model", Task: "coordinate fixture", State: "queued"}
+	parent := &jobs.DelegateJob{ID: "parent", Role: "orchestrator", Provider: "mock", Model: "a-model", Task: "coordinate fixture", State: "queued"}
 	if err := repo.Enqueue(ctx, parent); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +73,7 @@ func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	question := project.ChildDelegationPrefix + `{"mode":"pandorx","units":[{"role":"implementer","ticket":"fixture"}]}`
+	question := jobs.ChildDelegationPrefix + `{"mode":"pandorx","units":[{"role":"implementer","ticket":"fixture"}]}`
 	if err := repo.PauseNeedsInput(ctx, leaseOf(claimedParent), question, "lineage-parent", "step-parent"); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +81,7 @@ func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parent.State != string(project.DelegateJobNeedsInput) || parent.ClaimedBy != "" {
+	if parent.State != string(jobs.DelegateJobNeedsInput) || parent.ClaimedBy != "" {
 		t.Fatalf("parent should be paused without holding a worker slot: %+v", parent)
 	}
 	_, batch, err := parent.ChildProposal()

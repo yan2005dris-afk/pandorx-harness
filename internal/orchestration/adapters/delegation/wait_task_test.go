@@ -7,20 +7,19 @@ import (
 	"testing"
 	"time"
 
-	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 )
 
 // mutableJobStore wraps memJobStore and allows changing a job's state
 // from another goroutine to simulate state transitions during polling.
 type mutableJobStore struct {
 	mu   sync.Mutex
-	jobs map[string]project.DelegateJob
+	jobs map[string]jobs.DelegateJob
 }
 
-func newMutableJobStore(jobs ...project.DelegateJob) *mutableJobStore {
-	m := &mutableJobStore{jobs: map[string]project.DelegateJob{}}
-	for _, j := range jobs {
+func newMutableJobStore(items ...jobs.DelegateJob) *mutableJobStore {
+	m := &mutableJobStore{jobs: map[string]jobs.DelegateJob{}}
+	for _, j := range items {
 		m.jobs[j.ID] = j
 	}
 	return m
@@ -46,22 +45,22 @@ func (m *mutableJobStore) SetOutput(id, output string) {
 	}
 }
 
-func (m *mutableJobStore) Enqueue(ctx context.Context, job *project.DelegateJob) error {
+func (m *mutableJobStore) Enqueue(ctx context.Context, job *jobs.DelegateJob) error {
 	m.mu.Lock()
 	m.jobs[job.ID] = *job
 	m.mu.Unlock()
 	return nil
 }
 
-func (m *mutableJobStore) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*project.DelegateJob, error) {
-	return nil, delegate_jobs.ErrNoQueuedJob
+func (m *mutableJobStore) Claim(ctx context.Context, claimedBy string, leaseTTL time.Duration) (*jobs.DelegateJob, error) {
+	return nil, jobs.ErrNoQueuedJob
 }
 
-func (m *mutableJobStore) Complete(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error {
+func (m *mutableJobStore) Complete(ctx context.Context, lease jobs.Lease, lineageID string, stepID string, output string, finishedAt time.Time) error {
 	return nil
 }
 
-func (m *mutableJobStore) Fail(ctx context.Context, lease delegate_jobs.Lease, errorMessage string, finishedAt time.Time) error {
+func (m *mutableJobStore) Fail(ctx context.Context, lease jobs.Lease, errorMessage string, finishedAt time.Time) error {
 	return nil
 }
 
@@ -69,30 +68,30 @@ func (m *mutableJobStore) Expire(ctx context.Context, id string, reason string, 
 	return nil
 }
 
-func (m *mutableJobStore) ExpireClaimed(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
+func (m *mutableJobStore) ExpireClaimed(ctx context.Context, lease jobs.Lease, reason string, finishedAt time.Time) error {
 	return nil
 }
 
-func (m *mutableJobStore) Skip(ctx context.Context, lease delegate_jobs.Lease, reason string, finishedAt time.Time) error {
+func (m *mutableJobStore) Skip(ctx context.Context, lease jobs.Lease, reason string, finishedAt time.Time) error {
 	return nil
 }
 
-func (m *mutableJobStore) Get(ctx context.Context, id string) (*project.DelegateJob, error) {
+func (m *mutableJobStore) Get(ctx context.Context, id string) (*jobs.DelegateJob, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	job, ok := m.jobs[id]
 	if !ok {
-		return nil, delegate_jobs.ErrNotFound
+		return nil, jobs.ErrNotFound
 	}
 	cp := job
 	return &cp, nil
 }
 
-func (m *mutableJobStore) List(ctx context.Context, kind ...string) ([]project.DelegateJob, error) {
+func (m *mutableJobStore) List(ctx context.Context, kind ...string) ([]jobs.DelegateJob, error) {
 	return nil, nil
 }
 
-func (m *mutableJobStore) Heartbeat(ctx context.Context, lease delegate_jobs.Lease, leaseExpiresAt time.Time) error {
+func (m *mutableJobStore) Heartbeat(ctx context.Context, lease jobs.Lease, leaseExpiresAt time.Time) error {
 	return nil
 }
 
@@ -110,19 +109,19 @@ func (m *mutableJobStore) ResumeWithAnswer(ctx context.Context, id string, answe
 	return nil
 }
 
-func (m *mutableJobStore) AnswerInputCheckpoint(ctx context.Context, job *project.DelegateJob, answer string, detail project.CheckpointAnswerDetail) error {
+func (m *mutableJobStore) AnswerInputCheckpoint(ctx context.Context, job *jobs.DelegateJob, answer string, detail jobs.CheckpointAnswerDetail) error {
 	return nil
 }
 
-func (m *mutableJobStore) FindByIdempotencyKey(ctx context.Context, key string) (*project.DelegateJob, error) {
-	return nil, delegate_jobs.ErrNotFound
+func (m *mutableJobStore) FindByIdempotencyKey(ctx context.Context, key string) (*jobs.DelegateJob, error) {
+	return nil, jobs.ErrNotFound
 }
 
-func (m *mutableJobStore) PauseNeedsInput(ctx context.Context, lease delegate_jobs.Lease, question string, lineageID string, stepID string) error {
+func (m *mutableJobStore) PauseNeedsInput(ctx context.Context, lease jobs.Lease, question string, lineageID string, stepID string) error {
 	return nil
 }
 
-func (m *mutableJobStore) PauseAwaitingReview(ctx context.Context, lease delegate_jobs.Lease, lineageID string, stepID string, output string) error {
+func (m *mutableJobStore) PauseAwaitingReview(ctx context.Context, lease jobs.Lease, lineageID string, stepID string, output string) error {
 	return nil
 }
 
@@ -175,7 +174,7 @@ func TestWaitTask(t *testing.T) {
 				JobID: "job-1",
 			},
 			setup: func(m *mutableJobStore) {
-				m.jobs["job-1"] = project.DelegateJob{
+				m.jobs["job-1"] = jobs.DelegateJob{
 					ID:        "job-1",
 					State:     "done",
 					Task:      "implement /ping",
@@ -208,7 +207,7 @@ func TestWaitTask(t *testing.T) {
 				JobID: "job-2",
 			},
 			setup: func(m *mutableJobStore) {
-				m.jobs["job-2"] = project.DelegateJob{
+				m.jobs["job-2"] = jobs.DelegateJob{
 					ID:         "job-2",
 					State:      "failed",
 					Error:      "Junie could not authenticate",
@@ -231,7 +230,7 @@ func TestWaitTask(t *testing.T) {
 				JobID: "job-3",
 			},
 			setup: func(m *mutableJobStore) {
-				m.jobs["job-3"] = project.DelegateJob{
+				m.jobs["job-3"] = jobs.DelegateJob{
 					ID: "job-3", State: "cancelled", ResultCode: "cancelled",
 					CancelReason: "human_requested: deploy freeze",
 				}
@@ -267,7 +266,7 @@ func TestWaitTask(t *testing.T) {
 				PollIntervalSeconds: 1,
 			},
 			setup: func(m *mutableJobStore) {
-				m.jobs["job-3"] = project.DelegateJob{
+				m.jobs["job-3"] = jobs.DelegateJob{
 					ID:    "job-3",
 					State: "running",
 				}
@@ -295,7 +294,7 @@ func TestWaitTask(t *testing.T) {
 				PollIntervalSeconds: 1,
 			},
 			setup: func(m *mutableJobStore) {
-				m.jobs["job-4"] = project.DelegateJob{
+				m.jobs["job-4"] = jobs.DelegateJob{
 					ID:    "job-4",
 					State: "running",
 				}
@@ -308,7 +307,7 @@ func TestWaitTask(t *testing.T) {
 				JobID: "job-5",
 			},
 			setup: func(m *mutableJobStore) {
-				m.jobs["job-5"] = project.DelegateJob{
+				m.jobs["job-5"] = jobs.DelegateJob{
 					ID:    "job-5",
 					State: "expired",
 				}
@@ -325,7 +324,7 @@ func TestWaitTask(t *testing.T) {
 				JobID: "job-6",
 			},
 			setup: func(m *mutableJobStore) {
-				m.jobs["job-6"] = project.DelegateJob{
+				m.jobs["job-6"] = jobs.DelegateJob{
 					ID:    "job-6",
 					State: "skipped",
 				}
@@ -343,7 +342,7 @@ func TestWaitTask(t *testing.T) {
 			},
 			setup: func(m *mutableJobStore) {
 				started := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
-				m.jobs["job-7"] = project.DelegateJob{
+				m.jobs["job-7"] = jobs.DelegateJob{
 					ID: "job-7", State: "failed",
 					ExecutionTimeoutMS: int64(time.Hour / time.Millisecond), StartedAt: started,
 				}
@@ -364,7 +363,7 @@ func TestWaitTask(t *testing.T) {
 				JobID: "job-8",
 			},
 			setup: func(m *mutableJobStore) {
-				m.jobs["job-8"] = project.DelegateJob{ID: "job-8", State: "expired"}
+				m.jobs["job-8"] = jobs.DelegateJob{ID: "job-8", State: "expired"}
 			},
 			want: func(t *testing.T, out WaitTaskOutput) {
 				if out.ExecutionTimeoutMS == nil || *out.ExecutionTimeoutMS != 0 || out.ExecutionDeadline != nil {
@@ -421,6 +420,6 @@ func TestWaitTask_NoJobStore(t *testing.T) {
 	}
 }
 
-func (m *mutableJobStore) FailProvider(context.Context, delegate_jobs.Lease, string, string, string, time.Time) error {
+func (m *mutableJobStore) FailProvider(context.Context, jobs.Lease, string, string, string, time.Time) error {
 	panic("unexpected FailProvider")
 }

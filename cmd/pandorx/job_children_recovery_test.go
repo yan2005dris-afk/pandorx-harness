@@ -2,13 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 func (f *admissionFixture) abandon(t *testing.T) (string, error) {
@@ -53,10 +52,10 @@ func TestJobChildrenAbandonsDecisionLeftByFailedDispatch(t *testing.T) {
 	if out, err := f.abandon(t); err != nil {
 		t.Fatalf("abandon: %v\n%s", err, out)
 	}
-	if ledger, err = f.repo.GetChildBatch(ctx, f.batch); err != nil || ledger.Results == nil || ledger.Results.Outcome != project.ChildBatchOutcomeAbandoned {
+	if ledger, err = f.repo.GetChildBatch(ctx, f.batch); err != nil || ledger.Results == nil || ledger.Results.Outcome != jobs.ChildBatchOutcomeAbandoned {
 		t.Fatalf("abandoned ledger = %+v, %v", ledger, err)
 	}
-	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(project.DelegateJobQueued) {
+	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(jobs.DelegateJobQueued) {
 		t.Fatalf("parent after abandon = %+v, %v", parent, err)
 	}
 }
@@ -74,7 +73,7 @@ func TestJobChildrenAbandonWaitsForTerminalChildren(t *testing.T) {
 	if out, err := f.abandon(t); err == nil || !strings.Contains(err.Error(), "non-terminal children") {
 		t.Fatalf("abandon with a running child = %v\n%s", err, out)
 	}
-	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(project.DelegateJobNeedsInput) {
+	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(jobs.DelegateJobNeedsInput) {
 		t.Fatalf("parent left needs_input before the seal: %+v, %v", parent, err)
 	}
 	if ledger, err := f.repo.GetChildBatch(ctx, f.batch); err != nil || ledger.Results != nil {
@@ -87,10 +86,10 @@ func TestJobChildrenAbandonWaitsForTerminalChildren(t *testing.T) {
 		t.Fatalf("second abandon: %v\n%s", err, out)
 	}
 	ledger, err := f.repo.GetChildBatch(ctx, f.batch)
-	if err != nil || ledger.Results == nil || ledger.Results.Outcome != project.ChildBatchOutcomeAbandoned || len(ledger.Results.Units) != 2 {
+	if err != nil || ledger.Results == nil || ledger.Results.Outcome != jobs.ChildBatchOutcomeAbandoned || len(ledger.Results.Units) != 2 {
 		t.Fatalf("sealed ledger = %+v, %v", ledger, err)
 	}
-	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(project.DelegateJobQueued) {
+	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(jobs.DelegateJobQueued) {
 		t.Fatalf("parent after abandon = %+v, %v", parent, err)
 	}
 }
@@ -112,7 +111,7 @@ func TestJobChildrenNativeReportSealsOrRefuses(t *testing.T) {
 		if ledger, err := f.repo.GetChildBatch(ctx, f.batch); err != nil || ledger.Results != nil {
 			t.Fatalf("%s: invalid report sealed the ledger: %+v, %v", name, ledger, err)
 		}
-		if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(project.DelegateJobNeedsInput) {
+		if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(jobs.DelegateJobNeedsInput) {
 			t.Fatalf("%s: invalid report resumed the parent: %+v, %v", name, parent, err)
 		}
 	}
@@ -121,12 +120,12 @@ func TestJobChildrenNativeReportSealsOrRefuses(t *testing.T) {
 		t.Fatalf("valid native report: %v\n%s", err, out)
 	}
 	ledger, err := f.repo.GetChildBatch(ctx, f.batch)
-	if err != nil || ledger.Mode != project.ChildBatchModeNative || ledger.Results == nil ||
-		ledger.Results.Outcome != project.ChildBatchOutcomeCompleted || len(ledger.Results.Units) != 1 ||
+	if err != nil || ledger.Mode != jobs.ChildBatchModeNative || ledger.Results == nil ||
+		ledger.Results.Outcome != jobs.ChildBatchOutcomeCompleted || len(ledger.Results.Units) != 1 ||
 		ledger.Results.Units[0].AgentID != "agent-1" {
 		t.Fatalf("sealed native ledger = %+v, %v", ledger, err)
 	}
-	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(project.DelegateJobQueued) {
+	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(jobs.DelegateJobQueued) {
 		t.Fatalf("parent after native report = %+v, %v", parent, err)
 	}
 }
@@ -141,7 +140,7 @@ func TestJobChildrenAbandonsNativeBatchWithoutInventingStop(t *testing.T) {
 		t.Fatalf("abandon native batch: %v\n%s", err, out)
 	}
 	ledger, err := f.repo.GetChildBatch(ctx, f.batch)
-	if err != nil || ledger.Results == nil || ledger.Results.Outcome != project.ChildBatchOutcomeHostOwned || len(ledger.Results.Units) != 0 {
+	if err != nil || ledger.Results == nil || ledger.Results.Outcome != jobs.ChildBatchOutcomeHostOwned || len(ledger.Results.Units) != 0 {
 		t.Fatalf("native abandon invented per-unit state: %+v, %v", ledger, err)
 	}
 	out, err := executeCapability(t, "job", "children", f.parent.ID, "--status", f.batch)
@@ -152,7 +151,7 @@ func TestJobChildrenAbandonsNativeBatchWithoutInventingStop(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &status); err != nil {
 		t.Fatal(err)
 	}
-	if status["sealed"] != true || status["outcome"] != string(project.ChildBatchOutcomeHostOwned) || status["mode"] != string(project.ChildBatchModeNative) {
+	if status["sealed"] != true || status["outcome"] != string(jobs.ChildBatchOutcomeHostOwned) || status["mode"] != string(jobs.ChildBatchModeNative) {
 		t.Fatalf("native status = %+v", status)
 	}
 	if out, err := executeCapability(t, "job", "tree", f.parent.ID); err != nil || !strings.Contains(out, "sealed=host_owned") {
@@ -183,7 +182,7 @@ func TestJobCancelCascadeSealsExternalBatch(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &status); err != nil {
 		t.Fatal(err)
 	}
-	if status["sealed"] != true || status["outcome"] != string(project.ChildBatchOutcomeCancelled) {
+	if status["sealed"] != true || status["outcome"] != string(jobs.ChildBatchOutcomeCancelled) {
 		t.Fatalf("status after cascade = %+v", status)
 	}
 }
@@ -219,16 +218,16 @@ func TestJobChildrenResumesParentFromExistingAbandonSeal(t *testing.T) {
 		t.Fatalf("children = %d, %v", len(children), err)
 	}
 	// Simulate a crash between the seal and the parent resume.
-	if _, err := f.repo.SealChildBatch(ctx, f.batch, project.ChildBatchResults{
-		Schema: project.ChildBatchResultsSchema, Outcome: project.ChildBatchOutcomeAbandoned,
-		Units: []project.ChildBatchUnit{{Ticket: children[0].TicketID, Role: children[0].Role, Mode: project.ChildBatchModePandorx, JobID: children[0].ID, State: children[0].State}},
+	if _, err := f.repo.SealChildBatch(ctx, f.batch, jobs.ChildBatchResults{
+		Schema: jobs.ChildBatchResultsSchema, Outcome: jobs.ChildBatchOutcomeAbandoned,
+		Units: []jobs.ChildBatchUnit{{Ticket: children[0].TicketID, Role: children[0].Role, Mode: jobs.ChildBatchModePandorx, JobID: children[0].ID, State: children[0].State}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := f.abandon(t); err != nil {
 		t.Fatalf("recover from the existing seal: %v\n%s", err, out)
 	}
-	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(project.DelegateJobQueued) {
+	if parent, err := f.repo.Get(ctx, f.parent.ID); err != nil || parent.State != string(jobs.DelegateJobQueued) {
 		t.Fatalf("parent after recovery = %+v, %v", parent, err)
 	}
 }

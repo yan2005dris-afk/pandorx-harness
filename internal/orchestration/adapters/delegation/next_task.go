@@ -3,6 +3,7 @@ package delegation
 import (
 	"context"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"strings"
@@ -23,7 +24,7 @@ type NextTaskTicket struct {
 	Body     string            `json:"body,omitempty" jsonschema:"the detail a later session needs to continue the work"`
 	Role     string            `json:"role,omitempty" jsonschema:"the role that should do the work"`
 	Contract *NextTaskContract `json:"contract,omitempty" jsonschema:"what the work takes and what it produces"`
-	Spec     *project.WorkSpec `json:"spec,omitempty" jsonschema:"the specification of the work: the context, the objective, the requirements, the acceptance criteria, the tests and the deliverables"`
+	Spec     *jobs.WorkSpec    `json:"spec,omitempty" jsonschema:"the specification of the work: the context, the objective, the requirements, the acceptance criteria, the tests and the deliverables"`
 	// CorrectionBudgetLines is the cap of the correction cycle of the
 	// work, in changed lines. Zero means the default of the engine. The
 	// orchestrator that receives the work has to know the cap: the work

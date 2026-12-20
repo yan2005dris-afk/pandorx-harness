@@ -3,6 +3,7 @@ package wizard
 import (
 	"context"
 	"errors"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"strings"
 	"testing"
 
@@ -11,34 +12,34 @@ import (
 
 // scriptedPrompter replays a session.
 type scriptedPrompter struct {
-	confirmed map[project.Stage]project.Answer
-	asked     map[string]project.Answer
+	confirmed map[project.Stage]jobs.Answer
+	asked     map[string]jobs.Answer
 	errors    map[string]error
 
 	confirmedOrder []project.Stage
 	askedOrder     []string
 }
 
-func (p *scriptedPrompter) Confirm(_ context.Context, proposal project.StageProposal, _ project.Question) (project.Answer, error) {
+func (p *scriptedPrompter) Confirm(_ context.Context, proposal project.StageProposal, _ project.Question) (jobs.Answer, error) {
 	p.confirmedOrder = append(p.confirmedOrder, proposal.Stage)
 	if err := p.errors["confirm:"+string(proposal.Stage)]; err != nil {
-		return project.Answer{}, err
+		return jobs.Answer{}, err
 	}
 	answer, ok := p.confirmed[proposal.Stage]
 	if !ok {
-		return project.Answer{}, errors.New("unexpected confirmation")
+		return jobs.Answer{}, errors.New("unexpected confirmation")
 	}
 	return answer, nil
 }
 
-func (p *scriptedPrompter) Ask(_ context.Context, question project.Question) (project.Answer, error) {
+func (p *scriptedPrompter) Ask(_ context.Context, question project.Question) (jobs.Answer, error) {
 	p.askedOrder = append(p.askedOrder, question.ID)
 	if err := p.errors["ask:"+question.ID]; err != nil {
-		return project.Answer{}, err
+		return jobs.Answer{}, err
 	}
 	answer, ok := p.asked[question.ID]
 	if !ok {
-		return project.Answer{}, errors.New("unexpected question")
+		return jobs.Answer{}, errors.New("unexpected question")
 	}
 	return answer, nil
 }
@@ -98,10 +99,10 @@ func proposal(stage project.Stage, option string, evidence ...string) project.St
 
 func TestRunResolvesEveryStage(t *testing.T) {
 	prompter := &scriptedPrompter{
-		confirmed: map[project.Stage]project.Answer{
+		confirmed: map[project.Stage]jobs.Answer{
 			project.StageSystemNature: {Option: "C"},
 		},
-		asked: map[string]project.Answer{
+		asked: map[string]jobs.Answer{
 			"scope_mvp.features":                          {Option: "A", Other: "the core features"},
 			"scope_mvp.constraints":                       {Option: "A", Other: "the core contracts"},
 			"scope_mvp.justification":                     {Option: "A", Other: "the business depends on this scope"},
@@ -145,10 +146,10 @@ func TestRunResolvesEveryStage(t *testing.T) {
 
 func TestConfirmedStageKeepsTheEvidence(t *testing.T) {
 	prompter := &scriptedPrompter{
-		confirmed: map[project.Stage]project.Answer{
+		confirmed: map[project.Stage]jobs.Answer{
 			project.StageSystemNature: {Option: "C"},
 		},
-		asked: map[string]project.Answer{
+		asked: map[string]jobs.Answer{
 			"scope_mvp.features":                          {Option: "A", Other: "the core features"},
 			"data_architecture.orm":                       {Option: "B"},
 			"auth_security.compliance":                    {Option: "A"},
@@ -185,7 +186,7 @@ func TestConfirmedStageKeepsTheEvidence(t *testing.T) {
 
 func TestAskedStageHasNoEvidence(t *testing.T) {
 	prompter := &scriptedPrompter{
-		asked: map[string]project.Answer{
+		asked: map[string]jobs.Answer{
 			"scope_mvp.features":                          {Option: "A", Other: "the core features"},
 			"data_architecture.orm":                       {Option: "B"},
 			"auth_security.compliance":                    {Option: "A"},
@@ -217,7 +218,7 @@ func TestAskedStageHasNoEvidence(t *testing.T) {
 
 func TestFollowUpIsAskedWhenTheOptionHasOne(t *testing.T) {
 	prompter := &scriptedPrompter{
-		asked: map[string]project.Answer{
+		asked: map[string]jobs.Answer{
 			"scope_mvp.features":                          {Option: "A", Other: "the core features"},
 			"auth_security.compliance":                    {Option: "A"},
 			"infrastructure_deployment.cicd":              {Option: "D"},
@@ -257,7 +258,7 @@ func TestFollowUpIsAskedWhenTheOptionHasOne(t *testing.T) {
 
 func TestNoFollowUpWhenTheOptionHasNone(t *testing.T) {
 	prompter := &scriptedPrompter{
-		asked: map[string]project.Answer{
+		asked: map[string]jobs.Answer{
 			"scope_mvp.features":                          {Option: "A", Other: "the core features"},
 			"data_architecture.orm":                       {Option: "B"},
 			"auth_security.compliance":                    {Option: "A"},
@@ -285,7 +286,7 @@ func TestNoFollowUpWhenTheOptionHasNone(t *testing.T) {
 
 func TestFreeTextAnswerIsKeptInTheTitle(t *testing.T) {
 	prompter := &scriptedPrompter{
-		asked: map[string]project.Answer{
+		asked: map[string]jobs.Answer{
 			"scope_mvp.features":                          {Option: "A", Other: "the core features"},
 			"data_architecture.orm":                       {Option: "B"},
 			"auth_security.compliance":                    {Option: "A"},
@@ -316,7 +317,7 @@ func TestFreeTextAnswerIsKeptInTheTitle(t *testing.T) {
 
 func TestUnknownOptionFails(t *testing.T) {
 	prompter := &scriptedPrompter{
-		asked: map[string]project.Answer{
+		asked: map[string]jobs.Answer{
 			"scope_mvp.features":              {Option: "A", Other: "the core features"},
 			"data_architecture.orm":           {Option: "B"},
 			"auth_security.compliance":        {Option: "A"},
@@ -333,7 +334,7 @@ func TestUnknownOptionFails(t *testing.T) {
 
 func TestPrompterErrorStopsTheWizard(t *testing.T) {
 	prompter := &scriptedPrompter{
-		asked:  map[string]project.Answer{},
+		asked:  map[string]jobs.Answer{},
 		errors: map[string]error{"ask:system_nature": errors.New("the human left")},
 	}
 	store := &recordingStore{}
@@ -349,7 +350,7 @@ func TestPrompterErrorStopsTheWizard(t *testing.T) {
 
 func TestStoreErrorStopsTheWizard(t *testing.T) {
 	prompter := &scriptedPrompter{
-		asked: map[string]project.Answer{
+		asked: map[string]jobs.Answer{
 			"scope_mvp.features":              {Option: "A", Other: "the core features"},
 			"data_architecture.orm":           {Option: "B"},
 			"auth_security.compliance":        {Option: "A"},
@@ -401,7 +402,7 @@ func TestRunSkipsResolvedStages(t *testing.T) {
 		name            string
 		existing        map[string]*project.Decision
 		proposals       []project.StageProposal
-		asked           map[string]project.Answer
+		asked           map[string]jobs.Answer
 		getErr          error
 		wantErrContains string
 		wantPutCount    int
@@ -418,7 +419,7 @@ func TestRunSkipsResolvedStages(t *testing.T) {
 			proposals: []project.StageProposal{
 				proposal(project.StageSystemNature, "C", "go.mod: wails"),
 			},
-			asked: map[string]project.Answer{
+			asked: map[string]jobs.Answer{
 				string(project.StageConcurrencyLoad):          {Option: "A"},
 				string(project.StageDataArchitecture):         {Option: "E"},
 				string(project.StageAuthSecurity):             {Option: "A"},
@@ -447,7 +448,7 @@ func TestRunSkipsResolvedStages(t *testing.T) {
 			name:          "all eight stages resolved finishes without calling prompter",
 			existing:      allExisting(),
 			proposals:     []project.StageProposal{proposal(project.StageSystemNature, "C", "go.mod: wails")},
-			asked:         map[string]project.Answer{},
+			asked:         map[string]jobs.Answer{},
 			wantPutCount:  0,
 			wantSkipped:   project.Stages,
 			wantAsked:     nil,
@@ -456,7 +457,7 @@ func TestRunSkipsResolvedStages(t *testing.T) {
 		{
 			name:            "store read error stops the wizard before prompting",
 			getErr:          errors.New("corrupt store"),
-			asked:           map[string]project.Answer{},
+			asked:           map[string]jobs.Answer{},
 			wantErrContains: "corrupt store",
 		},
 	}
@@ -464,7 +465,7 @@ func TestRunSkipsResolvedStages(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			prompter := &scriptedPrompter{
-				confirmed: map[project.Stage]project.Answer{},
+				confirmed: map[project.Stage]jobs.Answer{},
 				asked:     tt.asked,
 			}
 			store := &recordingStore{
