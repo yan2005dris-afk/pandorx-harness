@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // artifactDigestRe is the name of a complete object: the SHA-256 digest.
@@ -28,22 +28,22 @@ type PruneOptions struct {
 	Before     time.Time
 	Apply      bool
 	Force      bool
-	Retention  domain.ArtifactRetention
-	References map[string][]domain.ArtifactReference
+	Retention  state.ArtifactRetention
+	References map[string][]state.ArtifactReference
 }
 
 // PruneReport is what a prune found and did. Both modes evaluate the same
 // rule, so a dry run counts exactly what an apply would delete.
 type PruneReport struct {
-	Before           time.Time                  `json:"before"`
-	Applied          bool                       `json:"applied"`
-	Owner            string                     `json:"owner"`
-	Retention        domain.ArtifactRetention   `json:"retention"`
-	Scanned          int                        `json:"scanned"`
-	WouldPrune       int                        `json:"would_prune"`
-	Pruned           int                        `json:"pruned"`
-	Protected        int                        `json:"protected"`
-	BrokenReferences []domain.ArtifactReference `json:"broken_references,omitempty"`
+	Before           time.Time                 `json:"before"`
+	Applied          bool                      `json:"applied"`
+	Owner            string                    `json:"owner"`
+	Retention        state.ArtifactRetention   `json:"retention"`
+	Scanned          int                       `json:"scanned"`
+	WouldPrune       int                       `json:"would_prune"`
+	Pruned           int                       `json:"pruned"`
+	Protected        int                       `json:"protected"`
+	BrokenReferences []state.ArtifactReference `json:"broken_references,omitempty"`
 }
 
 // Prune applies one store's retention to the objects older than the cutoff.
@@ -53,7 +53,7 @@ func (s *ArtifactStore) Prune(opts PruneOptions) (PruneReport, error) {
 	if opts.Before.IsZero() {
 		return PruneReport{}, fmt.Errorf("artifact prune: cutoff is required")
 	}
-	retention, err := domain.ParseArtifactRetention(string(opts.Retention))
+	retention, err := state.ParseArtifactRetention(string(opts.Retention))
 	if err != nil {
 		return PruneReport{}, err
 	}
@@ -72,7 +72,7 @@ func (s *ArtifactStore) Prune(opts PruneOptions) (PruneReport, error) {
 	}
 	report.Scanned = len(objects)
 	if opts.Apply && retention.RequiresForce() && !opts.Force {
-		return report, fmt.Errorf("%w: owner %q is durable; pass --force to prune it", domain.ErrArtifactRetentionRefused, s.owner)
+		return report, fmt.Errorf("%w: owner %q is durable; pass --force to prune it", state.ErrArtifactRetentionRefused, s.owner)
 	}
 	for _, object := range objects {
 		if !object.modTime.Before(opts.Before.UTC()) {
@@ -124,7 +124,7 @@ func listArtifactObjects(root *os.Root) ([]storedArtifact, error) {
 			return fmt.Errorf("artifact store: stat %q: %w", path, err)
 		}
 		objects = append(objects, storedArtifact{
-			hash:    domain.ArtifactHashPrefix + name,
+			hash:    state.ArtifactHashPrefix + name,
 			size:    info.Size(),
 			modTime: info.ModTime().UTC(),
 		})

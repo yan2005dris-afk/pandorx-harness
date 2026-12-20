@@ -1,0 +1,129 @@
+package cli
+
+import (
+	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"os"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
+)
+
+func newReviewCmdWithApproval() *cobra.Command {
+	reviewCmd := NewReviewCmd()
+	reviewCmd.AddCommand(newReviewApproveCmd())
+	reviewCmd.AddCommand(newReviewRejectCmd())
+	reviewCmd.AddCommand(newReviewChangesCmd())
+	return reviewCmd
+}
+
+func newReviewApproveCmd() *cobra.Command {
+	var events bool
+	var approvalKey string
+	cmd := &cobra.Command{
+		Use:   "approve <lineage_id>",
+		Short: "Approve implementer work at review checkpoint and trigger reviewer lenses",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			lineageID := strings.TrimSpace(args[0])
+			return resumeDelegatedReviewDecision(cmd, lineageID, "approve", "", approvalKey, events)
+		},
+	}
+	cmd.Flags().BoolVar(&events, "events", false, "stream progress events as steps are sealed")
+	cmd.Flags().StringVar(&approvalKey, "approval-key", "", "idempotency key of the decision (default: derived from the proposal and decision)")
+	return cmd
+}
+
+func newReviewRejectCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "reject <lineage_id>",
+		Short: "Reject implementer work and seal lineage as invalidated",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			lineageID := strings.TrimSpace(args[0])
+			return resumeDelegatedReviewDecision(cmd, lineageID, "reject", "", "", false)
+		},
+	}
+	return cmd
+}
+
+func newReviewChangesCmd() *cobra.Command {
+	var feedback string
+	cmd := &cobra.Command{
+		Use:   "request-changes <lineage_id>",
+		Short: "Request changes on implementer work with feedback before reviewer lenses run",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			lineageID := strings.TrimSpace(args[0])
+			if strings.TrimSpace(feedback) == "" {
+				return fmt.Errorf("--feedback is required when requesting changes")
+			}
+			return resumeDelegatedReviewDecision(cmd, lineageID, "request_changes", feedback, "", false)
+		},
+	}
+	cmd.Flags().StringVar(&feedback, "feedback", "", "feedback for the implementer")
+	return cmd
+}
+
+func resumeDelegatedReviewDecision(cmd *cobra.Command, lineageID, decision, feedback, approvalKey string, events bool) error {
+	if err := requireParentOrchestrator("review"); err != nil {
+		return err
+	}
+	ctx := cmd.Context()
+	workspace, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("the workspace: %w", err)
+	}
+
+	machine, err := config.NewMachineConfigStoreFS("")
+	if err != nil {
+		return fmt.Errorf("the configuration of the machine: %w", err)
+	}
+	service := config.NewConfigService(machine, config.NewConfigStoreFS(workspace))
+	providers := BuildAvailableProviders(service)
+
+	cfg, sink, closeSink, err := BuildDelegationConfig(cmd, DelegationOptions{
+		DBPath:       delegateDBPath(workspace),
+		WorkspaceDir: workspace,
+		Providers:    providers,
+		WarnPrefix:   "pandorx review",
+	})
+	if err != nil {
+		return err
+	}
+	defer closeSink()
+
+	lineage, err := sink.Load(ctx, lineageID)
+	if err != nil {
+		return fmt.Errorf("load lineage: %w", err)
+	}
+	if lineage == nil {
+		return fmt.Errorf("lineage %q not found", lineageID)
+	}
+	if lineage.State != state.StateAwaitingReviewApproval {
+		return fmt.Errorf("lineage %q is in state %q; want %q", lineageID, lineage.State, state.StateAwaitingReviewApproval)
+	}
+
+	if events {
+		cfg.Events = NewEventWriter(cmd.OutOrStdout())
+	}
+
+	role := "implementer"
+	if delegatedRole, ok := strings.CutPrefix(lineage.FlowName, "delegate:"); ok && delegatedRole != "" {
+		role = delegatedRole
+	}
+	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
+		Role:           role,
+		Task:           lineage.Task,
+		TargetID:       lineageID,
+		ReviewDecision: decision,
+		ReviewFeedback: feedback,
+		ApprovalKey:    approvalKey,
+	})
+	if err != nil {
+		return err
+	}
+	return writeJSON(cmd, out)
+}

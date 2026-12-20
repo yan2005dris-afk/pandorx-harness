@@ -92,10 +92,10 @@ corrección), los tests basados en ejemplos manuales no alcanzan por sesgo de
 confirmación. En esos casos el Reviewer ejecuta el arnés de propiedades:
 
 ```bash
-pandorx test properties ./internal/shared/platform/pbt/... --iterations=200 --seed=424242 --json
+pandorx test properties ./internal/testutil/pbt/... --iterations=200 --seed=424242 --json
 ```
 
-- **Generadores de dominio (`internal/shared/platform/pbt`)**: provee
+- **Generadores de dominio (`internal/testutil/pbt`)**: provee
   `GenValidLineage`, `GenStepRecord`, `GenReceipt`, `GenMalformedPayload` y
   `GenBudgetRange` sobre `pgregory.net/rapid` con shrinking determinista.
 - **Reproducibilidad**: toda ejecución registra la semilla (`--seed`) y el

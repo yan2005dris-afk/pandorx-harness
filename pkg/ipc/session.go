@@ -2,10 +2,9 @@ package ipc
 
 import (
 	"context"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"net"
 	"sync"
-
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // State is the connection state of a session, as a UI shows it.
@@ -28,11 +27,11 @@ const DefaultSessionEvents = 500
 // Snapshot is the bounded view a UI reads from a session: the state, whether
 // the data may be outdated, the confirmed cursor and the newest events.
 type Snapshot struct {
-	JobID  string                     `json:"job_id"`
-	State  State                      `json:"state"`
-	Stale  bool                       `json:"stale"`
-	Cursor int64                      `json:"cursor"`
-	Events []project.DelegateJobEvent `json:"events"`
+	JobID  string                  `json:"job_id"`
+	State  State                   `json:"state"`
+	Stale  bool                    `json:"stale"`
+	Cursor int64                   `json:"cursor"`
+	Events []jobs.DelegateJobEvent `json:"events"`
 }
 
 // Session follows one Job's event stream for a UI. It keeps a bounded window
@@ -50,7 +49,7 @@ type Session struct {
 	client *jobSubscriptionClient
 	state  State
 	cursor int64
-	events []project.DelegateJobEvent
+	events []jobs.DelegateJobEvent
 	max    int
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -118,7 +117,7 @@ func (s *Session) Snapshot() Snapshot {
 	defer s.mu.Unlock()
 	return Snapshot{
 		JobID: s.jobID, State: s.state, Stale: s.state != StateConnected,
-		Cursor: s.cursor, Events: append([]project.DelegateJobEvent(nil), s.events...),
+		Cursor: s.cursor, Events: append([]jobs.DelegateJobEvent(nil), s.events...),
 	}
 }
 
@@ -149,13 +148,13 @@ func (s *Session) dialConn(ctx context.Context) (net.Conn, error) {
 }
 
 // consume keeps the newest events and the confirmed cursor in bounded memory.
-func (s *Session) consume(_ context.Context, event project.DelegateJobEvent) error {
+func (s *Session) consume(_ context.Context, event jobs.DelegateJobEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cursor = event.Cursor
 	s.events = append(s.events, event)
 	if len(s.events) > s.max {
-		s.events = append([]project.DelegateJobEvent(nil), s.events[len(s.events)-s.max:]...)
+		s.events = append([]jobs.DelegateJobEvent(nil), s.events[len(s.events)-s.max:]...)
 	}
 	return nil
 }

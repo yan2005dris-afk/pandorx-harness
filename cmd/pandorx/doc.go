@@ -1,8 +1,6 @@
-// Package main implements the pandorx command-line interface.
+// Package main is the composition root of the pandorx CLI.
 //
-// Core CLI commands: run, delegate, worker, status, job, task, trace, memory,
-// knowledge, and setup.
-//
-// Legacy/Compatibility commands retain deprecated aliases and older entry
-// points for compatibility.
+// The command tree, the subcommands and their helpers live in
+// github.com/yan2005dris-afk/pandorx/internal/cli; this binary only builds
+// the root command and executes it.
 package main

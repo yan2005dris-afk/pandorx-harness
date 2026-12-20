@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/shared/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // ageObject moves one stored object before a cutoff.
@@ -23,7 +23,7 @@ func ageObject(t *testing.T, store *ArtifactStore, hash string, at time.Time) {
 	}
 }
 
-func pruneOptions(cutoff time.Time, class domain.ArtifactRetention) PruneOptions {
+func pruneOptions(cutoff time.Time, class state.ArtifactRetention) PruneOptions {
 	return PruneOptions{Before: cutoff, Retention: class}
 }
 
@@ -35,7 +35,7 @@ func TestArtifactPruneDryRunThenApplyHonorsCutoff(t *testing.T) {
 	ageObject(t, store, old.Hash, time.Now().Add(-48*time.Hour))
 	cutoff := time.Now().Add(-24 * time.Hour)
 
-	dry, err := store.Prune(pruneOptions(cutoff, domain.ArtifactRetentionPrunable))
+	dry, err := store.Prune(pruneOptions(cutoff, state.ArtifactRetentionPrunable))
 	if err != nil || dry.WouldPrune != 1 || dry.Pruned != 0 {
 		t.Fatalf("dry run = %+v, %v; want one would-prune and no deletion", dry, err)
 	}
@@ -43,13 +43,13 @@ func TestArtifactPruneDryRunThenApplyHonorsCutoff(t *testing.T) {
 		t.Fatalf("the dry run deleted content: %v", err)
 	}
 
-	opts := pruneOptions(cutoff, domain.ArtifactRetentionPrunable)
+	opts := pruneOptions(cutoff, state.ArtifactRetentionPrunable)
 	opts.Apply = true
 	applied, err := store.Prune(opts)
 	if err != nil || applied.Pruned != 1 || applied.Scanned != 2 {
 		t.Fatalf("apply = %+v, %v; want exactly the old object pruned", applied, err)
 	}
-	if _, err := store.Resolve(ctx, old); !errors.Is(err, domain.ErrArtifactNotFound) {
+	if _, err := store.Resolve(ctx, old); !errors.Is(err, state.ErrArtifactNotFound) {
 		t.Fatalf("old object = %v, want ErrArtifactNotFound", err)
 	}
 	if _, err := store.Resolve(ctx, recent); err != nil {
@@ -62,11 +62,11 @@ func TestArtifactPruneProtectsReferencesAndRetention(t *testing.T) {
 	ctx := context.Background()
 	ref := mustWriteArtifact(t, store, "referenced")
 	ageObject(t, store, ref.Hash, time.Now().Add(-48*time.Hour))
-	references := map[string][]domain.ArtifactReference{
+	references := map[string][]state.ArtifactReference{
 		ref.Hash: {{Owner: "lineage", Hash: ref.Hash, Source: "step_records/s1.output_ref"}},
 	}
 
-	opts := pruneOptions(time.Now().Add(-24*time.Hour), domain.ArtifactRetentionPrunable)
+	opts := pruneOptions(time.Now().Add(-24*time.Hour), state.ArtifactRetentionPrunable)
 	opts.Apply, opts.References = true, references
 	if report, err := store.Prune(opts); err != nil || report.Protected != 1 || report.Pruned != 0 {
 		t.Fatalf("protected = %+v, %v; want the referenced object protected", report, err)
@@ -76,9 +76,9 @@ func TestArtifactPruneProtectsReferencesAndRetention(t *testing.T) {
 	}
 
 	// A durable store keeps even unreferenced content until it is forced.
-	durable := pruneOptions(time.Now().Add(-24*time.Hour), domain.ArtifactRetentionDurable)
+	durable := pruneOptions(time.Now().Add(-24*time.Hour), state.ArtifactRetentionDurable)
 	durable.Apply, durable.References = true, references
-	if report, err := store.Prune(durable); !errors.Is(err, domain.ErrArtifactRetentionRefused) || report.Pruned != 0 {
+	if report, err := store.Prune(durable); !errors.Is(err, state.ErrArtifactRetentionRefused) || report.Pruned != 0 {
 		t.Fatalf("durable = %+v, %v; want retention refused and nothing pruned", report, err)
 	}
 	durable.Force = true
@@ -86,7 +86,7 @@ func TestArtifactPruneProtectsReferencesAndRetention(t *testing.T) {
 		report.BrokenReferences[0].Source != "step_records/s1.output_ref" {
 		t.Fatalf("forced = %+v, %v; want the broken reference reported", report, err)
 	}
-	if _, err := store.Resolve(ctx, ref); !errors.Is(err, domain.ErrArtifactNotFound) {
+	if _, err := store.Resolve(ctx, ref); !errors.Is(err, state.ErrArtifactNotFound) {
 		t.Fatalf("forced object = %v, want ErrArtifactNotFound", err)
 	}
 
