@@ -9,9 +9,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/memory/context7"
+	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
+	"github.com/yan2005dris-afk/pandorx/internal/knowledge/context7"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -47,7 +46,7 @@ type knowledgeLoadedMsg struct {
 }
 
 type knowledgeSeededMsg struct {
-	res memory.SeedResult
+	res knowledge.SeedResult
 	err error
 }
 
@@ -56,18 +55,18 @@ var (
 	seedKnowledgeFunc = defaultSeedKnowledge
 )
 
-func defaultSeedKnowledge(ctx context.Context) (memory.SeedResult, error) {
+func defaultSeedKnowledge(ctx context.Context) (knowledge.SeedResult, error) {
 	db, err := sqlite.Open(storage.KnowledgeDBPath(), sqlite.ScopeKnowledge)
 	if err != nil {
-		return memory.SeedResult{}, fmt.Errorf("abrir base de conocimiento: %w", err)
+		return knowledge.SeedResult{}, fmt.Errorf("abrir base de conocimiento: %w", err)
 	}
 	defer db.Close()
 
-	if err := memory.SeedKnowledge(ctx, db.DB); err != nil {
-		return memory.SeedResult{}, fmt.Errorf("inicializar temas: %w", err)
+	if err := knowledge.SeedKnowledge(ctx, db.DB); err != nil {
+		return knowledge.SeedResult{}, fmt.Errorf("inicializar temas: %w", err)
 	}
-	seeder := memory.NewSeeder(memory.NewDocStoreSQLite(db), context7.New())
-	return seeder.Seed(ctx, memory.SeedRequest{})
+	seeder := knowledge.NewSeeder(knowledge.NewDocStoreSQLite(db), context7.New())
+	return seeder.Seed(ctx, knowledge.SeedRequest{})
 }
 
 // ListKnowledge reads entries from the global knowledge SQLite database without

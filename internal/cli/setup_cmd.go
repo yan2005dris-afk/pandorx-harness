@@ -7,17 +7,15 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
-
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/memory/lsp"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
-	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
-
+	"github.com/yan2005dris-afk/pandorx/internal/codeindex/lsp"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/config/hooks"
+	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
+	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/tui"
 )
 
@@ -122,7 +120,7 @@ func newSetupModel() (tui.Model, func(), error) {
 
 	// Seed builtin relational knowledge topics into global knowledge DB
 	if kdb, err := sqlite.Open(storage.KnowledgeDBPath(), sqlite.ScopeKnowledge); err == nil {
-		_ = memory.SeedKnowledge(context.Background(), kdb.DB)
+		_ = knowledge.SeedKnowledge(context.Background(), kdb.DB)
 		_ = kdb.Close()
 	}
 	closeCatalog := func() {}

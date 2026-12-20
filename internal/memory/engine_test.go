@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
 func TestEngine_BM25Search(t *testing.T) {
@@ -93,13 +94,13 @@ func TestProjectMemoryRankingHandlesBM25AndBreakdown(t *testing.T) {
 
 func TestRankingPolicyDefaults(t *testing.T) {
 	tests := []struct {
-		category             memory.Category
+		category             project.Category
 		importance, halfLife float64
 	}{
-		{memory.CategoryDecision, .8, 365}, {memory.CategoryConstraint, .9, 730},
-		{memory.CategoryConvention, .7, 365}, {memory.CategoryGotcha, .7, 180},
-		{memory.CategoryProposal, .4, 60}, {memory.CategoryHistory, .3, 30},
-		{memory.CategoryGitProfile, .9, 730},
+		{project.CategoryDecision, .8, 365}, {project.CategoryConstraint, .9, 730},
+		{project.CategoryConvention, .7, 365}, {project.CategoryGotcha, .7, 180},
+		{project.CategoryProposal, .4, 60}, {project.CategoryHistory, .3, 30},
+		{project.CategoryGitProfile, .9, 730},
 	}
 	for _, tt := range tests {
 		policy := memory.RankingPolicyForCategory(tt.category)

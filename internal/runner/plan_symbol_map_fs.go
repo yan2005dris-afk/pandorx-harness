@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/codeindex"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -30,8 +30,8 @@ func (PlanSymbolMapFS) Resolve(ctx context.Context, workspaceDir, slug string) s
 	}
 	defer db.Close()
 
-	svc := memory.NewSymbolsService(memory.NewSymbolsRepositorySQLite(db))
-	out, err := svc.FormatSymbolMap(ctx, workspaceDir, declared, memory.DefaultSymbolMapMaxBytes)
+	svc := codeindex.NewSymbolsService(codeindex.NewSymbolsRepositorySQLite(db))
+	out, err := svc.FormatSymbolMap(ctx, workspaceDir, declared, codeindex.DefaultSymbolMapMaxBytes)
 	if err != nil {
 		return ""
 	}

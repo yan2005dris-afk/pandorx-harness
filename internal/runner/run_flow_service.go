@@ -7,17 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
-	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // RunFlowService is the facade. It is stateless; safe for concurrent use as long
@@ -311,7 +312,7 @@ func (s *RunFlowService) recordWork(ctx context.Context, req RunFlowRequest, sta
 	if last := req.Task; last != "" {
 		body = last
 	}
-	if err := s.workLog.RecordWork(ctx, string(memory.WorkKindTask), req.Task, body, string(workLogStatus(state)), nil); err != nil {
+	if err := s.workLog.RecordWork(ctx, string(project.WorkKindTask), req.Task, body, string(workLogStatus(state)), nil); err != nil {
 		warnWorkLogEntry("task", err)
 	}
 
@@ -322,7 +323,7 @@ func (s *RunFlowService) recordWork(ctx context.Context, req RunFlowRequest, sta
 			"orchestrator_tokens_in=%d orchestrator_tokens_out=%d orchestrator_cost_usd=%.6f",
 			counters.OrchestratorTokensIn, counters.OrchestratorTokensOut, counters.OrchestratorCostUSD,
 		)
-		if err := s.workLog.RecordWork(ctx, string(memory.WorkKindNote), "Orchestrator cost summary", costBody, string(memory.WorkStatusDone), nil); err != nil {
+		if err := s.workLog.RecordWork(ctx, string(project.WorkKindNote), "Orchestrator cost summary", costBody, string(project.WorkStatusDone), nil); err != nil {
 			warnWorkLogEntry("orchestrator cost", err)
 		}
 	}
@@ -337,17 +338,17 @@ func (s *RunFlowService) recordWork(ctx context.Context, req RunFlowRequest, sta
 // invalidated are blocked because the v1 vocabulary has no failed status and
 // claiming success would be worse. A checkpoint waiting for a human is
 // blocked too; only a run that has not started is open.
-func workLogStatus(ls state.State) memory.WorkStatus {
+func workLogStatus(ls state.State) project.WorkStatus {
 	switch ls {
 	case state.StateApproved:
-		return memory.WorkStatusDone
+		return project.WorkStatusDone
 	case state.StatePlanning:
-		return memory.WorkStatusOpen
+		return project.WorkStatusOpen
 	case state.StateAwaitingPlanApproval, state.StateAwaitingReviewApproval,
 		state.StateNeedsInput, state.StateEscalated, state.StateInvalidated:
-		return memory.WorkStatusBlocked
+		return project.WorkStatusBlocked
 	default:
-		return memory.WorkStatusInProgress
+		return project.WorkStatusInProgress
 	}
 }
 
@@ -678,7 +679,7 @@ func (s *RunFlowService) captureDecisionBestEffort(ctx context.Context, req RunF
 		return
 	}
 	if s.workLog != nil {
-		if err := s.workLog.RecordWork(ctx, string(memory.WorkKindDecision), title, body, string(memory.WorkStatusDone), nil); err != nil {
+		if err := s.workLog.RecordWork(ctx, string(project.WorkKindDecision), title, body, string(project.WorkStatusDone), nil); err != nil {
 			warnWorkLogEntry("decision", err)
 		}
 	}

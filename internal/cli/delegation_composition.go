@@ -2,14 +2,14 @@ package cli
 
 import (
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
-
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
@@ -134,8 +134,8 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.D
 			runner.NewLineageSearchSource(workspaceSink.DB()),
 		),
 	}
-	projectRepo := memory.NewProjectRepositorySQLite(workspaceSink.DB())
-	workRecorder := memory.NewWorkRecorder(projectRepo)
+	projectRepo := project.NewProjectRepositorySQLite(workspaceSink.DB())
+	workRecorder := project.NewWorkRecorder(projectRepo)
 	approvals := pdd.NewApprovalStoreSQLite(workspaceSink.DB())
 
 	cfg := runner.DelegationConfig{
@@ -157,7 +157,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.D
 		},
 		Authorization: config.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),
 		ClaimHandoff:  projectRepo.ClaimHandoff,
-		Board:         memory.NewWorkLogService(projectRepo),
+		Board:         project.NewWorkLogService(projectRepo),
 		Jobs:          jobs.NewDelegateJobRepositorySQLite(workspaceSink.DB().DB),
 		MaxQueued:     opts.MaxQueued,
 		// Saturated background work goes to the caller's native subagent

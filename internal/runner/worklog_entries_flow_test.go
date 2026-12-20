@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -35,15 +35,15 @@ func TestRunAppendsValidWorkLogEntriesAndKeepsTheOldOnes(t *testing.T) {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	repo := memory.NewProjectRepositorySQLite(db)
+	repo := project.NewProjectRepositorySQLite(db)
 
 	// An entry that already lives in the log, with a valid v1 payload.
-	if _, err := repo.AppendWorkEntry(ctx, &memory.WorkLogEntry{
+	if _, err := repo.AppendWorkEntry(ctx, &project.WorkLogEntry{
 		ID:     "wl_existing",
-		Kind:   memory.WorkKindTask,
+		Kind:   project.WorkKindTask,
 		Title:  "work from a previous session",
 		Body:   "this payload must not be rewritten",
-		Status: memory.WorkStatusOpen,
+		Status: project.WorkStatusOpen,
 	}); err != nil {
 		t.Fatalf("seed work log: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestRunAppendsValidWorkLogEntriesAndKeepsTheOldOnes(t *testing.T) {
 	empty := runner.ProviderResponse{Output: "lens output", DurationMs: 10}
 	pC := &scriptedProvider{name: "c", resp: []runner.ProviderResponse{empty, empty, empty, empty}}
 
-	svc := runner.NewRunFlowService().WithWorkLogRecorder(memory.NewWorkRecorder(repo))
+	svc := runner.NewRunFlowService().WithWorkLogRecorder(project.NewWorkRecorder(repo))
 	res, err := svc.Run(ctx, runner.RunFlowRequest{
 		FlowSpec: spec, Task: "task",
 		Providers: []runner.Provider{pA, pB, pC}, Sink: newMemorySink(),
@@ -82,7 +82,7 @@ func TestRunAppendsValidWorkLogEntriesAndKeepsTheOldOnes(t *testing.T) {
 		t.Fatalf("work-log entries = %d, want 3 (existing, task, cost): %+v", len(entries), entries)
 	}
 
-	var taskEntry, costEntry *memory.WorkLogEntry
+	var taskEntry, costEntry *project.WorkLogEntry
 	for i := range entries {
 		entry := &entries[i]
 		switch entry.ID {
@@ -95,10 +95,10 @@ func TestRunAppendsValidWorkLogEntriesAndKeepsTheOldOnes(t *testing.T) {
 			if err := valid.Validate(); err != nil {
 				t.Errorf("new entry %q does not satisfy the contract: %v", entry.ID, err)
 			}
-			if entry.Kind == memory.WorkKindTask {
+			if entry.Kind == project.WorkKindTask {
 				taskEntry = entry
 			}
-			if entry.Kind == memory.WorkKindNote {
+			if entry.Kind == project.WorkKindNote {
 				costEntry = entry
 			}
 		}
@@ -106,13 +106,13 @@ func TestRunAppendsValidWorkLogEntriesAndKeepsTheOldOnes(t *testing.T) {
 	if taskEntry == nil {
 		t.Fatal("the task entry was not persisted")
 	}
-	if taskEntry.Status != memory.WorkStatusDone {
+	if taskEntry.Status != project.WorkStatusDone {
 		t.Errorf("task entry status = %q, want done for an approved run", taskEntry.Status)
 	}
 	if costEntry == nil {
 		t.Fatal("the orchestrator cost entry was not persisted")
 	}
-	if costEntry.Status != memory.WorkStatusDone {
+	if costEntry.Status != project.WorkStatusDone {
 		t.Errorf("cost entry status = %q, want done", costEntry.Status)
 	}
 	for _, want := range []string{"orchestrator_tokens_in=120", "orchestrator_tokens_out=30", "orchestrator_cost_usd=0.004200"} {

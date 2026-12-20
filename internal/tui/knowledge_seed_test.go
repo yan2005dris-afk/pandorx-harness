@@ -7,8 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 )
 
 func TestKnowledgeHubQuickSeed(t *testing.T) {
@@ -20,8 +19,8 @@ func TestKnowledgeHubQuickSeed(t *testing.T) {
 	})
 
 	t.Run("press s triggers seeding, reloads list, and shows status", func(t *testing.T) {
-		seedKnowledgeFunc = func(_ context.Context) (memory.SeedResult, error) {
-			return memory.SeedResult{
+		seedKnowledgeFunc = func(_ context.Context) (knowledge.SeedResult, error) {
+			return knowledge.SeedResult{
 				Seeded:  []string{"go", "python"},
 				Skipped: []string{"docker"},
 			}, nil
@@ -74,8 +73,8 @@ func TestKnowledgeHubQuickSeed(t *testing.T) {
 	})
 
 	t.Run("seed error sets error status without crashing", func(t *testing.T) {
-		seedKnowledgeFunc = func(_ context.Context) (memory.SeedResult, error) {
-			return memory.SeedResult{}, errors.New("network offline")
+		seedKnowledgeFunc = func(_ context.Context) (knowledge.SeedResult, error) {
+			return knowledge.SeedResult{}, errors.New("network offline")
 		}
 
 		m := Model{Screen: ScreenKnowledgeHub}

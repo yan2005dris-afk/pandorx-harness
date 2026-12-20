@@ -14,10 +14,9 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/demuxer"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
@@ -1219,7 +1218,7 @@ func ticketCompleted(ctx context.Context, board runner.DelegationWorkBoard, tick
 			continue
 		}
 		switch strings.ToLower(strings.TrimSpace(string(ticket.Entry.Status))) {
-		case string(memory.WorkStatusDone), "completed", "merged", "closed":
+		case string(project.WorkStatusDone), "completed", "merged", "closed":
 			return true
 		}
 		return false

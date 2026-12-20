@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -41,7 +41,7 @@ func NewVerifyService() *VerifyService { return &VerifyService{} }
 // For frontend profiles the commands are auto-detected from package.json
 // scripts and the package manager lockfile. If package.json is missing or
 // has no matching scripts, the profile's verify commands are used as fallback.
-func (s *VerifyService) Resolve(_ context.Context, profiles []orchestration.Profile, _ *memory.Inspection, workspaceDir string) ([]VerifyStep, error) {
+func (s *VerifyService) Resolve(_ context.Context, profiles []orchestration.Profile, _ *project.Inspection, workspaceDir string) ([]VerifyStep, error) {
 	if len(profiles) == 0 {
 		return nil, fmt.Errorf("verify: no profiles provided")
 	}

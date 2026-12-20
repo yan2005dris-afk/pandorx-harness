@@ -1,5 +1,9 @@
 package memory
 
+import (
+	"github.com/yan2005dris-afk/pandorx/internal/project"
+)
+
 // MemoryRankingWeights is the fixed additive score recipe from the approved
 // memory lifecycle plan, tuned against the local read-only retrieval benchmark.
 const (
@@ -14,21 +18,21 @@ type MemoryRankingPolicy struct {
 	HalfLifeDays      float64
 }
 
-func RankingPolicyForCategory(category Category) MemoryRankingPolicy {
+func RankingPolicyForCategory(category project.Category) MemoryRankingPolicy {
 	switch category {
-	case CategoryDecision:
+	case project.CategoryDecision:
 		return MemoryRankingPolicy{DefaultImportance: 0.8, HalfLifeDays: 365}
-	case CategoryConstraint:
+	case project.CategoryConstraint:
 		return MemoryRankingPolicy{DefaultImportance: 0.9, HalfLifeDays: 730}
-	case CategoryConvention:
+	case project.CategoryConvention:
 		return MemoryRankingPolicy{DefaultImportance: 0.7, HalfLifeDays: 365}
-	case CategoryGotcha:
+	case project.CategoryGotcha:
 		return MemoryRankingPolicy{DefaultImportance: 0.7, HalfLifeDays: 180}
-	case CategoryProposal:
+	case project.CategoryProposal:
 		return MemoryRankingPolicy{DefaultImportance: 0.4, HalfLifeDays: 60}
-	case CategoryHistory:
+	case project.CategoryHistory:
 		return MemoryRankingPolicy{DefaultImportance: 0.3, HalfLifeDays: 30}
-	case CategoryGitProfile:
+	case project.CategoryGitProfile:
 		// Git identity, remote and branch rules constrain repository work.
 		return MemoryRankingPolicy{DefaultImportance: 0.9, HalfLifeDays: 730}
 	default:
@@ -38,13 +42,13 @@ func RankingPolicyForCategory(category Category) MemoryRankingPolicy {
 
 // RankingStateFactor returns the approved lifecycle multiplier. Empty state
 // means approved for records predating lifecycle metadata.
-func RankingStateFactor(state MemoryState) float64 {
+func RankingStateFactor(state project.MemoryState) float64 {
 	switch state {
-	case "", MemoryStateApproved:
+	case "", project.MemoryStateApproved:
 		return 1
-	case MemoryStateProposed:
+	case project.MemoryStateProposed:
 		return 0.5
-	case MemoryStateDeprecated:
+	case project.MemoryStateDeprecated:
 		return 0.25
 	default:
 		return 0

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -71,7 +71,7 @@ func (s *ProfilesService) Select(ctx context.Context, req ProfilesRequest) ([]or
 // FromInspection builds a Request from the result of a workspace inspection
 // (internal/memory), so init can propose a profile from the same
 // signals it already reads. A nil inspection yields only the override.
-func FromInspection(in *memory.Inspection, override []string) ProfilesRequest {
+func FromInspection(in *project.Inspection, override []string) ProfilesRequest {
 	req := ProfilesRequest{Override: override}
 	if in == nil {
 		return req

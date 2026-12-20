@@ -3,7 +3,7 @@ package runner
 import (
 	"context"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -29,5 +29,5 @@ type VerifyStep struct {
 // Resolver resolves the effective verification steps given the active
 // profiles and optionally a workspace inspection.
 type Resolver interface {
-	Resolve(ctx context.Context, profiles []orchestration.Profile, inspection *memory.Inspection, workspaceDir string) ([]VerifyStep, error)
+	Resolve(ctx context.Context, profiles []orchestration.Profile, inspection *project.Inspection, workspaceDir string) ([]VerifyStep, error)
 }

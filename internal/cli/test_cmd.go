@@ -11,8 +11,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
@@ -199,9 +198,9 @@ func resolveProfilesForWorkspace(workspaceDir string) ([]orchestration.Profile, 
 
 // inspectWorkspace returns a minimal Inspection from the workspace directory
 // so the profiles service can match detect rules.
-func inspectWorkspace(dir string) *memory.Inspection {
-	insp := &memory.Inspection{
-		Schema: memory.SchemaInspection,
+func inspectWorkspace(dir string) *project.Inspection {
+	insp := &project.Inspection{
+		Schema: project.SchemaInspection,
 		Root:   dir,
 	}
 	signals, deps := readWorkspaceSignals(dir)
@@ -212,12 +211,12 @@ func inspectWorkspace(dir string) *memory.Inspection {
 
 // readWorkspaceSignals reads go.mod and package.json to derive inspection
 // signals and dependency names for profile matching.
-func readWorkspaceSignals(dir string) ([]memory.Signal, []string) {
-	var signals []memory.Signal
+func readWorkspaceSignals(dir string) ([]project.Signal, []string) {
+	var signals []project.Signal
 	var deps []string
 
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-		signals = append(signals, memory.Signal{
+		signals = append(signals, project.Signal{
 			Name:     "language.go",
 			Evidence: "go.mod exists",
 		})
@@ -236,7 +235,7 @@ func readWorkspaceSignals(dir string) ([]memory.Signal, []string) {
 	}
 
 	if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
-		signals = append(signals, memory.Signal{
+		signals = append(signals, project.Signal{
 			Name:     "language.javascript",
 			Evidence: "package.json exists",
 		})

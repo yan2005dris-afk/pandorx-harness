@@ -6,10 +6,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
 type decisionSuperseder interface {
-	SupersedeDecisions(context.Context, *Decision, *Decision) error
+	SupersedeDecisions(context.Context, *project.Decision, *project.Decision) error
 }
 
 // SupersedeInput carries the replacement statement and why it replaces the
@@ -21,8 +23,8 @@ type SupersedeInput struct {
 
 // SupersedeResult links the retired record to its new version.
 type SupersedeResult struct {
-	Previous    *Decision `json:"previous"`
-	Replacement *Decision `json:"replacement"`
+	Previous    *project.Decision `json:"previous"`
+	Replacement *project.Decision `json:"replacement"`
 }
 
 // Supersede creates a new version and retires its predecessor atomically.
@@ -41,18 +43,18 @@ func (s *LifecycleService) Supersede(ctx context.Context, id string, input Super
 	if strings.TrimSpace(input.Replacement.Title) == "" || strings.TrimSpace(input.Replacement.Content) == "" {
 		return nil, fmt.Errorf("memory lifecycle: replacement title and content are required")
 	}
-	category := Category(NormalizeProjectCategory(input.Replacement.Category))
+	category := project.Category(NormalizeProjectCategory(input.Replacement.Category))
 	if !validReclassifyCategory(category) {
 		return nil, fmt.Errorf("memory lifecycle: unsupported replacement category %q", input.Replacement.Category)
 	}
 	provenance := input.Replacement.Provenance
 	if provenance == "" {
-		provenance = MemoryProvenanceAgent
+		provenance = project.MemoryProvenanceAgent
 	}
-	if provenance != MemoryProvenanceAgent && provenance != MemoryProvenanceRepositoryEvidence && provenance != MemoryProvenanceHumanConfirmed {
+	if provenance != project.MemoryProvenanceAgent && provenance != project.MemoryProvenanceRepositoryEvidence && provenance != project.MemoryProvenanceHumanConfirmed {
 		return nil, fmt.Errorf("memory lifecycle: unsupported replacement provenance %q", provenance)
 	}
-	if provenance != MemoryProvenanceHumanConfirmed && strings.TrimSpace(input.Replacement.SourceURL) == "" {
+	if provenance != project.MemoryProvenanceHumanConfirmed && strings.TrimSpace(input.Replacement.SourceURL) == "" {
 		return nil, fmt.Errorf("memory lifecycle: replacement source_url is required unless human_confirmed")
 	}
 	old, err := s.store.GetDecision(ctx, id)
@@ -63,9 +65,9 @@ func (s *LifecycleService) Supersede(ctx context.Context, id string, input Super
 		return nil, fmt.Errorf("memory lifecycle: memory %q not found", id)
 	}
 	if old.State == "" {
-		old.State = MemoryStateApproved
+		old.State = project.MemoryStateApproved
 	}
-	if old.State == MemoryStateRejected || old.State == MemoryStateSuperseded {
+	if old.State == project.MemoryStateRejected || old.State == project.MemoryStateSuperseded {
 		return nil, fmt.Errorf("memory lifecycle: cannot supersede %q memory", old.State)
 	}
 	decisions, err := s.store.ListDecisions(ctx)
@@ -81,20 +83,20 @@ func (s *LifecycleService) Supersede(ctx context.Context, id string, input Super
 	version := currentVersion + 1
 	now := time.Now().UTC()
 	newID := fmt.Sprintf("%s-v%d", base, version)
-	state, source := MemoryStateProposed, ProvenanceDerived
+	state, source := project.MemoryStateProposed, project.ProvenanceDerived
 	var evidence []string
 	if sourceURL := strings.TrimSpace(input.Replacement.SourceURL); sourceURL != "" {
 		evidence = []string{sourceURL}
 	}
-	if provenance == MemoryProvenanceHumanConfirmed {
-		state, source = MemoryStateApproved, ProvenanceUser
+	if provenance == project.MemoryProvenanceHumanConfirmed {
+		state, source = project.MemoryStateApproved, project.ProvenanceUser
 		if len(evidence) > 0 {
-			source = ProvenanceConfirmed
+			source = project.ProvenanceConfirmed
 		}
 	}
-	importance := DefaultImportance(category)
-	replacement := &Decision{
-		Schema: SchemaDecision, ID: newID, Version: version, Category: category,
+	importance := project.DefaultImportance(category)
+	replacement := &project.Decision{
+		Schema: project.SchemaDecision, ID: newID, Version: version, Category: category,
 		Title: strings.TrimSpace(input.Replacement.Title), Content: strings.TrimSpace(input.Replacement.Content),
 		Justification: fmt.Sprintf("Supersedes %s: %s", old.ID, input.Reason), Source: source,
 		Evidence: evidence, State: state, Provenance: provenance, Importance: &importance,
@@ -104,7 +106,7 @@ func (s *LifecycleService) Supersede(ctx context.Context, id string, input Super
 		return nil, fmt.Errorf("memory lifecycle: validate replacement: %w", err)
 	}
 	old.SupersededBy = newID
-	old.State = MemoryStateSuperseded
+	old.State = project.MemoryStateSuperseded
 	old.Justification = appendReason(old.Justification, input.Reason)
 	old.UpdatedAt = now
 	if err := store.SupersedeDecisions(ctx, old, replacement); err != nil {
@@ -113,7 +115,7 @@ func (s *LifecycleService) Supersede(ctx context.Context, id string, input Super
 	return &SupersedeResult{Previous: old, Replacement: replacement}, nil
 }
 
-func decisionVersion(decision *Decision) (string, int) {
+func decisionVersion(decision *project.Decision) (string, int) {
 	base, version := decision.ID, decision.Version
 	if version <= 0 {
 		version = 1

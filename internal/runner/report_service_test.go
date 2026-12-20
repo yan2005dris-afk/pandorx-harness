@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -464,7 +464,7 @@ type fakeVerifier struct {
 	err   error
 }
 
-func (f *fakeVerifier) Resolve(_ context.Context, _ []orchestration.Profile, _ *memory.Inspection, _ string) ([]VerifyStep, error) {
+func (f *fakeVerifier) Resolve(_ context.Context, _ []orchestration.Profile, _ *project.Inspection, _ string) ([]VerifyStep, error) {
 	return f.steps, f.err
 }
 

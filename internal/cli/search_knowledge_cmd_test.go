@@ -6,15 +6,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 )
 
 // stubCommunityStore is an in-memory gotcha cache for the command test.
 type stubCommunityStore struct {
-	findings map[string]memory.CommunityFinding
+	findings map[string]knowledge.CommunityFinding
 }
 
-func (s *stubCommunityStore) GetFinding(_ context.Context, query string) (*memory.CommunityFinding, error) {
+func (s *stubCommunityStore) GetFinding(_ context.Context, query string) (*knowledge.CommunityFinding, error) {
 	if f, ok := s.findings[memory.NormalizeKnowledgeQuery(query)]; ok {
 		copy := f
 		return &copy, nil
@@ -22,9 +23,9 @@ func (s *stubCommunityStore) GetFinding(_ context.Context, query string) (*memor
 	return nil, nil
 }
 
-func (s *stubCommunityStore) PutFinding(_ context.Context, f memory.CommunityFinding) error {
+func (s *stubCommunityStore) PutFinding(_ context.Context, f knowledge.CommunityFinding) error {
 	if s.findings == nil {
-		s.findings = map[string]memory.CommunityFinding{}
+		s.findings = map[string]knowledge.CommunityFinding{}
 	}
 	s.findings[memory.NormalizeKnowledgeQuery(f.Query)] = f
 	return nil
@@ -32,11 +33,11 @@ func (s *stubCommunityStore) PutFinding(_ context.Context, f memory.CommunityFin
 
 // withStubTiered swaps the command's service builder for a local-only
 // cascade and restores it after the test: no network, no real database.
-func withStubTiered(t *testing.T, store memory.CommunityStore) {
+func withStubTiered(t *testing.T, store knowledge.CommunityStore) {
 	t.Helper()
 	original := buildTieredServices
-	buildTieredServices = func(string) (*memory.TieredService, memory.FreeSearcher, func() error, error) {
-		return memory.NewTieredService(nil, store, nil), nil, func() error { return nil }, nil
+	buildTieredServices = func(string) (*knowledge.TieredService, knowledge.FreeSearcher, func() error, error) {
+		return knowledge.NewTieredService(nil, store, nil), nil, func() error { return nil }, nil
 	}
 	t.Cleanup(func() { buildTieredServices = original })
 }
@@ -58,7 +59,7 @@ func executeSearchKnowledge(t *testing.T, args ...string) (stdout, stderr string
 // [COMMUNITY: ...].
 func TestSearchKnowledgePrintsTheSourceLabel(t *testing.T) {
 	query := "panic while writing to bbolt"
-	withStubTiered(t, &stubCommunityStore{findings: map[string]memory.CommunityFinding{
+	withStubTiered(t, &stubCommunityStore{findings: map[string]knowledge.CommunityFinding{
 		memory.NormalizeKnowledgeQuery(query): {
 			Query:     query,
 			Title:     "bbolt writer panic",

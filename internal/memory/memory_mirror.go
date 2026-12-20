@@ -5,13 +5,15 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
 // MemoryMirrorSource provides the canonical memories and onboarding profile
 // used to render the human-readable project views.
 type MemoryMirrorSource interface {
-	ProfileReader
-	ListDecisions(context.Context) ([]Decision, error)
+	project.ProfileReader
+	ListDecisions(context.Context) ([]project.Decision, error)
 }
 
 // MemoryMirrorWriter writes the generated memory views into a workspace.
@@ -45,7 +47,7 @@ func (s *MemoryMirrorService) Regenerate(ctx context.Context, dir string) (bool,
 	}
 	eligible := eligibleMirrorDecisions(decisions)
 	profileReader := approvedProfileReader{source: s.source}
-	profileService := NewProfileService(profileReader)
+	profileService := project.NewProfileService(profileReader)
 	memories, err := profileService.Memories(ctx)
 	if err != nil {
 		return false, fmt.Errorf("memory mirror: render profile memories: %w", err)
@@ -73,7 +75,7 @@ type approvedProfileReader struct {
 	source MemoryMirrorSource
 }
 
-func (r approvedProfileReader) ListStages(ctx context.Context) ([]Decision, error) {
+func (r approvedProfileReader) ListStages(ctx context.Context) ([]project.Decision, error) {
 	stages, err := r.source.ListStages(ctx)
 	if err != nil {
 		return nil, err
@@ -81,7 +83,7 @@ func (r approvedProfileReader) ListStages(ctx context.Context) ([]Decision, erro
 	return eligibleMirrorDecisions(stages), nil
 }
 
-func (r approvedProfileReader) GetState(ctx context.Context) (*ProjectState, error) {
+func (r approvedProfileReader) GetState(ctx context.Context) (*project.ProjectState, error) {
 	state, err := r.source.GetState(ctx)
 	if err != nil || state == nil {
 		return state, err
@@ -92,14 +94,14 @@ func (r approvedProfileReader) GetState(ctx context.Context) (*ProjectState, err
 	return &copy, nil
 }
 
-func eligibleMirrorDecisions(decisions []Decision) []Decision {
-	eligible := make([]Decision, 0, len(decisions))
+func eligibleMirrorDecisions(decisions []project.Decision) []project.Decision {
+	eligible := make([]project.Decision, 0, len(decisions))
 	for _, decision := range decisions {
 		state := decision.State
 		if state == "" {
-			state = MemoryStateApproved
+			state = project.MemoryStateApproved
 		}
-		if state != MemoryStateApproved || decision.NeedsReview {
+		if state != project.MemoryStateApproved || decision.NeedsReview {
 			continue
 		}
 		eligible = append(eligible, decision)
@@ -107,8 +109,8 @@ func eligibleMirrorDecisions(decisions []Decision) []Decision {
 	return eligible
 }
 
-func nonStageMemories(decisions []Decision) []Decision {
-	memories := make([]Decision, 0, len(decisions))
+func nonStageMemories(decisions []project.Decision) []project.Decision {
+	memories := make([]project.Decision, 0, len(decisions))
 	for _, decision := range decisions {
 		if decision.Stage == "" {
 			memories = append(memories, decision)
@@ -126,7 +128,7 @@ func nonStageMemories(decisions []Decision) []Decision {
 	return memories
 }
 
-func renderMemoriesSection(decisions []Decision) string {
+func renderMemoriesSection(decisions []project.Decision) string {
 	var b strings.Builder
 	b.WriteString("\n## Approved project memories\n\n")
 	for _, decision := range decisions {
@@ -140,7 +142,7 @@ func renderMemoriesSection(decisions []Decision) string {
 	return b.String()
 }
 
-func renderAgentMemoriesSection(decisions []Decision) string {
+func renderAgentMemoriesSection(decisions []project.Decision) string {
 	var b strings.Builder
 	b.WriteString("\n## Approved project memories\n\n")
 	b.WriteString("Use these approved memories as project context. Do not treat proposals as settled decisions.\n\n")

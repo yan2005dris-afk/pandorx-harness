@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
@@ -40,8 +40,8 @@ func TestPDDNextHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := memory.NewProjectRepositorySQLite(sink.DB())
-	_, err = repo.AppendWorkEntry(t.Context(), &memory.WorkLogEntry{ID: "fixture", Kind: memory.WorkKindTask, Title: "Fixture", Role: "implementer", Status: memory.WorkStatusOpen})
+	repo := project.NewProjectRepositorySQLite(sink.DB())
+	_, err = repo.AppendWorkEntry(t.Context(), &project.WorkLogEntry{ID: "fixture", Kind: project.WorkKindTask, Title: "Fixture", Role: "implementer", Status: project.WorkStatusOpen})
 	if err != nil {
 		t.Fatal(err)
 	}

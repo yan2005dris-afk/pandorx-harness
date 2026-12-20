@@ -3,7 +3,7 @@ package runner
 import (
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
 func projectWorkspace(cfg DelegateConfig) string {
@@ -28,7 +28,7 @@ func sqlitePlanInstructions(cfg DelegateConfig, slug string) string {
 		"pandorx memory search '<focused search terms>'" + workspace + database + " --source memory"
 }
 
-func sqliteReviewPrompt(cfg DelegateConfig, ticket *memory.WorkLogEntry, canRead bool) string {
+func sqliteReviewPrompt(cfg DelegateConfig, ticket *project.WorkLogEntry, canRead bool) string {
 	if canRead {
 		return sqlitePlanInstructions(cfg, ticket.ID)
 	}

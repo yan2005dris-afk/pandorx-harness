@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -31,7 +32,7 @@ func TestLocalProjectMemoryRetrievalBenchmark(t *testing.T) {
 	}
 	defer db.Close()
 	ctx := context.Background()
-	decisions, err := memory.NewProjectRepositorySQLite(db).ListDecisions(ctx)
+	decisions, err := project.NewProjectRepositorySQLite(db).ListDecisions(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,14 +182,14 @@ LIMIT ?;`, match, limit)
 	return docs, rows.Err()
 }
 
-func eligibleBenchmarkDecisions(decisions []memory.Decision) []memory.Decision {
-	eligible := make([]memory.Decision, 0, len(decisions))
+func eligibleBenchmarkDecisions(decisions []project.Decision) []project.Decision {
+	eligible := make([]project.Decision, 0, len(decisions))
 	for _, decision := range decisions {
 		state := decision.State
 		if state == "" {
-			state = memory.MemoryStateApproved
+			state = project.MemoryStateApproved
 		}
-		if state != memory.MemoryStateApproved || decision.NeedsReview {
+		if state != project.MemoryStateApproved || decision.NeedsReview {
 			continue
 		}
 		decision.State = state
@@ -197,7 +198,7 @@ func eligibleBenchmarkDecisions(decisions []memory.Decision) []memory.Decision {
 	return eligible
 }
 
-func benchmarkDocument(decision memory.Decision) memory.Document {
+func benchmarkDocument(decision project.Decision) memory.Document {
 	return memory.Document{
 		ID: decision.ID, Source: "memory", Category: string(decision.Category),
 		Title: decision.Title, Content: decision.Content, CreatedAt: decision.CreatedAt,
@@ -207,7 +208,7 @@ func benchmarkDocument(decision memory.Decision) memory.Document {
 	}
 }
 
-func memoryPhraseQueries(decisions []memory.Decision) []benchmarkQuery {
+func memoryPhraseQueries(decisions []project.Decision) []benchmarkQuery {
 	queries := make([]benchmarkQuery, 0, len(decisions)*4)
 	seen := make(map[string]struct{})
 	add := func(text, id string) {

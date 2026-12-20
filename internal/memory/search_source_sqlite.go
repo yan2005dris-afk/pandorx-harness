@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -52,7 +53,7 @@ func (s *SearchSource) CollectDocuments(ctx context.Context) ([]Document, error)
 	_ = decRows.Close()
 
 	for i := range docs {
-		enrichDocumentRelations(ctx, relRepo, &docs[i], Reference{
+		EnrichDocumentRelations(ctx, relRepo, &docs[i], Reference{
 			Scope: ScopeProject,
 			Kind:  KindDecision,
 			ID:    docs[i].ID,
@@ -72,7 +73,7 @@ func (s *SearchSource) CollectDocuments(ctx context.Context) ([]Document, error)
 		if err := wlRows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		var e WorkLogEntry
+		var e project.WorkLogEntry
 		if err := json.Unmarshal([]byte(raw), &e); err != nil {
 			continue
 		}
@@ -95,7 +96,7 @@ func (s *SearchSource) CollectDocuments(ctx context.Context) ([]Document, error)
 	_ = wlRows.Close()
 
 	for i := wlStart; i < len(docs); i++ {
-		enrichDocumentRelations(ctx, relRepo, &docs[i], Reference{
+		EnrichDocumentRelations(ctx, relRepo, &docs[i], Reference{
 			Scope: ScopeProject,
 			Kind:  KindWorkLog,
 			ID:    docs[i].ID,
@@ -111,7 +112,7 @@ func (s *SearchSource) CollectMatchingDecisions(ctx context.Context, query strin
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	ftsQuery := fts5MatchQuery(query)
+	ftsQuery := FTS5MatchQuery(query)
 	if ftsQuery == "" {
 		return nil, nil
 	}
@@ -151,7 +152,7 @@ LIMIT ?;`
 
 	relRepo := NewRelationRepositorySQLite(s.db, nil)
 	for i := range docs {
-		enrichDocumentRelations(ctx, relRepo, &docs[i], Reference{
+		EnrichDocumentRelations(ctx, relRepo, &docs[i], Reference{
 			Scope: ScopeProject,
 			Kind:  KindDecision,
 			ID:    docs[i].ID,
@@ -167,7 +168,7 @@ func (s *SearchSource) CollectSearchCandidates(ctx context.Context, query string
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if fts5MatchQuery(query) == "" {
+	if FTS5MatchQuery(query) == "" {
 		return nil, nil
 	}
 	decisions, err := s.CollectMatchingDecisions(ctx, query, limit)
@@ -209,7 +210,7 @@ func (s *SearchSource) collectWorkLogCandidates(ctx context.Context, query strin
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		var entry WorkLogEntry
+		var entry project.WorkLogEntry
 		if err := json.Unmarshal([]byte(raw), &entry); err != nil {
 			continue
 		}
@@ -227,7 +228,7 @@ func (s *SearchSource) collectWorkLogCandidates(ctx context.Context, query strin
 	}
 	relRepo := NewRelationRepositorySQLite(s.db, nil)
 	for i := range docs {
-		enrichDocumentRelations(ctx, relRepo, &docs[i], Reference{
+		EnrichDocumentRelations(ctx, relRepo, &docs[i], Reference{
 			Scope: ScopeProject,
 			Kind:  KindWorkLog,
 			ID:    docs[i].ID,
@@ -236,9 +237,9 @@ func (s *SearchSource) collectWorkLogCandidates(ctx context.Context, query strin
 	return docs, nil
 }
 
-// enrichDocumentRelations loads 1-hop project_relations for ref while strictly
+// EnrichDocumentRelations loads 1-hop project_relations for ref while strictly
 // staying within the workspace database (never touching global knowledge DB).
-func enrichDocumentRelations(ctx context.Context, relRepo *RelationRepositorySQLite, doc *Document, ref Reference) {
+func EnrichDocumentRelations(ctx context.Context, relRepo *RelationRepositorySQLite, doc *Document, ref Reference) {
 	if relRepo == nil || doc == nil {
 		return
 	}
@@ -297,7 +298,7 @@ func attachDocumentRelations(ctx context.Context, relRepo *RelationRepositorySQL
 	doc.RelatedRecords = linked
 }
 
-func enrichKnowledgeRelations(ctx context.Context, relRepo *RelationRepositorySQLite, docs []Document) {
+func EnrichKnowledgeRelations(ctx context.Context, relRepo *RelationRepositorySQLite, docs []Document) {
 	refs := make([]Reference, len(docs))
 	for i := range docs {
 		refs[i] = Reference{Scope: ScopeKnowledge, Kind: KindKnowledgeItem, ID: docs[i].ID}
@@ -305,7 +306,7 @@ func enrichKnowledgeRelations(ctx context.Context, relRepo *RelationRepositorySQ
 	batch, err := relRepo.findKnowledgeRelations(ctx, refs)
 	for i, ref := range refs {
 		if err != nil {
-			enrichDocumentRelations(ctx, relRepo, &docs[i], ref)
+			EnrichDocumentRelations(ctx, relRepo, &docs[i], ref)
 			continue
 		}
 		attachDocumentRelations(ctx, relRepo, &docs[i], ref, batch[ref])
@@ -317,7 +318,7 @@ func scanDecisionPayloadRow(rows interface{ Scan(dest ...any) error }) (Document
 	if err := rows.Scan(&raw); err != nil {
 		return Document{}, false, err
 	}
-	var d Decision
+	var d project.Decision
 	if err := json.Unmarshal([]byte(raw), &d); err != nil {
 		return Document{}, false, nil
 	}
@@ -394,7 +395,7 @@ WHERE id = ?`, accessedAt, accessedAt.Format(time.RFC3339Nano), id)
 }
 
 func scanDecisionPayload(raw string) (Document, bool, error) {
-	var d Decision
+	var d project.Decision
 	if err := json.Unmarshal([]byte(raw), &d); err != nil {
 		return Document{}, false, nil
 	}

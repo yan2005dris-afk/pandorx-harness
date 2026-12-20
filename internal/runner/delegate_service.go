@@ -14,8 +14,8 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -952,7 +952,7 @@ func resumeDelegatedReview(ctx context.Context, cfg DelegateConfig, in delegateI
 		return DelegateOutput{}, err
 	}
 
-	var sqliteTicket *memory.WorkLogEntry
+	var sqliteTicket *project.WorkLogEntry
 	planSlug := lineage.SQLitePlanSlug
 	if planSlug == "" && lineage.FrozenTask != nil {
 		planSlug = lineage.FrozenTask.Slug
@@ -1214,7 +1214,7 @@ func reviewerRole(ctx context.Context, cfg DelegateConfig, workerID string) (con
 
 // ticketResolution is the ticket a delegation comes from plus its frozen snapshot.
 type ticketResolution struct {
-	Entry  *memory.WorkLogEntry
+	Entry  *project.WorkLogEntry
 	Policy *orchdomain.PDDGatePolicy
 	Frozen *pdd.FrozenTask
 }
@@ -1287,7 +1287,7 @@ func resolvePlanTicket(ctx context.Context, cfg DelegateConfig, slug string) (ti
 		return ticketResolution{}, fmt.Errorf("delegate: SQLite PDD plan %q has status %q; expected plan or progress", slug, plan.Status)
 	}
 	return ticketResolution{
-		Entry: &memory.WorkLogEntry{ID: slug, Kind: memory.WorkKindTask, Title: plan.Title, Body: plan.PlanMarkdown, Status: memory.WorkStatusOpen},
+		Entry: &project.WorkLogEntry{ID: slug, Kind: project.WorkKindTask, Title: plan.Title, Body: plan.PlanMarkdown, Status: project.WorkStatusOpen},
 		Frozen: &pdd.FrozenTask{
 			Slug: slug, Representation: pdd.RepresentationSQLite,
 			Revision: plan.Revision, Status: string(plan.Status),
@@ -1298,7 +1298,7 @@ func resolvePlanTicket(ctx context.Context, cfg DelegateConfig, slug string) (ti
 
 var pddTicketSlugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
-func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string) (*memory.WorkLogEntry, *pdd.FrozenTask, error) {
+func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string) (*project.WorkLogEntry, *pdd.FrozenTask, error) {
 	slug, paths, ok := pddTicketCandidates(strings.TrimSpace(reference))
 	if !ok {
 		return nil, nil, nil
@@ -1358,12 +1358,12 @@ func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string)
 			status = columnStatus
 		}
 	}
-	return &memory.WorkLogEntry{
+	return &project.WorkLogEntry{
 		ID:     slug,
-		Kind:   memory.WorkKindTask,
+		Kind:   project.WorkKindTask,
 		Title:  pddTicketTitle(content, slug),
 		Body:   string(content),
-		Status: memory.WorkStatusOpen,
+		Status: project.WorkStatusOpen,
 	}, &pdd.FrozenTask{
 		Slug: slug, Representation: pdd.RepresentationMarkdown,
 		Revision: revision, Status: status,
@@ -1425,7 +1425,7 @@ func pddTicketTitle(content []byte, fallback string) string {
 }
 
 // renderTicket writes the ticket the way a person reads it.
-func renderTicket(ticket *memory.WorkLogEntry) string {
+func renderTicket(ticket *project.WorkLogEntry) string {
 	lines := []string{"# " + ticket.Title, ""}
 	if ticket.Body != "" {
 		lines = append(lines, ticket.Body, "")

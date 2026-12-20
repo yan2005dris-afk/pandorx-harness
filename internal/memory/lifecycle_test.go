@@ -6,23 +6,24 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
 type lifecycleStoreFake struct {
-	decisions      map[string]memory.Decision
+	decisions      map[string]project.Decision
 	putErr         error
 	supersedeCalls int
 }
 
-func newLifecycleStoreFake(decisions ...memory.Decision) *lifecycleStoreFake {
-	store := &lifecycleStoreFake{decisions: make(map[string]memory.Decision)}
+func newLifecycleStoreFake(decisions ...project.Decision) *lifecycleStoreFake {
+	store := &lifecycleStoreFake{decisions: make(map[string]project.Decision)}
 	for _, decision := range decisions {
 		store.decisions[decision.ID] = decision
 	}
 	return store
 }
 
-func (s *lifecycleStoreFake) GetDecision(_ context.Context, id string) (*memory.Decision, error) {
+func (s *lifecycleStoreFake) GetDecision(_ context.Context, id string) (*project.Decision, error) {
 	decision, ok := s.decisions[id]
 	if !ok {
 		return nil, nil
@@ -31,15 +32,15 @@ func (s *lifecycleStoreFake) GetDecision(_ context.Context, id string) (*memory.
 	return &copy, nil
 }
 
-func (s *lifecycleStoreFake) ListDecisions(context.Context) ([]memory.Decision, error) {
-	out := make([]memory.Decision, 0, len(s.decisions))
+func (s *lifecycleStoreFake) ListDecisions(context.Context) ([]project.Decision, error) {
+	out := make([]project.Decision, 0, len(s.decisions))
 	for _, decision := range s.decisions {
 		out = append(out, decision)
 	}
 	return out, nil
 }
 
-func (s *lifecycleStoreFake) PutDecision(_ context.Context, decision *memory.Decision) error {
+func (s *lifecycleStoreFake) PutDecision(_ context.Context, decision *project.Decision) error {
 	if s.putErr != nil {
 		return s.putErr
 	}
@@ -47,11 +48,11 @@ func (s *lifecycleStoreFake) PutDecision(_ context.Context, decision *memory.Dec
 	return nil
 }
 
-func memoryDecision(id string, state memory.MemoryState) memory.Decision {
+func memoryDecision(id string, state project.MemoryState) project.Decision {
 	importance := 0.8
-	return memory.Decision{
-		Schema: memory.SchemaDecision, ID: id, Category: memory.CategoryConvention, Title: id, Content: "memory body",
-		State: state, Provenance: memory.MemoryProvenanceAgent, Source: memory.ProvenanceDerived,
+	return project.Decision{
+		Schema: project.SchemaDecision, ID: id, Category: project.CategoryConvention, Title: id, Content: "memory body",
+		State: state, Provenance: project.MemoryProvenanceAgent, Source: project.ProvenanceDerived,
 		Evidence: []string{"internal/project/decision.go"}, Importance: &importance,
 	}
 }
@@ -60,18 +61,18 @@ func TestLifecycleTransitionValidatesAndRecordsReason(t *testing.T) {
 	tests := []struct {
 		name     string
 		action   string
-		state    memory.MemoryState
+		state    project.MemoryState
 		reason   string
-		want     memory.MemoryState
+		want     project.MemoryState
 		wantErr  string
-		wantProv memory.MemoryProvenance
+		wantProv project.MemoryProvenance
 	}{
-		{name: "confirm proposal", action: "confirm", state: memory.MemoryStateProposed, want: memory.MemoryStateApproved, wantProv: memory.MemoryProvenanceHumanConfirmed},
-		{name: "discard proposal", action: "discard", state: memory.MemoryStateProposed, reason: "not adopted", want: memory.MemoryStateRejected},
-		{name: "deprecate approved", action: "deprecate", state: memory.MemoryStateApproved, reason: "replaced in practice", want: memory.MemoryStateDeprecated},
-		{name: "cannot confirm approved", action: "confirm", state: memory.MemoryStateApproved, wantErr: "requires proposed"},
-		{name: "discard needs reason", action: "discard", state: memory.MemoryStateProposed, wantErr: "reason is required"},
-		{name: "cannot deprecate rejected", action: "deprecate", state: memory.MemoryStateRejected, reason: "old", wantErr: "cannot deprecate"},
+		{name: "confirm proposal", action: "confirm", state: project.MemoryStateProposed, want: project.MemoryStateApproved, wantProv: project.MemoryProvenanceHumanConfirmed},
+		{name: "discard proposal", action: "discard", state: project.MemoryStateProposed, reason: "not adopted", want: project.MemoryStateRejected},
+		{name: "deprecate approved", action: "deprecate", state: project.MemoryStateApproved, reason: "replaced in practice", want: project.MemoryStateDeprecated},
+		{name: "cannot confirm approved", action: "confirm", state: project.MemoryStateApproved, wantErr: "requires proposed"},
+		{name: "discard needs reason", action: "discard", state: project.MemoryStateProposed, wantErr: "reason is required"},
+		{name: "cannot deprecate rejected", action: "deprecate", state: project.MemoryStateRejected, reason: "old", wantErr: "cannot deprecate"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,61 +101,61 @@ func TestLifecycleTransitionValidatesAndRecordsReason(t *testing.T) {
 }
 
 func TestLifecycleReclassifyWritesReviewAuditAndHonorsConfirm(t *testing.T) {
-	d := memoryDecision("legacy-pattern", memory.MemoryStateApproved)
+	d := memoryDecision("legacy-pattern", project.MemoryStateApproved)
 	d.NeedsReview = true
-	d.OriginalCategory = memory.Category("pattern")
+	d.OriginalCategory = project.Category("pattern")
 	d.MigrationVersion = 2
 	store := newLifecycleStoreFake(d)
-	got, previous, err := memory.NewLifecycleService(store).Reclassify(context.Background(), d.ID, memory.CategoryProposal, "this is an unadopted idea", "Yandris Rivera Torres", false)
+	got, previous, err := memory.NewLifecycleService(store).Reclassify(context.Background(), d.ID, project.CategoryProposal, "this is an unadopted idea", "Yandris Rivera Torres", false)
 	if err != nil {
 		t.Fatalf("Reclassify: %v", err)
 	}
-	if previous != memory.CategoryConvention || got.Category != memory.CategoryProposal || got.NeedsReview {
+	if previous != project.CategoryConvention || got.Category != project.CategoryProposal || got.NeedsReview {
 		t.Fatalf("reclassified result = previous:%q current:%q needs_review:%v", previous, got.Category, got.NeedsReview)
 	}
 	if got.ReviewedBy != "Yandris Rivera Torres" || got.ReviewedAt == nil || got.ReviewReason != "this is an unadopted idea" {
 		t.Fatalf("review audit = %#v", got)
 	}
 
-	proposed := memoryDecision("proposal", memory.MemoryStateProposed)
+	proposed := memoryDecision("proposal", project.MemoryStateProposed)
 	store = newLifecycleStoreFake(proposed)
-	got, _, err = memory.NewLifecycleService(store).Reclassify(context.Background(), proposed.ID, memory.CategoryDecision, "confirmed after review", "reviewer", true)
+	got, _, err = memory.NewLifecycleService(store).Reclassify(context.Background(), proposed.ID, project.CategoryDecision, "confirmed after review", "reviewer", true)
 	if err != nil {
 		t.Fatalf("Reclassify with confirmation: %v", err)
 	}
-	if got.State != memory.MemoryStateApproved || got.Provenance != memory.MemoryProvenanceHumanConfirmed || got.Source != memory.ProvenanceConfirmed {
+	if got.State != project.MemoryStateApproved || got.Provenance != project.MemoryProvenanceHumanConfirmed || got.Source != project.ProvenanceConfirmed {
 		t.Fatalf("confirmed reclassification = state:%q provenance:%q source:%q", got.State, got.Provenance, got.Source)
 	}
 
-	deprecated := memoryDecision("deprecated-rule", memory.MemoryStateDeprecated)
+	deprecated := memoryDecision("deprecated-rule", project.MemoryStateDeprecated)
 	store = newLifecycleStoreFake(deprecated)
-	got, _, err = memory.NewLifecycleService(store).Reclassify(context.Background(), deprecated.ID, memory.CategoryConvention, "reviewed but remains inactive", "reviewer", false)
+	got, _, err = memory.NewLifecycleService(store).Reclassify(context.Background(), deprecated.ID, project.CategoryConvention, "reviewed but remains inactive", "reviewer", false)
 	if err != nil {
 		t.Fatalf("Reclassify deprecated without confirmation: %v", err)
 	}
-	if got.State != memory.MemoryStateDeprecated {
+	if got.State != project.MemoryStateDeprecated {
 		t.Fatalf("reclassification without confirmation changed deprecated state to %q", got.State)
 	}
 	store = newLifecycleStoreFake(deprecated)
-	got, _, err = memory.NewLifecycleService(store).Reclassify(context.Background(), deprecated.ID, memory.CategoryConvention, "reviewed and explicitly restored", "reviewer", true)
+	got, _, err = memory.NewLifecycleService(store).Reclassify(context.Background(), deprecated.ID, project.CategoryConvention, "reviewed and explicitly restored", "reviewer", true)
 	if err != nil {
 		t.Fatalf("Reclassify deprecated with explicit confirmation: %v", err)
 	}
-	if got.State != memory.MemoryStateApproved || got.Provenance != memory.MemoryProvenanceHumanConfirmed {
+	if got.State != project.MemoryStateApproved || got.Provenance != project.MemoryProvenanceHumanConfirmed {
 		t.Fatalf("explicit reactivation = state:%q provenance:%q", got.State, got.Provenance)
 	}
 }
 
 func TestLifecycleReviewResultsAreStableAndVersionScoped(t *testing.T) {
-	a := memoryDecision("z-pending", memory.MemoryStateProposed)
-	b := memoryDecision("a-pending", memory.MemoryStateProposed)
-	m1 := memoryDecision("z-migrated-v2", memory.MemoryStateApproved)
+	a := memoryDecision("z-pending", project.MemoryStateProposed)
+	b := memoryDecision("a-pending", project.MemoryStateProposed)
+	m1 := memoryDecision("z-migrated-v2", project.MemoryStateApproved)
 	m1.NeedsReview, m1.OriginalCategory, m1.MigrationVersion = true, "pattern", 2
-	m2 := memoryDecision("a-migrated-v2", memory.MemoryStateApproved)
+	m2 := memoryDecision("a-migrated-v2", project.MemoryStateApproved)
 	m2.NeedsReview, m2.OriginalCategory, m2.MigrationVersion = true, "pattern", 2
-	m3 := memoryDecision("other-version", memory.MemoryStateApproved)
+	m3 := memoryDecision("other-version", project.MemoryStateApproved)
 	m3.NeedsReview, m3.OriginalCategory, m3.MigrationVersion = true, "pattern", 3
-	notReview := memoryDecision("not-review", memory.MemoryStateApproved)
+	notReview := memoryDecision("not-review", project.MemoryStateApproved)
 	notReview.MigrationVersion = 2
 	store := newLifecycleStoreFake(a, b, m1, m2, m3, notReview)
 	svc := memory.NewLifecycleService(store)
@@ -172,7 +173,7 @@ func TestLifecycleReviewResultsAreStableAndVersionScoped(t *testing.T) {
 	if len(migrated) != 2 || migrated[0].ID != "a-migrated-v2" || migrated[1].ID != "z-migrated-v2" {
 		t.Fatalf("version 2 migrated IDs are not stable: %#v", migrated)
 	}
-	if migrated[0].OriginalCategory != "pattern" || migrated[0].ProvisionalCategory != memory.CategoryConvention || migrated[0].MigrationVersion != 2 {
+	if migrated[0].OriginalCategory != "pattern" || migrated[0].ProvisionalCategory != project.CategoryConvention || migrated[0].MigrationVersion != 2 {
 		t.Fatalf("migrated projection = %#v", migrated[0])
 	}
 	all, err := svc.ReviewMigrated(context.Background(), 0)

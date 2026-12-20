@@ -11,10 +11,10 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
-
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/memory/terminal"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
+	"github.com/yan2005dris-afk/pandorx/internal/project/terminal"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -27,7 +27,7 @@ type initOptions struct {
 	exportPDD     bool
 	syncDocs      bool
 	multiProvider string
-	prompter      memory.Prompter
+	prompter      project.Prompter
 	syncDocsFn    func(string) error
 }
 
@@ -35,7 +35,7 @@ func newInitCmd() *cobra.Command {
 	return newInitCmdWithPrompter(nil)
 }
 
-func newInitCmdWithPrompter(prompter memory.Prompter) *cobra.Command {
+func newInitCmdWithPrompter(prompter project.Prompter) *cobra.Command {
 	return newInitCmdWithOptions(initOptions{prompter: prompter})
 }
 
@@ -109,11 +109,11 @@ func runInitCommand(cmd *cobra.Command, args []string, opts initOptions) error {
 		}
 
 		if opts.multiProvider == "auto" {
-			q := memory.Question{
+			q := project.Question{
 				ID:    "multi_provider_delegation",
 				Title: "Multi-provider delegation",
 				Text:  "Allow multi-provider delegation across external agent CLIs? [Y/n]",
-				Options: []memory.Option{
+				Options: []project.Option{
 					{Letter: "A", Label: "Yes (allow multi-provider delegation)"},
 					{Letter: "B", Label: "No (single-provider native subagents mode)"},
 				},
@@ -180,9 +180,9 @@ func runInitCommand(cmd *cobra.Command, args []string, opts initOptions) error {
 	return nil
 }
 
-func persistWorkspaceInspection(dir string) (*memory.Inspection, error) {
+func persistWorkspaceInspection(dir string) (*project.Inspection, error) {
 	ctx := context.Background()
-	inspection, err := memory.NewWorkspaceInspectorFS().Read(ctx, dir)
+	inspection, err := project.NewWorkspaceInspectorFS().Read(ctx, dir)
 	if err != nil {
 		return nil, fmt.Errorf("inspect workspace: %w", err)
 	}
@@ -195,7 +195,7 @@ func persistWorkspaceInspection(dir string) (*memory.Inspection, error) {
 		return nil, fmt.Errorf("open project db: %w", err)
 	}
 	defer db.Close()
-	store := memory.NewProjectRepositorySQLite(db)
+	store := project.NewProjectRepositorySQLite(db)
 	if err := store.PutInspection(ctx, inspection); err != nil {
 		return nil, fmt.Errorf("store workspace inspection: %w", err)
 	}
@@ -214,7 +214,7 @@ func hasTerminalIO(in io.Reader, out io.Writer) bool {
 	return term.IsTerminal(input.Fd()) && term.IsTerminal(output.Fd())
 }
 
-func shouldSyncDocs(ctx context.Context, requested, interactive bool, prompter memory.Prompter) (bool, error) {
+func shouldSyncDocs(ctx context.Context, requested, interactive bool, prompter project.Prompter) (bool, error) {
 	if requested {
 		return true, nil
 	}
@@ -224,11 +224,11 @@ func shouldSyncDocs(ctx context.Context, requested, interactive bool, prompter m
 	if prompter == nil {
 		return false, fmt.Errorf("init: documentation sync prompt requires a prompter")
 	}
-	answer, err := prompter.Ask(ctx, memory.Question{
+	answer, err := prompter.Ask(ctx, project.Question{
 		ID:    "sync_docs",
 		Title: "Sync documentation",
 		Text:  "Sync documentation for detected dependencies into global knowledge DB?",
-		Options: []memory.Option{
+		Options: []project.Option{
 			{Letter: "A", Label: "Yes, sync documentation"},
 			{Letter: "B", Label: "No, skip documentation sync"},
 		},
@@ -243,7 +243,7 @@ func shouldSyncDocs(ctx context.Context, requested, interactive bool, prompter m
 type wizardRunner struct {
 	workspace   string
 	dbPath      string
-	prompter    memory.Prompter
+	prompter    project.Prompter
 	out         io.Writer
 	reconfigure bool
 	exportPDD   bool
@@ -292,13 +292,13 @@ func (r wizardRunner) resolve(ctx context.Context) (string, int, error) {
 	}
 	defer sink.Close()
 
-	repository := memory.NewProjectRepositorySQLite(sink.DB())
-	service := memory.NewWizardService(
-		memory.NewInspectService(memory.NewWorkspaceInspectorFS()),
+	repository := project.NewProjectRepositorySQLite(sink.DB())
+	service := project.NewWizardService(
+		project.NewInspectService(project.NewWorkspaceInspectorFS()),
 		r.prompter,
 		repository,
 	)
-	var result *memory.WizardResult
+	var result *project.WizardResult
 	if r.reconfigure {
 		result, err = service.Reconfigure(ctx, r.workspace)
 	} else {
@@ -307,7 +307,7 @@ func (r wizardRunner) resolve(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, fmt.Errorf("wizard: resolve the stages: %w", err)
 	}
-	memory, err := memory.NewProfileService(repository).Memories(ctx)
+	memory, err := project.NewProfileService(repository).Memories(ctx)
 	if err != nil {
 		return "", 0, fmt.Errorf("wizard: render the memory: %w", err)
 	}
@@ -340,13 +340,13 @@ func (r wizardRunner) writer() io.Writer {
 // failure here is downgraded to a warning by the caller.
 func syncDocsForWorkspace(dir string) error {
 	ctx := context.Background()
-	inspection, err := memory.NewWorkspaceInspectorFS().Read(ctx, dir)
+	inspection, err := project.NewWorkspaceInspectorFS().Read(ctx, dir)
 	if err != nil {
 		return fmt.Errorf("inspect: %w", err)
 	}
 
 	// Extract technologies from inspection (manifests + signals + raw deps).
-	techs := memory.TechnologiesFromInspection(inspection)
+	techs := project.TechnologiesFromInspection(inspection)
 
 	// Also extract technologies from persisted architectural decisions
 	// (the 8 onboarding stages). Fail-soft: if the DB is not available or
@@ -355,15 +355,15 @@ func syncDocsForWorkspace(dir string) error {
 	if err == nil {
 		db, err := sqlite.Open(dbPath)
 		if err == nil {
-			repo := memory.NewProjectRepositorySQLite(db)
+			repo := project.NewProjectRepositorySQLite(db)
 			decisions, err := repo.ListDecisions(ctx)
 			_ = db.Close()
 			if err == nil && len(decisions) > 0 {
-				decisionsPtr := make([]*memory.Decision, len(decisions))
+				decisionsPtr := make([]*project.Decision, len(decisions))
 				for i := range decisions {
 					decisionsPtr[i] = &decisions[i]
 				}
-				decisionTechs := memory.TechnologiesFromDecisions(decisionsPtr)
+				decisionTechs := project.TechnologiesFromDecisions(decisionsPtr)
 				// Combine and deduplicate: inspection first, then decisions.
 				seen := map[string]bool{}
 				var combined []string
@@ -427,13 +427,13 @@ func compileKddArtifacts(dir string) ([]string, error) {
 	}
 	defer db.Close()
 
-	repo := memory.NewProjectRepositorySQLite(db)
+	repo := project.NewProjectRepositorySQLite(db)
 	decisions, err := repo.ListDecisions(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list decisions: %w", err)
 	}
 
-	writer := memory.NewKDDService(&memory.ArtifactWriterFS{})
+	writer := project.NewKDDService(&project.ArtifactWriterFS{})
 	artifacts, err := writer.CompileArtifacts(dir, decisions)
 	if err != nil {
 		return nil, fmt.Errorf("compile kdd artifacts: %w", err)
@@ -450,12 +450,12 @@ func compileKddArtifacts(dir string) ([]string, error) {
 // appends the auto-detected stack section instead of overwriting.
 func autoDetectAndGenerateContext(dir string, out io.Writer) error {
 	ctx := context.Background()
-	inspection, err := memory.NewWorkspaceInspectorFS().Read(ctx, dir)
+	inspection, err := project.NewWorkspaceInspectorFS().Read(ctx, dir)
 	if err != nil {
 		return fmt.Errorf("auto-detect inspect: %w", err)
 	}
 
-	techs := memory.TechnologiesFromInspection(inspection)
+	techs := project.TechnologiesFromInspection(inspection)
 	lang := detectLanguage(dir)
 
 	contextDir := filepath.Join(dir, "pdd", "context")
@@ -528,7 +528,7 @@ func detectLanguage(dir string) string {
 }
 
 // compileAutoContext renders the auto-detected project context markdown.
-func compileAutoContext(inspection *memory.Inspection, lang string, techs []string) string {
+func compileAutoContext(inspection *project.Inspection, lang string, techs []string) string {
 	var b strings.Builder
 
 	b.WriteString("# Project Context — Auto-Detected\n\n")
@@ -583,7 +583,7 @@ func compileAutoContext(inspection *memory.Inspection, lang string, techs []stri
 // appended to an existing project-context.md that already contains KDD
 // decisions. It merges the auto-detected information with the existing
 // content, preserving the decision sections.
-func compileAutoContextAppend(inspection *memory.Inspection, lang string, techs []string) string {
+func compileAutoContextAppend(inspection *project.Inspection, lang string, techs []string) string {
 	var b strings.Builder
 
 	b.WriteString("# Project Context — Auto-Detected\n\n")

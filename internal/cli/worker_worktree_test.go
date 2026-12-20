@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +13,12 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -732,9 +731,9 @@ func TestWorkerTicketJobRetainsWorktreeAfterSuccess(t *testing.T) {
 			cfg.Authorization = allowAuth{}
 			cfg.WorktreeStrategy = &runner.EphemeralPruneStrategy{}
 			if tc.ticketID != "" {
-				if _, err := cfg.Board.Record(ctx, &memory.WorkLogEntry{
-					ID: tc.ticketID, Kind: memory.WorkKindTask, Title: "retain ticket worktree",
-					Status: memory.WorkStatusOpen, Role: "implementer",
+				if _, err := cfg.Board.Record(ctx, &project.WorkLogEntry{
+					ID: tc.ticketID, Kind: project.WorkKindTask, Title: "retain ticket worktree",
+					Status: project.WorkStatusOpen, Role: "implementer",
 				}); err != nil {
 					t.Fatalf("record ticket: %v", err)
 				}

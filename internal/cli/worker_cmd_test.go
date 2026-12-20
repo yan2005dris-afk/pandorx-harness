@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -12,11 +11,11 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -404,9 +403,9 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	cfg.Authorization = allowAuth{}
 	cfg.WorkspaceDir = work
 
-	if _, err := cfg.Board.Record(ctx, &memory.WorkLogEntry{
-		ID: "wl-budget", Kind: memory.WorkKindTask, Title: "budgeted work",
-		Status: memory.WorkStatusOpen, Role: "implementer",
+	if _, err := cfg.Board.Record(ctx, &project.WorkLogEntry{
+		ID: "wl-budget", Kind: project.WorkKindTask, Title: "budgeted work",
+		Status: project.WorkStatusOpen, Role: "implementer",
 		CorrectionBudgetLines: 42,
 	}); err != nil {
 		t.Fatalf("record ticket: %v", err)
@@ -936,14 +935,14 @@ func TestRunContinuouslySecondSignalForcesActiveJob(t *testing.T) {
 }
 
 type staticBoard struct {
-	tickets []memory.BoardTicket
+	tickets []project.BoardTicket
 }
 
-func (s staticBoard) Board(context.Context) (memory.Board, error) {
-	return memory.Board{Tickets: s.tickets}, nil
+func (s staticBoard) Board(context.Context) (project.Board, error) {
+	return project.Board{Tickets: s.tickets}, nil
 }
 
-func (s staticBoard) Record(_ context.Context, entry *memory.WorkLogEntry) (*memory.WorkLogEntry, error) {
+func (s staticBoard) Record(_ context.Context, entry *project.WorkLogEntry) (*project.WorkLogEntry, error) {
 	return entry, nil
 }
 
@@ -991,13 +990,13 @@ func TestWorkerPreFlightSkipsCompletedTicketWithZeroTokens(t *testing.T) {
 	cfg.Authorization = allowAuth{}
 	cfg.WorkspaceDir = work
 	cfg.Board = staticBoard{
-		tickets: []memory.BoardTicket{
+		tickets: []project.BoardTicket{
 			{
-				Entry: memory.WorkLogEntry{
+				Entry: project.WorkLogEntry{
 					ID:     "wl_done_1",
 					Title:  "Already finished ticket",
 					Role:   "implementer",
-					Status: memory.WorkStatusDone,
+					Status: project.WorkStatusDone,
 				},
 			},
 		},
