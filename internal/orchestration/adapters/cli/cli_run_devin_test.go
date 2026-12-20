@@ -3,7 +3,7 @@ package cli
 import (
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/devin"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/devin"
 )
 
 func TestBuildProvidersSupportsDevinAndItsAliases(t *testing.T) {

@@ -8,11 +8,11 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/antigravity"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/gemini"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/ollama"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/antigravity"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/gemini"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/ollama"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 

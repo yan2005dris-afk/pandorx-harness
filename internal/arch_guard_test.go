@@ -160,6 +160,18 @@ var archRules = []archRule{
 		forbids: func(_, _ string) bool { return true },
 	},
 	{
+		// Provider adapters sit at the model boundary: they implement the
+		// contracts and never reach into the terminal surfaces, the IPC
+		// protocol or the runner that consumes them (ADR 0051, WU11).
+		name: "provider does not import cli, tui, ipc or runner",
+		applies: func(path string) bool {
+			return path == "internal/provider" || strings.HasPrefix(path, "internal/provider/")
+		},
+		forbids: func(_, imported string) bool {
+			return hasSegment(imported, "cli") || hasSegment(imported, "tui") || hasSegment(imported, "ipc") || hasSegment(imported, "runner")
+		},
+	},
+	{
 		// Target layout: business packages do not know the terminal
 		// surfaces. Only cmd/ (the composition root) and the cli/tui
 		// packages themselves may import them.

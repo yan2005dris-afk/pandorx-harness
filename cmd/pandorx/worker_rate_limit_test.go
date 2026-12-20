@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 )
 
 // rateLimitProvider returns the typed signal an adapter builds, with no

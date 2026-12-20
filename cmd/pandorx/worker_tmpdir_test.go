@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/cliexec"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
 )
 
 func TestPrepareJobTempDir(t *testing.T) {

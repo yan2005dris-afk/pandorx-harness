@@ -15,8 +15,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/demuxer"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )

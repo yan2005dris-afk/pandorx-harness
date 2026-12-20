@@ -14,10 +14,10 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/junie"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/junie"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 )
 
 // jobCompletionEvent returns the terminal job event of a job id, if recorded.

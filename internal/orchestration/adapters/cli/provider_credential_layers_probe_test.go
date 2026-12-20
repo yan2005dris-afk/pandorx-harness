@@ -10,8 +10,8 @@ import (
 	"unsafe"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/gemini"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/claude"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/gemini"
 )
 
 func probeWriteFile(ws, body string) error {

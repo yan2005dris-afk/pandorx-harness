@@ -1991,7 +1991,7 @@ func (s *Service) runImplementer(
 	if err != nil {
 		return "", fmt.Errorf("implementer %q: %w", step.Name, err)
 	}
-	call.Package.recordReported(resp)
+	recordReported(call.Package, resp)
 
 	// S2: Si el Implementer reporta que el plan es incoherente o irrealizable,
 	// detener el work item y devolverlo a planificación en vez de fallar con
@@ -2182,7 +2182,7 @@ func (s *Service) runCorrection(
 	if err != nil {
 		return "", fmt.Errorf("correction: %w", err)
 	}
-	call.Package.recordReported(resp)
+	recordReported(call.Package, resp)
 
 	// S2: Si el Implementer reporta plan incoherente en la corrección,
 	// detener y devolver a planificación.

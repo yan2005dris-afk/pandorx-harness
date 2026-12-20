@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/antigravity"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/claude"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/minimax"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/antigravity"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/claude"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/minimax"
 )
 
 // TestRequiredCapabilitiesAreValidatedAgainstAdapter is S6.

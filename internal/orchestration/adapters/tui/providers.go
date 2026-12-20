@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/junie"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mcode"
-	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/opencode"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/junie"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/mcode"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/opencode"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"

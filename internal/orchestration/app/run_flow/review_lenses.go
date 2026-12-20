@@ -116,7 +116,7 @@ func (s *Service) runReviewerLenses(
 		if err != nil {
 			return "", fmt.Errorf("reviewer %q lens %s: %w", step.Name, lens, err)
 		}
-		call.Package.recordReported(resp)
+		recordReported(call.Package, resp)
 		if resp.StopReason != "" {
 			return "", fmt.Errorf("reviewer %q lens %s: provider stop_reason=%q",
 				step.Name, lens, resp.StopReason)

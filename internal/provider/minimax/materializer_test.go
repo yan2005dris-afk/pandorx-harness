@@ -1,0 +1,44 @@
+package minimax
+
+import (
+	"testing"
+
+	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/provider"
+)
+
+func TestMaterializeCapabilities_NilRecords(t *testing.T) {
+	got, err := materializeCapabilities("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Cleanup == nil {
+		t.Fatal("cleanup should not be nil")
+	}
+	if err := got.Cleanup(); err != nil {
+		t.Errorf("cleanup error: %v", err)
+	}
+}
+
+func TestMaterializeCapabilities_WithRecords(t *testing.T) {
+	got, err := materializeCapabilities("", &provider.CapabilityRecords{
+		Profile: config.AgentProfile{ID: "implementer", Version: "1.0.0"},
+		Skills:  []config.Skill{{ID: "review", Description: "Review", Source: "catalog"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Cleanup == nil {
+		t.Fatal("cleanup should not be nil")
+	}
+	if err := got.Cleanup(); err != nil {
+		t.Errorf("cleanup error: %v", err)
+	}
+}
+
+func TestProviderCapabilities(t *testing.T) {
+	p := NewProvider("")
+	if caps := p.ProviderCapabilities(); caps != (provider.ProviderCapabilitySet{}) {
+		t.Errorf("Capabilities = %#v, want none: the HTTP strategy does not materialize records", caps)
+	}
+}
