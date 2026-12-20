@@ -76,10 +76,10 @@ Un flujo mínimo demostrable (crear→autorizar→ejecutar→responder→revisar
 - **Salida:** `docs/architecture/studio-task-flow-u07.md`; decisión S6: la revisión va por un método aditivo del broker IPC, no por subproceso ni extracción in-process.
 - **Evidencia:** `studio/` no puede importar `internal/`, así que el broker es el único camino que conserva la gobernanza sin duplicarla.
 
-### WU2 - Lecturas A46 en Studio (S2, S9)
-- **Alcance:** servicios Wails que proyectan Task (lista/detalle), Run y conversación según A46, abriendo los stores por sus adaptadores.
-- **Pruebas:** fixtures A46 validados contra los DTO; base temporal.
-- **Estimación:** 350-450 líneas.
+### WU2 - Lecturas A46 en Studio (S2, S9) - en curso
+- **Alcance:** métodos de lectura del broker IPC que proyectan los DTO de A46 (`tasks/list`, `tasks/show`; después `runs/show` y `conversation/show`), con su adaptador en `pkg/ipc`. La restricción de módulos de WU1 descarta abrir stores desde `studio/`.
+- **Pruebas:** broker real con base temporal; DTO con su `schema`; error tipado `task_not_found`; cliente falso en `pkg/ipc`.
+- **Estimación:** 350-450 líneas (WU2a entregada: lectura de Task).
 
 ### WU3 - Autorizar y ejecutar (S3, S4)
 - **Alcance:** crear/aprobar tarea e iniciar el run por el caso de uso existente; guarda dentro del caso de uso.
