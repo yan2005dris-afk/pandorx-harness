@@ -1,0 +1,39 @@
+# Task: [U07] Flujo real de tarea, ejecución y revisión en Studio
+
+Slug: studio-task-flow-u07
+Status: active
+Date: 2026-12-20
+Issue: [#63](https://github.com/yan2005dris-afk/pandorx-harness/issues/63)
+Plan: `pdd/plan/studio-task-flow-u07.md`
+
+## Context
+
+Studio debe ejecutar el flujo real de una tarea (crear, autorizar, ejecutar, responder, revisar) sin bypass de gobernanza. U06 dejó el cliente IPC, la sesión acotada y la respuesta a checkpoint; A46 dejó los DTO. Esta unidad caracteriza primero los casos de uso existentes y luego los expone en Studio.
+
+## Specs
+
+S1. Caracterizar los casos de uso existentes antes de escribir.
+S2. Lecturas Task/Run/conversación con los DTO de A46.
+S3. Autorización por las guardas existentes; el frontend no declara actor.
+S4. Run solo para tarea aprobada con autorización durable.
+S5. Checkpoint respondido por el broker IPC.
+S6. Revisión por un único camino gobernado, decidido en WU1.
+S7. Aceptación distinta de confirmación.
+S8. Sin acceso directo de la UI a SQLite para eventos.
+S9. Pruebas con recursos temporales y límites declarados.
+
+## Out of scope
+
+- PTY/artefactos (U08), reglas nuevas de gobernanza, repo separado de Studio, proveedores reales en pruebas.
+
+## Tasks
+
+- [ ] T1 (WU1): caracterizar casos de uso de task/run/checkpoint/review y decidir el camino de revisión.
+- [ ] T2 (WU2): lecturas A46 en Studio.
+- [ ] T3 (WU3): autorizar y ejecutar.
+- [ ] T4 (WU4): revisión y cierre del flujo.
+- [ ] T5 (WU5): composición del frontend.
+
+## Log
+
+- L1 (2026-12-20): task y plan scaffolded para "studio-task-flow-u07" desde la issue #63, con WU1 de caracterización primero.
