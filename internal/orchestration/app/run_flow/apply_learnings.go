@@ -7,18 +7,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 )
 
 // MaxApplyLearningsSize caps the size of the persisted learnings. It is the
 // same cap RememberKnowledge applies: the knowledge base is shared, and a
 // runaway section must not bloat it.
-const MaxApplyLearningsSize = knowledge.MaxContentSize
+const MaxApplyLearningsSize = memory.MaxContentSize
 
 // LearningsSink is the interface required to persist extracted learnings into the knowledge base.
 type LearningsSink interface {
-	PutFinding(ctx context.Context, finding project.CommunityFinding) (bool, error)
+	PutFinding(ctx context.Context, finding memory.CommunityFinding) (bool, error)
 }
 
 // ExtractApplyLearnings extracts the text under the optional "## Aprendizajes" heading from apply.md.
@@ -80,7 +79,7 @@ func PersistApplyLearnings(ctx context.Context, sink LearningsSink, taskSlug, ou
 
 	sourceURL := fmt.Sprintf("pdd/active/%s/apply.md", slug)
 
-	finding := project.CommunityFinding{
+	finding := memory.CommunityFinding{
 		Query:     fmt.Sprintf("aprendizajes %s", slug),
 		Title:     fmt.Sprintf("Aprendizajes de %s", slug),
 		Problem:   fmt.Sprintf("Lecciones aprendidas en la tarea %s", slug),

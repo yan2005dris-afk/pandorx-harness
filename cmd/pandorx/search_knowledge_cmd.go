@@ -8,35 +8,33 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/community"
-	projectcontext7 "github.com/yan2005dris-afk/pandorx/internal/project/adapters/context7"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/community"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/context7"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // tieredBuilder builds the three-level cascade for a database path and
 // returns it with a closer. Tests swap it for a local-only cascade.
-type tieredBuilder func(dbPath string) (*doccache.TieredService, knowledge.FreeSearcher, func() error, error)
+type tieredBuilder func(dbPath string) (*memory.TieredService, memory.FreeSearcher, func() error, error)
 
 // buildTieredServices is the production builder; replaced in tests.
 var buildTieredServices tieredBuilder = defaultBuildTieredServices
 
 // defaultBuildTieredServices wires the cascade against .pandorx.db and the
 // real external providers.
-func defaultBuildTieredServices(dbPath string) (*doccache.TieredService, knowledge.FreeSearcher, func() error, error) {
+func defaultBuildTieredServices(dbPath string) (*memory.TieredService, memory.FreeSearcher, func() error, error) {
 	db, err := sqlite.Open(dbPath, sqlite.ScopeKnowledge)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("search-knowledge: open db: %w", err)
 	}
-	docs := doccache.NewService(projectsqlite.NewDocStoreSQLite(db), projectcontext7.New())
-	tiered := doccache.NewTieredService(
+	docs := memory.NewDocCacheService(memory.NewDocStoreSQLite(db), context7.New())
+	tiered := memory.NewTieredService(
 		docs,
-		projectsqlite.NewCommunityStoreSQLite(db),
+		memory.NewCommunityStoreSQLite(db),
 		community.New(),
 	)
-	return tiered, projectsqlite.NewKnowledgeStoreSQLite(db, nil), db.Close, nil
+	return tiered, memory.NewKnowledgeStoreSQLite(db, nil), db.Close, nil
 }
 
 // newSearchKnowledgeCmd returns `pandorx search-knowledge "<query>"` (S4):
@@ -82,12 +80,12 @@ func runSearchKnowledge(ctx context.Context, out, errOut io.Writer, dbPath, quer
 
 	result := tiered.Retrieve(ctx, query, forceWeb)
 	if jsonOut {
-		return json.NewEncoder(out).Encode(knowledge.CombineSearch(ctx, query, result, searcher))
+		return json.NewEncoder(out).Encode(memory.CombineSearch(ctx, query, result, searcher))
 	}
 	fmt.Fprintf(out, "[%s]\n", result.Source)
 	if content := strings.TrimSpace(result.Content); content != "" {
 		fmt.Fprintln(out, content)
-	} else if result.Source == doccache.SourceNone {
+	} else if result.Source == memory.SourceNone {
 		fmt.Fprintln(out, "no knowledge found for this query")
 	}
 	if result.Warning != "" {

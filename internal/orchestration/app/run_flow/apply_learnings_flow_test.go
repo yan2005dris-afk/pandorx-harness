@@ -7,14 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
-func openLearningsStore(t *testing.T) *projectsqlite.KnowledgeStoreSQLite {
+func openLearningsStore(t *testing.T) *memory.KnowledgeStoreSQLite {
 	t.Helper()
 	dir := t.TempDir()
 	knowledgeDB, err := sqlite.Open(filepath.Join(dir, "knowledge.db"), sqlite.ScopeKnowledge)
@@ -29,7 +29,7 @@ func openLearningsStore(t *testing.T) *projectsqlite.KnowledgeStoreSQLite {
 		_ = knowledgeDB.Close()
 		_ = projectDB.Close()
 	})
-	return projectsqlite.NewKnowledgeStoreSQLite(knowledgeDB, projectDB)
+	return memory.NewKnowledgeStoreSQLite(knowledgeDB, projectDB)
 }
 
 func TestRunDelegatedPersistsApplyLearnings(t *testing.T) {

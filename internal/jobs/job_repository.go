@@ -153,7 +153,7 @@ type Cancellation struct {
 }
 
 // JobRepository is the port that operates on delegation jobs.
-// It is implemented by the SQLite adapter in internal/project/adapters/sqlite.
+// It is implemented by the SQLite adapter in internal/memory.
 type JobRepository interface {
 	// Enqueue writes a new job row before the tool responds, so a work enqueued
 	// survives the death of the client.

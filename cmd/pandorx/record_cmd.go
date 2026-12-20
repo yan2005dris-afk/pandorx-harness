@@ -13,11 +13,8 @@ import (
 	"github.com/mattn/go-isatty"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	store "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/relations"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -82,13 +79,13 @@ func wrapStorageAccessError(path string, err error) error {
 	return err
 }
 
-func rememberProject(cmd *cobra.Command, dir string, in knowledge.RememberProjectInput) (any, error) {
+func rememberProject(cmd *cobra.Command, dir string, in memory.RememberProjectInput) (any, error) {
 	db, err := openRecordProject(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	result, err := knowledge.NewService(store.NewKnowledgeStoreSQLite(nil, db)).RememberProject(cmd.Context(), in)
+	result, err := memory.NewKnowledgeService(memory.NewKnowledgeStoreSQLite(nil, db)).RememberProject(cmd.Context(), in)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +176,7 @@ func projectMemoryRecordCommandWithTTY(name, short string, isTTY func(io.Reader,
 		Example: projectMemoryRememberExample,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var in knowledge.RememberProjectInput
+			var in memory.RememberProjectInput
 			directFlags := cmd.Flags().Changed("category") ||
 				cmd.Flags().Changed("title") ||
 				cmd.Flags().Changed("content") ||
@@ -204,14 +201,14 @@ func projectMemoryRecordCommandWithTTY(name, short string, isTTY func(io.Reader,
 				}
 			}
 
-			if in.Provenance == project.MemoryProvenanceHumanConfirmed && !confirmHuman {
+			if in.Provenance == memory.MemoryProvenanceHumanConfirmed && !confirmHuman {
 				return fmt.Errorf("%s: provenance human_confirmed requires --confirm-human and interactive confirmation", name)
 			}
 			if confirmHuman {
 				if !directFlags && input == "-" {
 					return fmt.Errorf("%s: --confirm-human requires --from-json to read from a file so stdin remains interactive", name)
 				}
-				if in.Provenance != "" && in.Provenance != project.MemoryProvenanceHumanConfirmed {
+				if in.Provenance != "" && in.Provenance != memory.MemoryProvenanceHumanConfirmed {
 					return fmt.Errorf("%s: --confirm-human conflicts with provenance %q", name, in.Provenance)
 				}
 				if !isTTY(cmd.InOrStdin(), cmd.ErrOrStderr()) {
@@ -227,7 +224,7 @@ func projectMemoryRecordCommandWithTTY(name, short string, isTTY func(io.Reader,
 				if strings.TrimSpace(answer) != "CONFIRMAR" {
 					return fmt.Errorf("%s: human confirmation was not provided", name)
 				}
-				in.Provenance = project.MemoryProvenanceHumanConfirmed
+				in.Provenance = memory.MemoryProvenanceHumanConfirmed
 			}
 			in.AllowOther = allowOther
 			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
@@ -236,12 +233,12 @@ func projectMemoryRecordCommandWithTTY(name, short string, isTTY func(io.Reader,
 			}
 			result, err := rememberProject(cmd, ws.Dir, in)
 			if err != nil {
-				var required *knowledge.ProjectCategoryApprovalRequired
+				var required *memory.ProjectCategoryApprovalRequired
 				if errors.As(err, &required) {
 					response := struct {
 						Code   string `json:"result_code"`
 						Stored bool   `json:"stored"`
-						*knowledge.ProjectCategoryApprovalRequired
+						*memory.ProjectCategoryApprovalRequired
 					}{"category_approval_required", false, required}
 					if writeErr := writeJSON(cmd, response); writeErr != nil {
 						return writeErr
@@ -278,17 +275,17 @@ func terminalStreamsConnected(input io.Reader, output io.Writer) bool {
 		(isatty.IsTerminal(outFile.Fd()) || isatty.IsCygwinTerminal(outFile.Fd()))
 }
 
-func rememberKnowledge(cmd *cobra.Command, _ string, in knowledge.RememberKnowledgeInput) (any, error) {
+func rememberKnowledge(cmd *cobra.Command, _ string, in memory.RememberKnowledgeInput) (any, error) {
 	path := storage.KnowledgeDBPath()
 	db, err := sqlite.Open(path, sqlite.ScopeKnowledge)
 	if err != nil {
 		return nil, wrapStorageAccessError(path, err)
 	}
 	defer db.Close()
-	return knowledge.NewService(store.NewKnowledgeStoreSQLite(db, nil)).RememberKnowledge(cmd.Context(), in)
+	return memory.NewKnowledgeService(memory.NewKnowledgeStoreSQLite(db, nil)).RememberKnowledge(cmd.Context(), in)
 }
 
-func relationCommand[I any](name, short string, run func(*cobra.Command, *relations.Service, I) (any, error)) *cobra.Command {
+func relationCommand[I any](name, short string, run func(*cobra.Command, *memory.RelationsService, I) (any, error)) *cobra.Command {
 	return recordCommand(name, short, true, func(cmd *cobra.Command, dir string, in I) (any, error) {
 		pdb, err := openRecordProject(dir)
 		if err != nil {
@@ -300,7 +297,7 @@ func relationCommand[I any](name, short string, run func(*cobra.Command, *relati
 			return nil, err
 		}
 		defer kdb.Close()
-		svc := relations.NewService(store.NewRelationRepositorySQLite(pdb, kdb))
+		svc := memory.NewRelationsService(memory.NewRelationRepositorySQLite(pdb, kdb))
 		if err := svc.SyncPDD(cmd.Context(), dir); err != nil {
 			return nil, err
 		}
@@ -308,21 +305,21 @@ func relationCommand[I any](name, short string, run func(*cobra.Command, *relati
 	})
 }
 
-func createRelation(cmd *cobra.Command, svc *relations.Service, in relations.Relation) (any, error) {
-	in.Provenance = relations.ProvenanceAgent
+func createRelation(cmd *cobra.Command, svc *memory.RelationsService, in memory.Relation) (any, error) {
+	in.Provenance = memory.RelationsProvenanceAgent
 	rel, err := svc.Create(cmd.Context(), in)
 	return map[string]any{"relation": rel}, err
 }
 
 type relatedRequest struct {
-	Reference relations.Reference `json:"reference"`
-	Direction relations.Direction `json:"direction"`
-	Limit     int                 `json:"limit"`
+	Reference memory.Reference `json:"reference"`
+	Direction memory.Direction `json:"direction"`
+	Limit     int              `json:"limit"`
 }
 
-func relatedRecords(cmd *cobra.Command, svc *relations.Service, in relatedRequest) (any, error) {
+func relatedRecords(cmd *cobra.Command, svc *memory.RelationsService, in relatedRequest) (any, error) {
 	if in.Direction == "" {
-		in.Direction = relations.DirectionBoth
+		in.Direction = memory.DirectionBoth
 	}
 	records, err := svc.Related(cmd.Context(), in.Reference, in.Direction, in.Limit)
 	return map[string]any{"records": records, "count": len(records)}, err

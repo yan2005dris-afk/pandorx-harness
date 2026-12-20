@@ -7,17 +7,17 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
 )
 
 const defaultRecallBudgetTokens = 1200
 
 // memoryRecall is the shared project-memory retrieval port used by chat.
 type memoryRecall interface {
-	Recall(context.Context, string, int, recall.Options) (recall.Result, error)
-	RecordUsed(context.Context, []recall.Used) error
+	Recall(context.Context, string, int, memory.Options) (memory.RecallResult, error)
+	RecordUsed(context.Context, []memory.Used) error
 }
 
 // SendService coordinates dispatching conversational turns to run_flow and capturing responses.
@@ -42,7 +42,7 @@ func NewSendService(repo ChatRepository, runner FlowRunner, memory ...memoryReca
 	return svc
 }
 
-func appendRecallToTask(task string, result recall.Result, recallErr error) string {
+func appendRecallToTask(task string, result memory.RecallResult, recallErr error) string {
 	var blocks []string
 	if contextBlock := run_flow.FormatRetrievedContext(result.Context); contextBlock != "" {
 		blocks = append(blocks, contextBlock)
@@ -60,7 +60,7 @@ func appendRecallToTask(task string, result recall.Result, recallErr error) stri
 	return strings.TrimSpace(task) + "\n\n" + strings.Join(blocks, "\n\n")
 }
 
-func recordRecallLineage(lineage *orchestration.Lineage, result recall.Result, recallErr error) {
+func recordRecallLineage(lineage *orchestration.Lineage, result memory.RecallResult, recallErr error) {
 	if lineage == nil {
 		return
 	}
@@ -319,10 +319,10 @@ func (s *SendService) Send(ctx context.Context, req SendRequest) (*SendResult, e
 		ModelContextWindows: req.ModelContextWindows,
 		DirectFulfillment:   req.RoleAssignments.DirectFulfillment,
 	}
-	var recalled recall.Result
+	var recalled memory.RecallResult
 	var recallErr error
 	if s.recall != nil {
-		recalled, recallErr = s.recall.Recall(ctx, req.Content, defaultRecallBudgetTokens, recall.Options{})
+		recalled, recallErr = s.recall.Recall(ctx, req.Content, defaultRecallBudgetTokens, memory.Options{})
 		flowReq.Task = appendRecallToTask(flowReq.Task, recalled, recallErr)
 	}
 

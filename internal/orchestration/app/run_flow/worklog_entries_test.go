@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -89,9 +89,9 @@ func TestWorkLogStatusIsAlwaysAContractStatus(t *testing.T) {
 	}
 	for _, state := range states {
 		status := workLogStatus(state)
-		entry := &project.WorkLogEntry{
+		entry := &memory.WorkLogEntry{
 			ID:     "wl_test",
-			Kind:   project.WorkKindTask,
+			Kind:   memory.WorkKindTask,
 			Title:  "a unit of work",
 			Status: status,
 		}
@@ -106,15 +106,15 @@ func TestWorkLogStatusIsAlwaysAContractStatus(t *testing.T) {
 func TestWorkLogStatusKeepsTheTerminalMeaning(t *testing.T) {
 	cases := []struct {
 		state state.State
-		want  project.WorkStatus
+		want  memory.WorkStatus
 	}{
-		{state.StateApproved, project.WorkStatusDone},
-		{state.StateEscalated, project.WorkStatusBlocked},
-		{state.StateInvalidated, project.WorkStatusBlocked},
-		{state.StateAwaitingPlanApproval, project.WorkStatusBlocked},
-		{state.StatePlanning, project.WorkStatusOpen},
-		{state.StateImplementing, project.WorkStatusInProgress},
-		{state.StateReviewing, project.WorkStatusInProgress},
+		{state.StateApproved, memory.WorkStatusDone},
+		{state.StateEscalated, memory.WorkStatusBlocked},
+		{state.StateInvalidated, memory.WorkStatusBlocked},
+		{state.StateAwaitingPlanApproval, memory.WorkStatusBlocked},
+		{state.StatePlanning, memory.WorkStatusOpen},
+		{state.StateImplementing, memory.WorkStatusInProgress},
+		{state.StateReviewing, memory.WorkStatusInProgress},
 	}
 	for _, tc := range cases {
 		if got := workLogStatus(tc.state); got != tc.want {
@@ -140,21 +140,21 @@ func TestRecordWorkEmitsEntriesTheContractAccepts(t *testing.T) {
 		t.Fatalf("recorded %d entries, want 2 (task and cost): %+v", len(calls), calls)
 	}
 	for _, call := range calls {
-		entry := &project.WorkLogEntry{
+		entry := &memory.WorkLogEntry{
 			ID:     "wl_test",
-			Kind:   project.WorkKind(call.kind),
+			Kind:   memory.WorkKind(call.kind),
 			Title:  call.title,
 			Body:   call.body,
-			Status: project.WorkStatus(call.status),
+			Status: memory.WorkStatus(call.status),
 		}
 		if err := entry.Validate(); err != nil {
 			t.Errorf("emitted entry %+v does not satisfy the contract: %v", call, err)
 		}
 	}
-	if calls[0].kind != string(project.WorkKindTask) || calls[0].status != string(project.WorkStatusDone) {
+	if calls[0].kind != string(memory.WorkKindTask) || calls[0].status != string(memory.WorkStatusDone) {
 		t.Errorf("task entry = %+v, want kind task and status done", calls[0])
 	}
-	if calls[1].kind != string(project.WorkKindNote) || calls[1].status != string(project.WorkStatusDone) {
+	if calls[1].kind != string(memory.WorkKindNote) || calls[1].status != string(memory.WorkStatusDone) {
 		t.Errorf("cost entry = %+v, want kind note and status done", calls[1])
 	}
 	if !strings.Contains(calls[1].body, "orchestrator_tokens_in=120") || !strings.Contains(calls[1].body, "orchestrator_cost_usd=0.004200") {
@@ -174,7 +174,7 @@ func TestRecordWorkWithoutCountersSkipsTheCostEntry(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("recorded %d entries, want only the task entry: %+v", len(calls), calls)
 	}
-	if calls[0].status != string(project.WorkStatusInProgress) {
+	if calls[0].status != string(memory.WorkStatusInProgress) {
 		t.Errorf("status = %q, want in_progress", calls[0].status)
 	}
 }
@@ -210,12 +210,12 @@ func TestDecisionFallbackUsesAContractStatus(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("recorded %d entries, want 1 decision: %+v", len(calls), calls)
 	}
-	entry := &project.WorkLogEntry{
+	entry := &memory.WorkLogEntry{
 		ID:     "wl_test",
-		Kind:   project.WorkKind(calls[0].kind),
+		Kind:   memory.WorkKind(calls[0].kind),
 		Title:  calls[0].title,
 		Body:   calls[0].body,
-		Status: project.WorkStatus(calls[0].status),
+		Status: memory.WorkStatus(calls[0].status),
 	}
 	if err := entry.Validate(); err != nil {
 		t.Fatalf("decision entry %+v does not satisfy the contract: %v", calls[0], err)

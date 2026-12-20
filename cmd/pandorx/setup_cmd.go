@@ -9,8 +9,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/lsp"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/lsp"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 
@@ -125,7 +125,7 @@ func newSetupModel() (tui.Model, func(), error) {
 
 	// Seed builtin relational knowledge topics into global knowledge DB
 	if kdb, err := sqlite.Open(storage.KnowledgeDBPath(), sqlite.ScopeKnowledge); err == nil {
-		_ = projectsqlite.SeedKnowledge(context.Background(), kdb.DB)
+		_ = memory.SeedKnowledge(context.Background(), kdb.DB)
 		_ = kdb.Close()
 	}
 	closeCatalog := func() {}

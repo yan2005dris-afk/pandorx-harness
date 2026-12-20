@@ -12,10 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	inspectfs "github.com/yan2005dris-afk/pandorx/internal/project/adapters/fs"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/inspect"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -58,8 +55,8 @@ func newInitStageListCmd() *cobra.Command {
 // from project.StageQuestions(), inspects the project database to determine which
 // stages have decisions, and outputs the full catalog as JSON.
 func runList(ctx context.Context, dir string, out io.Writer) error {
-	questions := project.StageQuestions()
-	resolvedSet := make(map[project.Stage]bool)
+	questions := memory.StageQuestions()
+	resolvedSet := make(map[memory.Stage]bool)
 	var stateErr string
 
 	dbPath, err := storage.ProjectDBPath(dir)
@@ -74,7 +71,7 @@ func runList(ctx context.Context, dir string, out io.Writer) error {
 				stateErr = err.Error()
 			} else {
 				defer db.Close()
-				repo := projectsqlite.NewProjectRepositorySQLite(db)
+				repo := memory.NewProjectRepositorySQLite(db)
 				decisions, err := repo.ListDecisions(ctx)
 				if err != nil {
 					stateErr = err.Error()
@@ -90,7 +87,7 @@ func runList(ctx context.Context, dir string, out io.Writer) error {
 	stages := make([]stageCatalogItem, 0, len(questions))
 	resolvedCount := 0
 	for _, q := range questions {
-		stage := project.Stage(q.ID)
+		stage := memory.Stage(q.ID)
 		resolved := resolvedSet[stage]
 		if resolved {
 			resolvedCount++
@@ -210,27 +207,27 @@ func runNext(ctx context.Context, dir string, out io.Writer) error {
 	}
 	defer db.Close()
 
-	repo := projectsqlite.NewProjectRepositorySQLite(db)
+	repo := memory.NewProjectRepositorySQLite(db)
 
 	decisions, err := repo.ListDecisions(ctx)
 	if err != nil {
 		return fmt.Errorf("list decisions: %w", err)
 	}
 
-	inspector := inspect.NewService(inspectfs.NewWorkspaceInspectorFS())
+	inspector := memory.NewInspectService(memory.NewWorkspaceInspectorFS())
 	proposals, err := inspector.Propose(ctx, dir)
 	if err != nil {
 		return fmt.Errorf("inspect proposals: %w", err)
 	}
-	proposalByStage := make(map[project.Stage]project.StageProposal, len(proposals))
+	proposalByStage := make(map[memory.Stage]memory.StageProposal, len(proposals))
 	for _, p := range proposals {
 		proposalByStage[p.Stage] = p
 	}
 
-	unresolved := project.UnresolvedStages(decisions)
+	unresolved := memory.UnresolvedStages(decisions)
 	result := nextOutput{
 		Completed:      len(unresolved) == 0,
-		TotalStages:    len(project.Stages),
+		TotalStages:    len(memory.Stages),
 		ResolvedStages: len(decisions),
 	}
 
@@ -241,7 +238,7 @@ func runNext(ctx context.Context, dir string, out io.Writer) error {
 	stage := unresolved[0]
 	result.Stage = string(stage)
 
-	question, ok := project.QuestionFor(stage)
+	question, ok := memory.QuestionFor(stage)
 	if !ok {
 		return fmt.Errorf("no question for stage %q", stage)
 	}
@@ -342,10 +339,10 @@ func runAnswer(ctx context.Context, dir, stage, option, text, justification stri
 	}
 	defer db.Close()
 
-	repo := projectsqlite.NewProjectRepositorySQLite(db)
+	repo := memory.NewProjectRepositorySQLite(db)
 
-	stageVal := project.Stage(stage)
-	question, ok := project.QuestionFor(stageVal)
+	stageVal := memory.Stage(stage)
+	question, ok := memory.QuestionFor(stageVal)
 	if !ok {
 		return fmt.Errorf("unknown stage %q", stage)
 	}
@@ -354,23 +351,23 @@ func runAnswer(ctx context.Context, dir, stage, option, text, justification stri
 		return fmt.Errorf("unknown option %q for stage %q", option, stage)
 	}
 
-	inspector := inspect.NewService(inspectfs.NewWorkspaceInspectorFS())
+	inspector := memory.NewInspectService(memory.NewWorkspaceInspectorFS())
 	proposals, err := inspector.Propose(ctx, dir)
 	if err != nil {
 		return fmt.Errorf("inspect proposals: %w", err)
 	}
-	proposalByStage := make(map[project.Stage]project.StageProposal, len(proposals))
+	proposalByStage := make(map[memory.Stage]memory.StageProposal, len(proposals))
 	for _, p := range proposals {
 		proposalByStage[p.Stage] = p
 	}
 
-	source := project.ProvenanceUser
+	source := memory.ProvenanceUser
 	justificationFinal := justification
 	guardrailsFinal := guardrails
 	var evidence []string
 	if proposal, ok := proposalByStage[stageVal]; ok {
 		if proposal.Option == option {
-			source = project.ProvenanceConfirmed
+			source = memory.ProvenanceConfirmed
 			evidence = proposal.Evidence
 		}
 		if justificationFinal == "" {
@@ -381,7 +378,7 @@ func runAnswer(ctx context.Context, dir, stage, option, text, justification stri
 		}
 	}
 
-	key, err := project.StageKey(stageVal)
+	key, err := memory.StageKey(stageVal)
 	if err != nil {
 		return fmt.Errorf("stage key: %w", err)
 	}
@@ -391,9 +388,9 @@ func runAnswer(ctx context.Context, dir, stage, option, text, justification stri
 	}
 	content := renderDecisionContent(question, opt, answer, source, evidence)
 
-	decision := &project.Decision{
+	decision := &memory.Decision{
 		ID:            key,
-		Category:      project.CategoryDecision,
+		Category:      memory.CategoryDecision,
 		Stage:         stageVal,
 		Option:        option,
 		Title:         opt.Label,
@@ -418,7 +415,7 @@ func runAnswer(ctx context.Context, dir, stage, option, text, justification stri
 	if err != nil {
 		return fmt.Errorf("list decisions: %w", err)
 	}
-	remaining := len(project.UnresolvedStages(allDecisions))
+	remaining := len(memory.UnresolvedStages(allDecisions))
 	completed := remaining == 0
 
 	// Cerrar el DB antes de compilar KDD (que lo reabre)
@@ -468,7 +465,7 @@ func finalizeAnswer(dir string) ([]string, error) {
 }
 
 // renderDecisionContent renders the markdown body of a decision.
-func renderDecisionContent(question project.Question, option project.Option, answer jobs.Answer, source project.Provenance, evidence []string) string {
+func renderDecisionContent(question memory.Question, option memory.Option, answer jobs.Answer, source memory.Provenance, evidence []string) string {
 	lines := []string{
 		fmt.Sprintf("## %s", question.Title),
 		"",

@@ -10,9 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -65,14 +64,14 @@ func newMemoryCmd() *cobra.Command {
 			ctx := cmd.Context()
 
 			// Search project memory through the shared FTS5 candidate path.
-			projSource := projectsqlite.NewSearchSource(sink.DB())
+			projSource := memory.NewSearchSource(sink.DB())
 			lineageSource := orchsqlite.NewLineageSearchSource(sink.DB())
-			filter := search.Filter{
+			filter := memory.Filter{
 				Category: opts.category,
 				Source:   opts.source,
 				Limit:    opts.limit,
 			}
-			results, err := search.NewMemorySearchService().Search(ctx, query, filter, projSource, lineageSource)
+			results, err := memory.NewMemorySearchService().Search(ctx, query, filter, projSource, lineageSource)
 			if err != nil {
 				return fmt.Errorf("search memory: %w", err)
 			}
@@ -81,12 +80,12 @@ func newMemoryCmd() *cobra.Command {
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
 				if results == nil {
-					results = []search.Result{}
+					results = []memory.SearchHit{}
 				}
 				// Same envelope the search_memory and search_lineage tools returned.
 				return enc.Encode(struct {
-					Results []search.Result `json:"results"`
-					Count   int             `json:"count"`
+					Results []memory.SearchHit `json:"results"`
+					Count   int                `json:"count"`
 				}{results, len(results)})
 			}
 

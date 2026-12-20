@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -47,10 +47,10 @@ func TestRootCommandKeepsExistingCommands(t *testing.T) {
 	}
 }
 
-type contextSourceStub []search.Document
+type contextSourceStub []memory.Document
 
-func (s contextSourceStub) CollectSearchCandidates(context.Context, string, int) ([]search.Document, error) {
-	return []search.Document(s), nil
+func (s contextSourceStub) CollectSearchCandidates(context.Context, string, int) ([]memory.Document, error) {
+	return []memory.Document(s), nil
 }
 
 type accessRecorderStub struct {
@@ -65,7 +65,7 @@ func (r *accessRecorderStub) RecordAccess(_ context.Context, ids []string) error
 
 type failingContextSource struct{}
 
-func (failingContextSource) CollectSearchCandidates(context.Context, string, int) ([]search.Document, error) {
+func (failingContextSource) CollectSearchCandidates(context.Context, string, int) ([]memory.Document, error) {
 	return nil, errors.New("source unavailable")
 }
 

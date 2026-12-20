@@ -6,16 +6,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 type fakeLearningsSink struct {
-	findings []project.CommunityFinding
+	findings []memory.CommunityFinding
 	err      error
 }
 
-func (f *fakeLearningsSink) PutFinding(ctx context.Context, finding project.CommunityFinding) (bool, error) {
+func (f *fakeLearningsSink) PutFinding(ctx context.Context, finding memory.CommunityFinding) (bool, error) {
 	if f.err != nil {
 		return false, f.err
 	}

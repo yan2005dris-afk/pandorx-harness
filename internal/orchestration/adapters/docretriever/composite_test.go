@@ -4,8 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 )
 
 // stubRAG is the minimal run_flow.ContextRetriever.
@@ -19,10 +18,10 @@ func (s *stubRAG) RetrieveContext(_ context.Context, _ string) (string, error) {
 
 // stubStore is an in-memory doccache.DocStore.
 type stubStore struct {
-	docs map[string]project.TechDoc
+	docs map[string]memory.TechDoc
 }
 
-func (s *stubStore) GetDoc(_ context.Context, libraryID string) (*project.TechDoc, error) {
+func (s *stubStore) GetDoc(_ context.Context, libraryID string) (*memory.TechDoc, error) {
 	if d, ok := s.docs[libraryID]; ok {
 		copy := d
 		return &copy, nil
@@ -30,27 +29,27 @@ func (s *stubStore) GetDoc(_ context.Context, libraryID string) (*project.TechDo
 	return nil, nil
 }
 
-func (s *stubStore) PutDoc(_ context.Context, doc project.TechDoc) error {
+func (s *stubStore) PutDoc(_ context.Context, doc memory.TechDoc) error {
 	if s.docs == nil {
-		s.docs = map[string]project.TechDoc{}
+		s.docs = map[string]memory.TechDoc{}
 	}
 	s.docs[doc.LibraryID] = doc
 	return nil
 }
 
-func (s *stubStore) ListDocs(_ context.Context) ([]project.TechDocRef, error) {
-	var out []project.TechDocRef
+func (s *stubStore) ListDocs(_ context.Context) ([]memory.TechDocRef, error) {
+	var out []memory.TechDocRef
 	for _, d := range s.docs {
 		out = append(out, d.Ref())
 	}
 	return out, nil
 }
 
-func cachedBbolt() *doccache.Service {
-	store := &stubStore{docs: map[string]project.TechDoc{
+func cachedBbolt() *memory.DocCacheService {
+	store := &stubStore{docs: map[string]memory.TechDoc{
 		"/bbolt": {LibraryID: "/bbolt", Technology: "bbolt", Version: "v1", Content: "# bbolt docs"},
 	}}
-	return doccache.NewService(store, nil)
+	return memory.NewDocCacheService(store, nil)
 }
 
 // TestCompositeAppendsDocsMentionedInQuery pins WU4: the Planner prompt
@@ -94,22 +93,22 @@ func TestCompositeNilDocsServiceReturnsOnlyRAG(t *testing.T) {
 
 // stubCommunityStore is the in-memory gotcha cache the tiered tests use.
 type stubCommunityStore struct {
-	findings map[string]project.CommunityFinding
+	findings map[string]memory.CommunityFinding
 }
 
-func (s *stubCommunityStore) GetFinding(_ context.Context, query string) (*project.CommunityFinding, error) {
-	if f, ok := s.findings[project.NormalizeKnowledgeQuery(query)]; ok {
+func (s *stubCommunityStore) GetFinding(_ context.Context, query string) (*memory.CommunityFinding, error) {
+	if f, ok := s.findings[memory.NormalizeKnowledgeQuery(query)]; ok {
 		copy := f
 		return &copy, nil
 	}
 	return nil, nil
 }
 
-func (s *stubCommunityStore) PutFinding(_ context.Context, f project.CommunityFinding) error {
+func (s *stubCommunityStore) PutFinding(_ context.Context, f memory.CommunityFinding) error {
 	if s.findings == nil {
-		s.findings = map[string]project.CommunityFinding{}
+		s.findings = map[string]memory.CommunityFinding{}
 	}
-	s.findings[project.NormalizeKnowledgeQuery(f.Query)] = f
+	s.findings[memory.NormalizeKnowledgeQuery(f.Query)] = f
 	return nil
 }
 
@@ -118,8 +117,8 @@ func (s *stubCommunityStore) PutFinding(_ context.Context, f project.CommunityFi
 // the RAG block.
 func TestCompositeTieredAppendsTheCachedGotcha(t *testing.T) {
 	query := "panic while writing to bbolt"
-	community := &stubCommunityStore{findings: map[string]project.CommunityFinding{
-		project.NormalizeKnowledgeQuery(query): {
+	community := &stubCommunityStore{findings: map[string]memory.CommunityFinding{
+		memory.NormalizeKnowledgeQuery(query): {
 			Query:     query,
 			Title:     "bbolt writer panic",
 			Solution:  "serialize writers behind a single goroutine",
@@ -128,7 +127,7 @@ func TestCompositeTieredAppendsTheCachedGotcha(t *testing.T) {
 			Score:     42,
 		},
 	}}
-	tiered := doccache.NewTieredService(nil, community, nil)
+	tiered := memory.NewTieredService(nil, community, nil)
 	retriever := New(&stubRAG{text: "rag result"}, nil).WithTiered(tiered)
 
 	got, err := retriever.RetrieveContext(context.Background(), query)
@@ -145,7 +144,7 @@ func TestCompositeTieredAppendsTheCachedGotcha(t *testing.T) {
 // TestCompositeTieredWithoutKnowledgeKeepsRAGOnly pins the quiet path: an
 // unanswered question never blocks the RAG context.
 func TestCompositeTieredWithoutKnowledgeKeepsRAGOnly(t *testing.T) {
-	tiered := doccache.NewTieredService(nil, &stubCommunityStore{}, nil)
+	tiered := memory.NewTieredService(nil, &stubCommunityStore{}, nil)
 	retriever := New(&stubRAG{text: "rag result"}, nil).WithTiered(tiered)
 
 	got, err := retriever.RetrieveContext(context.Background(), "panic somewhere with no cached answer")
@@ -171,10 +170,10 @@ func indexOf(s, substr string) int {
 }
 
 func TestKnowledgeCapTruncatesAtSectionBoundary(t *testing.T) {
-	store := &stubStore{docs: map[string]project.TechDoc{
+	store := &stubStore{docs: map[string]memory.TechDoc{
 		"/bbolt": {LibraryID: "/bbolt", Technology: "bbolt", Content: "### first finding\n\nshort\n\n### second finding\n\n" + string(make([]byte, 400))},
 	}}
-	retriever := New(&stubRAG{text: "rag"}, doccache.NewService(store, nil)).WithKnowledgeBudget(40)
+	retriever := New(&stubRAG{text: "rag"}, memory.NewDocCacheService(store, nil)).WithKnowledgeBudget(40)
 	got, usage, err := retriever.RetrieveContextWithUsage(context.Background(), "bbolt", 40)
 	if err != nil {
 		t.Fatalf("RetrieveContextWithUsage: %v", err)

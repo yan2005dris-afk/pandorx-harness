@@ -12,10 +12,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -49,8 +47,8 @@ func newMemoryReviewCmd() *cobra.Command {
 					return err
 				}
 				return writeJSON(cmd, struct {
-					Memories []project.Decision `json:"memories"`
-					Count    int                `json:"count"`
+					Memories []memory.Decision `json:"memories"`
+					Count    int               `json:"count"`
 				}{result, len(result)})
 			}
 			if !versionSet {
@@ -61,8 +59,8 @@ func newMemoryReviewCmd() *cobra.Command {
 				return err
 			}
 			return writeJSON(cmd, struct {
-				Memories []knowledge.MigratedReview `json:"memories"`
-				Count    int                        `json:"count"`
+				Memories []memory.MigratedReview `json:"memories"`
+				Count    int                     `json:"count"`
 			}{result, len(result)})
 		},
 	}
@@ -149,8 +147,8 @@ func newMemoryReclassifyCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra
 			if err != nil {
 				return err
 			}
-			service := knowledge.NewLifecycleService(projectsqlite.NewProjectRepositorySQLite(db))
-			updated, previous, err := service.Reclassify(cmd.Context(), args[0], project.Category(knowledge.NormalizeProjectCategory(category)), reason, reviewer, confirm)
+			service := memory.NewLifecycleService(memory.NewProjectRepositorySQLite(db))
+			updated, previous, err := service.Reclassify(cmd.Context(), args[0], memory.Category(memory.NormalizeProjectCategory(category)), reason, reviewer, confirm)
 			if err != nil {
 				return err
 			}
@@ -158,11 +156,11 @@ func newMemoryReclassifyCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra
 				reportMemoryViewFailure(cmd.ErrOrStderr(), mirrorErr)
 			}
 			return writeJSON(cmd, struct {
-				Decision         *project.Decision `json:"decision"`
-				PreviousCategory project.Category  `json:"previous_category"`
-				NewCategory      project.Category  `json:"new_category"`
-				ReviewedBy       string            `json:"reviewed_by"`
-				ReviewedAt       *time.Time        `json:"reviewed_at"`
+				Decision         *memory.Decision `json:"decision"`
+				PreviousCategory memory.Category  `json:"previous_category"`
+				NewCategory      memory.Category  `json:"new_category"`
+				ReviewedBy       string           `json:"reviewed_by"`
+				ReviewedAt       *time.Time       `json:"reviewed_at"`
 			}{updated, previous, updated.Category, updated.ReviewedBy, updated.ReviewedAt})
 		},
 	}
@@ -190,11 +188,11 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 			if err != nil {
 				return fmt.Errorf("memory supersede: read replacement JSON: %w", err)
 			}
-			var replacement knowledge.RememberProjectInput
+			var replacement memory.RememberProjectInput
 			if err := json.Unmarshal(data, &replacement); err != nil {
 				return fmt.Errorf("memory supersede: replacement JSON: %w", err)
 			}
-			if replacement.Provenance == project.MemoryProvenanceHumanConfirmed {
+			if replacement.Provenance == memory.MemoryProvenanceHumanConfirmed {
 				return fmt.Errorf("memory supersede: replacement cannot assert human_confirmed; confirm it separately")
 			}
 			ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
@@ -206,8 +204,8 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 				return err
 			}
 			defer db.Close()
-			service := knowledge.NewLifecycleService(projectsqlite.NewProjectRepositorySQLite(db))
-			result, err := service.Supersede(cmd.Context(), args[0], knowledge.SupersedeInput{Reason: reason, Replacement: replacement})
+			service := memory.NewLifecycleService(memory.NewProjectRepositorySQLite(db))
+			result, err := service.Supersede(cmd.Context(), args[0], memory.SupersedeInput{Reason: reason, Replacement: replacement})
 			if err != nil {
 				return err
 			}
@@ -223,7 +221,7 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 	return cmd
 }
 
-func openMemoryLifecycleService(workspace string) (*sqlite.DB, *knowledge.LifecycleService, error) {
+func openMemoryLifecycleService(workspace string) (*sqlite.DB, *memory.LifecycleService, error) {
 	ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
 	if err != nil {
 		return nil, nil, err
@@ -232,7 +230,7 @@ func openMemoryLifecycleService(workspace string) (*sqlite.DB, *knowledge.Lifecy
 	if err != nil {
 		return nil, nil, err
 	}
-	return db, knowledge.NewLifecycleService(projectsqlite.NewProjectRepositorySQLite(db)), nil
+	return db, memory.NewLifecycleService(memory.NewProjectRepositorySQLite(db)), nil
 }
 
 func regenerateMemoryViewsForWorkspace(ctx context.Context, workspace string, db *sqlite.DB) (bool, error) {

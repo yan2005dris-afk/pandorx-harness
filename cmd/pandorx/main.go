@@ -28,18 +28,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/community"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/context7"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/docretriever"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/community"
-	projectcontext7 "github.com/yan2005dris-afk/pandorx/internal/project/adapters/context7"
-	projectorchestrator "github.com/yan2005dris-afk/pandorx/internal/project/adapters/orchestrator"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
-	projectsearch "github.com/yan2005dris-afk/pandorx/internal/project/app/search"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -110,14 +106,14 @@ func newRootCmd() *cobra.Command {
 // open database handle. The composition happens here, at the root of the
 // CLI, so neither context has to know the other exists.
 func newProjectContext(db *sqlite.DB) run_flow.ProjectContextProvider {
-	repository := projectsqlite.NewProjectRepositorySQLite(db)
-	return projectorchestrator.NewProjectContext(repository, repository)
+	repository := memory.NewProjectRepositorySQLite(db)
+	return memory.NewProjectContext(repository, repository)
 }
 
 // newWorkLog builds the recorder of the project work log from the open
 // database handle. The composition happens here, at the root of the CLI.
 func newWorkLog(db *sqlite.DB) run_flow.WorkLogRecorder {
-	return projectorchestrator.NewWorkRecorder(projectsqlite.NewProjectRepositorySQLite(db))
+	return memory.NewWorkRecorder(memory.NewProjectRepositorySQLite(db))
 }
 
 // newContextRetriever builds the retriever that queries project memory,
@@ -130,13 +126,13 @@ func newWorkLog(db *sqlite.DB) run_flow.WorkLogRecorder {
 // holding tech_docs and community_gotchas; projectDB holds the per-project
 // lineages and search index.
 func newContextRetriever(workspace string, projectDB, knowledgeDB *sqlite.DB) run_flow.ContextRetriever {
-	projectSource := projectsqlite.NewSearchSource(projectDB)
+	projectSource := memory.NewSearchSource(projectDB)
 	lineageSource := orchsqlite.NewLineageSearchSource(projectDB)
 	rag := newMemoryContextRetriever(projectSource, lineageSource, projectSource)
-	docs := doccache.NewService(projectsqlite.NewDocStoreSQLite(knowledgeDB), projectcontext7.New())
-	tiered := doccache.NewTieredService(
+	docs := memory.NewDocCacheService(memory.NewDocStoreSQLite(knowledgeDB), context7.New())
+	tiered := memory.NewTieredService(
 		docs,
-		projectsqlite.NewCommunityStoreSQLite(knowledgeDB),
+		memory.NewCommunityStoreSQLite(knowledgeDB),
 		community.New(),
 	)
 	knowledge := docretriever.New(nil, docs).WithTiered(tiered).WithKnowledgeBudget(run_flow.KnowledgeTotalBudgetTokens)
@@ -153,10 +149,10 @@ const (
 // retains worklog/lineage as a bounded secondary source. Its total budget is a
 // deterministic heuristic-token ceiling, shared by both sections.
 type memoryContextRetriever struct {
-	recall   *recall.Service
-	searcher recall.MemorySearch
-	project  projectsearch.QueryDocumentSource
-	lineage  projectsearch.QueryDocumentSource
+	recall   *memory.RecallService
+	searcher memory.MemorySearch
+	project  memory.QueryDocumentSource
+	lineage  memory.QueryDocumentSource
 	counter  *state.HeuristicCounter
 }
 
@@ -199,10 +195,10 @@ func (r *detailedContextRetriever) RetrieveContext(ctx context.Context, query st
 	return withRecallNotice(result.Context, result.Notice), nil
 }
 
-func newMemoryContextRetriever(project, lineage projectsearch.QueryDocumentSource, recorder recall.AccessRecorder) *memoryContextRetriever {
-	searcher := projectsearch.NewMemorySearchService()
+func newMemoryContextRetriever(project, lineage memory.QueryDocumentSource, recorder memory.AccessRecorder) *memoryContextRetriever {
+	searcher := memory.NewMemorySearchService()
 	return &memoryContextRetriever{
-		recall:   recall.NewService(searcher, project, recorder),
+		recall:   memory.NewRecallService(searcher, project, recorder),
 		searcher: searcher,
 		project:  project,
 		lineage:  lineage,
@@ -225,7 +221,7 @@ func (r *memoryContextRetriever) RecallContext(ctx context.Context, query string
 	}
 	totalBudget := min(budgetTokens, contextTotalBudgetTokens)
 	memoryBudget := min(budgetTokens, contextRecallBudgetTokens)
-	memories, err := r.recall.Recall(ctx, query, memoryBudget, recall.Options{Limit: 50})
+	memories, err := r.recall.Recall(ctx, query, memoryBudget, memory.Options{Limit: 50})
 	if err != nil {
 		return run_flow.RecallContextResult{}, err
 	}
@@ -240,7 +236,7 @@ func (r *memoryContextRetriever) RecallContext(ctx context.Context, query string
 		return run_flow.RecallContextResult{Context: base, Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
 	}
 
-	secondary, searchErr := r.searcher.Search(ctx, query, projectsearch.Filter{Limit: 50}, r.project, r.lineage)
+	secondary, searchErr := r.searcher.Search(ctx, query, memory.Filter{Limit: 50}, r.project, r.lineage)
 	if searchErr != nil && len(secondary) == 0 {
 		return run_flow.RecallContextResult{Context: base, Used: toRunFlowUsed(memories.Used), Notice: memories.Notice}, nil
 	}
@@ -283,7 +279,7 @@ func (r *memoryContextRetriever) RecordUsed(ctx context.Context, used []run_flow
 	return r.recall.RecordUsed(ctx, fromRunFlowUsed(used))
 }
 
-func toRunFlowUsed(used []recall.Used) []run_flow.RecalledMemory {
+func toRunFlowUsed(used []memory.Used) []run_flow.RecalledMemory {
 	result := make([]run_flow.RecalledMemory, 0, len(used))
 	for _, item := range used {
 		result = append(result, run_flow.RecalledMemory{ID: item.ID, Score: item.Score})
@@ -291,10 +287,10 @@ func toRunFlowUsed(used []recall.Used) []run_flow.RecalledMemory {
 	return result
 }
 
-func fromRunFlowUsed(used []run_flow.RecalledMemory) []recall.Used {
-	result := make([]recall.Used, 0, len(used))
+func fromRunFlowUsed(used []run_flow.RecalledMemory) []memory.Used {
+	result := make([]memory.Used, 0, len(used))
 	for _, item := range used {
-		result = append(result, recall.Used{ID: item.ID, Score: item.Score})
+		result = append(result, memory.Used{ID: item.ID, Score: item.Score})
 	}
 	return result
 }

@@ -12,11 +12,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	embedadapters "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/embed"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/profiles"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/verify"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // TestResult represents the structured output of `pandorx test properties --json`.
@@ -201,9 +201,9 @@ func resolveProfilesForWorkspace(workspaceDir string) ([]orchestration.Profile, 
 
 // inspectWorkspace returns a minimal Inspection from the workspace directory
 // so the profiles service can match detect rules.
-func inspectWorkspace(dir string) *project.Inspection {
-	insp := &project.Inspection{
-		Schema: project.SchemaInspection,
+func inspectWorkspace(dir string) *memory.Inspection {
+	insp := &memory.Inspection{
+		Schema: memory.SchemaInspection,
 		Root:   dir,
 	}
 	signals, deps := readWorkspaceSignals(dir)
@@ -214,12 +214,12 @@ func inspectWorkspace(dir string) *project.Inspection {
 
 // readWorkspaceSignals reads go.mod and package.json to derive inspection
 // signals and dependency names for profile matching.
-func readWorkspaceSignals(dir string) ([]project.Signal, []string) {
-	var signals []project.Signal
+func readWorkspaceSignals(dir string) ([]memory.Signal, []string) {
+	var signals []memory.Signal
 	var deps []string
 
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-		signals = append(signals, project.Signal{
+		signals = append(signals, memory.Signal{
 			Name:     "language.go",
 			Evidence: "go.mod exists",
 		})
@@ -238,7 +238,7 @@ func readWorkspaceSignals(dir string) ([]project.Signal, []string) {
 	}
 
 	if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
-		signals = append(signals, project.Signal{
+		signals = append(signals, memory.Signal{
 			Name:     "language.javascript",
 			Evidence: "package.json exists",
 		})

@@ -11,11 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -31,13 +28,13 @@ func TestMemoryRememberCLIEnforcesCallerProvenanceAndReturnsLifecycle(t *testing
 		t.Fatalf("agent memory remember: %v", err)
 	}
 	var agentResult struct {
-		State      project.MemoryState      `json:"state"`
-		Provenance project.MemoryProvenance `json:"provenance"`
+		State      memory.MemoryState      `json:"state"`
+		Provenance memory.MemoryProvenance `json:"provenance"`
 	}
 	if err := json.Unmarshal([]byte(out), &agentResult); err != nil {
 		t.Fatalf("decode agent result %q: %v", out, err)
 	}
-	if agentResult.State != project.MemoryStateApproved || agentResult.Provenance != project.MemoryProvenanceAgent {
+	if agentResult.State != memory.MemoryStateApproved || agentResult.Provenance != memory.MemoryProvenanceAgent {
 		t.Fatalf("agent CLI result = (%q, %q), want (approved, agent)", agentResult.State, agentResult.Provenance)
 	}
 	repositoryJSON := filepath.Join(t.TempDir(), "repository.json")
@@ -49,13 +46,13 @@ func TestMemoryRememberCLIEnforcesCallerProvenanceAndReturnsLifecycle(t *testing
 		t.Fatalf("repository evidence remember: %v", err)
 	}
 	var repositoryResult struct {
-		State      project.MemoryState      `json:"state"`
-		Provenance project.MemoryProvenance `json:"provenance"`
+		State      memory.MemoryState      `json:"state"`
+		Provenance memory.MemoryProvenance `json:"provenance"`
 	}
 	if err := json.Unmarshal([]byte(out), &repositoryResult); err != nil {
 		t.Fatalf("decode repository result %q: %v", out, err)
 	}
-	if repositoryResult.State != project.MemoryStateApproved || repositoryResult.Provenance != project.MemoryProvenanceRepositoryEvidence {
+	if repositoryResult.State != memory.MemoryStateApproved || repositoryResult.Provenance != memory.MemoryProvenanceRepositoryEvidence {
 		t.Fatalf("repository CLI result = (%q, %q), want (approved, repository_evidence)", repositoryResult.State, repositoryResult.Provenance)
 	}
 
@@ -76,13 +73,13 @@ func TestMemoryRememberCLIEnforcesCallerProvenanceAndReturnsLifecycle(t *testing
 		t.Fatalf("confirmed human memory remember: %v", err)
 	}
 	var humanResult struct {
-		State      project.MemoryState      `json:"state"`
-		Provenance project.MemoryProvenance `json:"provenance"`
+		State      memory.MemoryState      `json:"state"`
+		Provenance memory.MemoryProvenance `json:"provenance"`
 	}
 	if err := json.Unmarshal([]byte(out), &humanResult); err != nil {
 		t.Fatalf("decode human result %q: %v", out, err)
 	}
-	if humanResult.State != project.MemoryStateApproved || humanResult.Provenance != project.MemoryProvenanceHumanConfirmed {
+	if humanResult.State != memory.MemoryStateApproved || humanResult.Provenance != memory.MemoryProvenanceHumanConfirmed {
 		t.Fatalf("confirmed human CLI result = (%q, %q), want (approved, human_confirmed)", humanResult.State, humanResult.Provenance)
 	}
 
@@ -127,16 +124,16 @@ func TestMemoryRememberCLICategoryApproval(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			decision, err := projectsqlite.NewProjectRepositorySQLite(db).GetDecision(context.Background(), category)
+			decision, err := memory.NewProjectRepositorySQLite(db).GetDecision(context.Background(), category)
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantCategory := project.Category(category)
+			wantCategory := memory.Category(category)
 			if category == "custom" {
-				wantCategory = project.CategoryOther
+				wantCategory = memory.CategoryOther
 			}
-			if decision.Category != wantCategory || decision.State != project.MemoryStateApproved ||
-				decision.Provenance != project.MemoryProvenanceAgent {
+			if decision.Category != wantCategory || decision.State != memory.MemoryStateApproved ||
+				decision.Provenance != memory.MemoryProvenanceAgent {
 				t.Fatalf("persisted memory = (%q, %q, %q)", decision.Category, decision.State, decision.Provenance)
 			}
 
@@ -183,25 +180,25 @@ func TestMemoryRememberCLIStructuredGotcha(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	decision, err := projectsqlite.NewProjectRepositorySQLite(db).GetDecision(context.Background(), result.ID)
+	decision, err := memory.NewProjectRepositorySQLite(db).GetDecision(context.Background(), result.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := project.GotchaContent{
+	want := memory.GotchaContent{
 		Symptom: "startup fails", RootCause: "driver registration missing", Fix: "register the postgres driver",
 		Verification: "startup succeeds", Prevention: "cover startup in regression tests",
 	}
 	if decision.GotchaContent == nil || *decision.GotchaContent != want {
 		t.Fatalf("stored gotcha fields = %+v, want %+v", decision.GotchaContent, want)
 	}
-	if decision.Category != project.CategoryGotcha || decision.State != project.MemoryStateApproved ||
+	if decision.Category != memory.CategoryGotcha || decision.State != memory.MemoryStateApproved ||
 		!strings.Contains(decision.Content, "**Root cause**\n\ndriver registration missing") ||
 		!strings.Contains(decision.Content, "**Verification**\n\nstartup succeeds") {
 		t.Fatalf("stored gotcha content = %+v", decision)
 	}
-	source := projectsqlite.NewSearchSource(db)
-	recalled, err := recall.NewService(search.NewMemorySearchService(), source, nil).
-		Recall(context.Background(), "regression tests", 1000, recall.Options{})
+	source := memory.NewSearchSource(db)
+	recalled, err := memory.NewRecallService(memory.NewMemorySearchService(), source, nil).
+		Recall(context.Background(), "regression tests", 1000, memory.Options{})
 	if err != nil || len(recalled.Used) != 1 || recalled.Used[0].ID != result.ID ||
 		!strings.Contains(recalled.Context, "cover startup in regression tests") {
 		t.Fatalf("structured gotcha recall = %+v, error = %v", recalled, err)
@@ -233,18 +230,18 @@ func TestMemorySearchCmd(t *testing.T) {
 		t.Fatalf("open db: %v", err)
 	}
 
-	repo := projectsqlite.NewProjectRepositorySQLite(sink.DB())
+	repo := memory.NewProjectRepositorySQLite(sink.DB())
 	ctx := context.Background()
 
 	// Seed decision
-	err = repo.PutDecision(ctx, &project.Decision{
+	err = repo.PutDecision(ctx, &memory.Decision{
 		ID:        "stage:04",
 		Title:     "PostgreSQL Database Selection",
-		Category:  project.CategoryDecision,
+		Category:  memory.CategoryDecision,
 		Content:   "We selected PostgreSQL for ACID transactional consistency.",
-		Source:    project.ProvenanceUser,
+		Source:    memory.ProvenanceUser,
 		CreatedAt: time.Now(),
-		Stage:     project.StageDataArchitecture,
+		Stage:     memory.StageDataArchitecture,
 	})
 	if err != nil {
 		t.Fatalf("put decision: %v", err)
@@ -262,8 +259,8 @@ func TestMemorySearchCmd(t *testing.T) {
 	}
 
 	var envelope struct {
-		Results []search.Result `json:"results"`
-		Count   int             `json:"count"`
+		Results []memory.SearchHit `json:"results"`
+		Count   int                `json:"count"`
 	}
 	if err := json.Unmarshal(buf.Bytes(), &envelope); err != nil {
 		t.Fatalf("unmarshal json: %v, raw output: %s", err, buf.String())
@@ -315,9 +312,9 @@ func TestMemorySearchIsolatesExplicitWorkspace(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = projectsqlite.NewProjectRepositorySQLite(sink.DB()).PutDecision(t.Context(), &project.Decision{
-			ID: "stage:04", Title: "PostgreSQL " + fixture.label, Category: project.CategoryDecision,
-			Content: "PostgreSQL fixture", Source: project.ProvenanceUser, CreatedAt: time.Now(), Stage: project.StageDataArchitecture,
+		err = memory.NewProjectRepositorySQLite(sink.DB()).PutDecision(t.Context(), &memory.Decision{
+			ID: "stage:04", Title: "PostgreSQL " + fixture.label, Category: memory.CategoryDecision,
+			Content: "PostgreSQL fixture", Source: memory.ProvenanceUser, CreatedAt: time.Now(), Stage: memory.StageDataArchitecture,
 		})
 		sink.Close()
 		if err != nil {
@@ -329,7 +326,7 @@ func TestMemorySearchIsolatesExplicitWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	var envelope struct {
-		Results []search.Result `json:"results"`
+		Results []memory.SearchHit `json:"results"`
 	}
 	if err := json.Unmarshal([]byte(out), &envelope); err != nil {
 		t.Fatal(err)

@@ -4,11 +4,10 @@ import (
 	"context"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"io"
 	"time"
 )
@@ -36,7 +35,7 @@ type Config struct {
 	ProjectWorkspace string
 
 	// ClaimHandoff records a delivery and its project cursor in one transaction.
-	ClaimHandoff func(context.Context, *project.WorkLogEntry) (bool, error)
+	ClaimHandoff func(context.Context, *memory.WorkLogEntry) (bool, error)
 
 	// Addr is the address to bind. It must be a loopback address: the server
 	// executes code and must not be reachable from another machine.
@@ -234,7 +233,7 @@ type JobStore interface {
 // wires it, and the board of the project is the same board the human reads.
 type WorkBoard interface {
 	// Board returns every ticket of the project with its derived state.
-	Board(ctx context.Context) (worklog.Board, error)
+	Board(ctx context.Context) (memory.Board, error)
 	// Record appends an entry to the work log.
-	Record(ctx context.Context, entry *project.WorkLogEntry) (*project.WorkLogEntry, error)
+	Record(ctx context.Context, entry *memory.WorkLogEntry) (*memory.WorkLogEntry, error)
 }

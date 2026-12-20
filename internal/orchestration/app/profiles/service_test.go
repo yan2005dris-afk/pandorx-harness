@@ -6,19 +6,19 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 func TestFromInspection(t *testing.T) {
 	tests := []struct {
 		name string
-		in   *project.Inspection
+		in   *memory.Inspection
 		want Request
 	}{
 		{"nil keeps override", nil, Request{Override: []string{"x"}}},
-		{"signals and deps", &project.Inspection{
-			Signals:      []project.Signal{{Name: "entrypoint.frontend", Evidence: "package.json: react"}},
+		{"signals and deps", &memory.Inspection{
+			Signals:      []memory.Signal{{Name: "entrypoint.frontend", Evidence: "package.json: react"}},
 			Dependencies: []string{"react"},
 		}, Request{Override: []string{"x"}, Signals: []string{"entrypoint.frontend"}, Dependencies: []string{"react"}}},
 	}

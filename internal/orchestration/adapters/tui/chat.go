@@ -2,8 +2,8 @@ package tui
 
 import (
 	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // ChatMessage represents a single message in the TUI chat view.
@@ -58,7 +58,7 @@ type WizardState struct {
 	Active    bool
 	Stage     int // 0 to 7
 	Cursor    int
-	Questions []project.Question
+	Questions []memory.Question
 	Answers   map[string]string
 }
 
@@ -153,7 +153,7 @@ func newChatState() ChatState {
 		},
 		StatusMsg: "Listo para recibir instrucciones.",
 		Wizard: WizardState{
-			Questions: project.StageQuestions(),
+			Questions: memory.StageQuestions(),
 			Answers:   make(map[string]string),
 		},
 	}

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 var _ Resolver = (*Service)(nil)
@@ -41,7 +41,7 @@ func NewService() *Service { return &Service{} }
 // For frontend profiles the commands are auto-detected from package.json
 // scripts and the package manager lockfile. If package.json is missing or
 // has no matching scripts, the profile's verify commands are used as fallback.
-func (s *Service) Resolve(_ context.Context, profiles []orchestration.Profile, _ *project.Inspection, workspaceDir string) ([]VerifyStep, error) {
+func (s *Service) Resolve(_ context.Context, profiles []orchestration.Profile, _ *memory.Inspection, workspaceDir string) ([]VerifyStep, error) {
 	if len(profiles) == 0 {
 		return nil, fmt.Errorf("verify: no profiles provided")
 	}

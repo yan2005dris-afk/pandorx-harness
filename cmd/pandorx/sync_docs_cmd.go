@@ -7,12 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	projectcontext7 "github.com/yan2005dris-afk/pandorx/internal/project/adapters/context7"
-	projectfs "github.com/yan2005dris-afk/pandorx/internal/project/adapters/fs"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/inspect"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/context7"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"strings"
@@ -47,23 +43,23 @@ detected dependency. Failures are reported as warnings and never block.`,
 			if len(techs) == 0 {
 				wd := mustWd()
 				// Inspect the workspace.
-				inspection, err := projectfs.NewWorkspaceInspectorFS().Read(context.Background(), wd)
+				inspection, err := memory.NewWorkspaceInspectorFS().Read(context.Background(), wd)
 				if err != nil {
 					return fmt.Errorf("sync-docs: inspect: %w", err)
 				}
-				techs = inspect.TechnologiesFromInspection(inspection)
+				techs = memory.TechnologiesFromInspection(inspection)
 
 				// Also merge technologies from persisted architectural decisions in the project DB.
 				if projDBPath, err := storage.ProjectDBPath(wd); err == nil {
 					if db2, err := sqlite.Open(projDBPath); err == nil {
-						decisions, decErr := projectsqlite.NewProjectRepositorySQLite(db2).ListDecisions(context.Background())
+						decisions, decErr := memory.NewProjectRepositorySQLite(db2).ListDecisions(context.Background())
 						_ = db2.Close()
 						if decErr == nil && len(decisions) > 0 {
-							decisionsPtr := make([]*project.Decision, len(decisions))
+							decisionsPtr := make([]*memory.Decision, len(decisions))
 							for i := range decisions {
 								decisionsPtr[i] = &decisions[i]
 							}
-							decisionTechs := inspect.TechnologiesFromDecisions(decisionsPtr)
+							decisionTechs := memory.TechnologiesFromDecisions(decisionsPtr)
 							seen := map[string]bool{}
 							var combined []string
 							for _, t := range append(techs, decisionTechs...) {
@@ -105,11 +101,11 @@ detected dependency. Failures are reported as warnings and never block.`,
 	return cmd
 }
 
-func syncTechnologyDocs(ctx context.Context, db *sqlite.DB, technologies []string, force bool) ([]doccache.SyncResult, error) {
-	if err := projectsqlite.SeedKnowledge(ctx, db.DB); err != nil {
+func syncTechnologyDocs(ctx context.Context, db *sqlite.DB, technologies []string, force bool) ([]memory.SyncResult, error) {
+	if err := memory.SeedKnowledge(ctx, db.DB); err != nil {
 		return nil, fmt.Errorf("sync-docs: seed knowledge: %w", err)
 	}
-	service := doccache.NewService(projectsqlite.NewDocStoreSQLite(db), projectcontext7.New())
+	service := memory.NewDocCacheService(memory.NewDocStoreSQLite(db), context7.New())
 	return service.SyncTechnologies(ctx, technologies, force)
 }
 

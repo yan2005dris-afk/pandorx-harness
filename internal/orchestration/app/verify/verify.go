@@ -9,8 +9,8 @@ package verify
 import (
 	"context"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // VerifyStep is one verification command to run, optionally scoped to a
@@ -35,5 +35,5 @@ type VerifyStep struct {
 // Resolver resolves the effective verification steps given the active
 // profiles and optionally a workspace inspection.
 type Resolver interface {
-	Resolve(ctx context.Context, profiles []orchestration.Profile, inspection *project.Inspection, workspaceDir string) ([]VerifyStep, error)
+	Resolve(ctx context.Context, profiles []orchestration.Profile, inspection *memory.Inspection, workspaceDir string) ([]VerifyStep, error)
 }

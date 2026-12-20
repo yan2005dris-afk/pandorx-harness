@@ -8,9 +8,9 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 )
 
 var (
@@ -34,7 +34,7 @@ type DelegationAuthorizer interface {
 
 // WorkBoard reads the project's work log as a pdd.
 type WorkBoard interface {
-	Board(context.Context) (worklog.Board, error)
+	Board(context.Context) (memory.Board, error)
 }
 
 // PDDTaskReader reads a PDD task and its plan from the project pdd.

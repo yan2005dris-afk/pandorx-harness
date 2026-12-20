@@ -11,12 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/terminal"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	profilefs "github.com/yan2005dris-afk/pandorx/internal/project/adapters/fs"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	wizardterminal "github.com/yan2005dris-afk/pandorx/internal/project/adapters/terminal"
-	projectwizard "github.com/yan2005dris-afk/pandorx/internal/project/app/wizard"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -24,17 +21,17 @@ type scriptedPrompter struct {
 	asked []string
 }
 
-func (p *scriptedPrompter) Ask(_ context.Context, question project.Question) (jobs.Answer, error) {
+func (p *scriptedPrompter) Ask(_ context.Context, question memory.Question) (jobs.Answer, error) {
 	p.asked = append(p.asked, question.ID)
 	return firstPlainAnswer(question), nil
 }
 
-func (p *scriptedPrompter) Confirm(_ context.Context, _ project.StageProposal, question project.Question) (jobs.Answer, error) {
+func (p *scriptedPrompter) Confirm(_ context.Context, _ memory.StageProposal, question memory.Question) (jobs.Answer, error) {
 	p.asked = append(p.asked, question.ID)
 	return firstPlainAnswer(question), nil
 }
 
-func firstPlainAnswer(question project.Question) jobs.Answer {
+func firstPlainAnswer(question memory.Question) jobs.Answer {
 	for _, option := range question.Options {
 		if !option.FreeText {
 			return jobs.Answer{Option: option.Letter}
@@ -53,7 +50,7 @@ func wizardWorkspace(t *testing.T) string {
 	return dir
 }
 
-func storedDecisions(t *testing.T, dir string) []project.Decision {
+func storedDecisions(t *testing.T, dir string) []memory.Decision {
 	t.Helper()
 	dbPath, err := storage.ProjectDBPath(dir)
 	if err != nil {
@@ -64,14 +61,14 @@ func storedDecisions(t *testing.T, dir string) []project.Decision {
 		t.Fatalf("open the memory: %v", err)
 	}
 	defer sink.Close()
-	decisions, err := projectsqlite.NewProjectRepositorySQLite(sink.DB()).ListDecisions(context.Background())
+	decisions, err := memory.NewProjectRepositorySQLite(sink.DB()).ListDecisions(context.Background())
 	if err != nil {
 		t.Fatalf("list the decisions: %v", err)
 	}
 	return decisions
 }
 
-func storedInspection(t *testing.T, dir string) *project.Inspection {
+func storedInspection(t *testing.T, dir string) *memory.Inspection {
 	t.Helper()
 	dbPath, err := storage.ProjectDBPath(dir)
 	if err != nil {
@@ -82,7 +79,7 @@ func storedInspection(t *testing.T, dir string) *project.Inspection {
 		t.Fatalf("open the project database: %v", err)
 	}
 	defer sink.Close()
-	inspection, err := projectsqlite.NewProjectRepositorySQLite(sink.DB()).GetInspection(context.Background())
+	inspection, err := memory.NewProjectRepositorySQLite(sink.DB()).GetInspection(context.Background())
 	if err != nil {
 		t.Fatalf("get stored workspace inspection: %v", err)
 	}
@@ -141,7 +138,7 @@ func TestInitRunnerWritesMirrorInBothPlaces(t *testing.T) {
 		t.Fatalf("AGENTS.md was not written: %v", err)
 	}
 	text := string(agents)
-	if !strings.Contains(text, profilefs.ManagedBlockStart) || !strings.Contains(text, profilefs.ManagedBlockEnd) {
+	if !strings.Contains(text, memory.ManagedBlockStart) || !strings.Contains(text, memory.ManagedBlockEnd) {
 		t.Fatalf("AGENTS.md has no managed block:\n%s", text)
 	}
 	if !strings.Contains(text, "# Project profile") || !strings.Contains(text, "Data pipeline / analytics / ML model") {
@@ -172,7 +169,7 @@ func TestInitRunnerDoesNotTouchUnownedAgentsFile(t *testing.T) {
 func TestInitRunnerKeepsWhatIsOutsideManagedMarkers(t *testing.T) {
 	dir := wizardWorkspace(t)
 	path := filepath.Join(dir, "AGENTS.md")
-	original := "# My project\n\nkeep me\n\n" + profilefs.ManagedBlockStart + "\nold profile\n" + profilefs.ManagedBlockEnd + "\n\nkeep me too\n"
+	original := "# My project\n\nkeep me\n\n" + memory.ManagedBlockStart + "\nold profile\n" + memory.ManagedBlockEnd + "\n\nkeep me too\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -242,7 +239,7 @@ func TestInitRunnerWithAllStagesResolvedDoesNotRequireATerminal(t *testing.T) {
 	_ = w.Close()
 	t.Cleanup(func() { _ = r.Close() })
 	out := &bytes.Buffer{}
-	second := wizardRunner{workspace: dir, dbPath: setupFlowDBPath(dir), prompter: wizardterminal.NewPrompterTerminal(r, out), out: out, exportPDD: true}
+	second := wizardRunner{workspace: dir, dbPath: setupFlowDBPath(dir), prompter: terminal.NewPrompterTerminal(r, out), out: out, exportPDD: true}
 	if err := second.Run(context.Background()); err != nil {
 		t.Fatalf("second init runner failed with all stages resolved: %v", err)
 	}
@@ -551,7 +548,7 @@ func TestInitCommandMultiProviderDelegationOptionNo(t *testing.T) {
 	t.Setenv("PANDORX_HOME", home)
 	workspace := filepath.Join(t.TempDir(), "project")
 	buf := new(bytes.Buffer)
-	prompter := wizardterminal.NewPrompterTerminal(strings.NewReader("B\nD\nA\nA\nMVP core features\nA\nD\nA\nB\nA\nA\n"), buf)
+	prompter := terminal.NewPrompterTerminal(strings.NewReader("B\nD\nA\nA\nMVP core features\nA\nD\nA\nB\nA\nA\n"), buf)
 	cmd := newInitCmdWithPrompter(prompter)
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
@@ -660,17 +657,17 @@ func TestShouldSyncDocsPromptsOnlyForInteractiveMode(t *testing.T) {
 
 type syncDocsPromptStub struct {
 	answer    jobs.Answer
-	questions []project.Question
+	questions []memory.Question
 }
 
-func (p *syncDocsPromptStub) Ask(_ context.Context, question project.Question) (jobs.Answer, error) {
+func (p *syncDocsPromptStub) Ask(_ context.Context, question memory.Question) (jobs.Answer, error) {
 	p.questions = append(p.questions, question)
 	return p.answer, nil
 }
 
-func (p *syncDocsPromptStub) Confirm(_ context.Context, _ project.StageProposal, question project.Question) (jobs.Answer, error) {
+func (p *syncDocsPromptStub) Confirm(_ context.Context, _ memory.StageProposal, question memory.Question) (jobs.Answer, error) {
 	p.questions = append(p.questions, question)
 	return p.answer, nil
 }
 
-var _ projectwizard.Prompter = (*syncDocsPromptStub)(nil)
+var _ memory.Prompter = (*syncDocsPromptStub)(nil)

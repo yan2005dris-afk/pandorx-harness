@@ -8,17 +8,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	orchfs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/fs"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/native_fallback"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	orchwork "github.com/yan2005dris-afk/pandorx/internal/project/adapters/orchestrator"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
-	projectsearch "github.com/yan2005dris-afk/pandorx/internal/project/app/search"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 )
 
 // DelegationOptions carries the parameters that differ between callers of
@@ -135,15 +131,15 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		scheduling, schedulingSource = resolved, source
 	}
 
-	memorySource := projectsqlite.NewSearchSource(workspaceSink.DB())
+	memorySource := memory.NewSearchSource(workspaceSink.DB())
 	retriever := &delegationContextRetriever{
-		recall: recall.NewService(projectsearch.NewMemorySearchService(), memorySource, memorySource),
+		recall: memory.NewRecallService(memory.NewMemorySearchService(), memorySource, memorySource),
 		lineages: orchsqlite.NewContextRetrieverBbolt(
 			orchsqlite.NewLineageSearchSource(workspaceSink.DB()),
 		),
 	}
-	projectRepo := projectsqlite.NewProjectRepositorySQLite(workspaceSink.DB())
-	workRecorder := orchwork.NewWorkRecorder(projectRepo)
+	projectRepo := memory.NewProjectRepositorySQLite(workspaceSink.DB())
+	workRecorder := memory.NewWorkRecorder(projectRepo)
 	approvals := pdd.NewApprovalStoreSQLite(workspaceSink.DB())
 
 	cfg := orchdelegation.Config{
@@ -165,7 +161,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (orchdele
 		},
 		Authorization: config.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),
 		ClaimHandoff:  projectRepo.ClaimHandoff,
-		Board:         worklog.NewService(projectRepo),
+		Board:         memory.NewWorkLogService(projectRepo),
 		Jobs:          jobs.NewDelegateJobRepositorySQLite(workspaceSink.DB().DB),
 		MaxQueued:     opts.MaxQueued,
 		// Saturated background work goes to the caller's native subagent

@@ -4,8 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"strings"
 )
 
@@ -88,7 +87,7 @@ func NextTask(ctx context.Context, cfg Config, role string) (NextTaskOutput, err
 // ticket is not ready any more, because something waits for it now. The log
 // is append-only, so this is how a ticket leaves the ready column without
 // anybody rewriting it.
-func handOut(ctx context.Context, cfg Config, ticket worklog.BoardTicket) (*NextTaskTicket, error) {
+func handOut(ctx context.Context, cfg Config, ticket memory.BoardTicket) (*NextTaskTicket, error) {
 	offered := &NextTaskTicket{
 		ID:    ticket.Entry.ID,
 		Title: ticket.Entry.Title,
@@ -108,12 +107,12 @@ func handOut(ctx context.Context, cfg Config, ticket worklog.BoardTicket) (*Next
 	// And so does the bound of the work.
 	offered.CorrectionBudgetLines = ticket.Entry.CorrectionBudgetLines
 
-	entry := &project.WorkLogEntry{
-		ID:        project.NewWorkLogEntryID(),
-		Kind:      project.WorkKindHandoff,
+	entry := &memory.WorkLogEntry{
+		ID:        memory.NewWorkLogEntryID(),
+		Kind:      memory.WorkKindHandoff,
 		Title:     ticket.Entry.Title,
 		Body:      fmt.Sprintf("handed out by next_task for the role %q", ticket.Entry.Role),
-		Status:    project.WorkStatusInProgress,
+		Status:    memory.WorkStatusInProgress,
 		Role:      ticket.Entry.Role,
 		DependsOn: []string{ticket.Entry.ID},
 		// The hand-out carries the bound of the work too: the entry that

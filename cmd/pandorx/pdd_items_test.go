@@ -7,10 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/artifacts"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 func TestPDDReadAndList(t *testing.T) {
@@ -42,8 +41,8 @@ func TestPDDNextHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewProjectRepositorySQLite(sink.DB())
-	_, err = repo.AppendWorkEntry(t.Context(), &project.WorkLogEntry{ID: "fixture", Kind: project.WorkKindTask, Title: "Fixture", Role: "implementer", Status: project.WorkStatusOpen})
+	repo := memory.NewProjectRepositorySQLite(sink.DB())
+	_, err = repo.AppendWorkEntry(t.Context(), &memory.WorkLogEntry{ID: "fixture", Kind: memory.WorkKindTask, Title: "Fixture", Role: "implementer", Status: memory.WorkStatusOpen})
 	if err != nil {
 		t.Fatal(err)
 	}

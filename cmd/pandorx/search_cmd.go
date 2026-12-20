@@ -6,7 +6,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/search/pddsearch"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 )
 
 // newSearchTasksCmd returns `pandorx search tasks [query] [--status=pending|completed|all] [--feature=<slug>]` (S2):
@@ -34,19 +34,19 @@ Filters:
 			if err != nil {
 				return err
 			}
-			opts := pddsearch.SearchTaskOptions{Workspace: ws.Dir,
+			opts := memory.SearchTaskOptions{Workspace: ws.Dir,
 				Query:   query,
 				Status:  status,
 				Feature: feature,
 			}
 
-			tasks, err := pddsearch.SearchTasks(opts)
+			tasks, err := memory.SearchTasks(opts)
 			if err != nil {
 				return fmt.Errorf("search tasks: %w", err)
 			}
 			if jsonOut {
 				if tasks == nil {
-					tasks = []pddsearch.TaskItem{}
+					tasks = []memory.TaskItem{}
 				}
 				// Same envelope the search_tasks MCP tool returned.
 				return writeJSON(cmd, map[string]any{"tasks": tasks, "results": tasks, "count": len(tasks)})
@@ -91,12 +91,12 @@ Query: optional search term to filter specs by title or spec reference.`,
 				query = args[0]
 			}
 
-			opts := pddsearch.SearchSpecOptions{
+			opts := memory.SearchSpecOptions{
 				Query:   query,
 				Feature: "",
 			}
 
-			specs, err := pddsearch.SearchSpecs(opts)
+			specs, err := memory.SearchSpecs(opts)
 			if err != nil {
 				return fmt.Errorf("search specs: %w", err)
 			}

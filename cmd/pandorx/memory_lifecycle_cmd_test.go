@@ -10,9 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -24,8 +23,8 @@ func TestMemoryReviewCLIIsStableAndVersionScoped(t *testing.T) {
 		t.Fatalf("review pending: %v", err)
 	}
 	var pending struct {
-		Memories []project.Decision `json:"memories"`
-		Count    int                `json:"count"`
+		Memories []memory.Decision `json:"memories"`
+		Count    int               `json:"count"`
 	}
 	if err := json.Unmarshal([]byte(out), &pending); err != nil {
 		t.Fatalf("decode pending output %q: %v", out, err)
@@ -39,10 +38,10 @@ func TestMemoryReviewCLIIsStableAndVersionScoped(t *testing.T) {
 	}
 	var migrated struct {
 		Memories []struct {
-			ID                  string           `json:"id"`
-			OriginalCategory    project.Category `json:"original_category"`
-			ProvisionalCategory project.Category `json:"provisional_category"`
-			MigrationVersion    int              `json:"migration_version"`
+			ID                  string          `json:"id"`
+			OriginalCategory    memory.Category `json:"original_category"`
+			ProvisionalCategory memory.Category `json:"provisional_category"`
+			MigrationVersion    int             `json:"migration_version"`
 		} `json:"memories"`
 		Count int `json:"count"`
 	}
@@ -52,7 +51,7 @@ func TestMemoryReviewCLIIsStableAndVersionScoped(t *testing.T) {
 	if migrated.Count != 2 || len(migrated.Memories) != 2 || migrated.Memories[0].ID != "legacy-a" || migrated.Memories[1].ID != "legacy-z" {
 		t.Fatalf("migrated review order = %#v", migrated)
 	}
-	if migrated.Memories[0].OriginalCategory != "pattern" || migrated.Memories[0].ProvisionalCategory != project.CategoryConvention || migrated.Memories[0].MigrationVersion != 2 {
+	if migrated.Memories[0].OriginalCategory != "pattern" || migrated.Memories[0].ProvisionalCategory != memory.CategoryConvention || migrated.Memories[0].MigrationVersion != 2 {
 		t.Fatalf("migrated review projection = %#v", migrated.Memories[0])
 	}
 }
@@ -88,22 +87,22 @@ func TestMemoryConfirmAndReclassifyRequireInteractiveConfirmation(t *testing.T) 
 	}
 	var reclassified struct {
 		Decision struct {
-			State        project.MemoryState `json:"state"`
-			NeedsReview  bool                `json:"needs_review"`
-			ReviewedBy   string              `json:"reviewed_by"`
-			ReviewedAt   *string             `json:"reviewed_at"`
-			ReviewReason string              `json:"review_reason"`
+			State        memory.MemoryState `json:"state"`
+			NeedsReview  bool               `json:"needs_review"`
+			ReviewedBy   string             `json:"reviewed_by"`
+			ReviewedAt   *string            `json:"reviewed_at"`
+			ReviewReason string             `json:"review_reason"`
 		} `json:"decision"`
-		PreviousCategory project.Category `json:"previous_category"`
-		NewCategory      project.Category `json:"new_category"`
+		PreviousCategory memory.Category `json:"previous_category"`
+		NewCategory      memory.Category `json:"new_category"`
 	}
 	if err := json.Unmarshal([]byte(out), &reclassified); err != nil {
 		t.Fatalf("decode reclassify output %q: %v", out, err)
 	}
-	if reclassified.Decision.State != project.MemoryStateApproved || reclassified.Decision.NeedsReview || reclassified.Decision.ReviewedBy == "" || reclassified.Decision.ReviewedAt == nil || reclassified.Decision.ReviewReason == "" {
+	if reclassified.Decision.State != memory.MemoryStateApproved || reclassified.Decision.NeedsReview || reclassified.Decision.ReviewedBy == "" || reclassified.Decision.ReviewedAt == nil || reclassified.Decision.ReviewReason == "" {
 		t.Fatalf("reclassify audit/state = %#v", reclassified)
 	}
-	if reclassified.PreviousCategory != project.CategoryConvention || reclassified.NewCategory != project.CategoryConvention {
+	if reclassified.PreviousCategory != memory.CategoryConvention || reclassified.NewCategory != memory.CategoryConvention {
 		t.Fatalf("reclassify categories = %#v", reclassified)
 	}
 }
@@ -146,7 +145,7 @@ func TestMemorySupersedeCLIStoresLinkedProposedReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sink.Close()
-	repo := projectsqlite.NewProjectRepositorySQLite(sink.DB())
+	repo := memory.NewProjectRepositorySQLite(sink.DB())
 	old, err := repo.GetDecision(context.Background(), "old-rule")
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +154,7 @@ func TestMemorySupersedeCLIStoresLinkedProposedReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if old.State != project.MemoryStateSuperseded || old.SupersededBy != newVersion.ID || newVersion.State != project.MemoryStateProposed {
+	if old.State != memory.MemoryStateSuperseded || old.SupersededBy != newVersion.ID || newVersion.State != memory.MemoryStateProposed {
 		t.Fatalf("persisted supersede chain = old:%#v new:%#v", old, newVersion)
 	}
 }
@@ -171,15 +170,15 @@ func seedLifecycleMemories(t *testing.T, workspace string) {
 		t.Fatal(err)
 	}
 	defer sink.Close()
-	repo := projectsqlite.NewProjectRepositorySQLite(sink.DB())
-	fixtures := []project.Decision{
-		{ID: "pending-z", Category: project.CategoryProposal, Title: "Pending z", Content: "idea", Source: project.ProvenanceUser, State: project.MemoryStateProposed},
-		{ID: "pending-a", Category: project.CategoryProposal, Title: "Pending a", Content: "idea", Source: project.ProvenanceUser, State: project.MemoryStateProposed},
-		{ID: "legacy-z", Category: project.CategoryConvention, OriginalCategory: "pattern", Title: "Legacy z", Content: "rule", Source: project.ProvenanceUser, State: project.MemoryStateApproved, NeedsReview: true, MigrationVersion: 2},
-		{ID: "legacy-a", Category: project.CategoryConvention, OriginalCategory: "pattern", Title: "Legacy a", Content: "rule", Source: project.ProvenanceUser, State: project.MemoryStateApproved, NeedsReview: true, MigrationVersion: 2},
-		{ID: "legacy-v3", Category: project.CategoryConvention, OriginalCategory: "pattern", Title: "Legacy v3", Content: "rule", Source: project.ProvenanceUser, State: project.MemoryStateApproved, NeedsReview: true, MigrationVersion: 3},
-		{ID: "deprecated-rule", Category: project.CategoryGotcha, Title: "Deprecated rule", Content: "old", Source: project.ProvenanceUser, Provenance: project.MemoryProvenanceAgent, State: project.MemoryStateDeprecated},
-		{ID: "old-rule", Category: project.CategoryDecision, Title: "Old rule", Content: "old", Source: project.ProvenanceUser, State: project.MemoryStateApproved},
+	repo := memory.NewProjectRepositorySQLite(sink.DB())
+	fixtures := []memory.Decision{
+		{ID: "pending-z", Category: memory.CategoryProposal, Title: "Pending z", Content: "idea", Source: memory.ProvenanceUser, State: memory.MemoryStateProposed},
+		{ID: "pending-a", Category: memory.CategoryProposal, Title: "Pending a", Content: "idea", Source: memory.ProvenanceUser, State: memory.MemoryStateProposed},
+		{ID: "legacy-z", Category: memory.CategoryConvention, OriginalCategory: "pattern", Title: "Legacy z", Content: "rule", Source: memory.ProvenanceUser, State: memory.MemoryStateApproved, NeedsReview: true, MigrationVersion: 2},
+		{ID: "legacy-a", Category: memory.CategoryConvention, OriginalCategory: "pattern", Title: "Legacy a", Content: "rule", Source: memory.ProvenanceUser, State: memory.MemoryStateApproved, NeedsReview: true, MigrationVersion: 2},
+		{ID: "legacy-v3", Category: memory.CategoryConvention, OriginalCategory: "pattern", Title: "Legacy v3", Content: "rule", Source: memory.ProvenanceUser, State: memory.MemoryStateApproved, NeedsReview: true, MigrationVersion: 3},
+		{ID: "deprecated-rule", Category: memory.CategoryGotcha, Title: "Deprecated rule", Content: "old", Source: memory.ProvenanceUser, Provenance: memory.MemoryProvenanceAgent, State: memory.MemoryStateDeprecated},
+		{ID: "old-rule", Category: memory.CategoryDecision, Title: "Old rule", Content: "old", Source: memory.ProvenanceUser, State: memory.MemoryStateApproved},
 	}
 	for i := range fixtures {
 		if err := repo.PutDecision(context.Background(), &fixtures[i]); err != nil {

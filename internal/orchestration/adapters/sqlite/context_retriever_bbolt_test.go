@@ -6,36 +6,36 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
 )
 
 type fakeCollector struct {
-	docs  []search.Document
+	docs  []memory.Document
 	err   error
 	query string
 	limit int
 }
 
-func (f *fakeCollector) CollectSearchCandidates(_ context.Context, query string, limit int) ([]search.Document, error) {
+func (f *fakeCollector) CollectSearchCandidates(_ context.Context, query string, limit int) ([]memory.Document, error) {
 	f.query, f.limit = query, limit
 	return f.docs, f.err
 }
 
 type fakeCandidateCollector struct {
-	docs  []search.Document
+	docs  []memory.Document
 	query string
 	limit int
 	calls int
 }
 
-func (f *fakeCandidateCollector) CollectSearchCandidates(_ context.Context, query string, limit int) ([]search.Document, error) {
+func (f *fakeCandidateCollector) CollectSearchCandidates(_ context.Context, query string, limit int) ([]memory.Document, error) {
 	f.query, f.limit, f.calls = query, limit, f.calls+1
 	return f.docs, nil
 }
 
 func TestTheRetrieverRanksBothSourcesDeterministically(t *testing.T) {
-	memDocs := []search.Document{
+	memDocs := []memory.Document{
 		{
 			ID:        "dec-1",
 			Source:    "memory",
@@ -45,7 +45,7 @@ func TestTheRetrieverRanksBothSourcesDeterministically(t *testing.T) {
 			CreatedAt: time.Now(),
 		},
 	}
-	lineageDocs := []search.Document{
+	lineageDocs := []memory.Document{
 		{
 			ID:        "lin-1",
 			Source:    "lineage",
@@ -87,11 +87,11 @@ func TestTheRetrieverRanksBothSourcesDeterministically(t *testing.T) {
 }
 
 func TestTheRetrieverUsesSharedMemorySearchCandidatePath(t *testing.T) {
-	projectMemory := &fakeCandidateCollector{docs: []search.Document{{
+	projectMemory := &fakeCandidateCollector{docs: []memory.Document{{
 		ID: "decision-1", Source: "memory", Category: "decision", Title: "SQLite FTS5",
 		Content: "bounded memory lookup",
 	}}}
-	lineage := &fakeCollector{docs: []search.Document{{
+	lineage := &fakeCollector{docs: []memory.Document{{
 		ID: "lineage-1", Source: "lineage", Category: "run", Title: "SQLite search run",
 		Content: "verified FTS5 retrieval",
 	}}}
@@ -101,8 +101,8 @@ func TestTheRetrieverUsesSharedMemorySearchCandidatePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RetrieveContext: %v", err)
 	}
-	if projectMemory.calls != 1 || projectMemory.query != "SQLite FTS5" || projectMemory.limit != search.DefaultCandidateLimit {
-		t.Fatalf("candidate source call = (%d, %q, %d), want one query with limit %d", projectMemory.calls, projectMemory.query, projectMemory.limit, search.DefaultCandidateLimit)
+	if projectMemory.calls != 1 || projectMemory.query != "SQLite FTS5" || projectMemory.limit != memory.DefaultCandidateLimit {
+		t.Fatalf("candidate source call = (%d, %q, %d), want one query with limit %d", projectMemory.calls, projectMemory.query, projectMemory.limit, memory.DefaultCandidateLimit)
 	}
 	if !strings.Contains(got, "[memory/decision] SQLite FTS5") || !strings.Contains(got, "[lineage/run] SQLite search run") {
 		t.Fatalf("expected memory and lineage results from shared search service, got:\n%s", got)
@@ -110,9 +110,9 @@ func TestTheRetrieverUsesSharedMemorySearchCandidatePath(t *testing.T) {
 }
 
 func TestTheRetrieverTruncatesOnALineBoundary(t *testing.T) {
-	var docs []search.Document
+	var docs []memory.Document
 	for i := 0; i < 50; i++ {
-		docs = append(docs, search.Document{
+		docs = append(docs, memory.Document{
 			ID:        string(rune('a' + (i % 26))),
 			Source:    "memory",
 			Category:  "pattern",

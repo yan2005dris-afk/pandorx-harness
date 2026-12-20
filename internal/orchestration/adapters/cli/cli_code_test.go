@@ -7,17 +7,15 @@ import (
 	"path/filepath"
 	"testing"
 
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/navigation"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/symbols"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-type recordingNavigator struct{ request navigation.NavigateRequest }
+type recordingNavigator struct{ request memory.NavigateRequest }
 
-func (n *recordingNavigator) Navigate(_ context.Context, req navigation.NavigateRequest) navigation.NavigateResult {
+func (n *recordingNavigator) Navigate(_ context.Context, req memory.NavigateRequest) memory.NavigateResult {
 	n.request = req
-	return navigation.NavigateResult{Status: navigation.NavigateOK, Locations: []navigation.NavigateLocation{{FilePath: "target.go", StartLine: 5}}}
+	return memory.NavigateResult{Status: memory.NavigateOK, Locations: []memory.NavigateLocation{{FilePath: "target.go", StartLine: 5}}}
 }
 func TestCodeNavigateUsesSelectedWorkspaceAndCloses(t *testing.T) {
 	workspace := t.TempDir()
@@ -26,7 +24,7 @@ func TestCodeNavigateUsesSelectedWorkspaceAndCloses(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			closed := false
 			stub := &recordingNavigator{}
-			cmd := newCodeCmd(func(dir string) (navigation.Navigator, func()) {
+			cmd := newCodeCmd(func(dir string) (memory.Navigator, func()) {
 				expected, err := filepath.EvalSymlinks(workspace)
 				if err != nil || dir != expected {
 					t.Fatalf("workspace %q; expected %q: %v", dir, expected, err)
@@ -39,8 +37,8 @@ func TestCodeNavigateUsesSelectedWorkspaceAndCloses(t *testing.T) {
 			if err := cmd.Execute(); err != nil {
 				t.Fatal(err)
 			}
-			var got navigation.NavigateResult
-			if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Status != navigation.NavigateOK || len(got.Locations) != 1 || !closed {
+			var got memory.NavigateResult
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Status != memory.NavigateOK || len(got.Locations) != 1 || !closed {
 				t.Fatalf("result=%s closed=%t err=%v", out.String(), closed, err)
 			}
 			if stub.request.FilePath != "fixture.go" || stub.request.Operation != operation || stub.request.Line != 3 || stub.request.Column != 2 || stub.request.MaxResults != 7 {
@@ -56,8 +54,8 @@ func TestCodeLookupUsesPersistentIndexAndKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := projectsqlite.NewSymbolsRepositorySQLite(db)
-	err = repo.ReplaceFileSymbols(t.Context(), "fixture.go", "hash", []symbols.SymbolEntry{{SymbolName: "Basalt", Kind: "func", StartLine: 3}, {SymbolName: "BasaltType", Kind: "struct"}})
+	repo := memory.NewSymbolsRepositorySQLite(db)
+	err = repo.ReplaceFileSymbols(t.Context(), "fixture.go", "hash", []memory.SymbolEntry{{SymbolName: "Basalt", Kind: "func", StartLine: 3}, {SymbolName: "BasaltType", Kind: "struct"}})
 	db.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +68,7 @@ func TestCodeLookupUsesPersistentIndexAndKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct {
-		Results []symbols.SymbolEntry
+		Results []memory.SymbolEntry
 		Count   int
 	}
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Count != 1 || len(got.Results) != 1 || got.Results[0].StartLine != 3 {

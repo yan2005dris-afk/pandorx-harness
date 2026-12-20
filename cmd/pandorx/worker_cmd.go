@@ -17,13 +17,13 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchdelegation "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/demuxer"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -1222,7 +1222,7 @@ func ticketCompleted(ctx context.Context, board orchdelegation.WorkBoard, ticket
 			continue
 		}
 		switch strings.ToLower(strings.TrimSpace(string(ticket.Entry.Status))) {
-		case string(project.WorkStatusDone), "completed", "merged", "closed":
+		case string(memory.WorkStatusDone), "completed", "merged", "closed":
 			return true
 		}
 		return false

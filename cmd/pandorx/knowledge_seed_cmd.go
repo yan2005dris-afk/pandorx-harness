@@ -9,26 +9,25 @@ import (
 
 	"github.com/spf13/cobra"
 
-	projectcontext7 "github.com/yan2005dris-afk/pandorx/internal/project/adapters/context7"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/memory/context7"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-type knowledgeSeederBuilder func(dbPath string) (*knowledge.Seeder, func() error, error)
+type knowledgeSeederBuilder func(dbPath string) (*memory.Seeder, func() error, error)
 
 var buildKnowledgeSeeder knowledgeSeederBuilder = defaultBuildKnowledgeSeeder
 
-func defaultBuildKnowledgeSeeder(dbPath string) (*knowledge.Seeder, func() error, error) {
+func defaultBuildKnowledgeSeeder(dbPath string) (*memory.Seeder, func() error, error) {
 	db, err := sqlite.Open(dbPath, sqlite.ScopeKnowledge)
 	if err != nil {
 		return nil, nil, fmt.Errorf("knowledge seed: open db: %w", err)
 	}
-	if err := projectsqlite.SeedKnowledge(context.Background(), db.DB); err != nil {
+	if err := memory.SeedKnowledge(context.Background(), db.DB); err != nil {
 		_ = db.Close()
 		return nil, nil, fmt.Errorf("knowledge seed: init topics: %w", err)
 	}
-	seeder := knowledge.NewSeeder(projectsqlite.NewDocStoreSQLite(db), projectcontext7.New())
+	seeder := memory.NewSeeder(memory.NewDocStoreSQLite(db), context7.New())
 	return seeder, db.Close, nil
 }
 
@@ -57,7 +56,7 @@ topics are recorded as warnings without aborting the remaining topics.`,
 					}
 				}
 			}
-			return runKnowledgeSeed(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), dbPath, knowledge.SeedRequest{
+			return runKnowledgeSeed(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), dbPath, memory.SeedRequest{
 				Topics: topics,
 				Force:  force,
 			}, jsonOut)
@@ -71,7 +70,7 @@ topics are recorded as warnings without aborting the remaining topics.`,
 	return cmd
 }
 
-func runKnowledgeSeed(ctx context.Context, out, errOut io.Writer, dbPath string, req knowledge.SeedRequest, jsonOut bool) error {
+func runKnowledgeSeed(ctx context.Context, out, errOut io.Writer, dbPath string, req memory.SeedRequest, jsonOut bool) error {
 	seeder, closer, err := buildKnowledgeSeeder(dbPath)
 	if err != nil {
 		return err

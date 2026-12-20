@@ -16,7 +16,7 @@ var (
 )
 
 // RunRepository is the port for the durable ExecutionRun row. It is implemented
-// by the SQLite adapter in internal/project/adapters/sqlite.
+// by the SQLite adapter in internal/memory.
 type RunRepository interface {
 	// Create inserts the run once. A replay of the same key and request hash
 	// returns the stored run with created=false; another hash under the same

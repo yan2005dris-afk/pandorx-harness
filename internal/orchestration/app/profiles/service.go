@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // DefaultProfile is applied when nothing is detected and nothing is
@@ -15,7 +15,7 @@ const DefaultProfile = "backend-go"
 
 // Request describes what is known about a workspace. Override carries the
 // explicit `profile:` names from a flow or project config; Signals and
-// Dependencies come from internal/project/app/inspect.
+// Dependencies come from internal/memory.
 type Request struct {
 	Override     []string
 	Signals      []string
@@ -69,9 +69,9 @@ func (s *Service) Select(ctx context.Context, req Request) ([]orchestration.Prof
 }
 
 // FromInspection builds a Request from the result of a workspace inspection
-// (internal/project/app/inspect), so init can propose a profile from the same
+// (internal/memory), so init can propose a profile from the same
 // signals it already reads. A nil inspection yields only the override.
-func FromInspection(in *project.Inspection, override []string) Request {
+func FromInspection(in *memory.Inspection, override []string) Request {
 	req := Request{Override: override}
 	if in == nil {
 		return req

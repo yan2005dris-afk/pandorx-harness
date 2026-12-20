@@ -8,13 +8,13 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -78,7 +78,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 	if err != nil {
 		return tui.RequirementResult{}, err
 	}
-	projectSource := projectsqlite.NewSearchSource(sink.DB())
+	projectSource := memory.NewSearchSource(sink.DB())
 	retriever := newMemoryContextRetriever(
 		projectSource,
 		orchsqlite.NewLineageSearchSource(sink.DB()),

@@ -14,11 +14,11 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -954,7 +954,7 @@ func resumeDelegatedReview(ctx context.Context, cfg Config, in delegateInput) (d
 		return DelegateOutput{}, err
 	}
 
-	var sqliteTicket *project.WorkLogEntry
+	var sqliteTicket *memory.WorkLogEntry
 	planSlug := lineage.SQLitePlanSlug
 	if planSlug == "" && lineage.FrozenTask != nil {
 		planSlug = lineage.FrozenTask.Slug
@@ -1216,7 +1216,7 @@ func reviewerRole(ctx context.Context, cfg Config, workerID string) (config.Agen
 
 // ticketResolution is the ticket a delegation comes from plus its frozen snapshot.
 type ticketResolution struct {
-	Entry  *project.WorkLogEntry
+	Entry  *memory.WorkLogEntry
 	Policy *orchdomain.PDDGatePolicy
 	Frozen *pdd.FrozenTask
 }
@@ -1289,7 +1289,7 @@ func resolvePlanTicket(ctx context.Context, cfg Config, slug string) (ticketReso
 		return ticketResolution{}, fmt.Errorf("delegate: SQLite PDD plan %q has status %q; expected plan or progress", slug, plan.Status)
 	}
 	return ticketResolution{
-		Entry: &project.WorkLogEntry{ID: slug, Kind: project.WorkKindTask, Title: plan.Title, Body: plan.PlanMarkdown, Status: project.WorkStatusOpen},
+		Entry: &memory.WorkLogEntry{ID: slug, Kind: memory.WorkKindTask, Title: plan.Title, Body: plan.PlanMarkdown, Status: memory.WorkStatusOpen},
 		Frozen: &pdd.FrozenTask{
 			Slug: slug, Representation: pdd.RepresentationSQLite,
 			Revision: plan.Revision, Status: string(plan.Status),
@@ -1300,7 +1300,7 @@ func resolvePlanTicket(ctx context.Context, cfg Config, slug string) (ticketReso
 
 var pddTicketSlugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
-func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string) (*project.WorkLogEntry, *pdd.FrozenTask, error) {
+func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string) (*memory.WorkLogEntry, *pdd.FrozenTask, error) {
 	slug, paths, ok := pddTicketCandidates(strings.TrimSpace(reference))
 	if !ok {
 		return nil, nil, nil
@@ -1360,12 +1360,12 @@ func resolvePDDWorkItemTicket(files WorkspaceFiles, workspace, reference string)
 			status = columnStatus
 		}
 	}
-	return &project.WorkLogEntry{
+	return &memory.WorkLogEntry{
 		ID:     slug,
-		Kind:   project.WorkKindTask,
+		Kind:   memory.WorkKindTask,
 		Title:  pddTicketTitle(content, slug),
 		Body:   string(content),
-		Status: project.WorkStatusOpen,
+		Status: memory.WorkStatusOpen,
 	}, &pdd.FrozenTask{
 		Slug: slug, Representation: pdd.RepresentationMarkdown,
 		Revision: revision, Status: status,
@@ -1427,7 +1427,7 @@ func pddTicketTitle(content []byte, fallback string) string {
 }
 
 // renderTicket writes the ticket the way a person reads it.
-func renderTicket(ticket *project.WorkLogEntry) string {
+func renderTicket(ticket *memory.WorkLogEntry) string {
 	lines := []string{"# " + ticket.Title, ""}
 	if ticket.Body != "" {
 		lines = append(lines, ticket.Body, "")

@@ -10,10 +10,10 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -25,21 +25,21 @@ type fakeRunner struct {
 }
 
 type fakeRecall struct {
-	result     recall.Result
+	result     memory.RecallResult
 	err        error
 	query      string
 	budget     int
-	recordUsed [][]recall.Used
+	recordUsed [][]memory.Used
 	recordErr  error
 }
 
-func (f *fakeRecall) Recall(_ context.Context, query string, budget int, _ recall.Options) (recall.Result, error) {
+func (f *fakeRecall) Recall(_ context.Context, query string, budget int, _ memory.Options) (memory.RecallResult, error) {
 	f.query, f.budget = query, budget
 	return f.result, f.err
 }
 
-func (f *fakeRecall) RecordUsed(_ context.Context, used []recall.Used) error {
-	f.recordUsed = append(f.recordUsed, append([]recall.Used(nil), used...))
+func (f *fakeRecall) RecordUsed(_ context.Context, used []memory.Used) error {
+	f.recordUsed = append(f.recordUsed, append([]memory.Used(nil), used...))
 	return f.recordErr
 }
 
@@ -179,9 +179,9 @@ func TestServiceSendInjectsRecalledMemoryAndRecordsUse(t *testing.T) {
 	if err := writeFlow(t, flowPath); err != nil {
 		t.Fatal(err)
 	}
-	memory := &fakeRecall{result: recall.Result{
+	memory := &fakeRecall{result: memory.RecallResult{
 		Context: "## Deployment\nUse rolling releases.",
-		Used:    []recall.Used{{ID: "mem-1", Score: 0.92}},
+		Used:    []memory.Used{{ID: "mem-1", Score: 0.92}},
 	}}
 	svc = chat.NewSendService(repo, runner, memory)
 
@@ -261,7 +261,7 @@ func TestServiceSendRecordsRecallNoticeInLineage(t *testing.T) {
 		t.Fatal(err)
 	}
 	const notice = "Project memory recall failed: database locked"
-	svc = chat.NewSendService(repo, runner, &fakeRecall{result: recall.Result{Notice: notice}})
+	svc = chat.NewSendService(repo, runner, &fakeRecall{result: memory.RecallResult{Notice: notice}})
 	res, err := svc.Send(ctx, chat.SendRequest{SessionID: "s1", Content: "deploy safely", FlowPath: flowPath, Sink: sink})
 	if err != nil {
 		t.Fatalf("Send should continue after recall notice: %v", err)
@@ -293,7 +293,7 @@ func TestServiceSendRecordsUsageWriteFailureInLineage(t *testing.T) {
 	}
 	const failure = "database locked"
 	memory := &fakeRecall{
-		result:    recall.Result{Context: "## Deploy\nUse a staged rollout.", Used: []recall.Used{{ID: "mem-1", Score: 0.8}}},
+		result:    memory.RecallResult{Context: "## Deploy\nUse a staged rollout.", Used: []memory.Used{{ID: "mem-1", Score: 0.8}}},
 		recordErr: errors.New(failure),
 	}
 	svc = chat.NewSendService(repo, runner, memory)

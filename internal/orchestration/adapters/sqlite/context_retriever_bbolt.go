@@ -7,15 +7,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
 )
 
 // ContextRetrieverBbolt collects documents across project memory and lineages,
 // queries bounded sources, scores them with BM25, and renders a deterministic
 // retrieved context block.
 type ContextRetrieverBbolt struct {
-	collectors []search.QueryDocumentSource
+	collectors []memory.QueryDocumentSource
 	limit      int
 	maxBytes   int
 }
@@ -23,7 +23,7 @@ type ContextRetrieverBbolt struct {
 var _ run_flow.ContextRetriever = (*ContextRetrieverBbolt)(nil)
 
 // NewContextRetrieverBbolt builds a retriever over collectors.
-func NewContextRetrieverBbolt(collectors ...search.QueryDocumentSource) *ContextRetrieverBbolt {
+func NewContextRetrieverBbolt(collectors ...memory.QueryDocumentSource) *ContextRetrieverBbolt {
 	return &ContextRetrieverBbolt{
 		collectors: collectors,
 		limit:      5,
@@ -37,10 +37,10 @@ func (r *ContextRetrieverBbolt) RetrieveContext(ctx context.Context, query strin
 		return "", nil
 	}
 
-	filter := search.Filter{
+	filter := memory.Filter{
 		Limit: r.limit,
 	}
-	results, err := search.NewMemorySearchService().Search(ctx, query, filter, r.collectors...)
+	results, err := memory.NewMemorySearchService().Search(ctx, query, filter, r.collectors...)
 	if err != nil && len(results) == 0 {
 		// Keep retrieval fail-tolerant: a missing source must not stop the agent.
 		return "", nil

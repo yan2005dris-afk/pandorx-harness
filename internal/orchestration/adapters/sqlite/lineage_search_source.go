@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -22,7 +22,7 @@ func NewLineageSearchSource(db *sqlite.DB) *LineageSearchSource {
 }
 
 // CollectDocuments retrieves lineage runs and their steps as search.Document.
-func (s *LineageSearchSource) CollectDocuments(ctx context.Context) ([]search.Document, error) {
+func (s *LineageSearchSource) CollectDocuments(ctx context.Context) ([]memory.Document, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -33,7 +33,7 @@ func (s *LineageSearchSource) CollectDocuments(ctx context.Context) ([]search.Do
 	}
 	defer rows.Close()
 
-	var docs []search.Document
+	var docs []memory.Document
 	for rows.Next() {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
@@ -56,22 +56,22 @@ func (s *LineageSearchSource) CollectDocuments(ctx context.Context) ([]search.Do
 // CollectSearchCandidates returns query-matched lineage runs and steps from a
 // bounded SQL result. The schema has no FTS index, so SQLite applies escaped
 // LIKE predicates and the adapter caps both rows and emitted documents.
-func (s *LineageSearchSource) CollectSearchCandidates(ctx context.Context, query string, limit int) ([]search.Document, error) {
+func (s *LineageSearchSource) CollectSearchCandidates(ctx context.Context, query string, limit int) ([]memory.Document, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	terms := search.QueryTerms(query)
+	terms := memory.QueryTerms(query)
 	if len(terms) == 0 {
 		return nil, nil
 	}
 	if limit <= 0 {
-		limit = search.DefaultCandidateLimit
+		limit = memory.DefaultCandidateLimit
 	}
 	clauses := make([]string, 0, len(terms))
 	args := make([]any, 0, len(terms)*3+1)
 	for _, term := range terms {
 		clauses = append(clauses, `(lower(flow_name) LIKE ? ESCAPE '\' OR lower(task) LIKE ? ESCAPE '\' OR lower(payload) LIKE ? ESCAPE '\')`)
-		pattern := search.LikeContainsPattern(term)
+		pattern := memory.LikeContainsPattern(term)
 		args = append(args, pattern, pattern, pattern)
 	}
 	args = append(args, limit)
@@ -82,7 +82,7 @@ func (s *LineageSearchSource) CollectSearchCandidates(ctx context.Context, query
 	}
 	defer rows.Close()
 
-	var docs []search.Document
+	var docs []memory.Document
 	for rows.Next() {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
@@ -111,11 +111,11 @@ func (s *LineageSearchSource) CollectSearchCandidates(ctx context.Context, query
 	return docs, nil
 }
 
-func lineageDocuments(l *orchestration.Lineage) []search.Document {
+func lineageDocuments(l *orchestration.Lineage) []memory.Document {
 	if l == nil {
 		return nil
 	}
-	docs := []search.Document{{
+	docs := []memory.Document{{
 		ID: l.ID, Source: "lineage", Category: "run",
 		Title:     fmt.Sprintf("Flow %s: %s", l.FlowName, l.Task),
 		Content:   fmt.Sprintf("Task: %s\nState: %s\nStatus: %s", l.Task, l.State, l.Status),
@@ -125,7 +125,7 @@ func lineageDocuments(l *orchestration.Lineage) []search.Document {
 		if step == nil {
 			continue
 		}
-		docs = append(docs, search.Document{
+		docs = append(docs, memory.Document{
 			ID: fmt.Sprintf("%s/%s", l.ID, step.StepID), Source: "lineage", Category: "step",
 			Title:   fmt.Sprintf("[%s] %s (%s - %s)", l.FlowName, step.StepID, step.Kind, step.Provider),
 			Content: step.Output, CreatedAt: step.StartedAt,
@@ -134,7 +134,7 @@ func lineageDocuments(l *orchestration.Lineage) []search.Document {
 	return docs
 }
 
-func documentMatchesTerms(doc search.Document, terms []string) bool {
+func documentMatchesTerms(doc memory.Document, terms []string) bool {
 	text := strings.ToLower(doc.Title + " " + doc.Content)
 	for _, term := range terms {
 		if strings.Contains(text, term) {

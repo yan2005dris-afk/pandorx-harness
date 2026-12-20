@@ -15,13 +15,12 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	orchcli "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/mock"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchdelegate "github.com/yan2005dris-afk/pandorx/internal/orchestration/app/delegate"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -409,9 +408,9 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	cfg.Authorization = allowAuth{}
 	cfg.WorkspaceDir = work
 
-	if _, err := cfg.Board.Record(ctx, &project.WorkLogEntry{
-		ID: "wl-budget", Kind: project.WorkKindTask, Title: "budgeted work",
-		Status: project.WorkStatusOpen, Role: "implementer",
+	if _, err := cfg.Board.Record(ctx, &memory.WorkLogEntry{
+		ID: "wl-budget", Kind: memory.WorkKindTask, Title: "budgeted work",
+		Status: memory.WorkStatusOpen, Role: "implementer",
 		CorrectionBudgetLines: 42,
 	}); err != nil {
 		t.Fatalf("record ticket: %v", err)
@@ -940,14 +939,14 @@ func TestRunContinuouslySecondSignalForcesActiveJob(t *testing.T) {
 }
 
 type staticBoard struct {
-	tickets []worklog.BoardTicket
+	tickets []memory.BoardTicket
 }
 
-func (s staticBoard) Board(context.Context) (worklog.Board, error) {
-	return worklog.Board{Tickets: s.tickets}, nil
+func (s staticBoard) Board(context.Context) (memory.Board, error) {
+	return memory.Board{Tickets: s.tickets}, nil
 }
 
-func (s staticBoard) Record(_ context.Context, entry *project.WorkLogEntry) (*project.WorkLogEntry, error) {
+func (s staticBoard) Record(_ context.Context, entry *memory.WorkLogEntry) (*memory.WorkLogEntry, error) {
 	return entry, nil
 }
 
@@ -995,13 +994,13 @@ func TestWorkerPreFlightSkipsCompletedTicketWithZeroTokens(t *testing.T) {
 	cfg.Authorization = allowAuth{}
 	cfg.WorkspaceDir = work
 	cfg.Board = staticBoard{
-		tickets: []worklog.BoardTicket{
+		tickets: []memory.BoardTicket{
 			{
-				Entry: project.WorkLogEntry{
+				Entry: memory.WorkLogEntry{
 					ID:     "wl_done_1",
 					Title:  "Already finished ticket",
 					Role:   "implementer",
-					Status: project.WorkStatusDone,
+					Status: memory.WorkStatusDone,
 				},
 			},
 		},

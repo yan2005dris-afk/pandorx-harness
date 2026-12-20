@@ -4,13 +4,13 @@ import (
 	"context"
 	"strings"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
 )
 
 type delegationRecallService interface {
-	Recall(context.Context, string, int, recall.Options) (recall.Result, error)
-	RecordUsed(context.Context, []recall.Used) error
+	Recall(context.Context, string, int, memory.Options) (memory.RecallResult, error)
+	RecordUsed(context.Context, []memory.Used) error
 }
 
 // delegationContextRetriever applies approved-memory Recall and keeps lineage
@@ -24,7 +24,7 @@ var _ run_flow.ContextRetriever = (*delegationContextRetriever)(nil)
 var _ run_flow.RecallContextProvider = (*delegationContextRetriever)(nil)
 
 func (r *delegationContextRetriever) RecallContext(ctx context.Context, query string, budgetTokens int) (run_flow.RecallContextResult, error) {
-	result, err := r.recall.Recall(ctx, query, budgetTokens, recall.Options{})
+	result, err := r.recall.Recall(ctx, query, budgetTokens, memory.Options{})
 	if err != nil {
 		return run_flow.RecallContextResult{}, err
 	}
@@ -60,14 +60,14 @@ func (r *delegationContextRetriever) RetrieveContext(ctx context.Context, query 
 }
 
 func (r *delegationContextRetriever) RecordUsed(ctx context.Context, used []run_flow.RecalledMemory) error {
-	items := make([]recall.Used, 0, len(used))
+	items := make([]memory.Used, 0, len(used))
 	for _, item := range used {
-		items = append(items, recall.Used{ID: item.ID, Score: item.Score})
+		items = append(items, memory.Used{ID: item.ID, Score: item.Score})
 	}
 	return r.recall.RecordUsed(ctx, items)
 }
 
-func toRunFlowRecalled(used []recall.Used) []run_flow.RecalledMemory {
+func toRunFlowRecalled(used []memory.Used) []run_flow.RecalledMemory {
 	items := make([]run_flow.RecalledMemory, 0, len(used))
 	for _, item := range used {
 		items = append(items, run_flow.RecalledMemory{ID: item.ID, Score: item.Score})

@@ -6,24 +6,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
 )
 
 type recallServiceStub struct {
-	result recall.Result
+	result memory.RecallResult
 	err    error
 	query  string
 	budget int
-	used   []recall.Used
+	used   []memory.Used
 }
 
-func (s *recallServiceStub) Recall(_ context.Context, query string, budget int, _ recall.Options) (recall.Result, error) {
+func (s *recallServiceStub) Recall(_ context.Context, query string, budget int, _ memory.Options) (memory.RecallResult, error) {
 	s.query, s.budget = query, budget
 	return s.result, s.err
 }
 
-func (s *recallServiceStub) RecordUsed(_ context.Context, used []recall.Used) error {
+func (s *recallServiceStub) RecordUsed(_ context.Context, used []memory.Used) error {
 	s.used = append(s.used, used...)
 	return nil
 }
@@ -38,9 +38,9 @@ func (s lineageRetrieverStub) RetrieveContext(context.Context, string) (string, 
 }
 
 func TestDelegationRecallContextKeepsLineagesAndUsesExplicitBudget(t *testing.T) {
-	service := &recallServiceStub{result: recall.Result{
+	service := &recallServiceStub{result: memory.RecallResult{
 		Context: "## deployment\nUse blue green releases.",
-		Used:    []recall.Used{{ID: "mem-1", Score: 0.83}},
+		Used:    []memory.Used{{ID: "mem-1", Score: 0.83}},
 	}}
 	retriever := &delegationContextRetriever{recall: service, lineages: lineageRetrieverStub{text: "- [lineage/step] prior deployment"}}
 
@@ -63,7 +63,7 @@ func TestDelegationRecallContextKeepsLineagesAndUsesExplicitBudget(t *testing.T)
 }
 
 func TestDelegationRecallFailureReturnsExplicitNoticeAndDoesNotDropLineages(t *testing.T) {
-	service := &recallServiceStub{result: recall.Result{Notice: "Project memory recall failed: database locked"}, err: errors.New("cancelled")}
+	service := &recallServiceStub{result: memory.RecallResult{Notice: "Project memory recall failed: database locked"}, err: errors.New("cancelled")}
 	retriever := &delegationContextRetriever{recall: service, lineages: lineageRetrieverStub{text: "prior run"}}
 
 	if _, err := retriever.RecallContext(context.Background(), "task", run_flow.DefaultRecallTokenBudget); err == nil {
@@ -87,7 +87,7 @@ func TestDelegationRecallRecordsUsedBatch(t *testing.T) {
 	if err := retriever.RecordUsed(context.Background(), used); err != nil {
 		t.Fatalf("RecordUsed: %v", err)
 	}
-	if len(service.used) != 1 || service.used[0] != (recall.Used{ID: "mem-2", Score: 0.4}) {
+	if len(service.used) != 1 || service.used[0] != (memory.Used{ID: "mem-2", Score: 0.4}) {
 		t.Fatalf("recorded used = %#v", service.used)
 	}
 }

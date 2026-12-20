@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/verify"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
 // fakeStore is the hand-rolled store the tests use: it records what the
@@ -465,7 +465,7 @@ type fakeVerifier struct {
 	err   error
 }
 
-func (f *fakeVerifier) Resolve(_ context.Context, _ []orchestration.Profile, _ *project.Inspection, _ string) ([]verify.VerifyStep, error) {
+func (f *fakeVerifier) Resolve(_ context.Context, _ []orchestration.Profile, _ *memory.Inspection, _ string) ([]verify.VerifyStep, error) {
 	return f.steps, f.err
 }
 

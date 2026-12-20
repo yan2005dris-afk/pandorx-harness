@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
+	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
 
@@ -64,15 +64,15 @@ func newSkillLearnCmd() *cobra.Command {
 			if !in.Draft && (strings.TrimSpace(in.Procedure) == "" || strings.TrimSpace(in.Evidence) == "") {
 				return fmt.Errorf("procedure and observed evidence are required; use draft for an unverified candidate")
 			}
-			memory := knowledge.RememberProjectInput{
+			entry := memory.RememberProjectInput{
 				Category: "convention", Title: "Skill " + skill.ID + " " + skill.Version,
 				SourceURL: in.SourceURL, Content: in.Description + "\n\nMotivo: " + in.Rationale + "\n\nEvidencia: " + in.Evidence,
 			}
 			if in.Draft {
-				memory.Category = "proposal"
-				memory.Title = "Borrador de skill " + skill.ID + " " + skill.Version
-				memory.Content += "\n\nProcedimiento propuesto:\n" + in.Procedure
-				result, err := rememberProject(cmd, workspace, memory)
+				entry.Category = "proposal"
+				entry.Title = "Borrador de skill " + skill.ID + " " + skill.Version
+				entry.Content += "\n\nProcedimiento propuesto:\n" + in.Procedure
+				result, err := rememberProject(cmd, workspace, entry)
 				if err != nil {
 					return err
 				}
@@ -114,9 +114,9 @@ func newSkillLearnCmd() *cobra.Command {
 					return fmt.Errorf("skill %q already exists at version %s; use replace_version with that version and a new version", skill.ID, existing.Version)
 				}
 			}
-			memory.Content += "\n\nSkill local: " + skill.Path
-			if len(memory.Content) > knowledge.MaxContentSize {
-				return fmt.Errorf("skill rationale and evidence exceed the project memory size limit (%d bytes)", knowledge.MaxContentSize)
+			entry.Content += "\n\nSkill local: " + skill.Path
+			if len(entry.Content) > memory.MaxContentSize {
+				return fmt.Errorf("skill rationale and evidence exceed the project memory size limit (%d bytes)", memory.MaxContentSize)
 			}
 			if err := publishLearnedSkill(skill.Path, body); err != nil {
 				return err
@@ -129,11 +129,11 @@ func newSkillLearnCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			entry, err := rememberProject(cmd, workspace, memory)
+			recorded, err := rememberProject(cmd, workspace, entry)
 			if err != nil {
 				return fmt.Errorf("skill %s indexed; retry the same input to finish recording its memory: %w", skill.ID, err)
 			}
-			return writeJSON(cmd, map[string]any{"skill": skill, "memory": entry})
+			return writeJSON(cmd, map[string]any{"skill": skill, "memory": recorded})
 		},
 	}
 	cmd.Flags().StringVar(&input, "from-json", "-", "learning record JSON file or - for stdin")
