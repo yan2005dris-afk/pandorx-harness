@@ -1,6 +1,6 @@
 # Plan: [U07] Flujo real de tarea, ejecución y revisión en Studio
 
-Status: plan
+Status: progress
 Fecha: 2026-12-20
 Issue: [#63](https://github.com/yan2005dris-afk/pandorx-harness/issues/63)
 Base: `origin/develop`
@@ -71,10 +71,10 @@ Un flujo mínimo demostrable (crear→autorizar→ejecutar→responder→revisar
 
 ## 8. Unidades propuestas
 
-### WU1 - Caracterizar los casos de uso del flujo (S1)
+### WU1 - Caracterizar los casos de uso del flujo (S1) - entregada
 - **Alcance:** mapa de task/run/checkpoint/review con citas, qué guarda tiene cada entrada y qué falta para Studio. Sin código de producción.
-- **Salida:** sección en este plan o documento de auditoría, y decisión (S6) registrada.
-- **Estimación:** 150-250 líneas.
+- **Salida:** `docs/architecture/studio-task-flow-u07.md`; decisión S6: la revisión va por un método aditivo del broker IPC, no por subproceso ni extracción in-process.
+- **Evidencia:** `studio/` no puede importar `internal/`, así que el broker es el único camino que conserva la gobernanza sin duplicarla.
 
 ### WU2 - Lecturas A46 en Studio (S2, S9)
 - **Alcance:** servicios Wails que proyectan Task (lista/detalle), Run y conversación según A46, abriendo los stores por sus adaptadores.
