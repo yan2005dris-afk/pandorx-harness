@@ -1,4 +1,4 @@
-module github.com/yan2005dris-afk/pandorx-harness/experiments/studio-wails-poc
+module github.com/yan2005dris-afk/pandorx-harness/studio
 
 go 1.26.0
 
