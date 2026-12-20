@@ -33,3 +33,4 @@ S7. Los límites de lo no probado se declaran.
 
 - L1 (2026-12-20): task y plan scaffolded para "ipc-artifact-security-a49" desde la issue #83.
 - L2 (2026-12-20): A49.1a en `docs/architecture/local-ipc-security-a49.md` y A49.2 en `TestJobUnixBrokerStreamsNoPrivateJobContent` (el broker no filtra tarea ni pregunta privadas; mutación/EOF cubierta por la prueba existente). Sin cambios de producción.
+- L3 (2026-12-20): A49.1b documentada en la Parte B de `docs/architecture/local-ipc-security-a49.md` (rutas confinadas con os.Root, owner validado, 0700/0600, integridad por hash, symlinks rechazados, retención con referencias protegidas) y A49.3 mapeada a la evidencia existente: sin prueba nueva que duplique. Límite declarado: Windows/macOS no ejecutados.
