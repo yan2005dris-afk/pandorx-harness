@@ -67,6 +67,16 @@ func serveFakeBroker(t *testing.T, conn net.Conn, jobID string, answers chan<- j
 				Schema: TaskListSchema,
 				Tasks:  []TaskSummary{{Schema: TaskSummarySchema, TaskFields: TaskFields{ID: "task-1", Slug: "flow", Title: "Flujo", Status: "progress", Revision: 3}}},
 			}})
+		case "runs/show":
+			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: Run{
+				Schema: RunSchema, ID: "run_1", Task: RunTask{Slug: "flow", Representation: "sqlite", Revision: 3, Status: "progress", PlanHash: "sha256:plan"},
+				State: "running", Generation: 2,
+			}})
+		case "conversation/show":
+			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: Conversation{
+				Schema: ConversationSchema, ID: "cs_1", MessageCount: 1,
+				Messages: []Message{{Schema: MessageSchema, ID: "cm_1", ConversationID: "cs_1", Role: "user", Content: "hola"}},
+			}})
 		case "tasks/show":
 			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: TaskDetail{
 				Schema: TaskDetailSchema, TaskFields: TaskFields{ID: "task-1", Slug: "flow", Title: "Flujo", Status: "progress", Revision: 3},
@@ -175,5 +185,20 @@ func TestSessionReadsTasks(t *testing.T) {
 	}
 	if detail.Schema != TaskDetailSchema || detail.PlanMarkdown != "# Plan" || len(detail.Subtasks) != 1 || detail.Subtasks[0].Status != "done" {
 		t.Fatalf("task detail = %+v, want the plan and its subtask", detail)
+	}
+
+	run, err := session.ReadRun(ctx, "run_1")
+	if err != nil {
+		t.Fatalf("ReadRun: %v", err)
+	}
+	if run.Schema != RunSchema || run.State != "running" || run.Task.Slug != "flow" || run.Generation != 2 {
+		t.Fatalf("run = %+v, want the projected run", run)
+	}
+	conversation, err := session.ReadConversation(ctx, "cs_1")
+	if err != nil {
+		t.Fatalf("ReadConversation: %v", err)
+	}
+	if conversation.Schema != ConversationSchema || conversation.ID != "cs_1" || len(conversation.Messages) != 1 || conversation.Messages[0].Content != "hola" {
+		t.Fatalf("conversation = %+v, want its newest message", conversation)
 	}
 }

@@ -7,16 +7,21 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
+	"time"
 
+	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
+	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	board "github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
+	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
+	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
-// TestTaskReadsOverIPC is WU2a: the broker projects the board into the A46
+// TestStudioReadsOverIPC is WU2: the broker projects the board, the run and the conversation into the A46
 // contracts and a missing task is a typed error, without Studio touching
 // SQLite.
-func TestTaskReadsOverIPC(t *testing.T) {
+func TestStudioReadsOverIPC(t *testing.T) {
 	workspace := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "workspace.db")
 	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
@@ -27,6 +32,22 @@ func TestTaskReadsOverIPC(t *testing.T) {
 		Slug: "read-flow", Title: "Leer el flujo", Status: board.TaskStatusProgress, PlanMarkdown: "# Plan",
 	}); err != nil {
 		t.Fatalf("seed task: %v", err)
+	}
+	run := &project.ExecutionRun{
+		ID:             "run_0123456789abcdef0123456789abcdef",
+		Task:           project.FrozenTask{Slug: "read-flow", Representation: project.TaskRepresentationSQLite, Revision: 3, Status: "progress", PlanHash: "sha256:plan"},
+		Authorization:  project.Authorization{Basis: project.AuthorizationBasisApproval, ApprovalID: "apr_1", Scope: "project", Source: "human", Reason: "approved"},
+		IdempotencyKey: "key-1", RequestHash: "sha256:request",
+	}
+	if _, _, err := projectsqlite.NewExecutionRunRepositorySQLite(db.DB).Create(context.Background(), run); err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	chatRepo := chatsqlite.NewChatRepositorySQLite(db)
+	if err := chatRepo.EnsureSession(context.Background(), &chat.ChatSession{ID: "cs_read", WorkspaceDir: "/w"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := chatRepo.SaveMessage(context.Background(), &chat.ChatMessage{ID: "cm_read", SessionID: "cs_read", Role: chat.ChatRoleUser, Content: "hola", CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
@@ -63,10 +84,35 @@ func TestTaskReadsOverIPC(t *testing.T) {
 		t.Fatalf("tasks/show = %v, want the task detail", detail)
 	}
 
-	missing, _ := call("read-missing", "tasks/show", "tasks_show", map[string]any{"task_slug": "nope"})["error"].(map[string]any)
-	data, _ := missing["data"].(map[string]any)
-	errorBody, _ := data["error"].(map[string]any)
-	if errorBody["code"] != "task_not_found" {
-		t.Fatalf("missing task error = %v, want task_not_found", missing)
+	runRead, ok := call("read-run", "runs/show", "runs_show", map[string]any{"run_id": run.ID})["result"].(map[string]any)
+	if !ok || runRead["schema"] != "pandorx.studio.run/v1" || runRead["id"] != run.ID || runRead["state"] != "authorized" {
+		t.Fatalf("runs/show = %v, want the run projection", runRead)
+	}
+	if _, leaked := runRead["idempotency_key"]; leaked {
+		t.Fatalf("runs/show leaked the idempotency key: %v", runRead)
+	}
+	conversation, ok := call("read-conversation", "conversation/show", "conversation_show", map[string]any{"conversation_id": "cs_read"})["result"].(map[string]any)
+	if !ok || conversation["schema"] != "pandorx.studio.conversation/v1" || conversation["id"] != "cs_read" {
+		t.Fatalf("conversation/show = %v, want the conversation projection", conversation)
+	}
+	if messages, _ := conversation["messages"].([]any); len(messages) != 1 || messages[0].(map[string]any)["content"] != "hola" {
+		t.Fatalf("conversation messages = %v", conversation["messages"])
+	}
+	if _, leaked := conversation["workspace_dir"]; leaked {
+		t.Fatalf("conversation/show leaked the workspace path: %v", conversation)
+	}
+
+	for _, tc := range []struct{ id, method, kind, key, want string }{
+		{"read-missing", "tasks/show", "tasks_show", "task_slug", "task_not_found"},
+		{"read-run-missing", "runs/show", "runs_show", "run_id", "run_not_found"},
+		{"read-conversation-missing", "conversation/show", "conversation_show", "conversation_id", "conversation_not_found"},
+	} {
+		response := call(tc.id, tc.method, tc.kind, map[string]any{tc.key: "nope"})
+		missing, _ := response["error"].(map[string]any)
+		data, _ := missing["data"].(map[string]any)
+		errorBody, _ := data["error"].(map[string]any)
+		if errorBody["code"] != tc.want {
+			t.Fatalf("%s error = %v, want %s", tc.method, missing, tc.want)
+		}
 	}
 }
