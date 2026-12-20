@@ -55,7 +55,7 @@ S10. El reporte nombra dueño, proveedor, modelo y estado, y no imprime el handl
 
 ## Tasks
 
-- [ ] T1 (WU1): identidad tipada y dueño de la sesión, con adopción del handle legado.
+- [x] T1 (WU1): identidad tipada y dueño de la sesión, con adopción del handle legado.
 - [ ] T2 (WU2): política de reanudación y errores tipados en todas las rutas.
 - [ ] T3 (WU3): cierre explícito e idempotente, ligado a la conversación.
 - [ ] T4 (WU4): reconciliación de sesiones huérfanas con dry-run.
@@ -64,3 +64,4 @@ S10. El reporte nombra dueño, proveedor, modelo y estado, y no imprime el handl
 ## Log
 
 - L1 (2026-12-19): auditoría documental en `feat/a45-sessions-audit` sobre `origin/develop` `ae911a3`: A45.1 confirmada y descompuesta en WU1-WU4, A45.2 condicionada, ADR 0048 y plan. Sin código de producción, push ni PR.
+- L2 (2026-12-19): WU1 en `feat/a45-session-identity-wu1` sobre `cc2e323`: identidad tipada `ProviderSession` con dueño (chat/lineage), proveedor, modelo y fecha; adopción única del handle legado en lineage y chat; persistencia aditiva en `ChatSession`, `StepRecord` y `PlanRevision`; handle redactado en R8. Sin DDL.

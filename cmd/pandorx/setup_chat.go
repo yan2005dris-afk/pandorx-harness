@@ -13,6 +13,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/tui"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // orchestratorRoleID is the id of the role that talks with the person.
@@ -187,25 +188,21 @@ func (c setupConversations) Scopes(ctx context.Context) ([]tui.StoredConversatio
 	return scopes, nil
 }
 
-// ProviderSessionID returns the orchestrator session of the conversation. It
-// is empty when the conversation has none yet.
-func (c setupConversations) ProviderSessionID(ctx context.Context, sessionID string) (string, error) {
-	var id string
-	err := c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
-		var err error
-		id, err = repo.GetProviderSessionID(ctx, sessionID)
+// ProviderSession returns the identity of the orchestrator session of the
+// conversation. A legacy handle is returned with only its id: its owner is
+// unknown until a successful turn adopts it.
+func (c setupConversations) ProviderSession(ctx context.Context, sessionID string) (session *orchestration.ProviderSession, err error) {
+	err = c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+		session, err = repo.GetProviderSession(ctx, sessionID)
 		return err
 	})
-	if err != nil {
-		return "", err
-	}
-	return id, nil
+	return session, err
 }
 
-// SetProviderSessionID stores the orchestrator session of the conversation.
-func (c setupConversations) SetProviderSessionID(ctx context.Context, sessionID, providerSessionID string) error {
+// SetProviderSession stores the identity of the orchestrator session.
+func (c setupConversations) SetProviderSession(ctx context.Context, sessionID string, session *orchestration.ProviderSession) error {
 	return c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
-		return repo.SetProviderSessionID(ctx, sessionID, providerSessionID)
+		return repo.SetProviderSession(ctx, sessionID, session)
 	})
 }
 

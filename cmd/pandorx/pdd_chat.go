@@ -7,6 +7,7 @@ import (
 	"os"
 
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
@@ -99,12 +100,14 @@ GROUP BY s.id, s.payload ORDER BY s.id;`)
 			continue
 		}
 		if !chat.SupportedChatSchema(sess.Schema) {
-			add(path, fmt.Sprintf("session payload schema %q is not supported; this build reads v1, v2 and v3", sess.Schema))
+			add(path, fmt.Sprintf("session payload schema %q is not supported; this build reads v1, v2, v3 and v4", sess.Schema))
 		}
 		// The handle names a provider conversation; without a persisted turn
-		// nothing in this workspace shows what it contains.
+		// nothing in this workspace shows what it contains. It is redacted:
+		// a report names the finding, never the whole opaque handle
+		// (ADR 0013).
 		if sess.ProviderSessionID != "" && stored.messages == 0 {
-			add(path, fmt.Sprintf("session stores provider handle %q but has no persisted message; the handle may belong to a cleared or never-written conversation", sess.ProviderSessionID))
+			add(path, fmt.Sprintf("session stores provider handle %q but has no persisted message; the handle may belong to a cleared or never-written conversation", orchestration.RedactProviderSessionID(sess.ProviderSessionID)))
 		}
 		if sess.TaskID == "" {
 			continue

@@ -8,19 +8,23 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // Chat payload schema identifiers. The schema is the payload version, not the
 // SQLite schema: v1 is the original message/session payload, v2 adds the
-// optional task identity to messages, and v3 adds the optional task identity
-// to sessions. A payload without a schema was written before versioning
-// existed and is read as v1.
+// optional task identity to messages, v3 adds the optional task identity to
+// sessions, and v4 adds the optional provider session identity to sessions. A
+// payload without a schema was written before versioning existed and is read
+// as v1.
 const (
 	ChatSchemaV1 = "pandorx.chat/v1"
 	ChatSchemaV2 = "pandorx.chat/v2"
 	ChatSchemaV3 = "pandorx.chat/v3"
+	ChatSchemaV4 = "pandorx.chat/v4"
 	// ChatSchema is the payload schema written by this build.
-	ChatSchema = ChatSchemaV3
+	ChatSchema = ChatSchemaV4
 )
 
 // SupportedChatSchema reports whether schema names a payload shape this build
@@ -28,7 +32,7 @@ const (
 // builds keep opening; writers emit ChatSchema.
 func SupportedChatSchema(schema string) bool {
 	switch schema {
-	case "", ChatSchemaV1, ChatSchemaV2, ChatSchemaV3:
+	case "", ChatSchemaV1, ChatSchemaV2, ChatSchemaV3, ChatSchemaV4:
 		return true
 	default:
 		return false
@@ -178,6 +182,27 @@ type ChatSession struct {
 	ProviderSessionID string    `json:"provider_session_id,omitempty"`
 	UpdatedAt         time.Time `json:"updated_at"`
 	MessageCount      int       `json:"message_count"`
+
+	// ProviderSession is the durable identity of the handle above: owner,
+	// provider, model and opening date (ADR 0048 D1). It is additive; a
+	// session written before it reads its legacy handle as ownerless.
+	ProviderSession *orchestration.ProviderSession `json:"provider_session,omitempty"`
+}
+
+// EffectiveProviderSession is the identity stored for the conversation. A
+// legacy handle without identity is read as ownerless: a successful turn
+// adopts it once (ADR 0048 D3).
+func (s *ChatSession) EffectiveProviderSession() *orchestration.ProviderSession {
+	if s == nil {
+		return nil
+	}
+	if s.ProviderSession != nil {
+		return s.ProviderSession
+	}
+	if s.ProviderSessionID == "" {
+		return nil
+	}
+	return &orchestration.ProviderSession{ID: s.ProviderSessionID}
 }
 
 // Validate enforces the invariants for a ChatSession.

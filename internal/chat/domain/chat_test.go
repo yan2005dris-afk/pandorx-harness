@@ -248,9 +248,9 @@ func TestConversationIDIsStableAndScoped(t *testing.T) {
 }
 
 // TestChatSchemaVersionsAreReadable pins the payload compatibility of ADR
-// 0041 D6: this build writes v3 and keeps reading v1 and v2.
+// 0041 D6: this build writes v4 and keeps reading v1, v2 and v3.
 func TestChatSchemaVersionsAreReadable(t *testing.T) {
-	for _, schema := range []string{"", ChatSchemaV1, ChatSchemaV2, ChatSchemaV3} {
+	for _, schema := range []string{"", ChatSchemaV1, ChatSchemaV2, ChatSchemaV3, ChatSchemaV4} {
 		if !SupportedChatSchema(schema) {
 			t.Errorf("schema %q is not readable", schema)
 		}
@@ -258,8 +258,8 @@ func TestChatSchemaVersionsAreReadable(t *testing.T) {
 	if SupportedChatSchema("pandorx.chat/v99") {
 		t.Error("an unknown schema is read")
 	}
-	if ChatSchema != ChatSchemaV3 {
-		t.Errorf("this build writes %q, want v3", ChatSchema)
+	if ChatSchema != ChatSchemaV4 {
+		t.Errorf("this build writes %q, want v4", ChatSchema)
 	}
 }
 

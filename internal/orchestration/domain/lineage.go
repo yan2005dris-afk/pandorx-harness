@@ -246,9 +246,17 @@ type PlanRevision struct {
 	// PlanReview holds the structured findings from the early review.
 	// Nil when review_plan is disabled or the review hasn't run yet.
 	PlanReview *PlanReviewResult `json:"plan_review,omitempty"`
+
+	// ProviderSession is the durable identity of the session that produced
+	// this revision: owner, provider, model and opening date (ADR 0048 D1).
+	// It is nil for a revision written before identity existed; the legacy
+	// string above keeps being read.
+	ProviderSession *ProviderSession `json:"provider_session,omitempty"`
 }
 
-// RecordPlanRevision appends a Planner result to the lineage.
+// RecordPlanRevision appends a Planner result to the lineage. The revision
+// inherits the typed identity already recorded for the step's session, so it
+// never opens a second identity for the same handle (ADR 0048 D1-D2).
 func (l *Lineage) RecordPlanRevision(stepID, outputHash, providerSessionID string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -258,6 +266,7 @@ func (l *Lineage) RecordPlanRevision(stepID, outputHash, providerSessionID strin
 		StepID:            stepID,
 		OutputHash:        outputHash,
 		ProviderSessionID: providerSessionID,
+		ProviderSession:   l.providerSessionByIDLocked(providerSessionID),
 	})
 	return revision
 }
@@ -528,6 +537,9 @@ func (l *Lineage) AppendStep(s *StepRecord) error {
 		return fmt.Errorf("step lens %q not registered in lineage", s.Lens)
 	}
 
+	if err := l.adoptProviderSessionLocked(s); err != nil {
+		return fmt.Errorf("step %q: %w", s.StepID, err)
+	}
 	s.Seal()
 	if err := s.Verify(); err != nil {
 		return fmt.Errorf("sealed step failed verify: %w", err)

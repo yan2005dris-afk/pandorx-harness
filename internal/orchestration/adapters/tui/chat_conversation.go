@@ -9,6 +9,7 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/providers/minimax"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // conversationalResponseMsg delivers the answer of the conversational
@@ -131,6 +132,7 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 		defer cancel()
 
 		var persistErr error
+		var stored *orchestration.ProviderSession
 		chatSessionID := ""
 		if conversations != nil {
 			id, err := conversations.SessionID(ctx, scope)
@@ -138,12 +140,12 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 				return conversationalResponseMsg{Err: fmt.Errorf("la conversación del workspace: %w", err)}
 			}
 			chatSessionID = id
-			if session == "" {
-				stored, err := conversations.ProviderSessionID(ctx, chatSessionID)
-				if err != nil {
-					return conversationalResponseMsg{Err: fmt.Errorf("la sesión del orquestador: %w", err)}
-				}
-				session = stored
+			stored, err = conversations.ProviderSession(ctx, chatSessionID)
+			if err != nil {
+				return conversationalResponseMsg{Err: fmt.Errorf("la sesión del orquestador: %w", err)}
+			}
+			if session == "" && stored != nil {
+				session = stored.ID
 			}
 			if err := conversations.SaveMessage(ctx, chatSessionID, ChatMessage{
 				Role: "user", Content: input,
@@ -164,7 +166,7 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 			// session is dropped and the person is told.
 			if session != "" {
 				if conversations != nil && chatSessionID != "" {
-					if dropErr := conversations.SetProviderSessionID(ctx, chatSessionID, ""); dropErr != nil {
+					if dropErr := conversations.SetProviderSession(ctx, chatSessionID, nil); dropErr != nil {
 						persistErr = fmt.Errorf("no se pudo soltar la sesión: %w", dropErr)
 					}
 				}
@@ -184,15 +186,28 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 		// is kept by replaying the history.
 		sessionID := turn.Response.SessionID
 
-		if conversations != nil && chatSessionID != "" {
-			if sessionID != session {
-				// An empty id clears the stored handle: a provider that
-				// stops answering with one must not leave a stale one
-				// behind, or the next turn would send it again.
-				if err := conversations.SetProviderSessionID(ctx, chatSessionID, sessionID); err != nil {
-					persistErr = fmt.Errorf("no se pudo guardar la sesión: %w", err)
-				}
+		// Only a successful turn with an answer id adopts or keeps an
+		// identity; a resume never rewrites it (ADR 0048 D2-D3).
+		identity := stored
+		if sessionID == "" {
+			identity = nil
+		} else if chatSessionID != "" {
+			adopted, adoptErr := orchestration.AdoptProviderSession(stored, session, sessionID,
+				orchestration.SessionOwner{Kind: orchestration.SessionOwnerChat, ID: chatSessionID},
+				turn.Provider, turn.Model, time.Now().UTC())
+			if adoptErr != nil {
+				persistErr = fmt.Errorf("no se pudo adoptar la sesión: %w", adoptErr)
+			} else {
+				identity = adopted
 			}
+		}
+
+		if conversations != nil && chatSessionID != "" && identity != stored {
+			if err := conversations.SetProviderSession(ctx, chatSessionID, identity); err != nil {
+				persistErr = fmt.Errorf("no se pudo guardar la sesión: %w", err)
+			}
+		}
+		if conversations != nil && chatSessionID != "" {
 			if err := conversations.SaveMessage(ctx, chatSessionID, ChatMessage{
 				Role: "assistant", Content: turn.Response.Output,
 				TaskID: scope.TaskID, LineageID: scope.LineageID,

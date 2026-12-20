@@ -366,12 +366,13 @@ type Conversations interface {
 	// Scopes returns the task conversations already stored for the
 	// workspace, most recently updated first.
 	Scopes(ctx context.Context) ([]StoredConversation, error)
-	// ProviderSessionID returns the orchestrator session of a
-	// conversation. It is empty when there is none yet.
-	ProviderSessionID(ctx context.Context, sessionID string) (string, error)
-	// SetProviderSessionID stores the orchestrator session of a
-	// conversation.
-	SetProviderSessionID(ctx context.Context, sessionID, providerSessionID string) error
+	// ProviderSession returns the identity of the orchestrator session of a
+	// conversation. A legacy handle is returned with only its id: its owner
+	// is unknown until a successful turn adopts it.
+	ProviderSession(ctx context.Context, sessionID string) (*orchdomain.ProviderSession, error)
+	// SetProviderSession stores the identity of the orchestrator session.
+	// nil clears it.
+	SetProviderSession(ctx context.Context, sessionID string, session *orchdomain.ProviderSession) error
 	// SaveMessage persists one message of the conversation with the
 	// provenance of the turn that produced it.
 	SaveMessage(ctx context.Context, sessionID string, msg ChatMessage, turn TurnProvenance) error

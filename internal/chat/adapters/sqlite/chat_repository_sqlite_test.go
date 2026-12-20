@@ -14,6 +14,7 @@ import (
 	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
@@ -64,6 +65,43 @@ func queryInts(t *testing.T, db *platsqlite.DB, query string) []int64 {
 		t.Fatalf("iterate %q: %v", query, err)
 	}
 	return out
+}
+
+func TestChatRepositorySQLite_ProviderSessionIdentity(t *testing.T) {
+	repo, _ := newTestRepo(t)
+	ctx := context.Background()
+	if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: "s_identity", WorkspaceDir: "/tmp/ws"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetProviderSessionID(ctx, "s_identity", "legacy-1"); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := repo.GetProviderSession(ctx, "s_identity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy == nil || legacy.ID != "legacy-1" || legacy.HasOwner() {
+		t.Fatalf("legacy identity = %+v, want an ownerless handle", legacy)
+	}
+
+	stored := &orchestration.ProviderSession{
+		ID: "legacy-1", Provider: "claude", Model: "opus",
+		OwnerKind: orchestration.SessionOwnerChat, OwnerID: "s_identity",
+		OpenedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+	}
+	if err := repo.SetProviderSession(ctx, "s_identity", stored); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.GetProviderSession(ctx, "s_identity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || !got.OwnedBy(stored.Owner()) || got.Provider != "claude" || !got.OpenedAt.Equal(stored.OpenedAt) {
+		t.Fatalf("stored identity = %+v, want %+v", got, stored)
+	}
+	if id, err := repo.GetProviderSessionID(ctx, "s_identity"); err != nil || id != "legacy-1" {
+		t.Fatalf("legacy string = %q, %v; want it kept in sync", id, err)
+	}
 }
 
 func TestChatRepositorySQLite_SessionsAndMessages(t *testing.T) {
@@ -385,7 +423,7 @@ func TestChatRepositorySQLite_FallbackOrderForUnsequencedRows(t *testing.T) {
 }
 
 // TestChatRepositorySQLite_ReadsEveryPayloadVersion checks that messages
-// stored without a schema and with v1, v2 and v3 stay readable.
+// stored without a schema and with v1, v2, v3 and v4 stay readable.
 func TestChatRepositorySQLite_ReadsEveryPayloadVersion(t *testing.T) {
 	repo, db := newTestRepo(t)
 	ctx := context.Background()
@@ -393,7 +431,7 @@ func TestChatRepositorySQLite_ReadsEveryPayloadVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
-	versions := []string{"", chat.ChatSchemaV1, chat.ChatSchemaV2, chat.ChatSchemaV3}
+	versions := []string{"", chat.ChatSchemaV1, chat.ChatSchemaV2, chat.ChatSchemaV3, chat.ChatSchemaV4}
 	for i, version := range versions {
 		payload := map[string]any{
 			"id": fmt.Sprintf("cm_v%d", i), "session_id": "s_versions", "role": "user",

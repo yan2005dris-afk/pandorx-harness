@@ -11,6 +11,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/manage_session"
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/send_message"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 )
 
@@ -362,8 +363,47 @@ func (r *ChatRepositorySQLite) GetProviderSessionID(ctx context.Context, session
 	return sess.ProviderSessionID, nil
 }
 
-// SetProviderSessionID stores the provider-owned session handle for the chat session.
+// GetProviderSession returns the durable identity stored for the chat
+// session. A handle written before identity existed is returned with only its
+// id: its owner is unknown until a successful turn adopts it (ADR 0048 D3).
+func (r *ChatRepositorySQLite) GetProviderSession(ctx context.Context, sessionID string) (*orchestration.ProviderSession, error) {
+	sess, err := r.GetSession(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return sess.EffectiveProviderSession(), nil
+}
+
+// SetProviderSession stores the identity of the chat session and keeps the
+// legacy string in sync. A nil identity retires both: a dropped handle is
+// never left half-stored.
+func (r *ChatRepositorySQLite) SetProviderSession(ctx context.Context, sessionID string, session *orchestration.ProviderSession) error {
+	if session != nil {
+		if err := session.Validate(); err != nil {
+			return fmt.Errorf("chat repository: %w", err)
+		}
+	}
+	return r.updateSession(ctx, sessionID, func(sess *chat.ChatSession) {
+		sess.ProviderSession = session
+		sess.ProviderSessionID = ""
+		if session != nil {
+			sess.ProviderSessionID = session.ID
+		}
+	})
+}
+
+// SetProviderSessionID stores the legacy handle. A bare string cannot attest
+// owner, provider or model, so it retires any typed identity instead of
+// silently disagreeing with it; an empty string clears both.
 func (r *ChatRepositorySQLite) SetProviderSessionID(ctx context.Context, sessionID, providerSessionID string) error {
+	return r.updateSession(ctx, sessionID, func(sess *chat.ChatSession) {
+		sess.ProviderSessionID = providerSessionID
+		sess.ProviderSession = nil
+	})
+}
+
+// updateSession rewrites one stored chat session payload inside a transaction.
+func (r *ChatRepositorySQLite) updateSession(ctx context.Context, sessionID string, apply func(*chat.ChatSession)) error {
 	if sessionID == "" {
 		return fmt.Errorf("chat repository: sessionID is required")
 	}
@@ -381,7 +421,7 @@ func (r *ChatRepositorySQLite) SetProviderSessionID(ctx context.Context, session
 		if err != nil {
 			return err
 		}
-		sess.ProviderSessionID = providerSessionID
+		apply(sess)
 		sess.UpdatedAt = time.Now().UTC()
 		payload, err := json.Marshal(sess)
 		if err != nil {
