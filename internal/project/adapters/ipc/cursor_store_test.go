@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package main
+package ipc
 
 import (
 	"os"
@@ -20,11 +20,11 @@ func TestJobStdioCursorStoreCanonicalizesNonexistentDatabaseThroughSymlink(t *te
 	}
 
 	const protocol, filter = "pandorx.job-subscription/1", "job_id"
-	canonical, err := newJobCursorStore(root, filepath.Join(dataDir, "jobs.db"), "job", protocol, filter)
+	canonical, err := NewCursorStore(root, filepath.Join(dataDir, "jobs.db"), "job", protocol, filter)
 	if err != nil {
 		t.Fatal(err)
 	}
-	throughAlias, err := newJobCursorStore(root, filepath.Join(aliasDir, "jobs.db"), "job", protocol, filter)
+	throughAlias, err := NewCursorStore(root, filepath.Join(aliasDir, "jobs.db"), "job", protocol, filter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestJobStdioCursorStoreCanonicalizesNonexistentDatabaseThroughSymlink(t *te
 	if err := os.Symlink(root, workspaceAlias); err != nil {
 		t.Fatal(err)
 	}
-	throughWorkspaceAlias, err := newJobCursorStore(workspaceAlias, filepath.Join(dataDir, "jobs.db"), "job", protocol, filter)
+	throughWorkspaceAlias, err := NewCursorStore(workspaceAlias, filepath.Join(dataDir, "jobs.db"), "job", protocol, filter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,34 +46,34 @@ func TestJobStdioCursorStoreCanonicalizesNonexistentDatabaseThroughSymlink(t *te
 
 func TestJobStdioCursorStoreSavesAtomicallyAndNeverMovesBackward(t *testing.T) {
 	root := t.TempDir()
-	store, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
+	store, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
+	reader, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cursor, err := store.load(); err != nil || cursor != 0 {
+	if cursor, err := store.Load(); err != nil || cursor != 0 {
 		t.Fatalf("initial cursor = %d, %v; want 0", cursor, err)
 	}
-	if err := store.save(10); err != nil {
+	if err := store.Save(10); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.save(3); err != nil {
+	if err := store.Save(3); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.save(-1); err == nil {
+	if err := store.Save(-1); err == nil {
 		t.Fatal("negative cursor was accepted")
 	}
-	if cursor, err := store.load(); err != nil || cursor != 10 {
+	if cursor, err := store.Load(); err != nil || cursor != 10 {
 		t.Fatalf("cursor after backward/negative saves = %d, %v; want 10", cursor, err)
 	}
 
 	done := make(chan error, 1)
 	go func() {
 		for cursor := int64(11); cursor <= 1000; cursor++ {
-			if err := store.save(cursor); err != nil {
+			if err := store.Save(cursor); err != nil {
 				done <- err
 				return
 			}
@@ -88,14 +88,14 @@ func TestJobStdioCursorStoreSavesAtomicallyAndNeverMovesBackward(t *testing.T) {
 			}
 			goto finished
 		default:
-			if cursor, err := reader.load(); err != nil || cursor < 0 || cursor > 1000 {
+			if cursor, err := reader.Load(); err != nil || cursor < 0 || cursor > 1000 {
 				t.Fatalf("cursor read during atomic replacements = %d, %v", cursor, err)
 			}
 		}
 	}
 
 finished:
-	if cursor, err := reader.load(); err != nil || cursor != 1000 {
+	if cursor, err := reader.Load(); err != nil || cursor != 1000 {
 		t.Fatalf("final cursor = %d, %v; want 1000", cursor, err)
 	}
 	data, err := os.ReadFile(store.path)
@@ -127,14 +127,14 @@ func TestJobStdioCursorStoreIsolatesSubscriptionScopes(t *testing.T) {
 		{root + "-other", dbPath, "job-a", "protocol/1", "job_id"},
 		{root, dbPath + ".other", "job-a", "protocol/1", "job_id"},
 	}
-	stores := make([]*jobCursorStore, len(scopes))
+	stores := make([]*FileCursorStore, len(scopes))
 	for i, scope := range scopes {
-		store, err := newJobCursorStore(scope[0], scope[1], scope[2], scope[3], scope[4])
+		store, err := NewCursorStore(scope[0], scope[1], scope[2], scope[3], scope[4])
 		if err != nil {
 			t.Fatal(err)
 		}
 		stores[i] = store
-		if err := store.save(int64(i + 1)); err != nil {
+		if err := store.Save(int64(i + 1)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -144,7 +144,7 @@ func TestJobStdioCursorStoreIsolatesSubscriptionScopes(t *testing.T) {
 				t.Fatalf("scope %d shares cursor path with scope %d", i, j)
 			}
 		}
-		if cursor, err := store.load(); err != nil || cursor != int64(i+1) {
+		if cursor, err := store.Load(); err != nil || cursor != int64(i+1) {
 			t.Fatalf("scope %d cursor = %d, %v; want %d", i, cursor, err, i+1)
 		}
 	}
@@ -153,21 +153,21 @@ func TestJobStdioCursorStoreIsolatesSubscriptionScopes(t *testing.T) {
 func TestJobStdioCursorStoreRejectsCorruptAndInsecureState(t *testing.T) {
 	t.Run("corrupt cursor is not treated as empty", func(t *testing.T) {
 		root := t.TempDir()
-		store, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
+		store, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.save(7); err != nil {
+		if err := store.Save(7); err != nil {
 			t.Fatal(err)
 		}
 		for _, data := range []string{"", "payload", "-1\n", "07\n", "8"} {
 			if err := os.WriteFile(store.path, []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if cursor, err := store.load(); err == nil {
+			if cursor, err := store.Load(); err == nil {
 				t.Errorf("corrupt cursor %q loaded as %d without error", data, cursor)
 			}
-			if err := store.save(8); err == nil {
+			if err := store.Save(8); err == nil {
 				t.Errorf("save overwrote corrupt cursor %q", data)
 			}
 		}
@@ -175,17 +175,17 @@ func TestJobStdioCursorStoreRejectsCorruptAndInsecureState(t *testing.T) {
 
 	t.Run("file permissions and symlinks", func(t *testing.T) {
 		root := t.TempDir()
-		store, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
+		store, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.save(1); err != nil {
+		if err := store.Save(1); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chmod(store.path, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.load(); err == nil {
+		if _, err := store.Load(); err == nil {
 			t.Fatal("world-readable cursor file was accepted")
 		}
 		if err := os.Chmod(store.path, 0o600); err != nil {
@@ -194,7 +194,7 @@ func TestJobStdioCursorStoreRejectsCorruptAndInsecureState(t *testing.T) {
 		if err := os.Chmod(filepath.Dir(store.path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.load(); err == nil {
+		if _, err := store.Load(); err == nil {
 			t.Fatal("insecure cursor directory was accepted")
 		}
 		if err := os.Chmod(filepath.Dir(store.path), 0o700); err != nil {
@@ -208,18 +208,18 @@ func TestJobStdioCursorStoreRejectsCorruptAndInsecureState(t *testing.T) {
 		if err := os.Symlink(outside, store.path); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.load(); err == nil {
+		if _, err := store.Load(); err == nil {
 			t.Fatal("symlink cursor file was accepted")
 		}
 	})
 
 	t.Run("directory symlink", func(t *testing.T) {
 		root := t.TempDir()
-		store, err := newJobCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
+		store, err := NewCursorStore(root, filepath.Join(root, "jobs.db"), "job", "protocol/1", "job_id")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.save(1); err != nil {
+		if err := store.Save(1); err != nil {
 			t.Fatal(err)
 		}
 		dir := filepath.Dir(store.path)
@@ -230,7 +230,7 @@ func TestJobStdioCursorStoreRejectsCorruptAndInsecureState(t *testing.T) {
 		if err := os.Symlink(backup, dir); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.load(); err == nil {
+		if _, err := store.Load(); err == nil {
 			t.Fatal("symlink cursor directory was accepted")
 		}
 		if err := os.Remove(dir); err != nil {
