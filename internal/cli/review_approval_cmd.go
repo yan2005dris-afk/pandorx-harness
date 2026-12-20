@@ -110,18 +110,7 @@ func resumeDelegatedReviewDecision(cmd *cobra.Command, lineageID, decision, feed
 		cfg.Events = NewEventWriter(cmd.OutOrStdout())
 	}
 
-	role := "implementer"
-	if delegatedRole, ok := strings.CutPrefix(lineage.FlowName, "delegate:"); ok && delegatedRole != "" {
-		role = delegatedRole
-	}
-	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{
-		Role:           role,
-		Task:           lineage.Task,
-		TargetID:       lineageID,
-		ReviewDecision: decision,
-		ReviewFeedback: feedback,
-		ApprovalKey:    approvalKey,
-	})
+	out, err := delegation.DecideReview(ctx, cfg, lineage, decision, feedback, approvalKey)
 	if err != nil {
 		return err
 	}

@@ -28,6 +28,7 @@ type fakeCheckpoint struct {
 type fakeBrokerRequests struct {
 	answers chan jobProtocolParams
 	runs    chan jobProtocolParams
+	reviews chan jobProtocolParams
 }
 
 // serveFakeBroker accepts the subscription and then answers checkpoint,
@@ -109,6 +110,12 @@ func serveFakeBroker(t *testing.T, conn net.Conn, jobID string, requests *fakeBr
 				"protocol": Protocol, "version": 1, "type": "answer_accepted",
 				"request_id": params.RequestID, "job_id": jobID, "already_answered": true,
 			}})
+		case "jobs/review":
+			requests.reviews <- params
+			_ = encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: frame.ID, Result: ReviewDecisionResult{
+				Schema: ReviewDecisionResultSchema, CommandID: params.CommandID, Accepted: true,
+				Transition: ReviewTransition{Confirmed: true, LineageID: "lin_1", LineageState: "approved", JobState: "done", ApprovalID: "apr_review"},
+			}})
 		}
 	}
 }
@@ -129,7 +136,7 @@ func startFakeSession(t *testing.T, jobID string) (*Session, *fakeBrokerRequests
 			connected <- struct{}{}
 		}
 	}
-	requests := &fakeBrokerRequests{answers: make(chan jobProtocolParams, 4), runs: make(chan jobProtocolParams, 4)}
+	requests := &fakeBrokerRequests{answers: make(chan jobProtocolParams, 4), runs: make(chan jobProtocolParams, 4), reviews: make(chan jobProtocolParams, 4)}
 	go serveFakeBroker(t, serverConn, jobID, requests)
 	if err := session.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -245,5 +252,26 @@ func TestSessionAuthorizesRun(t *testing.T) {
 	var failure *RPCFailure
 	if !errors.As(err, &failure) || failure.AppCode() != "task_not_found" {
 		t.Fatalf("refused AuthorizeRun = %v, want the task_not_found failure", err)
+	}
+}
+
+// TestSessionReviewsJob proves the review decision travels over the live
+// subscription and that the client keeps acceptance and transition apart.
+func TestSessionReviewsJob(t *testing.T) {
+	session, broker := startFakeSession(t, "review-job")
+	ctx := context.Background()
+
+	result, err := session.ReviewJob(ctx, ReviewDecisionRequest{
+		Decision: "approve", Feedback: "looks good", CommandID: "cmd-review", ExpectedReviewRevision: 2,
+	})
+	if err != nil {
+		t.Fatalf("ReviewJob: %v", err)
+	}
+	if result.Schema != ReviewDecisionResultSchema || !result.Accepted || !result.Transition.Confirmed ||
+		result.Transition.LineageState != "approved" || result.Transition.ApprovalID != "apr_review" {
+		t.Fatalf("review result = %+v, want the confirmed approval", result)
+	}
+	if got := <-broker.reviews; got.Decision != "approve" || got.Feedback != "looks good" || got.CommandID != "cmd-review" || got.ExpectedReviewRevision != 2 {
+		t.Fatalf("broker received %+v", got)
 	}
 }

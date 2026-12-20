@@ -87,8 +87,9 @@ Un flujo mínimo demostrable (crear→autorizar→ejecutar→responder→revisar
 - **Pruebas:** rol delegado rechazado; tarea no aprobada no inicia; run idempotente; un caso por fase, `done` y columna no mapeada; agregar una entrada a la tabla no toca la lógica.
 - **Estimación:** 350-450 líneas.
 
-### WU4 - Revisión y cierre del flujo (S5, S6, S7)
+### WU4 - Revisión y cierre del flujo (S5, S6, S7) - entregada
 - **Alcance:** decisión de revisión por el camino elegido en WU1; UI que distingue aceptación de confirmación.
+- **Salida:** el broker sirve `jobs/review` sobre la suscripción viva del Job: deriva el lineage del Job, valida la revisión esperada (`stale_version`), ejecuta el mismo caso de uso del CLI (`decideReview` → `delegate.Service.Execute` con `ReviewDecision`) y responde `pandorx.studio.review_decision_result/v1` separando `accepted` de `transition.confirmed`. `pkg/ipc` añade `ReviewDecisionRequest`, `ReviewDecisionResult` y `Session.ReviewJob`; el adaptador de frontend en `studio/frontend/src/review/` solo deja leer `confirmed` al estrechar el tipo.
 - **Pruebas:** versión obsoleta, comando repetido, aceptación sin transición.
 - **Estimación:** 350-450 líneas.
 

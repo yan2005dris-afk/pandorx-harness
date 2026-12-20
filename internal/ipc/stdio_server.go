@@ -235,15 +235,17 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 		subscriptionID := "sub-" + params.RequestID
 		s.subscription = &jobSubscription{jobID: params.JobID, subscriptionID: subscriptionID, cursor: afterCursor}
 		return jobSubscriptionAccepted{Protocol: params.Protocol, Version: 1, Type: "accepted", RequestID: params.RequestID, SubscriptionID: subscriptionID, JobID: params.JobID, AfterCursor: afterCursor}, nil
-	case "jobs/checkpoint", "jobs/answer", "jobs/close":
+	case "jobs/checkpoint", "jobs/answer", "jobs/review", "jobs/close":
 		if strings.TrimSpace(params.JobID) == "" || s.subscription == nil || params.JobID != s.subscription.jobID {
 			return nil, rpcError(-32602, "no matching subscription", "subscription_not_found")
 		}
-		expected := map[string]string{"jobs/checkpoint": "checkpoint", "jobs/answer": "answer", "jobs/close": "close"}[request.Method]
+		expected := map[string]string{"jobs/checkpoint": "checkpoint", "jobs/answer": "answer", "jobs/review": "review", "jobs/close": "close"}[request.Method]
 		if params.Type != expected {
 			return nil, rpcError(-32602, "invalid params", "invalid_params")
 		}
 		switch request.Method {
+		case "jobs/review":
+			return s.handleStudioReview(ctx, params)
 		case "jobs/checkpoint":
 			job, err := getJobReadOnly(ctx, s.dbPath, params.JobID)
 			if err != nil {
