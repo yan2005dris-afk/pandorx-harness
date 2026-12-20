@@ -12,9 +12,10 @@ import (
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 )
 
-// serveSubscription plays the broker: it reads one subscription request,
-// accepts it at cursor and sends one event.
-func serveSubscription(t *testing.T, conn net.Conn, jobID string, cursor int64) {
+// serveSubscription plays the broker: it reads one subscription request and
+// accepts it at cursor. It sends one event, or holds the connection until the
+// client stops when sendEvent is false.
+func serveSubscription(t *testing.T, conn net.Conn, jobID string, cursor int64, sendEvent bool) {
 	t.Helper()
 	defer func() { _ = conn.Close() }()
 	scanner := bufio.NewScanner(conn)
@@ -39,6 +40,12 @@ func serveSubscription(t *testing.T, conn net.Conn, jobID string, cursor int64) 
 	}
 	if err := encoder.Encode(jobRPCResponse{JSONRPC: "2.0", ID: request.ID, Result: accepted}); err != nil {
 		t.Errorf("%s: write acceptance: %v", jobID, err)
+		return
+	}
+	if !sendEvent {
+		// Hold the accepted connection until the client closes it, so the
+		// session stays connected while the test reads the state.
+		scanner.Scan()
 		return
 	}
 	envelope := EventEnvelope{
@@ -68,7 +75,7 @@ func TestSessionMarksStaleBetweenReconnections(t *testing.T) {
 	session := NewSession(func(context.Context) (net.Conn, error) { return <-conns, nil }, store, "session-job")
 	session.OnState = func(state State) { states <- state }
 
-	go serveSubscription(t, firstServer, "session-job", 0)
+	go serveSubscription(t, firstServer, "session-job", 0, true)
 	if err := session.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +95,7 @@ func TestSessionMarksStaleBetweenReconnections(t *testing.T) {
 	expect(StateStale)     // Start: nothing is live yet
 	expect(StateConnected) // the broker accepted
 
-	go serveSubscription(t, secondServer, "session-job", 1)
+	go serveSubscription(t, secondServer, "session-job", 1, false)
 	expect(StateStale)     // the stream ended and retries
 	expect(StateConnected) // resumed from the confirmed cursor
 }

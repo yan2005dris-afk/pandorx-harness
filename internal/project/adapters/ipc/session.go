@@ -28,10 +28,10 @@ const DefaultSessionEvents = 500
 // Snapshot is the bounded view a UI reads from a session: the state, whether
 // the data may be outdated, the confirmed cursor and the newest events.
 type Snapshot struct {
-	JobID  string                    `json:"job_id"`
-	State  State                     `json:"state"`
-	Stale  bool                      `json:"stale"`
-	Cursor int64                     `json:"cursor"`
+	JobID  string                     `json:"job_id"`
+	State  State                      `json:"state"`
+	Stale  bool                       `json:"stale"`
+	Cursor int64                      `json:"cursor"`
 	Events []project.DelegateJobEvent `json:"events"`
 }
 
