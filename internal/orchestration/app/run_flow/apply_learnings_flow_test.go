@@ -10,18 +10,18 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 func openLearningsStore(t *testing.T) *projectsqlite.KnowledgeStoreSQLite {
 	t.Helper()
 	dir := t.TempDir()
-	knowledgeDB, err := platsqlite.Open(filepath.Join(dir, "knowledge.db"), platsqlite.ScopeKnowledge)
+	knowledgeDB, err := sqlite.Open(filepath.Join(dir, "knowledge.db"), sqlite.ScopeKnowledge)
 	if err != nil {
 		t.Fatalf("open knowledge db: %v", err)
 	}
-	projectDB, err := platsqlite.Open(filepath.Join(dir, "project.db"), platsqlite.ScopeWorkspace)
+	projectDB, err := sqlite.Open(filepath.Join(dir, "project.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open project db: %v", err)
 	}

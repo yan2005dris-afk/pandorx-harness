@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // TestWorkspaceMigrationBackupRestoresWithIntegrity is A48.1a: a workspace of

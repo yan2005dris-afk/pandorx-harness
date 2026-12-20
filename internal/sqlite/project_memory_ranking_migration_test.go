@@ -4,12 +4,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestProjectMemoryRankingMigrationBackfillsMetadata(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "project.db")
-	db, err := platsqlite.Open(path, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(path, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestProjectMemoryRankingMigrationBackfillsMetadata(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err = platsqlite.Open(path, platsqlite.ScopeWorkspace)
+	db, err = sqlite.Open(path, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,8 +31,8 @@ func TestProjectMemoryRankingMigrationBackfillsMetadata(t *testing.T) {
 	if err := db.QueryRow(`SELECT version FROM schema_migrations WHERE scope='workspace'`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != platsqlite.WorkspaceSchemaVersion() {
-		t.Fatalf("schema version = %d, want %d", version, platsqlite.WorkspaceSchemaVersion())
+	if version != sqlite.WorkspaceSchemaVersion() {
+		t.Fatalf("schema version = %d, want %d", version, sqlite.WorkspaceSchemaVersion())
 	}
 	var importance float64
 	var count int

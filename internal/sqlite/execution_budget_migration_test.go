@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // TestWorkspaceV21MigratesExecutionBudgetColumns upgrades a v21 workspace that

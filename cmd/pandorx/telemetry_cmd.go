@@ -11,8 +11,8 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/telemetry"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type telemetryOptions struct {
@@ -59,7 +59,7 @@ by provider, role/step kind, and review lens.`,
 				return fmt.Errorf("telemetry: database not found at %s", dbFile)
 			}
 
-			db, err := platsqlite.Open(dbFile)
+			db, err := sqlite.Open(dbFile)
 			if err != nil {
 				return fmt.Errorf("telemetry: open database: %w", err)
 			}

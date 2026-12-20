@@ -14,11 +14,11 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestSealedChildResultsTreatsCancelledAsTerminal(t *testing.T) {
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "children.db"), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "children.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestJobChildrenApprovalReleasesParentSlotAndReusesBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	delegateTestCatalog(t)
-	db, err := platsqlite.Open(path, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(path, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/governance/app/manage_capabilities"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 var _ manage_capabilities.Repository = (*CapabilityRepositorySQLite)(nil)
@@ -24,16 +24,16 @@ const (
 
 // CapabilityRepositorySQLite satisfies manage_capabilities.Repository over SQLite.
 type CapabilityRepositorySQLite struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 // NewCapabilityRepositorySQLite creates a new CapabilityRepositorySQLite.
-func NewCapabilityRepositorySQLite(db *platsqlite.DB) *CapabilityRepositorySQLite {
+func NewCapabilityRepositorySQLite(db *sqlite.DB) *CapabilityRepositorySQLite {
 	return &CapabilityRepositorySQLite{db: db}
 }
 
 // DB returns the underlying SQLite DB.
-func (r *CapabilityRepositorySQLite) DB() *platsqlite.DB {
+func (r *CapabilityRepositorySQLite) DB() *sqlite.DB {
 	return r.db
 }
 

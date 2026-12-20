@@ -11,8 +11,8 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -26,7 +26,7 @@ const (
 // BoltSink is the SQLite-backed workspace and capability store implementing
 // both run_flow.LineageSink and manage_capabilities.Repository.
 type BoltSink struct {
-	db       *platsqlite.DB
+	db       *sqlite.DB
 	root     string
 	lineages *LineageStoreSQLite
 	caps     *govsqlite.CapabilityRepositorySQLite
@@ -44,7 +44,7 @@ func Open(path string) (*BoltSink, error) {
 	if path == "" {
 		return nil, fmt.Errorf("storage: path is required")
 	}
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +155,7 @@ func (s *BoltSink) Close() error {
 }
 
 // DB exposes the underlying SQLite database so peer repositories can share it.
-func (s *BoltSink) DB() *platsqlite.DB {
+func (s *BoltSink) DB() *sqlite.DB {
 	if s == nil {
 		return nil
 	}

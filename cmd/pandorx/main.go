@@ -40,7 +40,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/recall"
 	projectsearch "github.com/yan2005dris-afk/pandorx/internal/project/app/search"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 const version = "0.1.0"
@@ -109,14 +109,14 @@ func newRootCmd() *cobra.Command {
 // newProjectContext builds the provider of the project context from the
 // open database handle. The composition happens here, at the root of the
 // CLI, so neither context has to know the other exists.
-func newProjectContext(db *platsqlite.DB) run_flow.ProjectContextProvider {
+func newProjectContext(db *sqlite.DB) run_flow.ProjectContextProvider {
 	repository := projectsqlite.NewProjectRepositorySQLite(db)
 	return projectorchestrator.NewProjectContext(repository, repository)
 }
 
 // newWorkLog builds the recorder of the project work log from the open
 // database handle. The composition happens here, at the root of the CLI.
-func newWorkLog(db *platsqlite.DB) run_flow.WorkLogRecorder {
+func newWorkLog(db *sqlite.DB) run_flow.WorkLogRecorder {
 	return projectorchestrator.NewWorkRecorder(projectsqlite.NewProjectRepositorySQLite(db))
 }
 
@@ -129,7 +129,7 @@ func newWorkLog(db *platsqlite.DB) run_flow.WorkLogRecorder {
 // knowledgeDB is the shared knowledge database (~/.pandorx/knowledge/knowledge.db)
 // holding tech_docs and community_gotchas; projectDB holds the per-project
 // lineages and search index.
-func newContextRetriever(workspace string, projectDB, knowledgeDB *platsqlite.DB) run_flow.ContextRetriever {
+func newContextRetriever(workspace string, projectDB, knowledgeDB *sqlite.DB) run_flow.ContextRetriever {
 	projectSource := projectsqlite.NewSearchSource(projectDB)
 	lineageSource := orchsqlite.NewLineageSearchSource(projectDB)
 	rag := newMemoryContextRetriever(projectSource, lineageSource, projectSource)

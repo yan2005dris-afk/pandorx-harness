@@ -13,7 +13,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 const demoDocument = "# Plan: Demo\n\nStatus: progress\nRevision: 3\n\n## 1. Scope\n\n- S1: demo.\n"
@@ -37,7 +37,7 @@ func newProjectionEnv(t *testing.T) *projectionEnv {
 		t.Fatal(err)
 	}
 	dbPath := filepath.Join(t.TempDir(), "pandorx.db")
-	db, err := platformsqlite.Open(dbPath, platformsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestApplyProjectsExactlyOneTaskRevision(t *testing.T) {
 
 func TestConcurrentProjectionsApplyExactlyOnce(t *testing.T) {
 	env := newProjectionEnv(t)
-	second, err := platformsqlite.Open(env.dbPath, platformsqlite.ScopeWorkspace)
+	second, err := sqlite.Open(env.dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open second connection: %v", err)
 	}

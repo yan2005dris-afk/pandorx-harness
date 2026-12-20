@@ -9,12 +9,12 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestJobPruneCommandDryRunApplyAndRequiredCutoff(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "workspace.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

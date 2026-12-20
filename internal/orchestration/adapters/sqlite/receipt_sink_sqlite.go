@@ -10,23 +10,23 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/seal_receipt"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 var _ seal_receipt.ReceiptSink = (*ReceiptSinkSQLite)(nil)
 
 // ReceiptSinkSQLite implements seal_receipt.ReceiptSink over SQLite.
 type ReceiptSinkSQLite struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 // NewReceiptSinkSQLite returns a new ReceiptSinkSQLite instance.
-func NewReceiptSinkSQLite(db *platsqlite.DB) *ReceiptSinkSQLite {
+func NewReceiptSinkSQLite(db *sqlite.DB) *ReceiptSinkSQLite {
 	return &ReceiptSinkSQLite{db: db}
 }
 
 // DB returns the underlying SQLite DB.
-func (s *ReceiptSinkSQLite) DB() *platsqlite.DB {
+func (s *ReceiptSinkSQLite) DB() *sqlite.DB {
 	return s.db
 }
 

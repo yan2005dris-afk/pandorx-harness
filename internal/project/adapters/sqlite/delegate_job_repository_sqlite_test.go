@@ -13,14 +13,14 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newTestDelegateRepo(t *testing.T) (delegate_jobs.JobRepository, func()) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "jobs.db")
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestDelegateJobEnqueueGetPersists(t *testing.T) {
 	path := newTestDBPath(t)
 	ctx := context.Background()
 
-	db1, err := platsqlite.Open(path)
+	db1, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatalf("open1: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestDelegateJobEnqueueGetPersists(t *testing.T) {
 	}
 	_ = db1.Close()
 
-	db2, err := platsqlite.Open(path)
+	db2, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatalf("open2: %v", err)
 	}
@@ -596,7 +596,7 @@ func TestDelegateJobIdempotencyAndPauseResume(t *testing.T) {
 func TestDelegateJobReviewApprovalMigratesLegacyRows(t *testing.T) {
 	ctx := t.Context()
 	path := newTestDBPath(t)
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +611,7 @@ func TestDelegateJobReviewApprovalMigratesLegacyRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		reopened, err := platsqlite.Open(path)
+		reopened, err := sqlite.Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -629,7 +629,7 @@ func TestDelegateJobReviewApprovalMigratesLegacyRows(t *testing.T) {
 func TestDelegateJobProviderFailureAfterOpeningLegacySchema(t *testing.T) {
 	ctx := context.Background()
 	path := newTestDBPath(t)
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +645,7 @@ func TestDelegateJobProviderFailureAfterOpeningLegacySchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	db, err = platsqlite.Open(path)
+	db, err = sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,12 +668,12 @@ func TestDelegateJobProviderFailureAfterOpeningLegacySchema(t *testing.T) {
 
 func TestConcurrentEnqueueReconcilesTheSameKey(t *testing.T) {
 	path := newTestDBPath(t)
-	first, err := platsqlite.Open(path)
+	first, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	second, err := platsqlite.Open(path)
+	second, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +685,7 @@ func TestConcurrentEnqueueReconcilesTheSameKey(t *testing.T) {
 	}
 	start := make(chan struct{})
 	results := make(chan result, 2)
-	for i, db := range []*platsqlite.DB{first, second} {
+	for i, db := range []*sqlite.DB{first, second} {
 		go func() {
 			<-start
 			// Each request uses a different generated job ID.

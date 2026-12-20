@@ -17,7 +17,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -310,7 +310,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 			}
 			return checkpoint, nil
 		case "jobs/answer":
-			db, err := platsqlite.Open(s.dbPath, platsqlite.ScopeWorkspace)
+			db, err := sqlite.Open(s.dbPath, sqlite.ScopeWorkspace)
 			if err != nil {
 				return nil, rpcError(-32000, "job unavailable", "internal_error")
 			}
@@ -364,7 +364,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 }
 
 func getJobReadOnly(ctx context.Context, dbPath, jobID string) (*project.DelegateJob, error) {
-	db, err := platsqlite.OpenReadOnly(dbPath)
+	db, err := sqlite.OpenReadOnly(dbPath)
 	if err != nil {
 		return nil, err
 	}

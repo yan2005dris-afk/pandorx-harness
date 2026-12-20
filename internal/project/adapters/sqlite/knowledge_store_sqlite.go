@@ -13,21 +13,21 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // KnowledgeStoreSQLite implements knowledge.KnowledgeStore over SQLite.
 // It writes community findings to the global knowledge database and
 // project decisions to the workspace project database.
 type KnowledgeStoreSQLite struct {
-	knowledgeDB *platsqlite.DB
-	projectDB   *platsqlite.DB
+	knowledgeDB *sqlite.DB
+	projectDB   *sqlite.DB
 }
 
 var _ knowledge.KnowledgeStore = (*KnowledgeStoreSQLite)(nil)
 
 // NewKnowledgeStoreSQLite creates a new KnowledgeStoreSQLite.
-func NewKnowledgeStoreSQLite(knowledgeDB *platsqlite.DB, projectDB *platsqlite.DB) *KnowledgeStoreSQLite {
+func NewKnowledgeStoreSQLite(knowledgeDB *sqlite.DB, projectDB *sqlite.DB) *KnowledgeStoreSQLite {
 	return &KnowledgeStoreSQLite{
 		knowledgeDB: knowledgeDB,
 		projectDB:   projectDB,

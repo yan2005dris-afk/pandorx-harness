@@ -11,16 +11,16 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/relations"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // SearchSource provides searchable documents from project memory stored in SQLite.
 type SearchSource struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 // NewSearchSource wires SearchSource to an open SQLite database.
-func NewSearchSource(db *platsqlite.DB) *SearchSource {
+func NewSearchSource(db *sqlite.DB) *SearchSource {
 	return &SearchSource{db: db}
 }
 

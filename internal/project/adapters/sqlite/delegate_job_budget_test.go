@@ -7,7 +7,7 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func budgetJob(id string) *project.DelegateJob {
@@ -21,7 +21,7 @@ func budgetJob(id string) *project.DelegateJob {
 func TestDelegateJobExecutionBudgetIsPersistedAndRead(t *testing.T) {
 	path := newTestDBPath(t)
 	ctx := context.Background()
-	db1, err := platsqlite.Open(path)
+	db1, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestDelegateJobExecutionBudgetIsPersistedAndRead(t *testing.T) {
 	}
 	_ = db1.Close()
 
-	db2, err := platsqlite.Open(path)
+	db2, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestDelegateJobExecutionBudgetIsPersistedAndRead(t *testing.T) {
 // scheduling a retry re-queues the same row, so the budget neither resets nor
 // duplicates across attempts.
 func TestDelegateJobRetryKeepsTheExecutionBudget(t *testing.T) {
-	db, err := platsqlite.Open(newTestDBPath(t))
+	db, err := sqlite.Open(newTestDBPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}

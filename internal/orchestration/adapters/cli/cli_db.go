@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type dbQueryResult struct {
@@ -51,11 +51,11 @@ func newDBExecuteCmd() *cobra.Command {
 			if !readOnly && !allowWrite {
 				return fmt.Errorf("db execute: modifying SQL requires --allow-write")
 			}
-			var db *platsqlite.DB
+			var db *sqlite.DB
 			if allowWrite {
-				db, err = platsqlite.OpenReadWrite(target)
+				db, err = sqlite.OpenReadWrite(target)
 			} else {
-				db, err = platsqlite.OpenReadOnly(target)
+				db, err = sqlite.OpenReadOnly(target)
 			}
 			if err != nil {
 				return fmt.Errorf("db execute: %w", err)
@@ -97,7 +97,7 @@ func newDBSearchObjectsCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("db search-objects: %w", err)
 			}
-			db, err := platsqlite.OpenReadOnly(target)
+			db, err := sqlite.OpenReadOnly(target)
 			if err != nil {
 				return fmt.Errorf("db search-objects: %w", err)
 			}
@@ -147,7 +147,7 @@ func resolveDBTarget(database, dsnFlag string) (string, error) {
 	return "", fmt.Errorf("--database is required")
 }
 
-func encodeDBQuery(cmd *cobra.Command, db *platsqlite.DB, statement string, maxRows int, reportRowsAffected bool) error {
+func encodeDBQuery(cmd *cobra.Command, db *sqlite.DB, statement string, maxRows int, reportRowsAffected bool) error {
 	rows, err := db.QueryContext(cmd.Context(), statement)
 	if err != nil {
 		return fmt.Errorf("db execute: %w", err)

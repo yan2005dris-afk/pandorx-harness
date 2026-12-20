@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newJobPruneCmd() *cobra.Command {
@@ -32,11 +32,11 @@ func newJobPruneCmd() *cobra.Command {
 				ctx = context.Background()
 			}
 			dbPath := workerDBPath(dir)
-			var db *platsqlite.DB
+			var db *sqlite.DB
 			if apply {
-				db, err = platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+				db, err = sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 			} else {
-				db, err = platsqlite.OpenReadOnly(dbPath)
+				db, err = sqlite.OpenReadOnly(dbPath)
 			}
 			if err != nil {
 				return fmt.Errorf("open project database: %w", err)

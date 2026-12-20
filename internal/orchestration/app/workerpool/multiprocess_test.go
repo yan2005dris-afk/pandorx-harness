@@ -18,7 +18,7 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 const multiprocessWorkerEnv = "PANDORX_MULTIPROCESS_WORKER"
@@ -37,7 +37,7 @@ func TestMultiprocessAdmissionAcrossProcesses(t *testing.T) {
 	server.Listener = listener
 	server.Start()
 	dbPath := filepath.Join(t.TempDir(), "shared.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		cancel()
 		server.Close()
@@ -114,7 +114,7 @@ func TestMultiprocessAdmissionWorkerProcess(t *testing.T) {
 	}
 	id := os.Getenv("PANDORX_MULTIPROCESS_ID")
 	ctx := context.Background()
-	db, err := platsqlite.Open(os.Getenv("PANDORX_MULTIPROCESS_DB"))
+	db, err := sqlite.Open(os.Getenv("PANDORX_MULTIPROCESS_DB"))
 	if err != nil {
 		t.Fatal(err)
 	}

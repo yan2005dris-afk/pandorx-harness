@@ -10,13 +10,13 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestJobCancelCommandReportsIdempotentStates(t *testing.T) {
 	workspace := t.TempDir()
 	t.Setenv("PANDORX_DB", workerDBPath(workspace))
-	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func jobCancelTestNoError(t *testing.T, err error) {
 func TestJobCancelCascadeCommand(t *testing.T) {
 	workspace := t.TempDir()
 	t.Setenv("PANDORX_DB", workerDBPath(workspace))
-	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestJobCancelCascadeCommand(t *testing.T) {
 func TestJobCancelForceIndeterminate(t *testing.T) {
 	workspace := t.TempDir()
 	t.Setenv("PANDORX_DB", workerDBPath(workspace))
-	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestJobCancelForceIndeterminate(t *testing.T) {
 func TestJobCancelReasonIsSanitizedAndStored(t *testing.T) {
 	workspace := t.TempDir()
 	t.Setenv("PANDORX_DB", workerDBPath(workspace))
-	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestJobCancelReasonIsSanitizedAndStored(t *testing.T) {
 func TestJobCancelGroupCommand(t *testing.T) {
 	workspace := t.TempDir()
 	t.Setenv("PANDORX_DB", workerDBPath(workspace))
-	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

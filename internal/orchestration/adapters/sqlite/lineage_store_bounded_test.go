@@ -12,19 +12,19 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // newBoundedLineageStore opens a lineage database whose payloads are bounded
 // by an artifact store next to it, as the workspace composition does.
-func newBoundedLineageStore(t *testing.T) (*orchsqlite.LineageStoreSQLite, *platsqlite.DB, string) {
+func newBoundedLineageStore(t *testing.T) (*orchsqlite.LineageStoreSQLite, *sqlite.DB, string) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "lineage.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
-		t.Fatalf("platsqlite.Open: %v", err)
+		t.Fatalf("sqlite.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	store, err := storage.NewArtifactStore(orchsqlite.ContextManifestRoot(dbPath), orchsqlite.LineageArtifactOwner)

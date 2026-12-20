@@ -9,10 +9,10 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-func insertChildDecision(t *testing.T, db *platsqlite.DB, batch, parentID string) {
+func insertChildDecision(t *testing.T, db *sqlite.DB, batch, parentID string) {
 	t.Helper()
 	if _, err := db.ExecContext(context.Background(), `
 		INSERT INTO delegation_child_decisions(batch_id, parent_job_id, parent_step_id, decision, decided_at)
@@ -50,7 +50,7 @@ func cancellationEvent(t *testing.T, repo *projectsqlite.DelegateJobRepositorySQ
 // prepareCascadeTree builds root -> batch-1 -> {c-a -> batch-2 -> c-gc} with
 // one member per lifecycle state. Claim is FIFO, so each member that must leave
 // queued is enqueued and claimed alone before the next one.
-func prepareCascadeTree(t *testing.T, db *platsqlite.DB, repo *projectsqlite.DelegateJobRepositorySQLite) {
+func prepareCascadeTree(t *testing.T, db *sqlite.DB, repo *projectsqlite.DelegateJobRepositorySQLite) {
 	t.Helper()
 	ctx := context.Background()
 	for _, id := range []string{"c-b", "c-review", "c-done", "c-running"} {

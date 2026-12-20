@@ -20,8 +20,8 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
-	"modernc.org/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	moderncsqlite "modernc.org/sqlite"
 )
 
 const subscriptionLatencySamples = 50
@@ -106,7 +106,7 @@ func instrumentedReadOnlyEventPoll(ctx context.Context, dbPath, jobID string, co
 	query.Add("_pragma", "busy_timeout(5000)")
 	query.Add("_pragma", "query_only(ON)")
 	uri.RawQuery = query.Encode()
-	base, err := sqlite.NewConnector(uri.String())
+	base, err := moderncsqlite.NewConnector(uri.String())
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func instrumentedReadOnlyEventPoll(ctx context.Context, dbPath, jobID string, co
 		}
 		if migrations > 0 {
 			var version int
-			if err := db.QueryRowContext(ctx, `SELECT version FROM schema_migrations WHERE scope = ?`, string(platsqlite.ScopeWorkspace)).Scan(&version); err != nil && err != sql.ErrNoRows {
+			if err := db.QueryRowContext(ctx, `SELECT version FROM schema_migrations WHERE scope = ?`, string(sqlite.ScopeWorkspace)).Scan(&version); err != nil && err != sql.ErrNoRows {
 				return nil, err
 			}
 		}
@@ -141,7 +141,7 @@ func instrumentedReadOnlyEventPoll(ctx context.Context, dbPath, jobID string, co
 func TestJobSubscriptionObservabilityReport(t *testing.T) {
 	workspace := t.TempDir()
 	dbPath := workerDBPath(workspace)
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

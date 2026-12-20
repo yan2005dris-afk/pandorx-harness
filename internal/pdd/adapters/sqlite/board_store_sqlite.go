@@ -10,7 +10,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 const (
@@ -19,12 +19,12 @@ const (
 )
 
 // BoardStoreSQLite persists PDD tasks and subtasks in the workspace SQLite database.
-type BoardStoreSQLite struct{ db *platformsqlite.DB }
+type BoardStoreSQLite struct{ db *sqlite.DB }
 
 var _ board.Repository = (*BoardStoreSQLite)(nil)
 
 // NewBoardStoreSQLite creates a SQLite-backed PDD board repository.
-func NewBoardStoreSQLite(db *platformsqlite.DB) *BoardStoreSQLite {
+func NewBoardStoreSQLite(db *sqlite.DB) *BoardStoreSQLite {
 	return &BoardStoreSQLite{db: db}
 }
 

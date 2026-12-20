@@ -8,16 +8,16 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
-func newTestLineageStore(t *testing.T) (*orchsqlite.LineageStoreSQLite, *platsqlite.DB) {
+func newTestLineageStore(t *testing.T) (*orchsqlite.LineageStoreSQLite, *sqlite.DB) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := platsqlite.Open(filepath.Join(dir, "lineage.db"))
+	db, err := sqlite.Open(filepath.Join(dir, "lineage.db"))
 	if err != nil {
-		t.Fatalf("platsqlite.Open: %v", err)
+		t.Fatalf("sqlite.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return orchsqlite.NewLineageStoreSQLite(db), db

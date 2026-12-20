@@ -8,16 +8,16 @@ import (
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // LineageSearchSource extracts searchable documents from recorded execution lineages in SQLite.
 type LineageSearchSource struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 // NewLineageSearchSource wires LineageSearchSource to an open SQLite database.
-func NewLineageSearchSource(db *platsqlite.DB) *LineageSearchSource {
+func NewLineageSearchSource(db *sqlite.DB) *LineageSearchSource {
 	return &LineageSearchSource{db: db}
 }
 

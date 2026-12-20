@@ -9,7 +9,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestExpiredLeaseIsNotRequeuedOrExpiredByQueueTTL(t *testing.T) {
@@ -129,7 +129,7 @@ func TestLastHeartbeatReturnsHeartbeatTime(t *testing.T) {
 // lifecycle columns existed gets them back (with queued_at backfilled) on open.
 func TestLifecycleColumnsMigrate(t *testing.T) {
 	path := newTestDBPath(t)
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestLifecycleColumnsMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	db, err = platsqlite.Open(path)
+	db, err = sqlite.Open(path)
 	if err != nil {
 		t.Fatalf("reopen legacy database: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestLifecycleColumnsMigrate(t *testing.T) {
 	}
 }
 
-func hasColumn(t *testing.T, db *platsqlite.DB, column string) bool {
+func hasColumn(t *testing.T, db *sqlite.DB, column string) bool {
 	t.Helper()
 	var count int
 	if err := db.DB.QueryRow("SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = ?", column).Scan(&count); err != nil {

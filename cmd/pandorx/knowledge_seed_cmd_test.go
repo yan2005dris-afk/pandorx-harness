@@ -13,7 +13,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type stubSeedProvider struct {
@@ -44,7 +44,7 @@ func TestKnowledgeSeedCmd(t *testing.T) {
 	}
 
 	buildKnowledgeSeeder = func(path string) (*knowledge.Seeder, func() error, error) {
-		db, err := platsqlite.Open(path, platsqlite.ScopeKnowledge)
+		db, err := sqlite.Open(path, sqlite.ScopeKnowledge)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -10,8 +10,8 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -61,7 +61,7 @@ store. job prune and trace prune do not prune artifacts; the materialized
 				ctx = context.Background()
 			}
 			dbPath := workerDBPath(dir)
-			db, err := platsqlite.OpenReadOnly(dbPath)
+			db, err := sqlite.OpenReadOnly(dbPath)
 			if err != nil {
 				return fmt.Errorf("open project database: %w", err)
 			}

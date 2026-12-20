@@ -15,10 +15,10 @@ import (
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-func newTestRepo(t *testing.T) (*chatsqlite.ChatRepositorySQLite, *platsqlite.DB) {
+func newTestRepo(t *testing.T) (*chatsqlite.ChatRepositorySQLite, *sqlite.DB) {
 	t.Helper()
 	dir := t.TempDir()
 	sink, err := orchsqlite.Open(filepath.Join(dir, "pandorx.db"))
@@ -46,7 +46,7 @@ func messageIDs(msgs []chat.ChatMessage) []string {
 
 // queryInts runs a single-column integer query, used to inspect the stored
 // sequence, which is a column and not part of the message payload.
-func queryInts(t *testing.T, db *platsqlite.DB, query string) []int64 {
+func queryInts(t *testing.T, db *sqlite.DB, query string) []int64 {
 	t.Helper()
 	rows, err := db.Query(query)
 	if err != nil {
@@ -393,8 +393,8 @@ func TestChatRepositorySQLite_SequenceOrdersEqualTimestamps(t *testing.T) {
 // sequence is assigned under SQLite's write lock, so it never repeats or skips.
 func TestChatRepositorySQLite_SequenceIsMonotonicAcrossConnections(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pandorx.db")
-	open := func() (*chatsqlite.ChatRepositorySQLite, *platsqlite.DB) {
-		db, err := platsqlite.Open(path)
+	open := func() (*chatsqlite.ChatRepositorySQLite, *sqlite.DB) {
+		db, err := sqlite.Open(path)
 		if err != nil {
 			t.Fatalf("open workspace: %v", err)
 		}

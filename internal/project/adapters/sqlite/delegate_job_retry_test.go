@@ -9,12 +9,12 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestDelegateJobRetrySchedulingIsDurableAndClaimWaitsUntilDue(t *testing.T) {
 	path := newTestDBPath(t)
-	db1, err := platsqlite.Open(path)
+	db1, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestDelegateJobRetrySchedulingIsDurableAndClaimWaitsUntilDue(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	db2, err := platsqlite.Open(path)
+	db2, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestDelegateJobRetrySchedulingIsDurableAndClaimWaitsUntilDue(t *testing.T) 
 }
 
 func TestDelegateJobRetrySchedulingRejectsExpiredLease(t *testing.T) {
-	db, err := platsqlite.Open(newTestDBPath(t))
+	db, err := sqlite.Open(newTestDBPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}

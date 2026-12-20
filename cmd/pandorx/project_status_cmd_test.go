@@ -12,8 +12,8 @@ import (
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestProjectStatusJSONForUninitializedWorkspace(t *testing.T) {

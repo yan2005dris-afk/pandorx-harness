@@ -10,8 +10,8 @@ import (
 	"time"
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -28,7 +28,7 @@ func runArtifactCommand(t *testing.T, args ...string) (string, error) {
 
 func TestArtifactPruneCommandProtectsReferencesAndPrunesOrphans(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "workspace.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

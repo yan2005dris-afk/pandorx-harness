@@ -15,12 +15,12 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func approvalTestStore(t *testing.T) *pddsqlite.ApprovalStoreSQLite {
 	t.Helper()
-	db, err := platformsqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"), platformsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestPlanApprovalProjectsToTaskRevision(t *testing.T) {
 	if err := os.WriteFile(documentPath, []byte("# Plan: Demo\n\nStatus: progress\nRevision: 3\n\n## 1. Scope\n\n- S1: demo.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	db, err := platformsqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"), platformsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestConcurrentApprovalsApplyExactlyOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "workspace.db")
 	ledgers := make([]refinement.Ledger, 0, 2)
 	for i := 0; i < 2; i++ {
-		db, err := platformsqlite.Open(path, platformsqlite.ScopeWorkspace)
+		db, err := sqlite.Open(path, sqlite.ScopeWorkspace)
 		if err != nil {
 			t.Fatalf("open connection %d: %v", i, err)
 		}

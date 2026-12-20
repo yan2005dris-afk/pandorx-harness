@@ -10,14 +10,14 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // newRepository opens the memory of a project over a temporary database,
 // the way the CLI does it.
 func newRepository(t *testing.T) *projectsqlite.ProjectRepositorySQLite {
 	t.Helper()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"))
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

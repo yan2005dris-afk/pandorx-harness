@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // TestMigratedSchemaMatchesFreshSchema is S6.2/S6.6: a database upgraded from
@@ -17,7 +17,7 @@ import (
 // one, keeps its rows, and can be opened again.
 func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 	freshPath := newTestDBPath(t)
-	fresh, err := platsqlite.Open(freshPath)
+	fresh, err := sqlite.Open(freshPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 	}
 
 	legacyPath := newTestDBPath(t)
-	legacy, err := platsqlite.Open(legacyPath)
+	legacy, err := sqlite.Open(legacyPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	migrated, err := platsqlite.Open(legacyPath)
+	migrated, err := sqlite.Open(legacyPath)
 	if err != nil {
 		t.Fatalf("migrate legacy database: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 	}
 
 	// Running the migration again is a no-op.
-	again, err := platsqlite.Open(legacyPath)
+	again, err := sqlite.Open(legacyPath)
 	if err != nil {
 		t.Fatalf("reopen migrated database: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestMigratedSchemaMatchesFreshSchema(t *testing.T) {
 	}
 }
 
-func schemaShape(t *testing.T, db *platsqlite.DB) (columns, indexes []string) {
+func schemaShape(t *testing.T, db *sqlite.DB) (columns, indexes []string) {
 	t.Helper()
 	return columnNames(t, db.DB), indexNames(t, db)
 }
@@ -136,12 +136,12 @@ func columnNamesForTable(t *testing.T, db *sql.DB, table string) []string {
 	return names
 }
 
-func indexNames(t *testing.T, db *platsqlite.DB) []string {
+func indexNames(t *testing.T, db *sqlite.DB) []string {
 	t.Helper()
 	return indexNamesForTable(t, db, "delegation_jobs")
 }
 
-func indexNamesForTable(t *testing.T, db *platsqlite.DB, table string) []string {
+func indexNamesForTable(t *testing.T, db *sqlite.DB, table string) []string {
 	t.Helper()
 	rows, err := db.DB.Query("PRAGMA index_list(" + table + ")")
 	if err != nil {

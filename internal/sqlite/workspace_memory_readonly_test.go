@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestOpenReadOnlyWarnsForPendingWorkspaceMigrationWithoutMutation(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "pandorx.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open initial db: %v", err)
 	}
@@ -30,10 +30,10 @@ func TestOpenReadOnlyWarnsForPendingWorkspaceMigrationWithoutMutation(t *testing
 	}
 
 	warning := captureReadOnlyWarning(t, dbPath)
-	if !strings.Contains(warning, fmt.Sprintf("older than %d", platsqlite.WorkspaceSchemaVersion())) || !strings.Contains(warning, "continuing with legacy data") {
+	if !strings.Contains(warning, fmt.Sprintf("older than %d", sqlite.WorkspaceSchemaVersion())) || !strings.Contains(warning, "continuing with legacy data") {
 		t.Fatalf("warning = %q, expected pending migration warning", warning)
 	}
-	readOnlyDB, err := platsqlite.OpenReadOnly(dbPath)
+	readOnlyDB, err := sqlite.OpenReadOnly(dbPath)
 	if err != nil {
 		t.Fatalf("open read-only legacy db: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestOpenReadOnlyWarnsForPendingWorkspaceMigrationWithoutMutation(t *testing
 
 func TestOpenReadOnlyDoesNotWarnForKnowledgeDatabase(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "knowledge.db")
-	db, err := platsqlite.OpenWithConfig(platsqlite.Config{Path: dbPath, Scope: platsqlite.ScopeKnowledge})
+	db, err := sqlite.OpenWithConfig(sqlite.Config{Path: dbPath, Scope: sqlite.ScopeKnowledge})
 	if err != nil {
 		t.Fatalf("open knowledge db: %v", err)
 	}
@@ -73,7 +73,7 @@ func captureReadOnlyWarning(t *testing.T, dbPath string) string {
 		t.Fatalf("create stderr pipe: %v", err)
 	}
 	os.Stderr = writer
-	readOnlyDB, openErr := platsqlite.OpenReadOnly(dbPath)
+	readOnlyDB, openErr := sqlite.OpenReadOnly(dbPath)
 	_ = writer.Close()
 	os.Stderr = oldStderr
 	warning, readErr := io.ReadAll(reader)

@@ -12,7 +12,7 @@ import (
 	projectcontext7 "github.com/yan2005dris-afk/pandorx/internal/project/adapters/context7"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type knowledgeSeederBuilder func(dbPath string) (*knowledge.Seeder, func() error, error)
@@ -20,7 +20,7 @@ type knowledgeSeederBuilder func(dbPath string) (*knowledge.Seeder, func() error
 var buildKnowledgeSeeder knowledgeSeederBuilder = defaultBuildKnowledgeSeeder
 
 func defaultBuildKnowledgeSeeder(dbPath string) (*knowledge.Seeder, func() error, error) {
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeKnowledge)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeKnowledge)
 	if err != nil {
 		return nil, nil, fmt.Errorf("knowledge seed: open db: %w", err)
 	}

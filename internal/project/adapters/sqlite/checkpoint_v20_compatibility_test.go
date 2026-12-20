@@ -13,7 +13,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // seedV20CheckpointWorkspace applies the committed v20 fixture to a temporary
@@ -74,7 +74,7 @@ func TestV20WorkspaceCheckpointCompatibility(t *testing.T) {
 	// A read-only consumer (the doctor's mode) reads the pause and leaves the
 	// v20 file byte for byte as it was: no migration, column or rewrite.
 	before := checkpointFileHash(t, path)
-	readOnly, err := platsqlite.OpenReadOnly(path)
+	readOnly, err := sqlite.OpenReadOnly(path)
 	if err != nil {
 		t.Fatalf("open v20 fixture read-only: %v", err)
 	}
@@ -89,13 +89,13 @@ func TestV20WorkspaceCheckpointCompatibility(t *testing.T) {
 		t.Fatal("read-only open changed the v20 workspace")
 	}
 
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatalf("open and migrate v20 fixture: %v", err)
 	}
 	defer db.Close()
-	if got, err := db.SchemaVersion(ctx, platsqlite.ScopeWorkspace); err != nil || got != platsqlite.WorkspaceSchemaVersion() {
-		t.Fatalf("migrated version = %d (err %v), want %d", got, err, platsqlite.WorkspaceSchemaVersion())
+	if got, err := db.SchemaVersion(ctx, sqlite.ScopeWorkspace); err != nil || got != sqlite.WorkspaceSchemaVersion() {
+		t.Fatalf("migrated version = %d (err %v), want %d", got, err, sqlite.WorkspaceSchemaVersion())
 	}
 	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
 

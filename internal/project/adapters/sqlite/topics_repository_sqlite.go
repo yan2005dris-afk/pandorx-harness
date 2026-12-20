@@ -8,18 +8,18 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // TopicsRepositorySQLite implements knowledge.TopicsRepository over SQLite.
 type TopicsRepositorySQLite struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 var _ knowledge.TopicsRepository = (*TopicsRepositorySQLite)(nil)
 
 // NewTopicsRepositorySQLite returns a new TopicsRepositorySQLite backed by db.
-func NewTopicsRepositorySQLite(db *platsqlite.DB) *TopicsRepositorySQLite {
+func NewTopicsRepositorySQLite(db *sqlite.DB) *TopicsRepositorySQLite {
 	return &TopicsRepositorySQLite{db: db}
 }
 

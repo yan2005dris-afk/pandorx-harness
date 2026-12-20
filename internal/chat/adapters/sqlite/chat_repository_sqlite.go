@@ -12,13 +12,13 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/chat/app/send_message"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // ChatRepositorySQLite is the SQLite-backed implementation of send_message.ChatRepository
 // and manage_session.SessionRepository.
 type ChatRepositorySQLite struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 // Ensure compile-time interface satisfaction per ADR 0020.
@@ -28,7 +28,7 @@ var (
 )
 
 // NewChatRepositorySQLite wires a chat repository to an existing SQLite DB.
-func NewChatRepositorySQLite(db *platsqlite.DB) *ChatRepositorySQLite {
+func NewChatRepositorySQLite(db *sqlite.DB) *ChatRepositorySQLite {
 	return &ChatRepositorySQLite{db: db}
 }
 

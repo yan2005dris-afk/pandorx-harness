@@ -24,7 +24,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestWorkerConfigFlagDefaults(t *testing.T) {
@@ -72,7 +72,7 @@ func TestCapWorkerConcurrency(t *testing.T) {
 }
 
 func TestWorkerEnqueueClaimCycle(t *testing.T) {
-	db, err := platsqlite.Open(":memory:")
+	db, err := sqlite.Open(":memory:")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

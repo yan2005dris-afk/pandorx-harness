@@ -15,14 +15,14 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // admissionFixture is a paused orchestrator with a valid proposal, a
 // temporary workspace database and a temporary machine home.
 type admissionFixture struct {
 	home, workspace string
-	db              *platsqlite.DB
+	db              *sqlite.DB
 	repo            *projectsqlite.DelegateJobRepositorySQLite
 	parent          *project.DelegateJob
 	batch           string
@@ -46,7 +46,7 @@ func newAdmissionFixtureMode(t *testing.T, units int, mode string) *admissionFix
 		t.Fatal(err)
 	}
 	delegateTestCatalog(t)
-	db, err := platsqlite.Open(path, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(path, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

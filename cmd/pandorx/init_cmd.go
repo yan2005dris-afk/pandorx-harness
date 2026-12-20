@@ -23,8 +23,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/profile"
 	projectwizard "github.com/yan2005dris-afk/pandorx/internal/project/app/wizard"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/workspace"
 )
 
@@ -197,7 +197,7 @@ func persistWorkspaceInspection(dir string) (*project.Inspection, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve project db path: %w", err)
 	}
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("open project db: %w", err)
 	}
@@ -360,7 +360,7 @@ func syncDocsForWorkspace(dir string) error {
 	// has no decisions, continue with the inspection technologies only.
 	dbPath, err := storage.ProjectDBPath(dir)
 	if err == nil {
-		db, err := platsqlite.Open(dbPath)
+		db, err := sqlite.Open(dbPath)
 		if err == nil {
 			repo := projectsqlite.NewProjectRepositorySQLite(db)
 			decisions, err := repo.ListDecisions(ctx)
@@ -397,7 +397,7 @@ func syncDocsForWorkspace(dir string) error {
 		return nil
 	}
 
-	db, err := platsqlite.Open(storage.KnowledgeDBPath(), platsqlite.ScopeKnowledge)
+	db, err := sqlite.Open(storage.KnowledgeDBPath(), sqlite.ScopeKnowledge)
 	if err != nil {
 		return err
 	}
@@ -428,7 +428,7 @@ func compileKddArtifacts(dir string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve project db path: %w", err)
 	}
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}

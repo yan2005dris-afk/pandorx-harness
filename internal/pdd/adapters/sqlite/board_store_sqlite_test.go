@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestBoardStoreSQLiteAndImportPDD(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "pandorx.db")
-	db, err := platformsqlite.Open(dbPath, platformsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestBoardStoreSQLiteAndImportPDD(t *testing.T) {
 
 func TestBoardStoreValidatesWrites(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "pandorx.db")
-	db, err := platformsqlite.Open(dbPath, platformsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

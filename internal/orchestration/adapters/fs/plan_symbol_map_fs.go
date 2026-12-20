@@ -9,7 +9,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/gates"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/symbols"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // PlanSymbolMapFS derives a bounded symbol map from a work item's declared files.
@@ -28,7 +28,7 @@ func (PlanSymbolMapFS) Resolve(ctx context.Context, workspaceDir, slug string) s
 	if len(declared) == 0 {
 		return ""
 	}
-	db, err := platsqlite.Open(":memory:", platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(":memory:", sqlite.ScopeWorkspace)
 	if err != nil {
 		return ""
 	}

@@ -15,8 +15,8 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/inspect"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // listOutput is the JSON output of `pandorx init stage list`.
@@ -68,7 +68,7 @@ func runList(ctx context.Context, dir string, out io.Writer) error {
 		if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 			stateErr = err.Error()
 		} else {
-			db, err := platsqlite.Open(dbPath)
+			db, err := sqlite.Open(dbPath)
 			if err != nil {
 				stateErr = err.Error()
 			} else {
@@ -203,7 +203,7 @@ func runNext(ctx context.Context, dir string, out io.Writer) error {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return fmt.Errorf("create project db dir: %w", err)
 	}
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -335,7 +335,7 @@ func runAnswer(ctx context.Context, dir, stage, option, text, justification stri
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return fmt.Errorf("create project db dir: %w", err)
 	}
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

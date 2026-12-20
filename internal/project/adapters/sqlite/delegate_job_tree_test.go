@@ -9,10 +9,10 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-func insertTreeDecision(t *testing.T, db *platsqlite.DB, batch, parent, mode string) {
+func insertTreeDecision(t *testing.T, db *sqlite.DB, batch, parent, mode string) {
 	t.Helper()
 	if _, err := db.ExecContext(context.Background(), `
 		INSERT INTO delegation_child_decisions(batch_id, parent_job_id, parent_step_id, decision, mode, decided_at)

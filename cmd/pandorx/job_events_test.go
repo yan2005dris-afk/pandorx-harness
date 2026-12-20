@@ -12,12 +12,12 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestJobEventsCommandPaginatesJSONWithoutJobContent(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "workspace.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestJobEventsCommandPaginatesJSONWithoutJobContent(t *testing.T) {
 
 func TestListDurableJobEventsResumesExclusivelyAndClosesReadOnlyDatabase(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "workspace.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestListDurableJobEventsResumesExclusivelyAndClosesReadOnlyDatabase(t *test
 	if err != nil || len(resumed) != 1 || resumed[0].Cursor <= events[0].Cursor || resumed[0].CauseCode != project.JobEventCauseClaimed {
 		t.Fatalf("resumed events = %+v, error = %v", resumed, err)
 	}
-	writer, err := platsqlite.OpenReadWrite(dbPath)
+	writer, err := sqlite.OpenReadWrite(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ type jobEventsOutputProbe struct {
 func (w *jobEventsOutputProbe) Write(p []byte) (int, error) {
 	if !w.probed {
 		w.probed = true
-		db, err := platsqlite.OpenReadWrite(w.dbPath)
+		db, err := sqlite.OpenReadWrite(w.dbPath)
 		if err != nil {
 			return 0, err
 		}

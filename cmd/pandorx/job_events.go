@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newJobEventsCmd() *cobra.Command {
@@ -53,7 +53,7 @@ func listDurableJobEvents(ctx context.Context, workspace, jobID string, after in
 }
 
 func listDurableJobEventsFromDB(ctx context.Context, dbPath, jobID string, after int64, limit int) ([]project.DelegateJobEvent, error) {
-	db, err := platsqlite.OpenReadOnly(dbPath)
+	db, err := sqlite.OpenReadOnly(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("open project database: %w", err)
 	}

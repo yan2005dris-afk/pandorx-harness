@@ -14,7 +14,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestJobWatchCmdDoneExitsZero(t *testing.T) {
@@ -25,7 +25,7 @@ func TestJobWatchCmdDoneExitsZero(t *testing.T) {
 
 	dbPath := filepath.Join(workspace, ".pandorx", "pandorx.db")
 	_ = os.MkdirAll(filepath.Dir(dbPath), 0o755)
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestJobWatchCmdFailedExitsNonZero(t *testing.T) {
 
 	dbPath := filepath.Join(workspace, ".pandorx", "pandorx.db")
 	_ = os.MkdirAll(filepath.Dir(dbPath), 0o755)
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestJobWatchCmdNotFound(t *testing.T) {
 
 	dbPath := filepath.Join(workspace, ".pandorx", "pandorx.db")
 	_ = os.MkdirAll(filepath.Dir(dbPath), 0o755)
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestJobWatchCmdAlreadyTerminalExitsImmediately(t *testing.T) {
 
 	dbPath := filepath.Join(workspace, ".pandorx", "pandorx.db")
 	_ = os.MkdirAll(filepath.Dir(dbPath), 0o755)
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestWatchQuestionWithoutTerminal(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Chdir(t.TempDir())
 	path := filepath.Join(".pandorx", "pandorx.db")
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestJobWaitJSONUsesStableResultContract(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestJobStatusJSONUsesExplicitWorkspace(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestJobWaitJSONReturnsFailedResultAndError(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,13 +8,13 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // newCheckpointDoctorWorkspace creates a workspace database at the current
 // schema for the R9 tests.
-func newCheckpointDoctorWorkspace(t *testing.T) (string, *platformsqlite.DB) {
+func newCheckpointDoctorWorkspace(t *testing.T) (string, *sqlite.DB) {
 	t.Helper()
 	t.Setenv("PANDORX_HOME", t.TempDir())
 	root := t.TempDir()
@@ -22,7 +22,7 @@ func newCheckpointDoctorWorkspace(t *testing.T) (string, *platformsqlite.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := platformsqlite.Open(path, platformsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(path, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}
@@ -134,11 +134,11 @@ func TestCheckpointFindingsReadsV20(t *testing.T) {
 	if findings, err := checkpointFindings(context.Background(), root); err != nil || len(findings) != 0 {
 		t.Fatalf("v20 findings = %+v (err %v), want none", findings, err)
 	}
-	readOnly, err := platformsqlite.OpenReadOnly(path)
+	readOnly, err := sqlite.OpenReadOnly(path)
 	if err != nil {
 		t.Fatalf("reopen v20 workspace: %v", err)
 	}
-	version, err := readOnly.SchemaVersion(context.Background(), platformsqlite.ScopeWorkspace)
+	version, err := readOnly.SchemaVersion(context.Background(), sqlite.ScopeWorkspace)
 	_ = readOnly.Close()
 	if err != nil || version != 20 {
 		t.Fatalf("v20 workspace version = %d (err %v), want 20 untouched", version, err)

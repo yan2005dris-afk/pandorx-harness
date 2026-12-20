@@ -8,7 +8,7 @@ import (
 	projectfs "github.com/yan2005dris-afk/pandorx/internal/project/adapters/fs"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func refreshProjectMemoryViews(ctx context.Context, workspace string) (bool, error) {
@@ -20,7 +20,7 @@ func refreshProjectMemoryViews(ctx context.Context, workspace string) (bool, err
 	return regenerateProjectMemoryViews(ctx, workspace, db)
 }
 
-func regenerateProjectMemoryViews(ctx context.Context, workspace string, db *platsqlite.DB) (bool, error) {
+func regenerateProjectMemoryViews(ctx context.Context, workspace string, db *sqlite.DB) (bool, error) {
 	repository := projectsqlite.NewProjectRepositorySQLite(db)
 	service := knowledge.NewMemoryMirrorService(repository, &projectfs.MirrorWriterFS{})
 	return service.Regenerate(ctx, workspace)

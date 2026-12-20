@@ -10,19 +10,19 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // CommunityStoreSQLite persists synthesized community findings in the unified
 // knowledge_items table (kind = 'gotcha') of the shared knowledge database.
 type CommunityStoreSQLite struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 var _ doccache.CommunityStore = (*CommunityStoreSQLite)(nil)
 
 // NewCommunityStoreSQLite wires the store to an open SQLite database.
-func NewCommunityStoreSQLite(db *platsqlite.DB) *CommunityStoreSQLite {
+func NewCommunityStoreSQLite(db *sqlite.DB) *CommunityStoreSQLite {
 	return &CommunityStoreSQLite{db: db}
 }
 

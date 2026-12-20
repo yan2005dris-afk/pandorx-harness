@@ -37,17 +37,17 @@ import (
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // NewRunCmd returns the cobra command for `pandorx run --flow=<file>
 // --task=<description>`. The command opens a SQLite sink, wires the
 // provider registry from `--provider`, and dispatches to run_flow.Service.
 func NewRunCmd(
-	newProjectContext func(*platsqlite.DB) run_flow.ProjectContextProvider,
-	newWorkLog func(*platsqlite.DB) run_flow.WorkLogRecorder,
-	newContextRetriever func(workspace string, projectDB, knowledgeDB *platsqlite.DB) run_flow.ContextRetriever,
+	newProjectContext func(*sqlite.DB) run_flow.ProjectContextProvider,
+	newWorkLog func(*sqlite.DB) run_flow.WorkLogRecorder,
+	newContextRetriever func(workspace string, projectDB, knowledgeDB *sqlite.DB) run_flow.ContextRetriever,
 ) *cobra.Command {
 	var (
 		flowPath     string
@@ -101,7 +101,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 			}
 			defer sink.Close()
 
-			knowledgeDB, err := platsqlite.Open(storage.KnowledgeDBPath(), platsqlite.ScopeKnowledge)
+			knowledgeDB, err := sqlite.Open(storage.KnowledgeDBPath(), sqlite.ScopeKnowledge)
 			if err != nil {
 				return fmt.Errorf("open knowledge db: %w", err)
 			}

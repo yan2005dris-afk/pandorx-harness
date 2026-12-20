@@ -14,7 +14,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type prReviewDispatcher func(context.Context, string, string, string) (string, error)
@@ -121,7 +121,7 @@ func newJobPRPublishedCmd() *cobra.Command {
 				return err
 			}
 			dbPath := workerDBPath(workspace)
-			db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+			db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 			if err != nil {
 				return fmt.Errorf("open project database: %w", err)
 			}

@@ -14,7 +14,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 const contentionJobCount = 32
@@ -117,7 +117,7 @@ func TestSQLiteWorkerContentionByConcurrency(t *testing.T) {
 		t.Run(fmt.Sprintf("concurrency_%d", concurrency), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			t.Cleanup(cancel)
-			db, err := platsqlite.Open(filepath.Join(t.TempDir(), "worker.db"), platsqlite.ScopeWorkspace)
+			db, err := sqlite.Open(filepath.Join(t.TempDir(), "worker.db"), sqlite.ScopeWorkspace)
 			if err != nil {
 				t.Fatal(err)
 			}

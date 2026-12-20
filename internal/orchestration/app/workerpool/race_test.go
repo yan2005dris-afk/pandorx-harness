@@ -13,7 +13,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // raceWorker is the two-connection race fixture: connection A is the worker's
@@ -31,12 +31,12 @@ func newRaceWorker(t *testing.T) *raceWorker {
 	t.Helper()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "worker-race.db")
-	dbA, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	dbA, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open first worker connection: %v", err)
 	}
 	t.Cleanup(func() { _ = dbA.Close() })
-	dbB, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	dbB, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open second worker connection: %v", err)
 	}

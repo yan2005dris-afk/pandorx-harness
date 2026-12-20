@@ -16,7 +16,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newMemoryReviewCmd() *cobra.Command {
@@ -223,7 +223,7 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 	return cmd
 }
 
-func openMemoryLifecycleService(workspace string) (*platsqlite.DB, *knowledge.LifecycleService, error) {
+func openMemoryLifecycleService(workspace string) (*sqlite.DB, *knowledge.LifecycleService, error) {
 	ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
 	if err != nil {
 		return nil, nil, err
@@ -235,7 +235,7 @@ func openMemoryLifecycleService(workspace string) (*platsqlite.DB, *knowledge.Li
 	return db, knowledge.NewLifecycleService(projectsqlite.NewProjectRepositorySQLite(db)), nil
 }
 
-func regenerateMemoryViewsForWorkspace(ctx context.Context, workspace string, db *platsqlite.DB) (bool, error) {
+func regenerateMemoryViewsForWorkspace(ctx context.Context, workspace string, db *sqlite.DB) (bool, error) {
 	ws, err := orchdelegation.ResolveWorkspace(workspace, os.Getenv(orchdelegation.WorkspaceEnvVar))
 	if err != nil {
 		return false, err

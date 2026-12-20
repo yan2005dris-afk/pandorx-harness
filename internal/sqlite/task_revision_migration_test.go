@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // taskPersistenceFixture returns the path of a data-only A34 fixture file.
 func taskPersistenceFixture(t *testing.T, name string) string {
 	t.Helper()
-	return filepath.Join("..", "..", "..", "..", "docs", "architecture", "fixtures", "task-persistence", "v1", name)
+	return filepath.Join("..", "..", "docs", "architecture", "fixtures", "task-persistence", "v1", name)
 }
 
 func seedSQLiteFromFile(t *testing.T, dbPath, seedPath string) {

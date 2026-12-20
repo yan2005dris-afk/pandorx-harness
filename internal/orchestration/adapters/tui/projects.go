@@ -10,8 +10,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // ProjectDecisionSummary is a recorded architectural decision.
@@ -135,7 +135,7 @@ func inspectProjectDatabase(project *ProjectSummary) {
 		project.LastActivity = walInfo.ModTime()
 	}
 
-	db, err := platsqlite.OpenReadOnly(project.DatabasePath)
+	db, err := sqlite.OpenReadOnly(project.DatabasePath)
 	if err != nil {
 		project.DatabaseStatus = "No disponible"
 		addProjectWarning(project, fmt.Sprintf("no se pudo abrir la base de datos: %v", err))
@@ -180,7 +180,7 @@ func inspectProjectDatabase(project *ProjectSummary) {
 	}
 }
 
-func readRecentJobs(db *platsqlite.DB, project *ProjectSummary) {
+func readRecentJobs(db *sqlite.DB, project *ProjectSummary) {
 	rows, err := db.Query(`SELECT role, provider, model, state, task FROM delegation_jobs ORDER BY created_at DESC LIMIT 5`)
 	if err != nil {
 		return
@@ -203,7 +203,7 @@ func readRecentJobs(db *platsqlite.DB, project *ProjectSummary) {
 	}
 }
 
-func readProjectDecisions(db *platsqlite.DB, project *ProjectSummary) {
+func readProjectDecisions(db *sqlite.DB, project *ProjectSummary) {
 	rows, err := db.Query(`SELECT title, category, COALESCE(stage, '') FROM project_decisions ORDER BY updated_at DESC LIMIT 5`)
 	if err != nil {
 		return
@@ -219,7 +219,7 @@ func readProjectDecisions(db *platsqlite.DB, project *ProjectSummary) {
 	}
 }
 
-func projectTableExists(db *platsqlite.DB, name string) bool {
+func projectTableExists(db *sqlite.DB, name string) bool {
 	var count int
 	err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&count)
 	return err == nil && count > 0

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestTaskCommandCreateSubtaskAndShow(t *testing.T) {
@@ -86,7 +86,7 @@ func TestTaskShowDBDoesNotMigrateForeignDatabase(t *testing.T) {
 	if runErr == nil {
 		t.Fatalf("task show --db on a v12 database succeeded, want a clear version error: %s", out.String())
 	}
-	if !strings.Contains(runErr.Error(), "workspace schema version 12") || !strings.Contains(runErr.Error(), fmt.Sprintf("want %d", platsqlite.WorkspaceSchemaVersion())) {
+	if !strings.Contains(runErr.Error(), "workspace schema version 12") || !strings.Contains(runErr.Error(), fmt.Sprintf("want %d", sqlite.WorkspaceSchemaVersion())) {
 		t.Fatalf("error = %v, want it to name the found and expected schema versions", runErr)
 	}
 

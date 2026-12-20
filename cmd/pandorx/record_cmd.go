@@ -18,8 +18,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/relations"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // recordCommand reads one JSON request and writes one result. Global knowledge

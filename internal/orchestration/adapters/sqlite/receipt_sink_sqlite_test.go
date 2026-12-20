@@ -8,16 +8,16 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
-func newTestReceiptSink(t *testing.T) (*orchsqlite.ReceiptSinkSQLite, *platsqlite.DB) {
+func newTestReceiptSink(t *testing.T) (*orchsqlite.ReceiptSinkSQLite, *sqlite.DB) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := platsqlite.Open(filepath.Join(dir, "receipts.db"))
+	db, err := sqlite.Open(filepath.Join(dir, "receipts.db"))
 	if err != nil {
-		t.Fatalf("platsqlite.Open: %v", err)
+		t.Fatalf("sqlite.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return orchsqlite.NewReceiptSinkSQLite(db), db
@@ -131,7 +131,7 @@ func TestReceiptSinkRejectsNewLegacyWrites(t *testing.T) {
 
 func TestReceiptSinkReadsNativeAndLegacyReceiptsAfterDatabaseReopen(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "receipts.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open initial database: %v", err)
 	}
@@ -160,7 +160,7 @@ func TestReceiptSinkReadsNativeAndLegacyReceiptsAfterDatabaseReopen(t *testing.T
 		t.Fatalf("close initial database: %v", err)
 	}
 
-	reopened, err := platsqlite.Open(dbPath)
+	reopened, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("reopen database: %v", err)
 	}

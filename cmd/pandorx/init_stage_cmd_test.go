@@ -12,8 +12,8 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // writeTestFiles creates a workspace with a go.mod referencing bbolt and a
@@ -48,7 +48,7 @@ func persistAllStages(t *testing.T, ws string) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		t.Fatalf("mkdir project db dir: %v", err)
 	}
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestInitStageAnswerRecordsDecisionCorrectly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve db path: %v", err)
 	}
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestInitStageAnswerFinalStageTriggersKDDAndMirror(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		t.Fatalf("mkdir db dir: %v", err)
 	}
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -461,7 +461,7 @@ func TestInitStageList_S3_ReportsResolvedState(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -619,7 +619,7 @@ func TestInitStageAnswerGuardrailFlagPreservesCommasAndIsRepeatable(t *testing.T
 			if err != nil {
 				t.Fatalf("resolve db path: %v", err)
 			}
-			db, err := platsqlite.Open(dbPath)
+			db, err := sqlite.Open(dbPath)
 			if err != nil {
 				t.Fatalf("open db: %v", err)
 			}

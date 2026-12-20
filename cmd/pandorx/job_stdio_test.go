@@ -19,7 +19,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestJobStdioProcessHelper(t *testing.T) {
@@ -286,7 +286,7 @@ func TestJobStdioPollBatchIsLimitedTo1000Events(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "jobs.db")
 	const jobID = "stdio-poll-limit"
 	seedNeedsInputJob(t, dbPath, jobID, "Synthetic question")
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -724,7 +724,7 @@ func (p *jobStdioProcess) stop(t *testing.T) {
 
 func seedNeedsInputJob(t *testing.T, dbPath, id, question string) {
 	t.Helper()
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -750,7 +750,7 @@ func seedNeedsInputJob(t *testing.T, dbPath, id, question string) {
 
 func getJob(t *testing.T, dbPath, id string) *project.DelegateJob {
 	t.Helper()
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

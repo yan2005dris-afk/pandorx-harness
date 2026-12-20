@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // probeHome points the machine-scoped catalog at a temporary home and returns it.
@@ -81,7 +81,7 @@ func TestProbeGlobalCatalogIsPrivateAndHoldsOnlyCapabilities(t *testing.T) {
 		t.Errorf("the global catalog file is empty")
 	}
 
-	db, err := platsqlite.Open(filepath.Join(home, ".pandorx", "capabilities.db"))
+	db, err := sqlite.Open(filepath.Join(home, ".pandorx", "capabilities.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,12 +9,12 @@ import (
 
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestTelemetryQueryReport(t *testing.T) {
 	dir := t.TempDir()
-	db, err := platsqlite.Open(filepath.Join(dir, "pandorx.db"))
+	db, err := sqlite.Open(filepath.Join(dir, "pandorx.db"))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestTelemetryQueryReport(t *testing.T) {
 }
 
 func TestTelemetryQueryReportCountsUndecodablePayloads(t *testing.T) {
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"))
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestAddUsageTreatsLegacyZeroAsUnknownButKeepsLegacyNonZero(t *testing.T) {
 
 func TestTelemetryReportOrchestratorField(t *testing.T) {
 	dir := t.TempDir()
-	db, err := platsqlite.Open(filepath.Join(dir, "pandorx.db"))
+	db, err := sqlite.Open(filepath.Join(dir, "pandorx.db"))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestTelemetryReportOrchestratorField(t *testing.T) {
 func TestTelemetryReportNoOrchestratorField(t *testing.T) {
 	// When there are no orchestrator steps, the Orchestrator field should be empty
 	dir := t.TempDir()
-	db, err := platsqlite.Open(filepath.Join(dir, "pandorx.db"))
+	db, err := sqlite.Open(filepath.Join(dir, "pandorx.db"))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}

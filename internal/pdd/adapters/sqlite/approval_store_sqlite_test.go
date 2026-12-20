@@ -10,12 +10,12 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/refinement"
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-func openApprovalTestDB(t *testing.T) *platformsqlite.DB {
+func openApprovalTestDB(t *testing.T) *sqlite.DB {
 	t.Helper()
-	db, err := platformsqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"), platformsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}

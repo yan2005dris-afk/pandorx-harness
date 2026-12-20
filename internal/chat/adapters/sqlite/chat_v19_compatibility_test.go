@@ -10,7 +10,7 @@ import (
 
 	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // seedV19Workspace applies the committed v19 chat fixture to a temporary
@@ -63,14 +63,14 @@ func TestV19WorkspaceChatCompatibility(t *testing.T) {
 		t.Fatalf("fixture is not a v19 workspace: version=%d seq columns=%d", version, hasSeq)
 	}
 
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatalf("open and migrate v19 fixture: %v", err)
 	}
 	defer db.Close()
 	ctx := context.Background()
-	if got, err := db.SchemaVersion(ctx, platsqlite.ScopeWorkspace); err != nil || got != platsqlite.WorkspaceSchemaVersion() {
-		t.Fatalf("migrated version = %d (err %v), want %d", got, err, platsqlite.WorkspaceSchemaVersion())
+	if got, err := db.SchemaVersion(ctx, sqlite.ScopeWorkspace); err != nil || got != sqlite.WorkspaceSchemaVersion() {
+		t.Fatalf("migrated version = %d (err %v), want %d", got, err, sqlite.WorkspaceSchemaVersion())
 	}
 
 	repo := chatsqlite.NewChatRepositorySQLite(db)

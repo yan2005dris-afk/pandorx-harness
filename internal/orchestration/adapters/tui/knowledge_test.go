@@ -10,8 +10,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestListKnowledge(t *testing.T) {
@@ -248,12 +248,12 @@ func TestKnowledgeHubWrapsLongDetailsToTerminalWidth(t *testing.T) {
 	}
 }
 
-func openKnowledgeTestDB(t *testing.T, path string) *platsqlite.DB {
+func openKnowledgeTestDB(t *testing.T, path string) *sqlite.DB {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	db, err := platsqlite.Open(path, platsqlite.ScopeKnowledge)
+	db, err := sqlite.Open(path, sqlite.ScopeKnowledge)
 	if err != nil {
 		t.Fatal(err)
 	}

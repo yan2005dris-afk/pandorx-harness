@@ -13,8 +13,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/inspect"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"strings"
 )
 
@@ -37,7 +37,7 @@ detected dependency. Failures are reported as warnings and never block.`,
 
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			db, err := platsqlite.Open(dbPath, platsqlite.ScopeKnowledge)
+			db, err := sqlite.Open(dbPath, sqlite.ScopeKnowledge)
 			if err != nil {
 				return err
 			}
@@ -55,7 +55,7 @@ detected dependency. Failures are reported as warnings and never block.`,
 
 				// Also merge technologies from persisted architectural decisions in the project DB.
 				if projDBPath, err := storage.ProjectDBPath(wd); err == nil {
-					if db2, err := platsqlite.Open(projDBPath); err == nil {
+					if db2, err := sqlite.Open(projDBPath); err == nil {
 						decisions, decErr := projectsqlite.NewProjectRepositorySQLite(db2).ListDecisions(context.Background())
 						_ = db2.Close()
 						if decErr == nil && len(decisions) > 0 {
@@ -105,7 +105,7 @@ detected dependency. Failures are reported as warnings and never block.`,
 	return cmd
 }
 
-func syncTechnologyDocs(ctx context.Context, db *platsqlite.DB, technologies []string, force bool) ([]doccache.SyncResult, error) {
+func syncTechnologyDocs(ctx context.Context, db *sqlite.DB, technologies []string, force bool) ([]doccache.SyncResult, error) {
 	if err := projectsqlite.SeedKnowledge(ctx, db.DB); err != nil {
 		return nil, fmt.Errorf("sync-docs: seed knowledge: %w", err)
 	}

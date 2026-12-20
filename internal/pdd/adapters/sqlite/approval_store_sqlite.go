@@ -11,7 +11,7 @@ import (
 	"time"
 
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 const approvalColumns = `id, lineage_id, proposal_kind, proposal_revision, task_slug, decision, feedback,
@@ -20,10 +20,10 @@ const approvalColumns = `id, lineage_id, proposal_kind, proposal_revision, task_
 var errApprovalStoreNoDB = errors.New("approval store: sqlite db is nil")
 
 // ApprovalStoreSQLite persists refinement approvals in the workspace database.
-type ApprovalStoreSQLite struct{ db *platformsqlite.DB }
+type ApprovalStoreSQLite struct{ db *sqlite.DB }
 
 // NewApprovalStoreSQLite creates a SQLite-backed approval ledger.
-func NewApprovalStoreSQLite(db *platformsqlite.DB) *ApprovalStoreSQLite {
+func NewApprovalStoreSQLite(db *sqlite.DB) *ApprovalStoreSQLite {
 	return &ApprovalStoreSQLite{db: db}
 }
 

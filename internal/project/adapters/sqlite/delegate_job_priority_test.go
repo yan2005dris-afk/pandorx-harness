@@ -9,7 +9,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func enqueuePriorityJob(t *testing.T, repo *projectsqlite.DelegateJobRepositorySQLite, id string, priority int) {
@@ -34,7 +34,7 @@ func enqueueAgedJob(t *testing.T, repo *projectsqlite.DelegateJobRepositorySQLit
 // TestClaimPriorityOrder is S2: the claim takes the highest priority first,
 // breaks ties by seq (FIFO), and keeps the historical FIFO order at priority 0.
 func TestClaimPriorityOrder(t *testing.T) {
-	db, err := platsqlite.Open(newTestDBPath(t))
+	db, err := sqlite.Open(newTestDBPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestClaimPriorityOrder(t *testing.T) {
 // property of the process that enqueued the job.
 func TestEnqueuePersistsPriorityAcrossReopen(t *testing.T) {
 	path := newTestDBPath(t)
-	db1, err := platsqlite.Open(path)
+	db1, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestEnqueuePersistsPriorityAcrossReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	db2, err := platsqlite.Open(path)
+	db2, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

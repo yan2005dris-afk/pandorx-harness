@@ -7,14 +7,14 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // BenchmarkJobEventSubscription is the A50 baseline of the subscription data
 // path (not of a whole worker process): one page-at-a-time read of 1000
 // durable events of one Job from a cursor, the exact query the broker serves.
 func BenchmarkJobEventSubscription(b *testing.B) {
-	db, err := platsqlite.Open(b.TempDir() + "/bench.db")
+	db, err := sqlite.Open(b.TempDir() + "/bench.db")
 	if err != nil {
 		b.Fatalf("open: %v", err)
 	}

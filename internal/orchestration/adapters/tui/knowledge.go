@@ -13,8 +13,8 @@ import (
 	projectcontext7 "github.com/yan2005dris-afk/pandorx/internal/project/adapters/context7"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // KnowledgeEntry is the read-only summary of one entry in the global knowledge database.
@@ -58,7 +58,7 @@ var (
 )
 
 func defaultSeedKnowledge(ctx context.Context) (knowledge.SeedResult, error) {
-	db, err := platsqlite.Open(storage.KnowledgeDBPath(), platsqlite.ScopeKnowledge)
+	db, err := sqlite.Open(storage.KnowledgeDBPath(), sqlite.ScopeKnowledge)
 	if err != nil {
 		return knowledge.SeedResult{}, fmt.Errorf("abrir base de conocimiento: %w", err)
 	}
@@ -85,7 +85,7 @@ func listKnowledgeAt(dbPath string) ([]KnowledgeEntry, error) {
 		return nil, fmt.Errorf("read global knowledge: %w", err)
 	}
 
-	db, err := platsqlite.OpenReadOnly(dbPath)
+	db, err := sqlite.OpenReadOnly(dbPath)
 	if err != nil {
 		return []KnowledgeEntry{}, nil
 	}

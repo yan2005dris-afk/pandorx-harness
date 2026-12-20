@@ -10,8 +10,8 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/run_flow"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -30,12 +30,12 @@ const LineageOutputMediaType = "text/plain"
 
 // LineageStoreSQLite is an SQLite-backed LineageStore and LineageSink.
 type LineageStoreSQLite struct {
-	db        *platsqlite.DB
+	db        *sqlite.DB
 	artifacts *storage.ArtifactStore
 }
 
 // NewLineageStoreSQLite returns a new LineageStoreSQLite instance.
-func NewLineageStoreSQLite(db *platsqlite.DB) *LineageStoreSQLite {
+func NewLineageStoreSQLite(db *sqlite.DB) *LineageStoreSQLite {
 	return &LineageStoreSQLite{db: db}
 }
 
@@ -48,7 +48,7 @@ func (s *LineageStoreSQLite) WithArtifacts(store *storage.ArtifactStore) *Lineag
 }
 
 // DB returns the underlying SQLite DB.
-func (s *LineageStoreSQLite) DB() *platsqlite.DB {
+func (s *LineageStoreSQLite) DB() *sqlite.DB {
 	return s.db
 }
 

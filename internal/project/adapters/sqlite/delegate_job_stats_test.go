@@ -12,12 +12,12 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-func openStatsRepo(t *testing.T) (*platsqlite.DB, *projectsqlite.DelegateJobRepositorySQLite) {
+func openStatsRepo(t *testing.T) (*sqlite.DB, *projectsqlite.DelegateJobRepositorySQLite) {
 	t.Helper()
-	db, err := platsqlite.Open(newTestDBPath(t))
+	db, err := sqlite.Open(newTestDBPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ type stepUsagePayload struct {
 	CostMeasured      *bool   `json:"cost_measured,omitempty"`
 }
 
-func insertJobStep(t *testing.T, db *platsqlite.DB, lineageID, stepID string, sequence int, sealedAt time.Time, payload stepUsagePayload) {
+func insertJobStep(t *testing.T, db *sqlite.DB, lineageID, stepID string, sequence int, sealedAt time.Time, payload stepUsagePayload) {
 	t.Helper()
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -222,7 +222,7 @@ func insertJobStep(t *testing.T, db *platsqlite.DB, lineageID, stepID string, se
 	insertRawJobStep(t, db, lineageID, stepID, sequence, sealedAt, string(raw))
 }
 
-func insertRawJobStep(t *testing.T, db *platsqlite.DB, lineageID, stepID string, sequence int, sealedAt time.Time, payload string) {
+func insertRawJobStep(t *testing.T, db *sqlite.DB, lineageID, stepID string, sequence int, sealedAt time.Time, payload string) {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO lineages (id, flow_name, task, state, status, created_at, payload) VALUES (?, 'flow', 'task', 'approved', 'completed', ?, '{}')`, lineageID, sealedAt); err != nil {
@@ -238,7 +238,7 @@ func insertRawJobStep(t *testing.T, db *platsqlite.DB, lineageID, stepID string,
 // first attempt paused with its own lineage and the second completed with
 // another, so the Job lineage set is the union of both.
 type usageJobSeed struct {
-	db                     *platsqlite.DB
+	db                     *sqlite.DB
 	repo                   *projectsqlite.DelegateJobRepositorySQLite
 	first, second          project.DelegateAttempt
 	firstStart, firstEnd   time.Time

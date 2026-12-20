@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestWorkspaceV6MigratesAttemptTableWithoutBackfill(t *testing.T) {

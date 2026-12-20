@@ -15,7 +15,7 @@ import (
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
 	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func runSessionCommand(t *testing.T, args ...string) string {
@@ -32,7 +32,7 @@ func runSessionCommand(t *testing.T, args ...string) string {
 }
 
 // seedChatSession stores a conversation with an optional provider handle.
-func seedChatSession(t *testing.T, db *platsqlite.DB, id, handle string) {
+func seedChatSession(t *testing.T, db *sqlite.DB, id, handle string) {
 	t.Helper()
 	repo := chatsqlite.NewChatRepositorySQLite(db)
 	ctx := context.Background()
@@ -47,7 +47,7 @@ func seedChatSession(t *testing.T, db *platsqlite.DB, id, handle string) {
 }
 
 // seedLineageSession stores a lineage with one step that keeps handle.
-func seedLineageSession(t *testing.T, db *platsqlite.DB, id, handle string) {
+func seedLineageSession(t *testing.T, db *sqlite.DB, id, handle string) {
 	t.Helper()
 	l := orchestration.NewLineage(id, "flow", "task")
 	if err := l.AppendStep(&orchestration.StepRecord{
@@ -77,7 +77,7 @@ func dbFileHash(t *testing.T, path string) [32]byte {
 func TestSessionReconcileDryRunApplyAndIdempotent(t *testing.T) {
 	workspace := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "workspace.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestSessionReconcileDryRunApplyAndIdempotent(t *testing.T) {
 		t.Fatalf("second apply = %q, want nothing left to close", again)
 	}
 
-	db, err = platsqlite.Open(dbPath)
+	db, err = sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestSessionReconcileDryRunApplyAndIdempotent(t *testing.T) {
 func TestSessionReconcileJSONAndAbsentOwner(t *testing.T) {
 	workspace := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "workspace.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

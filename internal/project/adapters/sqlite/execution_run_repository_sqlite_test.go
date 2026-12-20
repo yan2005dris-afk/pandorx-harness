@@ -11,7 +11,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newTestRun(t *testing.T, key string) *project.ExecutionRun {
@@ -37,7 +37,7 @@ func newTestRun(t *testing.T, key string) *project.ExecutionRun {
 
 func openRunRepository(t *testing.T, path string) *projectsqlite.ExecutionRunRepositorySQLite {
 	t.Helper()
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}

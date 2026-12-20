@@ -8,11 +8,11 @@ import (
 	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/native_fallback"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestNativeFallbackListsAndReconcilesStaleReservation(t *testing.T) {
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "native-fallback.db"))
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "native-fallback.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

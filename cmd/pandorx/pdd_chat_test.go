@@ -10,13 +10,13 @@ import (
 
 	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // newChatDoctorWorkspace creates a clean git workspace with its SQLite
 // database at the current schema for the R8 tests.
-func newChatDoctorWorkspace(t *testing.T) (string, *platformsqlite.DB) {
+func newChatDoctorWorkspace(t *testing.T) (string, *sqlite.DB) {
 	t.Helper()
 	t.Setenv("PANDORX_HOME", t.TempDir())
 	root := t.TempDir()
@@ -25,7 +25,7 @@ func newChatDoctorWorkspace(t *testing.T) (string, *platformsqlite.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := platformsqlite.Open(path, platformsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(path, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}

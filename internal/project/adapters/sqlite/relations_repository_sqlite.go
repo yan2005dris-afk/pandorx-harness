@@ -11,20 +11,20 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/relations"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // RelationRepositorySQLite keeps each relation in the database owned by its
 // source record. Project records can point at global knowledge, but global
 // knowledge never stores or discovers project-owned edges.
 type RelationRepositorySQLite struct {
-	projectDB   *platsqlite.DB
-	knowledgeDB *platsqlite.DB
+	projectDB   *sqlite.DB
+	knowledgeDB *sqlite.DB
 }
 
 var _ relations.Repository = (*RelationRepositorySQLite)(nil)
 
-func NewRelationRepositorySQLite(projectDB, knowledgeDB *platsqlite.DB) *RelationRepositorySQLite {
+func NewRelationRepositorySQLite(projectDB, knowledgeDB *sqlite.DB) *RelationRepositorySQLite {
 	return &RelationRepositorySQLite{projectDB: projectDB, knowledgeDB: knowledgeDB}
 }
 
@@ -184,14 +184,14 @@ func (r *RelationRepositorySQLite) FindRelations(ctx context.Context, ref relati
 		limit = relations.MaxRelatedRecords
 	}
 	databases := []struct {
-		db    *platsqlite.DB
+		db    *sqlite.DB
 		table string
 		scope relations.Scope
 	}{}
 	if ref.Scope == relations.ScopeProject || ref.Scope == relations.ScopeKnowledge || ref.Scope == relations.ScopeExternal {
 		if r != nil && r.projectDB != nil {
 			databases = append(databases, struct {
-				db    *platsqlite.DB
+				db    *sqlite.DB
 				table string
 				scope relations.Scope
 			}{r.projectDB, "project_relations", relations.ScopeProject})
@@ -200,7 +200,7 @@ func (r *RelationRepositorySQLite) FindRelations(ctx context.Context, ref relati
 	if ref.Scope == relations.ScopeKnowledge || ref.Scope == relations.ScopeExternal {
 		if r != nil && r.knowledgeDB != nil {
 			databases = append(databases, struct {
-				db    *platsqlite.DB
+				db    *sqlite.DB
 				table string
 				scope relations.Scope
 			}{r.knowledgeDB, "knowledge_relations", relations.ScopeKnowledge})
@@ -221,7 +221,7 @@ func (r *RelationRepositorySQLite) FindRelations(ctx context.Context, ref relati
 	return result, nil
 }
 
-func findRelationsInDB(ctx context.Context, db *platsqlite.DB, table string, owner relations.Scope, ref relations.Reference, direction relations.Direction, limit int) ([]relations.Relation, error) {
+func findRelationsInDB(ctx context.Context, db *sqlite.DB, table string, owner relations.Scope, ref relations.Reference, direction relations.Direction, limit int) ([]relations.Relation, error) {
 	wantOutgoing := direction == relations.DirectionOutgoing || direction == relations.DirectionBoth
 	wantIncoming := direction == relations.DirectionIncoming || direction == relations.DirectionBoth
 	query := fmt.Sprintf(`SELECT source_kind, source_id, relation_type, target_scope, target_kind, target_id, provenance, evidence
@@ -304,7 +304,7 @@ ORDER BY created_at, source_kind, source_id, relation_type, target_id`
 	return rows.Err()
 }
 
-func (r *RelationRepositorySQLite) database(scope relations.Scope) (*platsqlite.DB, error) {
+func (r *RelationRepositorySQLite) database(scope relations.Scope) (*sqlite.DB, error) {
 	if r == nil {
 		return nil, fmt.Errorf("relation repository sqlite: repository is nil")
 	}

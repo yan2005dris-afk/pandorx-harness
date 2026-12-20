@@ -3,12 +3,12 @@ package sqlite
 import (
 	"testing"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // BenchmarkKnowledgeSearchFree measures the full search on the audit fixture.
 func BenchmarkKnowledgeSearchFree(b *testing.B) {
-	db, err := platsqlite.Open(":memory:", platsqlite.ScopeKnowledge)
+	db, err := sqlite.Open(":memory:", sqlite.ScopeKnowledge)
 	if err != nil {
 		b.Fatal(err)
 	}

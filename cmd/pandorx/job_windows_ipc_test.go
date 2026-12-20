@@ -19,7 +19,7 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"golang.org/x/sys/windows"
 )
 
@@ -390,7 +390,7 @@ func runJobWindowsClientOnce(t *testing.T, client *jobWindowsClient) int64 {
 
 func seedInterleavedWindowsJobs(t *testing.T, dbPath, jobID, otherID string) {
 	t.Helper()
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

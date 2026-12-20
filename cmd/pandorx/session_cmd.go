@@ -10,7 +10,7 @@ import (
 	chatsqlite "github.com/yan2005dris-afk/pandorx/internal/chat/adapters/sqlite"
 	orchs "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // sessionReconcileEntry is one provider handle (or dangling conversation) in
@@ -73,7 +73,7 @@ tombstone on the owner (ADR 0048 D5) so the handle is never reused.`,
 			}
 			dbPath := workerDBPath(dir)
 
-			var db *platsqlite.DB
+			var db *sqlite.DB
 			var lineages *orchs.LineageStoreSQLite
 			var closeDB func() error
 			if apply {
@@ -86,7 +86,7 @@ tombstone on the owner (ADR 0048 D5) so the handle is never reused.`,
 				if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 					return printSessionReconcile(cmd, sessionReconcileReport{Sessions: []sessionReconcileEntry{}}, jsonOutput)
 				}
-				db, err = platsqlite.OpenReadOnly(dbPath)
+				db, err = sqlite.OpenReadOnly(dbPath)
 				if err != nil {
 					return fmt.Errorf("open project database read-only: %w", err)
 				}
@@ -111,7 +111,7 @@ tombstone on the owner (ADR 0048 D5) so the handle is never reused.`,
 // reconcileProviderSessions decides with the shared rule and, when apply is
 // set, closes every orphan through WU3: the chat handle on its conversation
 // and the lineage handle with a tombstone in its ledger.
-func reconcileProviderSessions(ctx context.Context, db *platsqlite.DB, lineages *orchs.LineageStoreSQLite, apply bool, now time.Time) (sessionReconcileReport, error) {
+func reconcileProviderSessions(ctx context.Context, db *sqlite.DB, lineages *orchs.LineageStoreSQLite, apply bool, now time.Time) (sessionReconcileReport, error) {
 	report := sessionReconcileReport{Applied: apply, Sessions: []sessionReconcileEntry{}}
 
 	chatTables, err := workspaceHasTables(ctx, db, "chat_sessions", "chat_messages")
@@ -223,7 +223,7 @@ func newSessionReconcileEntry(c orchestration.SessionReconcileCandidate, reason 
 
 // workspaceHasTables reports whether the database carries every named table:
 // an older workspace without chat or lineages is skipped, not failed.
-func workspaceHasTables(ctx context.Context, db *platsqlite.DB, tables ...string) (bool, error) {
+func workspaceHasTables(ctx context.Context, db *sqlite.DB, tables ...string) (bool, error) {
 	for _, table := range tables {
 		var count int
 		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?;`, table).Scan(&count); err != nil {

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -16,11 +16,11 @@ var _ state.ArtifactReferenceIndex = (*ArtifactReferenceIndexSQLite)(nil)
 // workspace database. It walks the JSON payloads, so it sees every reference
 // field (output, baseline, package and any future one) without a schema.
 type ArtifactReferenceIndexSQLite struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 // NewArtifactReferenceIndexSQLite returns the index of one workspace database.
-func NewArtifactReferenceIndexSQLite(db *platsqlite.DB) *ArtifactReferenceIndexSQLite {
+func NewArtifactReferenceIndexSQLite(db *sqlite.DB) *ArtifactReferenceIndexSQLite {
 	return &ArtifactReferenceIndexSQLite{db: db}
 }
 

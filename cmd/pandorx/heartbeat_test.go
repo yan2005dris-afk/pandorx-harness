@@ -11,13 +11,13 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // TestHeartbeatReportsLostLease confirms that an expired lease is terminalized
 // as indeterminate and the old worker is told to stop.
 func TestHeartbeatReportsLostLease(t *testing.T) {
-	db, err := platsqlite.Open(":memory:")
+	db, err := sqlite.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestHeartbeatReportsLostLease(t *testing.T) {
 }
 
 func TestHeartbeatReportsDatabaseFailure(t *testing.T) {
-	db, err := platsqlite.Open(":memory:")
+	db, err := sqlite.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestRenewLeaseDoesNotRetryPermanentError(t *testing.T) {
 func newHeartbeatRetryFixture(t *testing.T, jobID string, failures []error) (*delegate_jobs.Service, *workerLeaseHeartbeatRetryRepository, delegate_jobs.Lease, time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "jobs.db"))
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "jobs.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

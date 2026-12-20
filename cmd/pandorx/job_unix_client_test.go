@@ -16,7 +16,7 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestJobStdioUnixClientDeliversOrderedFilteredEventsAndResumes(t *testing.T) {
@@ -254,7 +254,7 @@ func newTestJobUnixClient(t *testing.T, socket, workspace, dbPath, jobID string)
 
 func seedInterleavedJobs(t *testing.T, dbPath, jobID, otherID string) {
 	t.Helper()
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func seedInterleavedJobs(t *testing.T, dbPath, jobID, otherID string) {
 
 func seedQueuedJob(t *testing.T, dbPath, jobID string) {
 	t.Helper()
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func seedQueuedJob(t *testing.T, dbPath, jobID string) {
 
 func addJobEventsAfterReconnect(t *testing.T, dbPath, jobID string) {
 	t.Helper()
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

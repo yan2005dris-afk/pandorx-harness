@@ -8,7 +8,7 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // TestDeduplicationDistinguishesProviderAndModel is S7.6: requests that share
@@ -16,7 +16,7 @@ import (
 // equivalent request still recovers the existing one.
 func TestDeduplicationDistinguishesProviderAndModel(t *testing.T) {
 	path := newTestDBPath(t)
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestDeduplicationDistinguishesProviderAndModel(t *testing.T) {
 // check, rejects a duplicated non-empty key.
 func TestIdempotencyKeyIsUniqueInSQLite(t *testing.T) {
 	path := newTestDBPath(t)
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestIdempotencyKeyIsUniqueInSQLite(t *testing.T) {
 // with duplicated keys is reported, not silently rewritten.
 func TestDuplicateIdempotencyKeysAbortMigration(t *testing.T) {
 	path := newTestDBPath(t)
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestDuplicateIdempotencyKeysAbortMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := platsqlite.Open(path); err == nil || !strings.Contains(err.Error(), "duplicated idempotency_key") {
+	if _, err := sqlite.Open(path); err == nil || !strings.Contains(err.Error(), "duplicated idempotency_key") {
 		t.Fatalf("open with duplicated keys = %v, want the duplicate report", err)
 	}
 }
@@ -108,7 +108,7 @@ func TestDuplicateIdempotencyKeysAbortMigration(t *testing.T) {
 // TestBudgetLinesAreDurableAndPartOfTheFingerprint is S4/S7: the cap survives
 // and a request that differs only in it is a different job.
 func TestBudgetLinesAreDurableAndPartOfTheFingerprint(t *testing.T) {
-	db, err := platsqlite.Open(newTestDBPath(t))
+	db, err := sqlite.Open(newTestDBPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestBudgetLinesAreDurableAndPartOfTheFingerprint(t *testing.T) {
 // survives a round trip, a request that differs only in it is a different job,
 // and an out-of-range value is rejected by the store.
 func TestExecutionTimeoutIsDurableAndPartOfTheFingerprint(t *testing.T) {
-	db, err := platsqlite.Open(newTestDBPath(t))
+	db, err := sqlite.Open(newTestDBPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}

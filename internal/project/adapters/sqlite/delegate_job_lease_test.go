@@ -11,20 +11,20 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	delegate_jobs "github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // openTwoConnections returns two independent SQLite handles over the same
 // workspace database, so a test can simulate two workers in different processes.
-func openTwoConnections(t *testing.T) (*platsqlite.DB, *platsqlite.DB) {
+func openTwoConnections(t *testing.T) (*sqlite.DB, *sqlite.DB) {
 	t.Helper()
 	path := newTestDBPath(t)
-	first, err := platsqlite.Open(path)
+	first, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = first.Close() })
-	second, err := platsqlite.Open(path)
+	second, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

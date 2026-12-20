@@ -10,10 +10,10 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-func mustExec(t *testing.T, db *platsqlite.DB, query string, args ...any) {
+func mustExec(t *testing.T, db *sqlite.DB, query string, args ...any) {
 	t.Helper()
 	if _, err := db.ExecContext(context.Background(), query, args...); err != nil {
 		t.Fatalf("exec %q: %v", query, err)
@@ -22,7 +22,7 @@ func mustExec(t *testing.T, db *platsqlite.DB, query string, args ...any) {
 
 // seedPruneJob enqueues and claims one Job so it owns an attempt and two
 // events, then forces a state and ages its whole history to at.
-func seedPruneJob(t *testing.T, db *platsqlite.DB, repo *projectsqlite.DelegateJobRepositorySQLite, id, state, groupID string, at time.Time) {
+func seedPruneJob(t *testing.T, db *sqlite.DB, repo *projectsqlite.DelegateJobRepositorySQLite, id, state, groupID string, at time.Time) {
 	t.Helper()
 	ctx := context.Background()
 	if err := repo.Enqueue(ctx, &project.DelegateJob{ID: id, GroupID: groupID, Role: "implementer", Provider: "mock", Model: "m", Task: "private prompt"}); err != nil {
@@ -100,12 +100,12 @@ func TestPruneJobsDryRunApplyAndProtections(t *testing.T) {
 
 func TestPruneJobsRacesClaimOnTwoConnections(t *testing.T) {
 	path := newTestDBPath(t)
-	first, err := platsqlite.Open(path)
+	first, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = first.Close() })
-	second, err := platsqlite.Open(path)
+	second, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

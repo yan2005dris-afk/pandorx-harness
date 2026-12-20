@@ -9,7 +9,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/relations"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/search"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // TestSearchFreeBatchRelationsEquivalence verifies that batch-loaded relations
@@ -20,7 +20,7 @@ func TestSearchFreeBatchRelationsEquivalence(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 
-	knowledgeDB, err := platsqlite.Open(dir+"/knowledge.db", platsqlite.ScopeKnowledge)
+	knowledgeDB, err := sqlite.Open(dir+"/knowledge.db", sqlite.ScopeKnowledge)
 	if err != nil {
 		t.Fatalf("open knowledge db: %v", err)
 	}

@@ -13,8 +13,8 @@ import (
 	pdddomain "github.com/yan2005dris-afk/pandorx/internal/pdd/domain"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type runTestWorkspace struct {
@@ -35,7 +35,7 @@ func newRunTestWorkspace(t *testing.T) *runTestWorkspace {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := platformsqlite.Open(path, platformsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(path, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}

@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // Aggregation contains summarized token and cost usage.
@@ -42,11 +42,11 @@ type Report struct {
 
 // Service queries SQLite `step_records` to report telemetry.
 type Service struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 // NewService creates a new telemetry query service.
-func NewService(db *platsqlite.DB) *Service {
+func NewService(db *sqlite.DB) *Service {
 	return &Service{db: db}
 }
 

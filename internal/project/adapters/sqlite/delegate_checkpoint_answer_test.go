@@ -12,7 +12,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 const humanQuestion = `PANDORX_NEEDS_INPUT {"question":"Which storage?","options":[{"label":"SQLite"},{"label":"Postgres","recommended":true}]}`
@@ -146,7 +146,7 @@ func TestAnswerInputCheckpointRollsBackWhenEventAppendFails(t *testing.T) {
 
 func TestAnswerInputCheckpointSurvivesReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "answer-restart.db")
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestAnswerInputCheckpointSurvivesReopen(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatalf("close database: %v", err)
 	}
-	reopened, err := platsqlite.Open(path)
+	reopened, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatalf("reopen database: %v", err)
 	}

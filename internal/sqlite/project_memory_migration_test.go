@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestProjectMemoryLifecycleMigrationBacksUpAndMarksAmbiguousPatterns(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "pandorx.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open initial db: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestProjectMemoryLifecycleMigrationBacksUpAndMarksAmbiguousPatterns(t *test
 		t.Fatalf("close initial db: %v", err)
 	}
 
-	db, err = platsqlite.Open(dbPath)
+	db, err = sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open migrated db: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestProjectMemoryLifecycleMigrationBacksUpAndMarksAmbiguousPatterns(t *test
 func TestProjectMemoryLifecycleMigrationAbortsWithoutBackup(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "pandorx.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open initial db: %v", err)
 	}
@@ -113,10 +113,10 @@ func TestProjectMemoryLifecycleMigrationAbortsWithoutBackup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "backups"), []byte("not a directory"), 0o600); err != nil {
 		t.Fatalf("create backup blocker: %v", err)
 	}
-	if _, err := platsqlite.Open(dbPath); err == nil {
+	if _, err := sqlite.Open(dbPath); err == nil {
 		t.Fatal("open succeeded even though the required backup could not be created")
 	}
-	reader, err := platsqlite.OpenReadWrite(dbPath)
+	reader, err := sqlite.OpenReadWrite(dbPath)
 	if err != nil {
 		t.Fatalf("open database after aborted migration: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestProjectMemoryLifecycleMigrationAbortsWithoutBackup(t *testing.T) {
 func TestProjectMemoryMigrationRejectsInvalidPayloadTransactionally(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "pandorx.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open initial db: %v", err)
 	}
@@ -146,10 +146,10 @@ func TestProjectMemoryMigrationRejectsInvalidPayloadTransactionally(t *testing.T
 	if err := db.Close(); err != nil {
 		t.Fatalf("close initial db: %v", err)
 	}
-	if _, err := platsqlite.Open(dbPath); err == nil {
+	if _, err := sqlite.Open(dbPath); err == nil {
 		t.Fatal("open succeeded for invalid legacy payload")
 	}
-	db, err = platsqlite.OpenReadWrite(dbPath)
+	db, err = sqlite.OpenReadWrite(dbPath)
 	if err != nil {
 		t.Fatalf("open database after rollback: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestProjectMemoryMigrationRejectsInvalidPayloadTransactionally(t *testing.T
 func TestProjectMemoryMigrationSnapshotFailureCommitsAndRebuildsOnNextOpen(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "pandorx.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open initial db: %v", err)
 	}
@@ -195,11 +195,11 @@ func TestProjectMemoryMigrationSnapshotFailureCommitsAndRebuildsOnNextOpen(t *te
 	if err := os.Mkdir(snapshotPath, 0o700); err != nil {
 		t.Fatalf("block snapshot path: %v", err)
 	}
-	if _, err := platsqlite.Open(dbPath); err == nil || !strings.Contains(err.Error(), "publish committed memory migration snapshot") {
+	if _, err := sqlite.Open(dbPath); err == nil || !strings.Contains(err.Error(), "publish committed memory migration snapshot") {
 		t.Fatalf("open with blocked snapshot path error = %v, want snapshot publication error", err)
 	}
 
-	db, err = platsqlite.OpenReadWrite(dbPath)
+	db, err = sqlite.OpenReadWrite(dbPath)
 	if err != nil {
 		t.Fatalf("open migrated db after snapshot error: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestProjectMemoryMigrationSnapshotFailureCommitsAndRebuildsOnNextOpen(t *te
 	if err := db.Close(); err != nil {
 		t.Fatalf("close migrated db: %v", err)
 	}
-	if version != platsqlite.WorkspaceSchemaVersion() || category != "convention" {
+	if version != sqlite.WorkspaceSchemaVersion() || category != "convention" {
 		t.Fatalf("migration did not commit before snapshot failure: version=%d category=%q", version, category)
 	}
 	var migrated map[string]any
@@ -228,7 +228,7 @@ func TestProjectMemoryMigrationSnapshotFailureCommitsAndRebuildsOnNextOpen(t *te
 	if err := os.Remove(snapshotPath); err != nil {
 		t.Fatalf("remove blocking snapshot directory: %v", err)
 	}
-	db, err = platsqlite.Open(dbPath)
+	db, err = sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("reopen to rebuild missing snapshot: %v", err)
 	}

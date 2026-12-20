@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestSeedBuiltinKnowledge(t *testing.T) {
-	db, err := platsqlite.Open(":memory:", platsqlite.ScopeKnowledge)
+	db, err := sqlite.Open(":memory:", sqlite.ScopeKnowledge)
 	if err != nil {
 		t.Fatalf("Open(:memory:): %v", err)
 	}

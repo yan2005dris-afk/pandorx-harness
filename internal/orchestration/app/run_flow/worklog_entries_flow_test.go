@@ -11,13 +11,13 @@ import (
 	projectorchestrator "github.com/yan2005dris-afk/pandorx/internal/project/adapters/orchestrator"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
 // rawWorkPayload reads the stored v1 payload of one work-log entry, so a test
 // can prove the append-only log was not rewritten.
-func rawWorkPayload(t *testing.T, db *platsqlite.DB, id string) string {
+func rawWorkPayload(t *testing.T, db *sqlite.DB, id string) string {
 	t.Helper()
 	var payload string
 	if err := db.QueryRow("SELECT payload FROM project_work_log WHERE id = ?;", id).Scan(&payload); err != nil {
@@ -32,7 +32,7 @@ func rawWorkPayload(t *testing.T, db *platsqlite.DB, id string) string {
 // run is byte-identical afterwards.
 func TestRunAppendsValidWorkLogEntriesAndKeepsTheOldOnes(t *testing.T) {
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"))
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pandorx.db"))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

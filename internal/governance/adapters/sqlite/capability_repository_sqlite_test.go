@@ -8,15 +8,15 @@ import (
 
 	govsqlite "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/sqlite"
 	governance "github.com/yan2005dris-afk/pandorx/internal/governance/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newTestCapabilityRepo(t *testing.T) *govsqlite.CapabilityRepositorySQLite {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := platsqlite.Open(filepath.Join(dir, "cap.db"))
+	db, err := sqlite.Open(filepath.Join(dir, "cap.db"))
 	if err != nil {
-		t.Fatalf("platsqlite.Open: %v", err)
+		t.Fatalf("sqlite.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return govsqlite.NewCapabilityRepositorySQLite(db)

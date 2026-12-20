@@ -15,7 +15,7 @@ import (
 	pddsqlite "github.com/yan2005dris-afk/pandorx/internal/pdd/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/board"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // writeDelegateTestSkill writes a SKILL.md the global catalog accepts.
@@ -438,7 +438,7 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 		t.Fatal("reusing the key with a different execution timeout should be rejected")
 	}
 
-	db, err := platsqlite.Open(delegateDBPath(work), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(delegateDBPath(work), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace database: %v", err)
 	}
@@ -523,7 +523,7 @@ func TestDelegateCommandQueuesSQLiteOnlyTicket(t *testing.T) {
 	}
 	delegateTestCatalog(t)
 
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,7 +599,7 @@ func TestDelegateBackgroundGroupAuthorizationPersistsAndIsInherited(t *testing.T
 	if err != nil {
 		t.Fatalf("inherited group delegate: %v\n%s", err, out)
 	}
-	db, err := platsqlite.Open(delegateDBPath(work), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(delegateDBPath(work), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open workspace database: %v", err)
 	}

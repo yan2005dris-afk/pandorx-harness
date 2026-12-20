@@ -9,16 +9,16 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-func openJobTreeTestRepo(t *testing.T) (*platsqlite.DB, *projectsqlite.DelegateJobRepositorySQLite) {
+func openJobTreeTestRepo(t *testing.T) (*sqlite.DB, *projectsqlite.DelegateJobRepositorySQLite) {
 	t.Helper()
 	globalHome(t)
 	t.Chdir(t.TempDir())
 	path := filepath.Join(t.TempDir(), "project.db")
 	t.Setenv("PANDORX_DB", path)
-	db, err := platsqlite.Open(path, platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(path, sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

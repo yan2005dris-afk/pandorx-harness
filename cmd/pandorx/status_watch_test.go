@@ -17,7 +17,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestWatchTaskStatusEmitsOnlyChangesUntilTerminal(t *testing.T) {
@@ -311,7 +311,7 @@ func TestFollowJobCheckpointsHonoursCancellationAndTimeout(t *testing.T) {
 func TestFollowJobCheckpointsSlowClientDoesNotBlockProducerAndCanResume(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "jobs.db")
-	db, err := platsqlite.Open(dbPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestFollowJobCheckpointsSlowClientDoesNotBlockProducerAndCanResume(t *testi
 		t.Fatal(err)
 	}
 	lease := delegate_jobs.Lease{JobID: claimed.ID, WorkerID: claimed.ClaimedBy, Generation: claimed.LeaseGeneration, AttemptID: claimed.AttemptID}
-	writerDB, err := platsqlite.OpenReadWrite(dbPath)
+	writerDB, err := sqlite.OpenReadWrite(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

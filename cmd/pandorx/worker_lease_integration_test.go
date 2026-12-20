@@ -27,7 +27,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -677,7 +677,7 @@ func newWorkerLeaseFixture(t *testing.T, provider run_flow.Provider) (orchdelega
 	events := &workerLeaseEventSink{}
 	cfg.Events = events
 
-	secondDB, err := platsqlite.Open(dbPath)
+	secondDB, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open second worker database connection: %v", err)
 	}

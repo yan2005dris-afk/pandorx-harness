@@ -13,7 +13,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/wizard"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/worklog"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 var (
@@ -30,17 +30,17 @@ const (
 
 // ProjectRepositorySQLite implements the project repository ports over SQLite.
 type ProjectRepositorySQLite struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 // NewProjectRepositorySQLite creates a new ProjectRepositorySQLite.
 // The db must be a workspace-scope database (initialized with ScopeWorkspace).
-func NewProjectRepositorySQLite(db *platsqlite.DB) *ProjectRepositorySQLite {
+func NewProjectRepositorySQLite(db *sqlite.DB) *ProjectRepositorySQLite {
 	return &ProjectRepositorySQLite{db: db}
 }
 
 // DB returns the underlying SQLite DB.
-func (r *ProjectRepositorySQLite) DB() *platsqlite.DB {
+func (r *ProjectRepositorySQLite) DB() *sqlite.DB {
 	return r.db
 }
 

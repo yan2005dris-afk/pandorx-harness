@@ -9,19 +9,19 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/symbols"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // SymbolsRepositorySQLite persists incremental AST symbol entries in the
 // workspace SQLite database (`workspace_symbols`).
 type SymbolsRepositorySQLite struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 var _ symbols.Repository = (*SymbolsRepositorySQLite)(nil)
 
 // NewSymbolsRepositorySQLite creates a SymbolsRepositorySQLite backed by db.
-func NewSymbolsRepositorySQLite(db *platsqlite.DB) *SymbolsRepositorySQLite {
+func NewSymbolsRepositorySQLite(db *sqlite.DB) *SymbolsRepositorySQLite {
 	return &SymbolsRepositorySQLite{db: db}
 }
 

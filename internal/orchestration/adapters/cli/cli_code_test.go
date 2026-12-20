@@ -10,7 +10,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/navigation"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/symbols"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 type recordingNavigator struct{ request navigation.NavigateRequest }

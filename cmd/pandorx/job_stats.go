@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newJobStatsCmd() *cobra.Command {
@@ -30,7 +30,7 @@ func newJobStatsCmd() *cobra.Command {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			db, err := platsqlite.OpenReadOnly(workerDBPath(dir))
+			db, err := sqlite.OpenReadOnly(workerDBPath(dir))
 			if err != nil {
 				return fmt.Errorf("open project database: %w", err)
 			}

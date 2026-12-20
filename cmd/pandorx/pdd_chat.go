@@ -9,8 +9,8 @@ import (
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd/app/pdd_doctor"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // chatSequenceSchemaVersion is the workspace schema that added the per-session

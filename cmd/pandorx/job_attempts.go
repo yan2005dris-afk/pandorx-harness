@@ -12,7 +12,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // jobAttemptView is the stable CLI projection of one durable attempt.
@@ -55,7 +55,7 @@ func newJobAttemptsCmd() *cobra.Command {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			db, err := platsqlite.OpenReadOnly(workerDBPath(dir))
+			db, err := sqlite.OpenReadOnly(workerDBPath(dir))
 			if err != nil {
 				return fmt.Errorf("open project database: %w", err)
 			}

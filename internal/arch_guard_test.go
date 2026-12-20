@@ -148,6 +148,14 @@ var archRules = []archRule{
 		forbids: func(_, _ string) bool { return true },
 	},
 	{
+		// SQLite is the shared storage leaf: it holds the connection,
+		// migrations and PRAGMAs, so it never imports a business package
+		// or a surface. It is infrastructure, not a context.
+		name:    "sqlite is a leaf package",
+		applies: func(path string) bool { return path == "internal/sqlite" },
+		forbids: func(_, _ string) bool { return true },
+	},
+	{
 		// Target layout: business packages do not know the terminal
 		// surfaces. Only cmd/ (the composition root) and the cli/tui
 		// packages themselves may import them.

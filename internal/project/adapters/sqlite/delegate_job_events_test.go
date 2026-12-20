@@ -19,12 +19,12 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	moderncsqlite "modernc.org/sqlite"
 )
 
 func TestJobEventsAreOrderedAndExcludeJobContent(t *testing.T) {
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "events.db"))
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "events.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestJobEventsAreOrderedAndExcludeJobContent(t *testing.T) {
 
 func TestJobEventPaginationResumesAfterReopenAndFiltersByJob(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pagination.db")
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestJobEventPaginationResumesAfterReopenAndFiltersByJob(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	db, err = platsqlite.OpenReadWrite(path)
+	db, err = sqlite.OpenReadWrite(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestJobEventPaginationResumesAfterReopenAndFiltersByJob(t *testing.T) {
 }
 
 func TestJobEventAppendFailureRollsBackTransition(t *testing.T) {
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "rollback.db"))
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "rollback.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,12 +209,12 @@ func TestJobEventAppendFailureRollsBackTransition(t *testing.T) {
 
 func TestConcurrentConnectionsAppendOnlyWinningClaim(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "race.db")
-	db1, err := platsqlite.Open(path)
+	db1, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db1.Close()
-	db2, err := platsqlite.Open(path)
+	db2, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestConcurrentConnectionsAppendOnlyWinningClaim(t *testing.T) {
 }
 
 func TestCancellationTransitionsAreDurableIdempotentAndAttemptFenced(t *testing.T) {
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "cancel.db"))
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "cancel.db"))
 	cancellationTestNoError(t, err)
 	defer db.Close()
 	repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
@@ -382,7 +382,7 @@ func TestJobTransitionCrashRecovery(t *testing.T) {
 		path, lease, lastCursor := prepareA19CrashJob(t, true)
 		runA19CrashChildUntilKilled(t, "before-event", path, lease, a19BeforeEventMarker)
 
-		db, err := platsqlite.OpenReadWrite(path)
+		db, err := sqlite.OpenReadWrite(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -408,7 +408,7 @@ func TestJobTransitionCrashRecovery(t *testing.T) {
 		path, lease, lastCursor := prepareA19CrashJob(t, false)
 		runA19CrashChildUntilKilled(t, "after-commit", path, lease, a19AfterCommitMarker)
 
-		db, err := platsqlite.OpenReadWrite(path)
+		db, err := sqlite.OpenReadWrite(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -455,7 +455,7 @@ func TestJobTransitionCrashRecovery(t *testing.T) {
 func prepareA19CrashJob(t *testing.T, pauseBeforeEvent bool) (string, delegate_jobs.Lease, int64) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "job-transition-crash.db")
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,7 +566,7 @@ func runA19CrashChild(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatalf("parse lease generation: %v", err)
 	}
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

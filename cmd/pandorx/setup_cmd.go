@@ -11,8 +11,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/project/adapters/lsp"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 
 	govfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
 	manageconfigfs "github.com/yan2005dris-afk/pandorx/internal/governance/adapters/fs"
@@ -129,7 +129,7 @@ func newSetupModel() (tui.Model, func(), error) {
 	model.Catalog = &setupCatalog{home: ""}
 
 	// Seed builtin relational knowledge topics into global knowledge DB
-	if kdb, err := platsqlite.Open(storage.KnowledgeDBPath(), platsqlite.ScopeKnowledge); err == nil {
+	if kdb, err := sqlite.Open(storage.KnowledgeDBPath(), sqlite.ScopeKnowledge); err == nil {
 		_ = projectsqlite.SeedKnowledge(context.Background(), kdb.DB)
 		_ = kdb.Close()
 	}

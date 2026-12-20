@@ -10,12 +10,12 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestCollectMatchingDecisionsSanitizesQueryAndFiltersLifecycleStates(t *testing.T) {
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "project.db"), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "project.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open project db: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestCollectMatchingDecisionsSanitizesQueryAndFiltersLifecycleStates(t *test
 
 func TestRecordAccessDeduplicatesIDsAndPersistsPayloadAndColumns(t *testing.T) {
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "project.db"), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "project.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestRecordAccessDeduplicatesIDsAndPersistsPayloadAndColumns(t *testing.T) {
 
 func TestCollectMatchingDecisionsPreservesNeedsReview(t *testing.T) {
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "project.db"), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "project.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestCollectMatchingDecisionsPreservesNeedsReview(t *testing.T) {
 
 func TestCollectMatchingDecisionsUsesDefaultCandidateLimit(t *testing.T) {
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "project.db"), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "project.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open project db: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestCollectMatchingDecisionsUsesDefaultCandidateLimit(t *testing.T) {
 
 func TestCollectSearchCandidatesBoundsWorkLogs(t *testing.T) {
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "project.db"), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "project.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatalf("open project db: %v", err)
 	}

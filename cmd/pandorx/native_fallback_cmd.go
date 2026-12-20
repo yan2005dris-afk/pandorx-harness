@@ -12,7 +12,7 @@ import (
 	orchsqlite "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/native_fallback"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newNativeFallbackCmd() *cobra.Command {
@@ -89,7 +89,7 @@ func nativeFallbackStore() (orchsqlite.NativeFallbackSQLite, func(), error) {
 	if err != nil {
 		return orchsqlite.NativeFallbackSQLite{}, func() {}, err
 	}
-	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 	if err != nil {
 		return orchsqlite.NativeFallbackSQLite{}, func() {}, err
 	}
@@ -137,7 +137,7 @@ func runNativeFallback(cmd *cobra.Command, action string) error {
 			return fmt.Errorf("native fallback is blocked by the effective delegation policy")
 		}
 	}
-	db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 	if err != nil {
 		return err
 	}

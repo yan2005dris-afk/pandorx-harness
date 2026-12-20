@@ -10,7 +10,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func newJobTreeCmd() *cobra.Command {
@@ -25,7 +25,7 @@ func newJobTreeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			db, err := platsqlite.Open(workerDBPath(workspace), platsqlite.ScopeWorkspace)
+			db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 			if err != nil {
 				return fmt.Errorf("open project database: %w", err)
 			}

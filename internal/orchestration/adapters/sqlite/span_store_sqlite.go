@@ -7,19 +7,19 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/trace"
-	platformsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // SpanStoreSQLite persists Phoenix-style agent spans in the workspace SQLite database.
 type SpanStoreSQLite struct {
-	db *platformsqlite.DB
+	db *sqlite.DB
 }
 
 var _ trace.SpanStore = (*SpanStoreSQLite)(nil)
 var _ trace.SpanPruner = (*SpanStoreSQLite)(nil)
 
 // NewSpanStoreSQLite creates a SpanStore backed by the workspace SQLite engine.
-func NewSpanStoreSQLite(db *platformsqlite.DB) *SpanStoreSQLite {
+func NewSpanStoreSQLite(db *sqlite.DB) *SpanStoreSQLite {
 	return &SpanStoreSQLite{db: db}
 }
 

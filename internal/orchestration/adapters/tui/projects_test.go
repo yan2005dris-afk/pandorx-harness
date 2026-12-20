@@ -10,7 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestListProjectsReadsConfigurationAndToleratesIncompleteDatabases(t *testing.T) {
@@ -210,12 +210,12 @@ func TestProjectsHubMenuEntryStartsProjectLoad(t *testing.T) {
 	}
 }
 
-func openProjectTestDB(t *testing.T, path string) *platsqlite.DB {
+func openProjectTestDB(t *testing.T, path string) *sqlite.DB {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	db, err := platsqlite.Open(path)
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

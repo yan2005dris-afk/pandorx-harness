@@ -17,8 +17,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/show_lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/orchestration/app/telemetry"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -40,7 +40,7 @@ func newLineageShowCmd() *cobra.Command {
 			if dbPath == "" {
 				return fmt.Errorf("storage: path is required")
 			}
-			db, err := platsqlite.Open(dbPath)
+			db, err := sqlite.Open(dbPath)
 			if err != nil {
 				return err
 			}
@@ -128,7 +128,7 @@ func newLineageListCmd() *cobra.Command {
 			if dbPath == "" {
 				return fmt.Errorf("storage: path is required")
 			}
-			db, err := platsqlite.Open(dbPath)
+			db, err := sqlite.Open(dbPath)
 			if err != nil {
 				return err
 			}

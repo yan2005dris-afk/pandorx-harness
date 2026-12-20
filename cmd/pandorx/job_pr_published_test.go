@@ -7,12 +7,12 @@ import (
 
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func TestHandlePRPublishedRequiresExplicitGroupAuthorization(t *testing.T) {
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "pr-published.db"), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pr-published.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestHandlePRPublishedRequiresExplicitGroupAuthorization(t *testing.T) {
 
 func TestHandlePRPublishedUsesStableDispatchKeyAndDeduplicatesEvent(t *testing.T) {
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "pr-published.db"), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pr-published.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestHandlePRPublishedUsesStableDispatchKeyAndDeduplicatesEvent(t *testing.T
 
 func TestHandlePRPublishedFromOtherGroupKeepsOriginalReview(t *testing.T) {
 	ctx := context.Background()
-	db, err := platsqlite.Open(filepath.Join(t.TempDir(), "pr-published.db"), platsqlite.ScopeWorkspace)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "pr-published.db"), sqlite.ScopeWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}

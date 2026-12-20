@@ -13,7 +13,7 @@ import (
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/knowledge"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // tieredBuilder builds the three-level cascade for a database path and
@@ -26,7 +26,7 @@ var buildTieredServices tieredBuilder = defaultBuildTieredServices
 // defaultBuildTieredServices wires the cascade against .pandorx.db and the
 // real external providers.
 func defaultBuildTieredServices(dbPath string) (*doccache.TieredService, knowledge.FreeSearcher, func() error, error) {
-	db, err := platsqlite.Open(dbPath, platsqlite.ScopeKnowledge)
+	db, err := sqlite.Open(dbPath, sqlite.ScopeKnowledge)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("search-knowledge: open db: %w", err)
 	}

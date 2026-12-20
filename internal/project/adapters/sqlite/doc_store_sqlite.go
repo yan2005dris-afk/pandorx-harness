@@ -12,19 +12,19 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/doccache"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	platsqlite "github.com/yan2005dris-afk/pandorx/internal/shared/platform/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 // DocStoreSQLite persists cached documentation in the unified knowledge_items
 // table (kind = 'doc') of the shared knowledge database.
 type DocStoreSQLite struct {
-	db *platsqlite.DB
+	db *sqlite.DB
 }
 
 var _ doccache.DocStore = (*DocStoreSQLite)(nil)
 
 // NewDocStoreSQLite wires the store to an open SQLite database.
-func NewDocStoreSQLite(db *platsqlite.DB) *DocStoreSQLite {
+func NewDocStoreSQLite(db *sqlite.DB) *DocStoreSQLite {
 	return &DocStoreSQLite{db: db}
 }
 
