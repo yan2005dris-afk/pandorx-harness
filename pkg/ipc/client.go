@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"sync"
 	"time"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
@@ -38,6 +39,11 @@ type jobSubscriptionClient struct {
 	// once the broker accepts, Disconnected with the error that ended it
 	// before a retry. A UI marks its data stale between the two.
 	Observe Observer
+
+	// live is the accepted connection outgoing requests are sent on; nil
+	// while disconnected.
+	liveMu sync.Mutex
+	live   *liveSession
 }
 
 // Observer follows the lifecycle of a subscription.
@@ -153,9 +159,26 @@ func (c *jobSubscriptionClient) runSession(ctx context.Context, conn net.Conn, c
 	if c.Observe != nil {
 		c.Observe.Connected()
 	}
+	live := newLiveSession(conn)
+	c.setLive(live)
+	defer c.clearLive(live)
+	defer live.fail(io.EOF)
 	for scanner.Scan() {
 		if ctx.Err() != nil {
 			return false, nil
+		}
+		var header struct {
+			Method string `json:"method"`
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &header); err != nil {
+			return false, &jobSubscriptionPermanentError{fmt.Errorf("invalid job subscription frame: %w", err)}
+		}
+		if header.Method == "" {
+			// A response to a request this client sent (an answer).
+			if !live.deliver(scanner.Bytes()) {
+				return false, &jobSubscriptionPermanentError{fmt.Errorf("unexpected job subscription response")}
+			}
+			continue
 		}
 		var message jobRPCNotification
 		if err := decodeJobSubscriptionJSON(scanner.Bytes(), &message); err != nil || message.JSONRPC != "2.0" || message.Method != "jobs/event" {

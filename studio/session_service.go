@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"sync"
 
@@ -65,6 +66,19 @@ func (s *SessionService) Snapshot() ipc.Snapshot {
 		return ipc.Snapshot{State: ipc.StateIdle, Stale: true, Events: nil}
 	}
 	return session.Snapshot()
+}
+
+// Answer sends the human answer to the checkpoint of the followed Job over
+// the live subscription. The broker applies it: the UI gets the acceptance,
+// never a claimed transition, and the workspace database is never opened.
+func (s *SessionService) Answer(answer string) (ipc.AnswerAccepted, error) {
+	s.mu.Lock()
+	session := s.session
+	s.mu.Unlock()
+	if session == nil {
+		return ipc.AnswerAccepted{}, fmt.Errorf("no session is running")
+	}
+	return session.Answer(context.Background(), answer)
 }
 
 // Stop ends the subscription and waits for it.
