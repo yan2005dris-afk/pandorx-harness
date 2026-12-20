@@ -13,7 +13,7 @@ Studio consume el contrato real de suscripción de eventos por IPC: reanuda por 
 Alcance:
 
 1. WU0: promover el PoC a `studio/` en este repo (movimiento puro).
-2. WU1: extraer el cliente de suscripción y su cursor store a `internal/project/adapters/ipc` sin cambiar comportamiento.
+2. WU1: extraer el cliente de suscripción y su cursor store a `pkg/ipc` sin cambiar comportamiento.
 3. WU2: servicio Go de Studio que expone la suscripción real (start/stop, cursor, stale).
 4. WU3: mutaciones de checkpoint y revisión desde Studio con command id y errores A46.
 5. WU4: frontend real (sustituir mocks) y pruebas.
@@ -40,7 +40,7 @@ Límite del entorno: en esta máquina `wails3 dev/package` falla por `pkg-config
 
 ## 3. Specs numeradas
 
-- **S1 - Protocolo en paquete interno.** El cliente de suscripción y los tipos de mensaje viven en `internal/project/adapters/ipc`; `cmd/pandorx` los importa y su comportamiento y pruebas no cambian.
+- **S1 - Protocolo en paquete interno.** El cliente de suscripción y los tipos de mensaje viven en `pkg/ipc`; `cmd/pandorx` los importa y su comportamiento y pruebas no cambian.
 - **S2 - Cursor durable.** El cursor confirmado se persiste y una reconexión reanuda desde él, sin reentregar eventos ya confirmados ni saltarse páginas.
 - **S3 - Datos obsoletos marcados.** Si se pierde la continuidad (cursor no disponible, broker reiniciado, gap), la UI marca los datos como obsoletos hasta resuscribirse; nunca presenta datos viejos como frescos.
 - **S4 - Sin SQLite.** Studio habla por IPC; el backend Go no abre la base del workspace para leer eventos.
@@ -65,7 +65,7 @@ El PoC promovido a `studio/`, el cliente de suscripción importable, el backend 
 ## 7. Archivos afectados
 
 - `studio/` (promoción del PoC: `main.go`, `go.mod`, `frontend/`, `Taskfile.yml`, `build/`)
-- `internal/project/adapters/ipc/` (cliente de suscripción y cursor)
+- `pkg/ipc/` (cliente de suscripción y cursor)
 - `cmd/pandorx/` (wiring: importa el paquete extraído)
 - `studio/backend/` o servicios en `studio/main.go` (suscripción y mutaciones)
 - `studio/frontend/src/{events,tasks}/` (adaptadores reales y pruebas)
@@ -79,7 +79,7 @@ El PoC promovido a `studio/`, el cliente de suscripción importable, el backend 
 - **Estimación:** 0-20 líneas contadas (renames); si `pr-size` cuenta el movimiento, se documenta la excepción.
 
 ### WU1 - Extraer el cliente de suscripción (S1, S2)
-- **Alcance:** mover `job_subscription_client.go` y el cursor store a `internal/project/adapters/ipc`; `cmd/pandorx` los importa. Sin cambio de protocolo.
+- **Alcance:** mover `job_subscription_client.go` y el cursor store a `pkg/ipc`; `cmd/pandorx` los importa. Sin cambio de protocolo.
 - **Pruebas:** las pruebas del cliente y cursor se mueven con el código y siguen pasando.
 - **Estimación:** 400-550 líneas (movimiento contado por git).
 
@@ -124,7 +124,7 @@ WU0 -> WU1 -> WU2 -> WU3 -> WU4 en Stacked PRs; WU3 y WU4 pueden ir en paralelo 
 | Validación del plan | Sí | `go run ./cmd/pandorx pdd validate plan pdd/progress/studio-ipc-client-u06.md` | pending |
 | Frontend | Sí | `cd studio/frontend && pnpm run build` | pending |
 | Go de Studio | Sí | `cd studio && go build ./...` | pending (requiere GTK en esta máquina) |
-| Cliente extraído | Sí | `go test ./internal/project/adapters/ipc/ ./cmd/pandorx/` | pending |
+| Cliente extraído | Sí | `go test ./pkg/ipc/ ./cmd/pandorx/` | pending |
 | Tamaño por PR | Sí | `pandorx pdd pr-size --base <base> --head HEAD` | pending |
 
 ## 13. Mapa criterio de aceptación de la issue -> prueba
