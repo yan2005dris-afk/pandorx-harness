@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newJobUnixBrokerCmd() *cobra.Command {
+func newJobBrokerCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "broker",
 		Short: "Serve job subscriptions over a local Unix socket",

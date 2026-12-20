@@ -1,30 +1,16 @@
 package main
 
 import (
-	"context"
 	"errors"
-	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/ipc"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
-
-var (
-	errJobAnswerNotRespondable = errors.New("job checkpoint is not respondable")
-	errJobAnswerInvalid        = errors.New("invalid checkpoint answer")
-)
-
-type jobAnswerFailure struct {
-	message string
-	kind    error
-}
-
-func (e jobAnswerFailure) Error() string { return e.message }
-func (e jobAnswerFailure) Unwrap() error { return e.kind }
 
 func newJobAnswerCmd() *cobra.Command {
 	var workspaceFlag, answer, commandID string
@@ -49,7 +35,7 @@ func newJobAnswerCmd() *cobra.Command {
 			}
 			defer db.Close()
 			repo := projectsqlite.NewDelegateJobRepositorySQLite(db.DB)
-			err = resumeJobInputCheckpoint(ctx, repo, args[0], answer, selections, commandID, project.AnswerSurfaceCLI)
+			err = ipc.ResumeJobInputCheckpoint(ctx, repo, args[0], answer, selections, commandID, project.AnswerSurfaceCLI)
 			if err != nil && !errors.Is(err, delegate_jobs.ErrAlreadyAnswered) {
 				return err
 			}
@@ -63,23 +49,4 @@ func newJobAnswerCmd() *cobra.Command {
 	cmd.Flags().StringVar(&commandID, "command-id", "", "idempotency key for this answer (defaults to the checkpoint and answer digest)")
 	cmd.MarkFlagsMutuallyExclusive("answer", "select")
 	return cmd
-}
-
-func resumeJobInputCheckpoint(ctx context.Context, repo *projectsqlite.DelegateJobRepositorySQLite, jobID, answer string, selections []string, commandID string, surface project.AnswerSurface) error {
-	if strings.TrimSpace(answer) != "" && len(selections) > 0 {
-		return jobAnswerFailure{message: "answer and selections are mutually exclusive", kind: errJobAnswerInvalid}
-	}
-	err := delegate_jobs.AnswerCheckpoint(ctx, repo, delegate_jobs.AnswerInput{
-		JobID: jobID, Answer: answer, Selections: selections, Surface: surface, CommandID: commandID,
-	}, delegate_jobs.OSAccount())
-	switch {
-	case err == nil, errors.Is(err, delegate_jobs.ErrAlreadyAnswered):
-		return err
-	case errors.Is(err, delegate_jobs.ErrInvalidCheckpointAnswer), errors.Is(err, delegate_jobs.ErrAnswerCommandConflict):
-		return jobAnswerFailure{message: err.Error(), kind: errJobAnswerInvalid}
-	case errors.Is(err, delegate_jobs.ErrCheckpointObsolete), errors.Is(err, delegate_jobs.ErrCheckpointChildBatch):
-		return jobAnswerFailure{message: err.Error(), kind: errJobAnswerNotRespondable}
-	default:
-		return err
-	}
 }

@@ -1210,25 +1210,6 @@ func workerDBPath(workspace string) string {
 	return path
 }
 
-func effectiveWorkerDBPath(workspace string) (string, error) {
-	if env := os.Getenv("PANDORX_DB"); env != "" {
-		path, err := filepath.Abs(env)
-		if err != nil {
-			return "", fmt.Errorf("resolve project database path: %w", err)
-		}
-		return path, nil
-	}
-	path, err := storage.ProjectDBPath(workspace)
-	if err != nil {
-		return "", fmt.Errorf("resolve project database path: %w", err)
-	}
-	path, err = filepath.Abs(path)
-	if err != nil {
-		return "", fmt.Errorf("resolve project database path: %w", err)
-	}
-	return path, nil
-}
-
 func ticketCompleted(ctx context.Context, board orchdelegation.WorkBoard, ticketID string) bool {
 	id := strings.TrimSpace(ticketID)
 	if id == "" || board == nil {

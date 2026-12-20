@@ -1,4 +1,4 @@
-package main
+package ipc
 
 import (
 	"bufio"
@@ -26,9 +26,12 @@ func TestJobStdioProcessHelper(t *testing.T) {
 	if os.Getenv("PANDORX_JOB_STDIO_HELPER") != "1" {
 		return
 	}
-	root := newRootCmd()
-	root.SetArgs([]string{"job", "stdio", "--workspace", os.Getenv("PANDORX_WORKSPACE")})
-	if err := root.Execute(); err != nil {
+	workspace := os.Getenv("PANDORX_WORKSPACE")
+	dbPath, err := EffectiveWorkerDBPath(workspace)
+	if err != nil {
+		os.Exit(1)
+	}
+	if err := ServeStdioWithDB(context.Background(), os.Stdin, os.Stdout, os.Stderr, workspace, dbPath, project.AnswerSurfaceStdio); err != nil {
 		os.Exit(1)
 	}
 	os.Exit(0)

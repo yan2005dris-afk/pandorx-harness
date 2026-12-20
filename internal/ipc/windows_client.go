@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package ipc
 
 import (
 	"context"
@@ -13,17 +13,17 @@ import (
 	"time"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
+	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"golang.org/x/sys/windows"
 )
 
-const jobWindowsClientProtocol = ipc.Protocol
+const jobWindowsClientProtocol = ipcclient.Protocol
 
 type jobWindowsClient struct {
-	*ipc.Client
+	*ipcclient.Client
 	endpoint string
 	jobID    string
-	store    *ipc.FileCursorStore
+	store    *ipcclient.FileCursorStore
 
 	mu          sync.Mutex
 	runCancel   context.CancelFunc
@@ -42,12 +42,12 @@ func newJobWindowsClient(endpoint, workspace, dbPath, jobID string, consume func
 	if !validJobWindowsPipeName(endpoint) || jobID == "" {
 		return nil, fmt.Errorf("job Windows client requires a named-pipe endpoint and job id")
 	}
-	store, err := ipc.NewCursorStore(workspace, dbPath, jobID, jobWindowsClientProtocol+"/1", "job_id")
+	store, err := ipcclient.NewCursorStore(workspace, dbPath, jobID, jobWindowsClientProtocol+"/1", "job_id")
 	if err != nil {
 		return nil, err
 	}
 	client := &jobWindowsClient{endpoint: endpoint, jobID: jobID, store: store}
-	client.Client = &ipc.Client{
+	client.Client = &ipcclient.Client{
 		Dial:    client.dial,
 		JobID:   jobID,
 		Store:   store,
@@ -83,7 +83,7 @@ func (c *jobWindowsClient) Run(ctx context.Context) error {
 
 func (c *jobWindowsClient) dial(ctx context.Context) (net.Conn, error) {
 	conn, err := dialJobWindowsClientPipe(ctx, c.endpoint)
-	var permanent *ipc.PermanentError
+	var permanent *ipcclient.PermanentError
 	if errors.As(err, &permanent) {
 		c.mu.Lock()
 		if c.terminalErr == nil {
@@ -102,35 +102,35 @@ func dialJobWindowsClientPipe(ctx context.Context, endpoint string) (net.Conn, e
 		ctx = context.Background()
 	}
 	if !validJobWindowsPipeName(endpoint) {
-		return nil, ipc.NewPermanentError(fmt.Errorf("invalid Windows job pipe endpoint"))
+		return nil, ipcclient.NewPermanentError(fmt.Errorf("invalid Windows job pipe endpoint"))
 	}
 	backoff := 100 * time.Millisecond
 	for ctx.Err() == nil {
-		expectedSID, err := ipc.CursorUserSID()
+		expectedSID, err := ipcclient.CursorUserSID()
 		if err != nil {
-			return nil, ipc.NewPermanentError(err)
+			return nil, ipcclient.NewPermanentError(err)
 		}
 		for i := 0; i < jobWindowsPipeSlotCount; i++ {
 			name := fmt.Sprintf("%s-slot-%02d", endpoint, i)
 			pipeName, err := windows.UTF16PtrFromString(name)
 			if err != nil {
-				return nil, ipc.NewPermanentError(err)
+				return nil, ipcclient.NewPermanentError(err)
 			}
 			handle, err := windows.CreateFile(pipeName, jobWindowsPipeClientAccess|windows.READ_CONTROL, 0, nil, windows.OPEN_EXISTING, jobWindowsPipeOverlapped, 0)
 			if err != nil {
 				if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PIPE_BUSY) {
 					continue
 				}
-				return nil, ipc.NewPermanentError(fmt.Errorf("open Windows job pipe %q: %w", name, err))
+				return nil, ipcclient.NewPermanentError(fmt.Errorf("open Windows job pipe %q: %w", name, err))
 			}
 			file := os.NewFile(uintptr(handle), name)
 			if file == nil {
 				_ = windows.CloseHandle(handle)
-				return nil, ipc.NewPermanentError(fmt.Errorf("wrap Windows job pipe handle"))
+				return nil, ipcclient.NewPermanentError(fmt.Errorf("wrap Windows job pipe handle"))
 			}
 			if err := verifyJobWindowsPipeSecurity(handle, expectedSID); err != nil {
 				_ = file.Close()
-				return nil, ipc.NewPermanentError(err)
+				return nil, ipcclient.NewPermanentError(err)
 			}
 			if err := ctx.Err(); err != nil {
 				_ = file.Close()

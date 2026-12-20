@@ -1,13 +1,13 @@
 //go:build linux || darwin
 
-package main
+package ipc
 
 import (
 	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
+	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"net"
 	"os"
 	"path/filepath"
@@ -166,7 +166,7 @@ func TestJobStdioUnixClientRejectsTrailingJSON(t *testing.T) {
 
 func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *testing.T) {
 	workspace, dbPath := t.TempDir(), filepath.Join(t.TempDir(), "jobs.db")
-	store, err := ipc.NewCursorStore(workspace, dbPath, "shared-client-job", ipc.Protocol+"/1", "job_id")
+	store, err := ipcclient.NewCursorStore(workspace, dbPath, "shared-client-job", ipcclient.Protocol+"/1", "job_id")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *tes
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	events := make(chan project.DelegateJobEvent, 1)
-	client := &ipc.Client{
+	client := &ipcclient.Client{
 		Dial:  func(context.Context) (net.Conn, error) { return clientConn, nil },
 		JobID: "shared-client-job",
 		Store: store,
@@ -203,7 +203,7 @@ func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *tes
 			return
 		}
 		accepted := jobSubscriptionAccepted{
-			Protocol: ipc.Protocol, Version: 1, Type: "accepted",
+			Protocol: ipcclient.Protocol, Version: 1, Type: "accepted",
 			RequestID: params.RequestID, SubscriptionID: "shared-subscription",
 			JobID: params.JobID, AfterCursor: 0,
 		}
@@ -212,8 +212,8 @@ func TestJobSubscriptionClientUsesInjectedStreamAndPersistsAcceptedCursor(t *tes
 			serverErr <- err
 			return
 		}
-		envelope := ipc.EventEnvelope{
-			Protocol: ipc.Protocol, Version: 1, Type: "job_event",
+		envelope := ipcclient.EventEnvelope{
+			Protocol: ipcclient.Protocol, Version: 1, Type: "job_event",
 			SubscriptionID: accepted.SubscriptionID,
 			Event:          project.DelegateJobEvent{JobID: params.JobID, Cursor: 42},
 		}

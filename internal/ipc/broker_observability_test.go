@@ -1,4 +1,4 @@
-package main
+package ipc
 
 import (
 	"bufio"
@@ -7,7 +7,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
+	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"math"
 	"net"
 	"net/url"
@@ -229,7 +229,7 @@ func subscribeForObservation(t *testing.T, address, jobID string, cursor int64) 
 	}
 	params, _ := json.Marshal(jobProtocolParams{Protocol: "pandorx.job-subscription", Version: 1, Type: "subscribe", RequestID: "observability", JobID: jobID, AfterCursor: json.RawMessage(fmt.Sprint(cursor))})
 	request, _ := json.Marshal(jobRPCRequest{JSONRPC: "2.0", ID: json.RawMessage(`"observability"`), Method: "jobs/subscribe", Params: params})
-	if err := ipc.WriteFrame(conn, request); err != nil {
+	if err := ipcclient.WriteFrame(conn, request); err != nil {
 		_ = conn.Close()
 		t.Fatal(err)
 	}

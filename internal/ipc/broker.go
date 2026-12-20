@@ -1,4 +1,4 @@
-package main
+package ipc
 
 import (
 	"bytes"
@@ -110,7 +110,7 @@ func serveJobSubscriptionBroker(ctx context.Context, listener net.Listener, work
 			}()
 
 			client := &jobSubscriptionBrokerConn{Conn: conn, readTimeout: limits.readTimeout, writeTimeout: limits.writeTimeout}
-			_ = serveJobStdioWithDB(ctx, client, client, diagnostics, workspace, dbPath, project.AnswerSurfaceBroker)
+			_ = ServeStdioWithDB(ctx, client, client, diagnostics, workspace, dbPath, project.AnswerSurfaceBroker)
 		}(conn)
 	}
 

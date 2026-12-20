@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package main
+package ipc
 
 import (
 	"context"
@@ -8,27 +8,27 @@ import (
 	"net"
 
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
-	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
+	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 )
 
-const jobUnixClientProtocol = ipc.Protocol
+const jobUnixClientProtocol = ipcclient.Protocol
 
 type jobUnixClient struct {
-	*ipc.Client
+	*ipcclient.Client
 	socketPath string
 	jobID      string
-	store      *ipc.FileCursorStore
+	store      *ipcclient.FileCursorStore
 }
 
 func newJobUnixClient(socketPath, workspace, dbPath, jobID string, consume func(context.Context, project.DelegateJobEvent) error) (*jobUnixClient, error) {
 	if socketPath == "" || jobID == "" {
 		return nil, fmt.Errorf("job unix client requires socket and job id")
 	}
-	store, err := ipc.NewCursorStore(workspace, dbPath, jobID, jobUnixClientProtocol+"/1", "job_id")
+	store, err := ipcclient.NewCursorStore(workspace, dbPath, jobID, jobUnixClientProtocol+"/1", "job_id")
 	if err != nil {
 		return nil, err
 	}
-	client := &ipc.Client{
+	client := &ipcclient.Client{
 		Dial: func(ctx context.Context) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
 		},
@@ -40,5 +40,5 @@ func newJobUnixClient(socketPath, workspace, dbPath, jobID string, consume func(
 }
 
 func decodeJobUnixJSON(frame []byte, target any) error {
-	return ipc.DecodeJSON(frame, target)
+	return ipcclient.DecodeJSON(frame, target)
 }

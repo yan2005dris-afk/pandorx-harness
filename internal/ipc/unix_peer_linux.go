@@ -1,6 +1,6 @@
-//go:build darwin
+//go:build linux
 
-package main
+package ipc
 
 import (
 	"errors"
@@ -20,7 +20,7 @@ func jobUnixPeerUID(conn *net.UnixConn) (uint32, error) {
 	var uid uint32
 	var credentialErr error
 	if err := raw.Control(func(fd uintptr) {
-		credentials, err := unix.GetsockoptXucred(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERCRED)
+		credentials, err := unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 		if err != nil {
 			credentialErr = err
 			return

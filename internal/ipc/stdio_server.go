@@ -1,4 +1,4 @@
-package main
+package ipc
 
 import (
 	"bufio"
@@ -12,19 +12,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spf13/cobra"
 	orchprocess "github.com/yan2005dris-afk/pandorx/internal/orchestration/adapters/process"
 	projectsqlite "github.com/yan2005dris-afk/pandorx/internal/project/adapters/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/project/app/delegate_jobs"
 	project "github.com/yan2005dris-afk/pandorx/internal/project/domain"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
-	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
+	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 )
 
 const (
 	// jobStdioMaxFrame is the protocol frame bound, shared with the IPC client.
-	jobStdioMaxFrame       = ipc.MaxFrame
+	jobStdioMaxFrame       = ipcclient.MaxFrame
 	jobStdioQueuedFrames   = 1
 	jobStdioPollInterval   = 100 * time.Millisecond
 	jobStdioEventPollLimit = 1000
@@ -33,12 +32,12 @@ const (
 // The subscription wire types live in the IPC client package so Studio and
 // the CLI speak the same protocol; these names keep the server code readable.
 type (
-	jobRPCRequest           = ipc.RPCRequest
-	jobRPCError             = ipc.RPCError
-	jobRPCResponse          = ipc.RPCResponse
-	jobRPCNotification      = ipc.RPCNotification
-	jobProtocolParams       = ipc.ProtocolParams
-	jobSubscriptionAccepted = ipc.SubscriptionAccepted
+	jobRPCRequest           = ipcclient.RPCRequest
+	jobRPCError             = ipcclient.RPCError
+	jobRPCResponse          = ipcclient.RPCResponse
+	jobRPCNotification      = ipcclient.RPCNotification
+	jobProtocolParams       = ipcclient.ProtocolParams
+	jobSubscriptionAccepted = ipcclient.SubscriptionAccepted
 )
 
 type jobCheckpoint struct {
@@ -75,40 +74,16 @@ type jobStdioWriter struct {
 	out io.Writer
 }
 
-func newJobStdioCmd() *cobra.Command {
-	var workspace string
-	cmd := &cobra.Command{
-		Use:   "stdio",
-		Short: "Subscribe to durable Job events over local STDIO",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := requireParentOrchestrator("job stdio"); err != nil {
-				return err
-			}
-			dir, err := resolveJobWorkspace(workspace)
-			if err != nil {
-				return err
-			}
-			dbPath, err := effectiveWorkerDBPath(dir)
-			if err != nil {
-				return err
-			}
-			return serveJobStdioWithDB(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), dir, dbPath, project.AnswerSurfaceStdio)
-		},
-	}
-	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then the current directory)")
-	return cmd
-}
-
 func serveJobStdio(ctx context.Context, input io.Reader, output, diagnostics io.Writer, workspace string) error {
 	dbPath, err := effectiveWorkerDBPath(workspace)
 	if err != nil {
 		return err
 	}
-	return serveJobStdioWithDB(ctx, input, output, diagnostics, workspace, dbPath, project.AnswerSurfaceStdio)
+	return ServeStdioWithDB(ctx, input, output, diagnostics, workspace, dbPath, project.AnswerSurfaceStdio)
 }
 
-func serveJobStdioWithDB(ctx context.Context, input io.Reader, output, diagnostics io.Writer, workspace, dbPath string, surface project.AnswerSurface) error {
+// ServeStdioWithDB serves the job subscription protocol over STDIO.
+func ServeStdioWithDB(ctx context.Context, input io.Reader, output, diagnostics io.Writer, workspace, dbPath string, surface project.AnswerSurface) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}

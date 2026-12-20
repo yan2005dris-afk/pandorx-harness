@@ -1,11 +1,11 @@
 //go:build windows
 
-package main
+package ipc
 
 import (
 	"errors"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
+	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"net"
 	"os"
 	"strings"
@@ -105,7 +105,7 @@ func (e *jobWindowsEndpoint) startSlot(slot *jobWindowsEndpointSlot) error {
 }
 
 func createJobWindowsPipe(name string) (windows.Handle, windows.Handle, error) {
-	sid, err := ipc.CursorUserSID()
+	sid, err := ipcclient.CursorUserSID()
 	if err != nil {
 		return windows.InvalidHandle, windows.InvalidHandle, err
 	}

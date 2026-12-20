@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package ipc
 
 import (
 	"bufio"
@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/pkg/ipc"
+	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"io"
 	"net"
 	"os"
@@ -30,7 +30,7 @@ func TestJobWindowsIPCEndpointEightExclusiveSlotsAndSecurity(t *testing.T) {
 	if len(endpoint.slots) != 8 {
 		t.Fatalf("slot count = %d, want 8", len(endpoint.slots))
 	}
-	sid, err := ipc.CursorUserSID()
+	sid, err := ipcclient.CursorUserSID()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,21 +291,21 @@ func TestJobWindowsIPCBrokerBoundsSlowClientsAndFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeJobWindowsRequest(t, fast, "fast", "jobs/subscribe", map[string]any{
-		"protocol": ipc.Protocol, "version": 1, "type": "subscribe", "request_id": "fast", "job_id": "windows-broker-fixture", "after_cursor": 100,
+		"protocol": ipcclient.Protocol, "version": 1, "type": "subscribe", "request_id": "fast", "job_id": "windows-broker-fixture", "after_cursor": 100,
 	})
 	accepted := readJobWindowsResponse(t, fast)
 	if result, ok := accepted["result"].(map[string]any); !ok || result["type"] != "accepted" {
 		t.Fatalf("fast client response = %#v", accepted)
 	}
 	writeJobWindowsRequest(t, fast, "checkpoint", "jobs/checkpoint", map[string]any{
-		"protocol": ipc.Protocol, "version": 1, "type": "checkpoint", "request_id": "checkpoint", "job_id": "windows-broker-fixture",
+		"protocol": ipcclient.Protocol, "version": 1, "type": "checkpoint", "request_id": "checkpoint", "job_id": "windows-broker-fixture",
 	})
 	checkpoint := readJobWindowsResponse(t, fast)
 	if result, ok := checkpoint["result"].(map[string]any); !ok || result["type"] != "checkpoint" || result["state"] != "needs_input" || result["question"] != "Synthetic test question" {
 		t.Fatalf("A25 checkpoint response = %#v", checkpoint)
 	}
 	writeJobWindowsRequest(t, fast, "invalid-answer", "jobs/answer", map[string]any{
-		"protocol": ipc.Protocol, "version": 1, "type": "answer", "request_id": "invalid-answer", "job_id": "windows-broker-fixture", "answer": "",
+		"protocol": ipcclient.Protocol, "version": 1, "type": "answer", "request_id": "invalid-answer", "job_id": "windows-broker-fixture", "answer": "",
 	})
 	invalidAnswer := readJobWindowsResponse(t, fast)
 	if failure, ok := invalidAnswer["error"].(map[string]any); !ok || failure["code"] != float64(-32602) || failure["message"] != "invalid answer" {
