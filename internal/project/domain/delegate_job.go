@@ -27,6 +27,16 @@ const (
 	DelegateJobSkipped                DelegateJobState = "skipped"
 )
 
+// Terminal reports whether s is a terminal Job state: the Job will not run
+// again, so nothing it owned can resume from it.
+func (s DelegateJobState) Terminal() bool {
+	switch s {
+	case DelegateJobDone, DelegateJobFailed, DelegateJobCancelled, DelegateJobExpired, DelegateJobSkipped:
+		return true
+	}
+	return false
+}
+
 // DelegateJob is the pure type representing a queued delegation job.
 // It lives in the delegation_jobs table and survives client death.
 type DelegateJob struct {
