@@ -72,6 +72,7 @@ func newRootCmd() *cobra.Command {
 		orchcli.NewLineageCmd(),
 		newDelegationCmd(),
 		newJobCmd(),
+		newSessionCmd(),
 		newArtifactCmd(),
 		newProjectCmd(),
 		newStatusCmd(),

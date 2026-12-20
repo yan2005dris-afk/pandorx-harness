@@ -58,7 +58,7 @@ S10. El reporte nombra dueño, proveedor, modelo y estado, y no imprime el handl
 - [x] T1 (WU1): identidad tipada y dueño de la sesión, con adopción del handle legado.
 - [x] T2 (WU2): política de reanudación y errores tipados en todas las rutas.
 - [x] T3 (WU3): cierre explícito e idempotente, ligado a la conversación.
-- [ ] T4 (WU4): reconciliación de sesiones huérfanas con dry-run.
+- [x] T4 (WU4): reconciliación de sesiones huérfanas con dry-run.
 - [ ] T5 (A45.2): PTY/ConPTY controlada, condicionada a U08a y al supervisor de A31.
 
 ## Log
@@ -67,3 +67,4 @@ S10. El reporte nombra dueño, proveedor, modelo y estado, y no imprime el handl
 - L2 (2026-12-19): WU1 en `feat/a45-session-identity-wu1` sobre `cc2e323`: identidad tipada `ProviderSession` con dueño (chat/lineage), proveedor, modelo y fecha; adopción única del handle legado en lineage y chat; persistencia aditiva en `ChatSession`, `StepRecord` y `PlanRevision`; handle redactado en R8. Sin DDL.
 - L3 (2026-12-19): WU2 en `feat/a45-verified-resume-wu2` sobre `63c2077`: reanudación verificada por dueño/proveedor/modelo en todas las rutas (`ResolveProviderSession`, `SessionError` tipado con caducada/cerrada/ajena/no disponible); `SessionResumed` informativo; el chat retira el handle solo si caduca o se cierra y lo conserva ante error transitorio. Sin DDL.
 - L4 (2026-12-19): WU3 en `feat/a45-session-close-wu3` sobre `a6bb5a9`: cierre idempotente con tombstone acotado en la conversación (chat) y en la lineage; `ClearSession`/`DeleteSession` cierran el handle antes de limpiar/borrar y el delete reporta el tombstone; el chat reemplaza explícitamente una sesión cuando el proveedor responde otro id; el adaptador de Claude clasifica "No conversation found" como caducada. Sin DDL.
+- L5 (2026-12-20): WU4 dividida por límite de tamaño en `feat/a45-orphan-detect-wu4a` (regla única de huérfanas en el dominio, compartida con R8; listado de handles activos por dueño en los stores de chat y lineage) y `feat/a45-orphan-reconcile-wu4b` (`pandorx session reconcile [--workspace] [--json] [--apply]`, dry-run por defecto, cierre por WU3 y nunca reutiliza lo reportado). Sin DDL.
