@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 func TestChatMessageValidation(t *testing.T) {
@@ -284,5 +286,41 @@ func TestChatSessionTaskIdentityIsOptional(t *testing.T) {
 		if !strings.Contains(string(payload), want) {
 			t.Errorf("the scoped session does not carry %s: %s", want, payload)
 		}
+	}
+}
+
+// TestChatSessionClosesItsProviderSessionOnce pins ADR 0048 D5-D6 at the
+// owner: closing retires the handle with one tombstone, a closed handle is not
+// effective, and closing twice is a no-op.
+func TestChatSessionClosesItsProviderSessionOnce(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	owner := orchestration.SessionOwner{Kind: orchestration.SessionOwnerChat, ID: "cs_1"}
+	sess := ChatSession{ID: "cs_1", WorkspaceDir: "/tmp/ws", ProviderSession: &orchestration.ProviderSession{
+		ID: "provider-session-1", Provider: "claude", Model: "opus",
+		OwnerKind: owner.Kind, OwnerID: owner.ID, OpenedAt: at,
+	}}
+
+	if !sess.CloseProviderSession(orchestration.SessionCloseCleared, at) {
+		t.Fatal("closing an active session recorded nothing")
+	}
+	if sess.ProviderSession != nil || sess.ProviderSessionID != "" || sess.EffectiveProviderSession() != nil {
+		t.Fatalf("session = (%+v, %q), want the handle removed and not effective", sess.ProviderSession, sess.ProviderSessionID)
+	}
+	if len(sess.ClosedProviderSessions) != 1 || sess.ClosedProviderSessions[0].Cause != orchestration.SessionCloseCleared {
+		t.Fatalf("tombstones = %+v, want one cleared tombstone", sess.ClosedProviderSessions)
+	}
+	if sess.CloseProviderSession(orchestration.SessionCloseDeleted, at) || len(sess.ClosedProviderSessions) != 1 {
+		t.Fatalf("a second close changed the ledger: %+v", sess.ClosedProviderSessions)
+	}
+
+	// A legacy handle is closed the same way, and writing it back after the
+	// closure does not revive it.
+	legacy := ChatSession{ID: "cs_2", WorkspaceDir: "/tmp/ws", ProviderSessionID: "legacy-1"}
+	if !legacy.CloseProviderSession(orchestration.SessionCloseRequested, at) {
+		t.Fatal("closing a legacy handle recorded nothing")
+	}
+	legacy.ProviderSessionID = "legacy-1"
+	if legacy.EffectiveProviderSession() != nil {
+		t.Fatal("a tombstoned legacy handle was revived")
 	}
 }

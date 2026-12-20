@@ -213,7 +213,9 @@ func (r *ChatRepositorySQLite) ReplaceRange(ctx context.Context, artifact *chat.
 	return r.SaveMessage(ctx, artifact)
 }
 
-// ClearSession removes every message belonging to sessionID and resets its MessageCount to zero.
+// ClearSession removes every message belonging to sessionID, resets its
+// MessageCount to zero and closes its provider session: the handle is retired
+// with a tombstone and never survives the clear (ADR 0048 D5-D6).
 func (r *ChatRepositorySQLite) ClearSession(ctx context.Context, sessionID string) error {
 	if sessionID == "" {
 		return fmt.Errorf("chat repository: sessionID is required")
@@ -238,13 +240,8 @@ func (r *ChatRepositorySQLite) ClearSession(ctx context.Context, sessionID strin
 		}
 		sess.MessageCount = 0
 		sess.UpdatedAt = time.Now().UTC()
-		updated, err := json.Marshal(sess)
-		if err != nil {
-			return fmt.Errorf("chat repository: marshal session: %w", err)
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE chat_sessions SET payload = ?, updated_at = ? WHERE id = ?;",
-			string(updated), sess.UpdatedAt, sessionID)
-		return err
+		sess.CloseProviderSession(orchestration.SessionCloseCleared, sess.UpdatedAt)
+		return saveSessionPayload(ctx, tx, sess)
 	})
 }
 
@@ -334,13 +331,31 @@ func (r *ChatRepositorySQLite) ListSessions(ctx context.Context) ([]chat.ChatSes
 	return out, rows.Err()
 }
 
-// DeleteSession removes a chat session and its messages.
-func (r *ChatRepositorySQLite) DeleteSession(ctx context.Context, sessionID string) error {
+// DeleteSession closes the provider session of the conversation, removes the
+// chat session and its messages, and returns the tombstone it recorded so the
+// caller can report the closure (ADR 0048 D6). Deleting a conversation that
+// does not exist is a no-op.
+func (r *ChatRepositorySQLite) DeleteSession(ctx context.Context, sessionID string) (*orchestration.ProviderSessionTombstone, error) {
 	if sessionID == "" {
-		return fmt.Errorf("chat repository: sessionID is required")
+		return nil, fmt.Errorf("chat repository: sessionID is required")
 	}
 
-	return r.db.WithTx(ctx, func(tx *sql.Tx) error {
+	var closed *orchestration.ProviderSessionTombstone
+	err := r.db.WithTx(ctx, func(tx *sql.Tx) error {
+		var raw string
+		err := tx.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", sessionID).Scan(&raw)
+		if err == nil {
+			sess, decodeErr := decodeSession(raw)
+			if decodeErr != nil {
+				return decodeErr
+			}
+			if sess.CloseProviderSession(orchestration.SessionCloseDeleted, time.Now().UTC()) {
+				tomb := sess.ClosedProviderSessions[len(sess.ClosedProviderSessions)-1]
+				closed = &tomb
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM chat_messages WHERE session_id = ?;", sessionID); err != nil {
 			return fmt.Errorf("chat repository: delete messages: %w", err)
 		}
@@ -349,6 +364,7 @@ func (r *ChatRepositorySQLite) DeleteSession(ctx context.Context, sessionID stri
 		}
 		return nil
 	})
+	return closed, err
 }
 
 // GetProviderSessionID returns the provider-owned session handle stored for the chat session.
@@ -402,6 +418,33 @@ func (r *ChatRepositorySQLite) SetProviderSessionID(ctx context.Context, session
 	})
 }
 
+// CloseProviderSession retires the active provider session of the
+// conversation with a tombstone and removes the handle (ADR 0048 D5). A
+// conversation without a handle, or one that does not exist, is a no-op:
+// closing an unknown handle is not an error.
+func (r *ChatRepositorySQLite) CloseProviderSession(ctx context.Context, sessionID string, cause orchestration.SessionCloseCause) error {
+	if sessionID == "" {
+		return fmt.Errorf("chat repository: sessionID is required")
+	}
+	return r.db.WithTx(ctx, func(tx *sql.Tx) error {
+		var raw string
+		err := tx.QueryRowContext(ctx, "SELECT payload FROM chat_sessions WHERE id = ?;", sessionID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		sess, err := decodeSession(raw)
+		if err != nil {
+			return err
+		}
+		if !sess.CloseProviderSession(cause, time.Now().UTC()) {
+			return nil
+		}
+		return saveSessionPayload(ctx, tx, sess)
+	})
+}
+
 // updateSession rewrites one stored chat session payload inside a transaction.
 func (r *ChatRepositorySQLite) updateSession(ctx context.Context, sessionID string, apply func(*chat.ChatSession)) error {
 	if sessionID == "" {
@@ -422,13 +465,19 @@ func (r *ChatRepositorySQLite) updateSession(ctx context.Context, sessionID stri
 			return err
 		}
 		apply(sess)
-		sess.UpdatedAt = time.Now().UTC()
-		payload, err := json.Marshal(sess)
-		if err != nil {
-			return fmt.Errorf("chat repository: marshal session: %w", err)
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE chat_sessions SET payload = ?, updated_at = ? WHERE id = ?;",
-			string(payload), sess.UpdatedAt, sessionID)
-		return err
+		return saveSessionPayload(ctx, tx, sess)
 	})
+}
+
+// saveSessionPayload marshals sess, touches its UpdatedAt and updates its row
+// inside tx.
+func saveSessionPayload(ctx context.Context, tx *sql.Tx, sess *chat.ChatSession) error {
+	sess.UpdatedAt = time.Now().UTC()
+	payload, err := json.Marshal(sess)
+	if err != nil {
+		return fmt.Errorf("chat repository: marshal session: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE chat_sessions SET payload = ?, updated_at = ? WHERE id = ?;",
+		string(payload), sess.UpdatedAt, sess.ID)
+	return err
 }

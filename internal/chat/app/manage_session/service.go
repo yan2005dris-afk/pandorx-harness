@@ -61,15 +61,19 @@ func (s *Service) ListSessions(ctx context.Context) ([]chat.ChatSession, error) 
 	return s.repo.ListSessions(ctx)
 }
 
-// DeleteSession deletes a session by ID.
+// DeleteSession deletes a session by ID. The provider session of the
+// conversation is closed first and the closure is reported by the repository
+// (ADR 0048 D6).
 func (s *Service) DeleteSession(ctx context.Context, sessionID string) error {
 	if sessionID == "" {
 		return fmt.Errorf("chat manage_session: sessionID is required")
 	}
-	return s.repo.DeleteSession(ctx, sessionID)
+	_, err := s.repo.DeleteSession(ctx, sessionID)
+	return err
 }
 
-// ClearSession removes every message associated with the session.
+// ClearSession removes every message associated with the session and closes
+// its provider session: the handle never survives the clear (ADR 0048 D5-D6).
 func (s *Service) ClearSession(ctx context.Context, sessionID string) error {
 	if sessionID == "" {
 		return fmt.Errorf("chat manage_session: sessionID is required")

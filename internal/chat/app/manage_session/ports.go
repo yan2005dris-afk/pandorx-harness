@@ -4,6 +4,7 @@ import (
 	"context"
 
 	chat "github.com/yan2005dris-afk/pandorx/internal/chat/domain"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/orchestration/domain"
 )
 
 // SessionRepository defines the storage operations required for session lifecycle management.
@@ -18,11 +19,15 @@ type SessionRepository interface {
 	// ListSessions returns all existing chat sessions.
 	ListSessions(ctx context.Context) ([]chat.ChatSession, error)
 
-	// DeleteSession removes a chat session and all its associated messages.
-	DeleteSession(ctx context.Context, sessionID string) error
+	// DeleteSession closes the provider session of the conversation and
+	// removes the chat session and all its associated messages. It returns
+	// the tombstone recorded for the provider session, or nil when there was
+	// none (ADR 0048 D6).
+	DeleteSession(ctx context.Context, sessionID string) (*orchestration.ProviderSessionTombstone, error)
 
-	// ClearSession removes every message associated with sessionID. Other
-	// sessions remain untouched. ClearSession is idempotent: a second call is a no-op.
+	// ClearSession removes every message associated with sessionID and
+	// closes its provider session. Other sessions remain untouched.
+	// ClearSession is idempotent: a second call is a no-op.
 	ClearSession(ctx context.Context, sessionID string) error
 
 	// GetProviderSessionID returns the provider-owned session handle stored for the chat session.

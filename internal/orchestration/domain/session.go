@@ -128,6 +128,82 @@ func AdoptProviderSession(existing *ProviderSession, id, answeredID string, owne
 	return adopted, nil
 }
 
+// SessionCloseCause names why a provider session was closed (ADR 0048 D5).
+type SessionCloseCause string
+
+const (
+	// SessionCloseRequested: the owner closed it on purpose.
+	SessionCloseRequested SessionCloseCause = "requested"
+	// SessionCloseCleared: the conversation was cleared.
+	SessionCloseCleared SessionCloseCause = "cleared"
+	// SessionCloseDeleted: the conversation was deleted.
+	SessionCloseDeleted SessionCloseCause = "deleted"
+	// SessionCloseExpired: the provider no longer knows it.
+	SessionCloseExpired SessionCloseCause = "expired"
+	// SessionCloseReplaced: a successful turn answered with another id.
+	SessionCloseReplaced SessionCloseCause = "replaced"
+)
+
+// MaxProviderSessionTombstones bounds the closure ledger an owner stores: the
+// newest closures are kept and the oldest are dropped.
+const MaxProviderSessionTombstones = 16
+
+// ProviderSessionTombstone is the durable record of one closed provider
+// session (ADR 0048 D5): the opaque id, the identity that opened it, when it
+// was closed and why. It is a ledger entry, never a resumable handle.
+type ProviderSessionTombstone struct {
+	ID        string            `json:"id"`
+	Provider  string            `json:"provider,omitempty"`
+	Model     string            `json:"model,omitempty"`
+	OwnerKind SessionOwnerKind  `json:"owner_kind,omitempty"`
+	OwnerID   string            `json:"owner_id,omitempty"`
+	ClosedAt  time.Time         `json:"closed_at"`
+	Cause     SessionCloseCause `json:"cause"`
+}
+
+// NewProviderSessionTombstone builds the record of closing id for owner, with
+// the provider and model of active when they are known.
+func NewProviderSessionTombstone(owner SessionOwner, id string, active *ProviderSession, cause SessionCloseCause, at time.Time) ProviderSessionTombstone {
+	tomb := ProviderSessionTombstone{
+		ID: strings.TrimSpace(id), OwnerKind: owner.Kind, OwnerID: owner.ID,
+		ClosedAt: at.UTC(), Cause: cause,
+	}
+	if active != nil {
+		tomb.Provider, tomb.Model = active.Provider, active.Model
+	}
+	return tomb
+}
+
+// AppendProviderSessionTombstone adds closed to the bounded ledger. A handle
+// that already has a tombstone is a no-op: closing twice never duplicates it
+// (ADR 0048 D5).
+func AppendProviderSessionTombstone(ledger []ProviderSessionTombstone, closed ProviderSessionTombstone) ([]ProviderSessionTombstone, bool) {
+	if strings.TrimSpace(closed.ID) == "" {
+		return ledger, false
+	}
+	for _, existing := range ledger {
+		if existing.ID == closed.ID && existing.OwnerKind == closed.OwnerKind && existing.OwnerID == closed.OwnerID {
+			return ledger, false
+		}
+	}
+	ledger = append(ledger, closed)
+	if len(ledger) > MaxProviderSessionTombstones {
+		ledger = append([]ProviderSessionTombstone(nil), ledger[len(ledger)-MaxProviderSessionTombstones:]...)
+	}
+	return ledger, true
+}
+
+// ProviderSessionTombstoned reports whether id already has a tombstone in the
+// ledger of owner.
+func ProviderSessionTombstoned(ledger []ProviderSessionTombstone, owner SessionOwner, id string) bool {
+	for _, tomb := range ledger {
+		if tomb.ID == id && tomb.OwnerKind == owner.Kind && tomb.OwnerID == owner.ID {
+			return true
+		}
+	}
+	return false
+}
+
 // RedactProviderSessionID shortens an opaque provider handle for logs and
 // reports: a short prefix is enough to correlate two mentions and never
 // enough to print it whole (ADR 0013). A short handle is hidden completely.
@@ -260,4 +336,44 @@ func (l *Lineage) providerSessionByIDLocked(id string) *ProviderSession {
 		}
 	}
 	return nil
+}
+
+// CloseProviderSession retires the session id of this lineage: it appends a
+// tombstone and reports whether a new one was recorded. Closing an unknown or
+// already closed handle is a no-op, never an error (ADR 0048 D5). The steps
+// are not touched: the ledger is additive and stays outside the seal.
+func (l *Lineage) CloseProviderSession(id string, cause SessionCloseCause, at time.Time) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.closeProviderSessionLocked(id, cause, at)
+}
+
+// closeProviderSessionLocked is CloseProviderSession for a caller that
+// already holds l.mu.
+func (l *Lineage) closeProviderSessionLocked(id string, cause SessionCloseCause, at time.Time) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false
+	}
+	owner := SessionOwner{Kind: SessionOwnerLineage, ID: l.ID}
+	ledger, closed := AppendProviderSessionTombstone(l.ClosedProviderSessions,
+		NewProviderSessionTombstone(owner, id, l.providerSessionByIDLocked(id), cause, at))
+	if closed {
+		l.ClosedProviderSessions = ledger
+	}
+	return closed
+}
+
+// ProviderSessionClosed reports whether id was retired for this lineage.
+func (l *Lineage) ProviderSessionClosed(id string) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return ProviderSessionTombstoned(l.ClosedProviderSessions,
+		SessionOwner{Kind: SessionOwnerLineage, ID: l.ID}, id)
 }

@@ -217,6 +217,14 @@ func (c setupConversations) SetProviderSession(ctx context.Context, sessionID st
 	})
 }
 
+// CloseProviderSession retires the active session of a conversation with a
+// tombstone, so a dropped handle is never resumed (ADR 0048 D5).
+func (c setupConversations) CloseProviderSession(ctx context.Context, sessionID string, cause orchestration.SessionCloseCause) error {
+	return c.withRepository(func(repo *chatsqlite.ChatRepositorySQLite) error {
+		return repo.CloseProviderSession(ctx, sessionID, cause)
+	})
+}
+
 // SaveMessage persists one message of the conversation with the provenance of
 // the turn that produced it.
 func (c setupConversations) SaveMessage(ctx context.Context, sessionID string, msg tui.ChatMessage, turn tui.TurnProvenance) error {

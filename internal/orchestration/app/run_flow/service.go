@@ -2533,12 +2533,16 @@ func ResumeSessionPath(p Provider, owner orchestration.SessionOwner, ref orchest
 }
 
 // lineageSessionPath decides the session path of a lineage route: the owner is
-// the lineage, not the attempt or the worktree, and a terminal lineage cannot
-// resume it (ADR 0048 D2, D4).
+// the lineage, not the attempt or the worktree, and a terminal lineage or one
+// that already closed the handle cannot resume it (ADR 0048 D2, D4, D5).
 func lineageSessionPath(provider Provider, lineage *orchestration.Lineage, ref orchestration.ProviderRef, stored *orchestration.ProviderSession, budget int, projection historyProjection) (SessionPath, error) {
+	resumable := !lineage.State.Terminal()
+	if stored != nil {
+		resumable = resumable && !lineage.ProviderSessionClosed(stored.ID)
+	}
 	path, err := ResumeSessionPath(provider,
 		orchestration.SessionOwner{Kind: orchestration.SessionOwnerLineage, ID: lineage.ID},
-		ref, stored, !lineage.State.Terminal(), BoundHistory(projection.Turns, budget))
+		ref, stored, resumable, BoundHistory(projection.Turns, budget))
 	if err != nil {
 		return SessionPath{}, err
 	}

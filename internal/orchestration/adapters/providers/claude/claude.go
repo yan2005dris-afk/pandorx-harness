@@ -143,6 +143,17 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 			if runErr.Kind == cliexec.KindTimeout {
 				return run_flow.ProviderResponse{}, fmt.Errorf("claude: timeout after %s", p.Timeout)
 			}
+			if resumed && resumeExpired(runErr.Stdout, runErr.Stderr) {
+				// The CLI said the conversation no longer exists: the failure
+				// is typed as expired so the owner retires the handle instead
+				// of resending it (ADR 0048 D7).
+				return run_flow.ProviderResponse{}, &orchestration.SessionError{
+					Kind:     orchestration.ErrSessionExpired,
+					ID:       orchestration.RedactProviderSessionID(sessionID),
+					Provider: req.Provider, Model: req.Model,
+					Reason: "the provider no longer knows the session",
+				}
+			}
 			// Claude Code often emits the diagnostic on stdout (e.g.
 			// "Not logged in · Please run /login"). Include both streams in
 			// the error message so users can see what failed.
@@ -257,6 +268,14 @@ func (p *Provider) Complete(ctx context.Context, req run_flow.ProviderRequest) (
 
 // ptr returns a pointer to the given value.
 func ptr[V any](v V) *V { return &v }
+
+// resumeExpired reports whether the CLI said the session it was asked to
+// resume no longer exists. Claude Code prints "No conversation found with
+// session ID ..." when it forgot the conversation; the phrase is matched
+// case-insensitively over both streams because the CLI writes it to either.
+func resumeExpired(stdout, stderr string) bool {
+	return strings.Contains(strings.ToLower(stdout+"\n"+stderr), "no conversation found")
+}
 
 // CountChangedLines satisfies run_flow.Provider.
 func (p *Provider) CountChangedLines(prev, curr string) int {

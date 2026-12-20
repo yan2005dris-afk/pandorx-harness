@@ -187,22 +187,58 @@ type ChatSession struct {
 	// provider, model and opening date (ADR 0048 D1). It is additive; a
 	// session written before it reads its legacy handle as ownerless.
 	ProviderSession *orchestration.ProviderSession `json:"provider_session,omitempty"`
+
+	// ClosedProviderSessions is the bounded ledger of provider sessions this
+	// conversation closed (ADR 0048 D5). A closed handle is never resumed;
+	// the ledger is additive and survives the clear of the conversation.
+	ClosedProviderSessions []orchestration.ProviderSessionTombstone `json:"closed_provider_sessions,omitempty"`
 }
 
 // EffectiveProviderSession is the identity stored for the conversation. A
 // legacy handle without identity is read as ownerless: a successful turn
-// adopts it once (ADR 0048 D3).
+// adopts it once (ADR 0048 D3). A handle with a tombstone is closed and is
+// never returned: a closed session is not resumable (D5).
 func (s *ChatSession) EffectiveProviderSession() *orchestration.ProviderSession {
 	if s == nil {
 		return nil
 	}
+	owner := orchestration.SessionOwner{Kind: orchestration.SessionOwnerChat, ID: s.ID}
 	if s.ProviderSession != nil {
+		if orchestration.ProviderSessionTombstoned(s.ClosedProviderSessions, owner, s.ProviderSession.ID) {
+			return nil
+		}
 		return s.ProviderSession
 	}
-	if s.ProviderSessionID == "" {
+	if s.ProviderSessionID == "" ||
+		orchestration.ProviderSessionTombstoned(s.ClosedProviderSessions, owner, s.ProviderSessionID) {
 		return nil
 	}
 	return &orchestration.ProviderSession{ID: s.ProviderSessionID}
+}
+
+// CloseProviderSession retires the active provider session of the
+// conversation: it appends a tombstone and removes the handle. It reports
+// whether a new tombstone was recorded; closing twice is a no-op (ADR 0048
+// D5). A conversation without a handle closes nothing.
+func (s *ChatSession) CloseProviderSession(cause orchestration.SessionCloseCause, at time.Time) bool {
+	if s == nil {
+		return false
+	}
+	active := s.EffectiveProviderSession()
+	id := strings.TrimSpace(s.ProviderSessionID)
+	if s.ProviderSession != nil && s.ProviderSession.ID != "" {
+		id = s.ProviderSession.ID
+	}
+	if id == "" {
+		return false
+	}
+	owner := orchestration.SessionOwner{Kind: orchestration.SessionOwnerChat, ID: s.ID}
+	ledger, closed := orchestration.AppendProviderSessionTombstone(s.ClosedProviderSessions,
+		orchestration.NewProviderSessionTombstone(owner, id, active, cause, at))
+	s.ClosedProviderSessions = ledger
+	s.ProviderSession = nil
+	s.ProviderSessionID = ""
+	return closed
 }
 
 // Validate enforces the invariants for a ChatSession.

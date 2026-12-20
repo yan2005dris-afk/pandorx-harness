@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -190,11 +191,23 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 		sessionID := turn.Response.SessionID
 
 		// Only a successful turn with an answer id adopts or keeps an
-		// identity; a resume never rewrites it (ADR 0048 D2-D3).
+		// identity; a resume never rewrites it (ADR 0048 D2-D3). A turn that
+		// answers with another id replaces the stored one explicitly: the old
+		// handle is closed before the new identity is stored, so two never
+		// stay active for one owner (D5).
+		if stored != nil && stored.ID != sessionID && conversations != nil && chatSessionID != "" {
+			if err := conversations.CloseProviderSession(ctx, chatSessionID, orchestration.SessionCloseReplaced); err != nil {
+				persistErr = fmt.Errorf("no se pudo cerrar la sesión anterior: %w", err)
+			} else {
+				// The old handle is closed: the turn's answer is the only
+				// identity left to adopt.
+				stored, session = nil, ""
+			}
+		}
 		identity := stored
 		if sessionID == "" {
 			identity = nil
-		} else if chatSessionID != "" {
+		} else if chatSessionID != "" && (stored == nil || stored.ID == sessionID) {
 			adopted, adoptErr := orchestration.AdoptProviderSession(stored, session, sessionID,
 				orchestration.SessionOwner{Kind: orchestration.SessionOwnerChat, ID: chatSessionID},
 				turn.Provider, turn.Model, time.Now().UTC())
@@ -229,14 +242,20 @@ func (m Model) runConversationalChatCmd(input string, history []run_flow.Turn, t
 	}
 }
 
-// retireProviderSession drops the stored handle only when the failure retires
-// it (expired or closed), never on a transient or foreign one (ADR 0048 D7).
+// retireProviderSession closes the stored handle only when the failure
+// retires it (expired or closed), never on a transient or foreign one: the
+// closure leaves a tombstone instead of dropping it in silence (ADR 0048 D5,
+// D7).
 func retireProviderSession(ctx context.Context, conversations Conversations, chatSessionID string, err error, persistErr *error) {
 	if !orchestration.RetireProviderSession(err) || conversations == nil || chatSessionID == "" {
 		return
 	}
-	if dropErr := conversations.SetProviderSession(ctx, chatSessionID, nil); dropErr != nil {
-		*persistErr = fmt.Errorf("no se pudo soltar la sesión: %w", dropErr)
+	cause := orchestration.SessionCloseExpired
+	if errors.Is(err, orchestration.ErrSessionClosed) {
+		cause = orchestration.SessionCloseRequested
+	}
+	if dropErr := conversations.CloseProviderSession(ctx, chatSessionID, cause); dropErr != nil {
+		*persistErr = fmt.Errorf("no se pudo cerrar la sesión: %w", dropErr)
 	}
 }
 

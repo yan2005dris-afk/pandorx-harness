@@ -104,6 +104,75 @@ func TestChatRepositorySQLite_ProviderSessionIdentity(t *testing.T) {
 	}
 }
 
+// TestChatRepositorySQLite_ClearAndDeleteCloseTheProviderSession pins ADR
+// 0048 D5-D6: clearing retires the handle with exactly one tombstone (a second
+// clear is a no-op and a closed handle is never effective again), and deleting
+// closes the session and reports its tombstone before the row is gone.
+func TestChatRepositorySQLite_ClearAndDeleteCloseTheProviderSession(t *testing.T) {
+	repo, _ := newTestRepo(t)
+	ctx := context.Background()
+	stored := func(owner string) *orchestration.ProviderSession {
+		return &orchestration.ProviderSession{
+			ID: "provider-" + owner, Provider: "claude", Model: "opus",
+			OwnerKind: orchestration.SessionOwnerChat, OwnerID: owner,
+			OpenedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		}
+	}
+	for _, id := range []string{"cs_clear", "cs_delete"} {
+		if err := repo.EnsureSession(ctx, &chat.ChatSession{ID: id, WorkspaceDir: "/tmp/ws"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.SetProviderSession(ctx, id, stored(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := repo.ClearSession(ctx, "cs_clear"); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := repo.GetSession(ctx, "cs_clear")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.ProviderSessionID != "" || sess.ProviderSession != nil || sess.EffectiveProviderSession() != nil {
+		t.Fatalf("session = (%q, %+v), want the handle removed and not effective", sess.ProviderSessionID, sess.ProviderSession)
+	}
+	if len(sess.ClosedProviderSessions) != 1 {
+		t.Fatalf("tombstones = %+v, want exactly one", sess.ClosedProviderSessions)
+	}
+	if tomb := sess.ClosedProviderSessions[0]; tomb.ID != "provider-cs_clear" || tomb.Cause != orchestration.SessionCloseCleared || tomb.Provider != "claude" {
+		t.Fatalf("tombstone = %+v, want provider-cs_clear closed by clear", tomb)
+	}
+
+	// Clearing twice does not duplicate the tombstone, and writing the
+	// handle back does not revive it: the tombstone wins.
+	if err := repo.ClearSession(ctx, "cs_clear"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetProviderSession(ctx, "cs_clear", stored("cs_clear")); err != nil {
+		t.Fatal(err)
+	}
+	if sess, err := repo.GetSession(ctx, "cs_clear"); err != nil || len(sess.ClosedProviderSessions) != 1 || sess.EffectiveProviderSession() != nil {
+		t.Fatalf("after a second clear = %+v, %v; want one tombstone and no effective session", sess, err)
+	}
+
+	tomb, err := repo.DeleteSession(ctx, "cs_delete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tomb == nil || tomb.ID != "provider-cs_delete" || tomb.Cause != orchestration.SessionCloseDeleted {
+		t.Fatalf("tombstone = %+v, want provider-cs_delete closed by delete", tomb)
+	}
+	if sess, err := repo.GetSession(ctx, "cs_delete"); err != nil || sess != nil {
+		t.Fatalf("session after delete = %+v, %v; want none", sess, err)
+	}
+	// Deleting a conversation that does not exist closes nothing and fails
+	// nothing.
+	if tomb, err := repo.DeleteSession(ctx, "cs_delete"); err != nil || tomb != nil {
+		t.Fatalf("second delete = %+v, %v; want a no-op", tomb, err)
+	}
+}
+
 func TestChatRepositorySQLite_SessionsAndMessages(t *testing.T) {
 	repo, _ := newTestRepo(t)
 	ctx := context.Background()
@@ -173,7 +242,7 @@ func TestChatRepositorySQLite_SessionsAndMessages(t *testing.T) {
 		t.Fatalf("expected 0 messages after clear, got %d", len(msgs))
 	}
 
-	if err := repo.DeleteSession(ctx, "s_test_1"); err != nil {
+	if _, err := repo.DeleteSession(ctx, "s_test_1"); err != nil {
 		t.Fatalf("DeleteSession: %v", err)
 	}
 	gotSess, err = repo.GetSession(ctx, "s_test_1")
