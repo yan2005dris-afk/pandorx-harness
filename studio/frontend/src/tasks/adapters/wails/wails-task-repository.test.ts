@@ -48,6 +48,7 @@ describe('mapTaskView', () => {
 describe('createWailsTaskRepository', () => {
   const workspace = {
     open: async () => ({ workspace: '', dbPath: '', socketPath: '', broker: '' }),
+    close: async () => {},
     tasks: async () => ({ schema: 'pandorx.studio.task_list/v1', tasks: [baseView] }),
     task: async (slug: string) => (slug === baseView.slug ? baseView : undefined as unknown as TaskView),
   }
