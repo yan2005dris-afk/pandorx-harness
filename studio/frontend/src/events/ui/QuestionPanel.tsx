@@ -73,12 +73,12 @@ export function QuestionPanel({ job, checkpoint, event, answers, onAnswer }: Que
                 checked={selections.includes(option.label)}
                 onChange={() => toggleOption(option.label)}
               />
-              <span>{option.label}</span>
+              <span className="events-option-label">{option.label}</span>
               {option.recommended && <span className="events-badge">Recomendada</span>}
             </label>
           ))}
         </fieldset>
-        <Button type="submit" variant={latest ? 'secondary' : 'primary'}>Registrar respuesta en la demo</Button>
+        <Button type="submit" variant={latest ? 'secondary' : 'primary'} className="events-submit">Registrar respuesta en la demo</Button>
         {latest?.status === 'accepted' && <p className="events-card-note">La pregunta ya está respondida; un nuevo envío devolvería <code>not_respondable</code>.</p>}
       </form>
       <div
