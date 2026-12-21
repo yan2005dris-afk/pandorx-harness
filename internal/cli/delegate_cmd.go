@@ -272,20 +272,26 @@ func commandDelegationConfig(cmd *cobra.Command, workspace, prefix string) (dele
 // commandDelegationConfigWithDB is commandDelegationConfig for a caller that
 // already pinned the database path, like a broker session that resolved it once.
 func commandDelegationConfigWithDB(cmd *cobra.Command, workspace, dbPath, prefix string) (delegation.DelegationConfig, func(), error) {
+	cfg, _, closeSink, err := commandDelegationWithDB(cmd, workspace, dbPath, prefix)
+	return cfg, closeSink, err
+}
+
+// commandDelegationWithDB composes the delegation and returns its workspace
+// sink too, for callers that must read the lineage the config persists into.
+func commandDelegationWithDB(cmd *cobra.Command, workspace, dbPath, prefix string) (delegation.DelegationConfig, *runner.BoltSink, func(), error) {
 	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
-		return delegation.DelegationConfig{}, nil, fmt.Errorf("the configuration of the machine: %w", err)
+		return delegation.DelegationConfig{}, nil, nil, fmt.Errorf("the configuration of the machine: %w", err)
 	}
 	service := config.NewConfigService(machine, config.NewConfigStoreFS(workspace))
 	providers := BuildAvailableProviders(service)
 
-	cfg, _, closeSink, err := BuildDelegationConfig(cmd, DelegationOptions{
+	return BuildDelegationConfig(cmd, DelegationOptions{
 		DBPath:       dbPath,
 		WorkspaceDir: workspace,
 		Providers:    providers,
 		WarnPrefix:   prefix,
 	})
-	return cfg, closeSink, err
 }
 
 // delegationLimits resolves the shared delegation limits of a workspace (workspace over machine over defaults),

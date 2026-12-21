@@ -18,7 +18,7 @@ import (
 // DelegationConfigBuilder composes a delegation.DelegationConfig for the broker
 // over a pinned database path. Wired by internal/cli so internal/ipc never
 // imports CLI or Cobra packages.
-var DelegationConfigBuilder func(ctx context.Context, workspace, dbPath string, diagnostics io.Writer) (delegation.DelegationConfig, func(), error)
+var DelegationConfigBuilder func(ctx context.Context, workspace, dbPath string, diagnostics io.Writer) (delegation.DelegationConfig, *runner.BoltSink, func(), error)
 
 // studioRunDecision is what a board column means for a run: the role that
 // executes the task, or the stop that says no run corresponds to it.
@@ -150,7 +150,7 @@ func (s *jobStdioSession) authorizeRun(ctx context.Context, request ipcclient.Ru
 	if DelegationConfigBuilder == nil {
 		return ipcclient.Run{}, errors.New("ipc: delegation config builder not configured")
 	}
-	cfg, closeSink, err := DelegationConfigBuilder(ctx, s.workspace, s.dbPath, s.diagnostics)
+	cfg, _, closeSink, err := DelegationConfigBuilder(ctx, s.workspace, s.dbPath, s.diagnostics)
 	if err != nil {
 		return ipcclient.Run{}, err
 	}

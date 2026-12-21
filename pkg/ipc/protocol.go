@@ -60,6 +60,12 @@ type ProtocolParams struct {
 	// broker from the board phase, never declared by the client.
 	Task      string `json:"task,omitempty"`
 	CommandID string `json:"command_id,omitempty"`
+	// Decision, Feedback and ExpectedReviewRevision describe a review
+	// decision: the verdict, the human feedback and the review revision the
+	// client read before deciding.
+	Decision               string `json:"decision,omitempty"`
+	Feedback               string `json:"feedback,omitempty"`
+	ExpectedReviewRevision int    `json:"expected_review_revision,omitempty"`
 }
 
 // SubscriptionAccepted is the broker's acceptance of a subscription.
