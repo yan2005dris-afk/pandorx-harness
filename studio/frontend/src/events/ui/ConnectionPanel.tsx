@@ -9,10 +9,10 @@ export function ConnectionPanel({ connections, checkpoint }: ConnectionPanelProp
       <p className="events-card-note">Envelope v1 <code>pandorx.job-subscription</code>; la sesión más reciente aparece primero.</p>
       <ul className="events-connections">
         {connections.map((connection) => (
-          <li key={connection.request_id} className="events-connection">
+          <li key={connection.request_id} className={`events-connection events-connection--${connection.state}`}>
             <div className="events-connection-head">
               <span className={`events-badge events-badge--${connection.state}`}>{subscriptionStateLabels[connection.state]}</span>
-              <code>{connection.request_id}</code>
+              <code className="events-request-id">{connection.request_id}</code>
             </div>
             <dl>
               <div><dt>Job</dt><dd>{connection.job_id}</dd></div>

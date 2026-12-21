@@ -94,38 +94,41 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
           </div>
         </div>
         {result.kind === 'ready' ? (
-          <>
-            <nav className="events-jobs" aria-label="Jobs de demostración">
-              <ul>
-                {result.jobs.map((job) => (
-                  <li key={job.id}>
-                    <button
-                      type="button"
-                      className="events-job"
-                      aria-pressed={currentJobId === job.id}
-                      onClick={() => { setSelectedJobId(job.id); setAnnouncement(`Job seleccionado: ${job.title}.`) }}
-                    >
-                      <span>{job.title}</span>
-                      <span className={`events-badge events-badge--${job.state}`}>{jobStateLabels[job.state]}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-            <div className="events-panels">
+          <div className="events-workspace">
+            <aside className="events-side">
+              <nav className="events-jobs events-card" aria-label="Jobs de demostración">
+                <h3>Jobs</h3>
+                <ul>
+                  {result.jobs.map((job) => (
+                    <li key={job.id}>
+                      <button
+                        type="button"
+                        className="events-job"
+                        aria-pressed={currentJobId === job.id}
+                        onClick={() => { setSelectedJobId(job.id); setAnnouncement(`Job seleccionado: ${job.title}.`) }}
+                      >
+                        <span className="events-job-title">{job.title}</span>
+                        <span className={`events-badge events-badge--${job.state}`}>{jobStateLabels[job.state]}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
               <ConnectionPanel connections={result.snapshot.connections} checkpoint={cursorCheckpoint(result.snapshot)} />
+            </aside>
+            <div className="events-main">
               <EventFeed events={result.snapshot.events} />
+              <QuestionPanel
+                key={result.snapshot.job.id}
+                job={result.snapshot.job}
+                checkpoint={result.snapshot.checkpoint}
+                event={checkpointEvent(result.snapshot)}
+                answers={result.snapshot.answers}
+                onAnswer={(selections) => { void answer(selections) }}
+              />
+              <p className="events-note">El evento durable no transporta la pregunta del checkpoint: la pregunta es estado actual del Job y se consulta aparte.</p>
             </div>
-            <QuestionPanel
-              key={result.snapshot.job.id}
-              job={result.snapshot.job}
-              checkpoint={result.snapshot.checkpoint}
-              event={checkpointEvent(result.snapshot)}
-              answers={result.snapshot.answers}
-              onAnswer={(selections) => { void answer(selections) }}
-            />
-            <p className="events-note">El evento durable no transporta la pregunta del checkpoint: la pregunta es estado actual del Job y se consulta aparte.</p>
-          </>
+          </div>
         ) : (
           <div className={`events-state events-state--${result.kind}`} aria-live="polite" aria-busy={result.kind === 'loading'}>
             <p>{result.kind === 'error' ? 'Este error es intencional; no se ha consultado ningún servicio.' : result.kind === 'empty' ? 'No hay eventos en este escenario. Puedes cambiar el estado de demostración.' : 'La carga queda detenida de forma intencional en este escenario.'}</p>
