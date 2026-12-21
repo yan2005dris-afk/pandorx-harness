@@ -26,7 +26,7 @@ Solo lectura sobre el motor SQLite, sus migraciones y su respaldo. No se abrió 
 - **No existe comando de restore** en el harness: ni en `cmd/pandorx` ni en `internal/shared/platform/sqlite` (verificado por búsqueda de `restore`). La restauración es manual.
 - **Verificación de integridad al restaurar:** no existe (G1). Ningún camino ejecuta `PRAGMA integrity_check` sobre un backup antes de usarlo.
 - **Prueba mínima (A48.1a):** se migra una base de versión anterior, se localiza el backup pre-migración y se restaura sobre una copia verificando `integrity_check` y los datos; un backup corrupto se detecta y no se usa. Ver `TestWorkspaceMigrationBackupRestoresWithIntegrity`.
-- **Matriz de versiones (A48.2):** para cada marcador 1..21 se migra, se preservan datos e integridad y el backup restaura. Para el fallo inyectado, si el punto de backup no es escribible la apertura falla sin tocar la base, y al restablecerlo migra bien (`TestWorkspaceVersionMarkerMatrixMigratesAndRestores`, `TestWorkspaceMigrationAbortsWhenTheBackupFails`).
+- **Matriz de versiones (A48.2):** para cada marcador anterior a la versión actual (hoy 1..22; el test es dinámico) se migra, se preservan datos e integridad y el backup restaura. Para el fallo inyectado, si el punto de backup no es escribible la apertura falla sin tocar la base, y al restablecerlo migra bien (`TestWorkspaceVersionMarkerMatrixMigratesAndRestores`, `TestWorkspaceMigrationAbortsWhenTheBackupFails`).
 - **Límite real de recuperación:** un fallo a mitad de migración no se revierte automáticamente; el backup pre-migración es la vía de restauración (§5). La matriz fija el marcador sobre el esquema actual: no hay fixtures de esquemas históricos.
 
 ## 5. Procedimiento de restauración seguro (documentado)
