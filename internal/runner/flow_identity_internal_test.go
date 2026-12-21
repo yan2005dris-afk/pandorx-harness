@@ -3,7 +3,7 @@ package runner
 import (
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -21,11 +21,11 @@ func TestDelegatedFlowSpecDeclaresAVersionedIdentity(t *testing.T) {
 		LineageName: "delegate:implementer",
 		Worker: DelegatedRole{
 			Ref:     "worker",
-			Profile: config.AgentProfile{ID: "implementer", Version: "1", Provider: "claude", Model: "sonnet-4"},
+			Profile: capabilities.AgentProfile{ID: "implementer", Version: "1", Provider: "claude", Model: "sonnet-4"},
 		},
 		Reviewer: DelegatedRole{
 			Ref:     "reviewer",
-			Profile: config.AgentProfile{ID: "reviewer", Version: "1", Provider: "claude", Model: "opus-4"},
+			Profile: capabilities.AgentProfile{ID: "reviewer", Version: "1", Provider: "claude", Model: "opus-4"},
 		},
 		CorrectionPromptTemplate: "fix {{task}}",
 		ReviewPromptTemplate:     "review {{task}} through {{lens}}",

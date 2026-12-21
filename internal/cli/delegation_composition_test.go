@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/delegation"
@@ -87,12 +88,12 @@ func TestBuildDelegationConfigUnavailableGlobalCatalogFallsBackWithoutAuthorizin
 			if err != nil {
 				t.Fatalf("open initial sink: %v", err)
 			}
-			svc, err := config.NewCapabilityService(initialSink)
+			svc, err := capabilities.NewCapabilityService(initialSink)
 			if err != nil {
 				t.Fatalf("manage capabilities service: %v", err)
 			}
 			for _, id := range []string{"implementer", "reviewer"} {
-				if err := svc.RegisterAgentProfile(context.Background(), config.AgentProfile{
+				if err := svc.RegisterAgentProfile(context.Background(), capabilities.AgentProfile{
 					ID: id, Version: "1.0.0", Description: id + " work", Provider: "mock", Model: "a-model",
 				}); err != nil {
 					t.Fatalf("register agent profile %q: %v", id, err)

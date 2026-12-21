@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
@@ -69,7 +69,7 @@ func seedPre460MCPFixture(t *testing.T, home string) {
 		t.Fatal(err)
 	}
 	var fixture struct {
-		Servers []config.MCPServer `json:"servers"`
+		Servers []capabilities.MCPServer `json:"servers"`
 	}
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func seedPre460MCPFixture(t *testing.T, home string) {
 		t.Fatal(err)
 	}
 	defer sink.Close()
-	service, err := config.NewCapabilityService(sink)
+	service, err := capabilities.NewCapabilityService(sink)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
@@ -115,7 +116,7 @@ func (o setupOrchestrator) capabilityRecords(ctx context.Context) (runner.Capabi
 	if err != nil {
 		return runner.CapabilityRecords{}, fmt.Errorf("read the role catalog: %w", err)
 	}
-	var profile config.AgentProfile
+	var profile capabilities.AgentProfile
 	for _, candidate := range profiles {
 		if candidate.ID == orchestratorRoleID {
 			profile = candidate

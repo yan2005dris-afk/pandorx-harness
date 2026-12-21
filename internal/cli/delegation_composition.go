@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
@@ -189,12 +190,12 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (delegati
 	return cfg, workspaceSink, closeFn, nil
 }
 
-func openLayeredCatalogForDelegation(cmd *cobra.Command, workspaceSink *runner.BoltSink, warnPrefix string) (config.CatalogReader, error) {
+func openLayeredCatalogForDelegation(cmd *cobra.Command, workspaceSink *runner.BoltSink, warnPrefix string) (capabilities.CatalogReader, error) {
 	probe, err := runner.OpenGlobalCatalog("")
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s: the global catalog is not available: %v\n", warnPrefix, err)
-		return config.NewLayeredCatalog(workspaceSink, workspaceSink)
+		return capabilities.NewLayeredCatalog(workspaceSink, workspaceSink)
 	}
 	_ = probe.Close()
-	return config.NewLayeredCatalog(workspaceSink, runner.NewGlobalCatalogReader(""))
+	return capabilities.NewLayeredCatalog(workspaceSink, runner.NewGlobalCatalogReader(""))
 }

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/codex"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
@@ -242,9 +242,9 @@ func TestCodexProviderMaterializesCapabilityRecords(t *testing.T) {
 		Prompt:       "task",
 		WorkspaceDir: workspace,
 		CapabilityRecords: &provider.CapabilityRecords{
-			MCPServers: []config.MCPServer{{
+			MCPServers: []capabilities.MCPServer{{
 				ID:        "pandorx",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			}},
 		},

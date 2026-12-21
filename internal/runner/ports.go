@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
@@ -20,10 +21,10 @@ var (
 
 // CatalogReader resolves roles and their declared capabilities.
 type CatalogReader interface {
-	ListSkills(context.Context) ([]config.Skill, error)
-	ListMCPServers(context.Context) ([]config.MCPServer, error)
-	ListAgentProfiles(context.Context) ([]config.AgentProfile, error)
-	GetAgentProfile(context.Context, string) (config.AgentProfile, error)
+	ListSkills(context.Context) ([]capabilities.Skill, error)
+	ListMCPServers(context.Context) ([]capabilities.MCPServer, error)
+	ListAgentProfiles(context.Context) ([]capabilities.AgentProfile, error)
+	GetAgentProfile(context.Context, string) (capabilities.AgentProfile, error)
 }
 
 // DelegationAuthorizer decides whether delegation may run.

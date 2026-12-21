@@ -179,13 +179,13 @@ var archRules = []archRule{
 	},
 	{
 		// The lineage core of the runner is the pure domain: it carries the
-		// value objects shared by provider, jobs, memory, chat, config hooks
-		// and PDD, so it may only depend on those leaves and never on the
-		// runner package that consumes it (ADR 0051, WU12).
-		name:    "runner lineage only imports config, pdd and state",
+		// value objects shared by provider, jobs, memory, chat, config hooks,
+		// capabilities and PDD, so it may only depend on those leaves and
+		// never on the runner package that consumes it (ADR 0051, WU12).
+		name:    "runner lineage only imports config, capabilities, pdd and state",
 		applies: func(path string) bool { return path == "internal/runner/lineage" },
 		forbids: func(_, imported string) bool {
-			return imported != "internal/config" && imported != "internal/pdd" && imported != "internal/state"
+			return imported != "internal/config" && imported != "internal/capabilities" && imported != "internal/pdd" && imported != "internal/state"
 		},
 	},
 	{

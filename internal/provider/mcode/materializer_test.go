@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
@@ -26,7 +26,7 @@ func TestMaterializeCapabilities_NilRecords(t *testing.T) {
 func TestMaterializeCapabilities_SkillsOnly(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &provider.CapabilityRecords{
-		Skills: []config.Skill{
+		Skills: []capabilities.Skill{
 			{ID: "review", Description: "Review carefully", Source: "catalog"},
 		},
 	})
@@ -66,10 +66,10 @@ func TestMaterializeCapabilities_SkillsOnly(t *testing.T) {
 func TestMaterializeCapabilities_MCPServers(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &provider.CapabilityRecords{
-		MCPServers: []config.MCPServer{
+		MCPServers: []capabilities.MCPServer{
 			{
 				ID:        "pandorx",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			},
 		},
@@ -113,7 +113,7 @@ func TestMaterializeCapabilities_MCPServers(t *testing.T) {
 func TestMaterializeCapabilities_DirectoryPermissions(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &provider.CapabilityRecords{
-		Skills: []config.Skill{
+		Skills: []capabilities.Skill{
 			{ID: "test-skill", Description: "Test", Source: "test"},
 		},
 	})
@@ -139,10 +139,10 @@ func TestMaterializeCapabilities_DirectoryPermissions(t *testing.T) {
 func TestMaterializeCapabilities_ToolAllowlist(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &provider.CapabilityRecords{
-		MCPServers: []config.MCPServer{
+		MCPServers: []capabilities.MCPServer{
 			{
 				ID:        "pandorx",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			},
 		},

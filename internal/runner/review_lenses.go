@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -38,7 +38,7 @@ func (s *RunFlowService) runReviewerLenses(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 // agentPlan is what the apply knows about one agent: how it finds a skill
@@ -372,7 +372,7 @@ func isPandorxBuiltinSkill(id, source string) bool {
 	if (id != "pandorx" && !strings.HasPrefix(id, "pandorx:")) || source != "builtin:"+id {
 		return false
 	}
-	_, ok := config.BuiltinSkillBodyForMode(id, true)
+	_, ok := capabilities.BuiltinSkillBodyForMode(id, true)
 	return ok
 }
 

@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
@@ -103,12 +104,12 @@ func (c *vtConfig) SetProviderMode(_ context.Context, provider, mode string) err
 
 type vtCatalog struct {
 	seeds   int
-	updated []config.AgentProfile
+	updated []capabilities.AgentProfile
 }
 
-func (c *vtCatalog) List(_ context.Context) ([]config.AgentProfile, error) { return nil, nil }
-func (c *vtCatalog) Seed(_ context.Context) ([]string, error)              { c.seeds++; return nil, nil }
-func (c *vtCatalog) UpdateRole(_ context.Context, profile config.AgentProfile) error {
+func (c *vtCatalog) List(_ context.Context) ([]capabilities.AgentProfile, error) { return nil, nil }
+func (c *vtCatalog) Seed(_ context.Context) ([]string, error)                    { c.seeds++; return nil, nil }
+func (c *vtCatalog) UpdateRole(_ context.Context, profile capabilities.AgentProfile) error {
 	c.updated = append(c.updated, profile)
 	return nil
 }
@@ -125,15 +126,15 @@ func (a *vtAuth) InForce(_ context.Context) (bool, string, bool, error) {
 
 // vtCapabilities is the catalog of the MCP servers and the skills.
 type vtCapabilities struct {
-	servers []config.MCPServer
-	skills  []config.Skill
+	servers []capabilities.MCPServer
+	skills  []capabilities.Skill
 }
 
-func (c *vtCapabilities) ListMCPServers(_ context.Context) ([]config.MCPServer, error) {
+func (c *vtCapabilities) ListMCPServers(_ context.Context) ([]capabilities.MCPServer, error) {
 	return c.servers, nil
 }
 func (c *vtCapabilities) SeedMCPServers(_ context.Context) error { return nil }
-func (c *vtCapabilities) ListSkills(_ context.Context) ([]config.Skill, error) {
+func (c *vtCapabilities) ListSkills(_ context.Context) ([]capabilities.Skill, error) {
 	return c.skills, nil
 }
 func (c *vtCapabilities) SeedSkills(_ context.Context) error { return nil }

@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 
 	"github.com/spf13/cobra"
 
@@ -33,13 +33,13 @@ func NewApplyCmd() *cobra.Command {
 			"of the agents, and only what the manifest records is undone.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var preset config.CapabilityPreset
+			var preset capabilities.CapabilityPreset
 			if cmd.Flags().Changed("preset") {
 				if revert || verify {
 					return fmt.Errorf("--preset can only be used when publishing")
 				}
 				var err error
-				preset, err = config.ParseCapabilityPreset(presetName)
+				preset, err = capabilities.ParseCapabilityPreset(presetName)
 				if err != nil {
 					return err
 				}

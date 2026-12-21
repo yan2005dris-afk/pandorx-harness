@@ -3,7 +3,7 @@ package skills
 import (
 	"errors"
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 // ErrNoAgentChosen is returned when there is no agent to publish to.
@@ -46,7 +46,7 @@ const (
 // Request is what the person asked the apply to do.
 type Request struct {
 	// Preset replaces the global capability selection for this apply.
-	Preset config.CapabilityPreset
+	Preset capabilities.CapabilityPreset
 
 	// DryRun reports what would happen without writing anything.
 	DryRun bool

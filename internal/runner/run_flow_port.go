@@ -3,7 +3,7 @@ package runner
 import (
 	"context"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -11,7 +11,7 @@ import (
 // Implementations live outside run_flow so this port does not depend on a
 // capability-management application package.
 type CapabilityResolver interface {
-	ResolveProfile(context.Context, string) (config.ResolvedCapabilities, error)
+	ResolveProfile(context.Context, string) (capabilities.ResolvedCapabilities, error)
 }
 
 // WorkLogRecorder records a unit of work in the project memory.
@@ -98,9 +98,9 @@ const (
 // resolvers. It lets providers receive full records without changing domain
 // provenance or requiring providers to access storage directly.
 type CapabilityCatalog interface {
-	GetAgentProfile(context.Context, string) (config.AgentProfile, error)
-	ListSkills(context.Context) ([]config.Skill, error)
-	ListMCPServers(context.Context) ([]config.MCPServer, error)
+	GetAgentProfile(context.Context, string) (capabilities.AgentProfile, error)
+	ListSkills(context.Context) ([]capabilities.Skill, error)
+	ListMCPServers(context.Context) ([]capabilities.MCPServer, error)
 }
 
 // LineageSink is the outbound port that persists Lineages. The default

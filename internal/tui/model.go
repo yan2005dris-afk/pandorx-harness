@@ -19,6 +19,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchdomain "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
@@ -231,12 +232,12 @@ type RequirementRunner interface {
 // Roles is the catalog of the roles.
 type Roles interface {
 	// List returns the roles the catalog holds.
-	List(ctx context.Context) ([]config.AgentProfile, error)
+	List(ctx context.Context) ([]capabilities.AgentProfile, error)
 	// Seed installs the roles pandorx ships, and returns the ones it
 	// installed.
 	Seed(ctx context.Context) ([]string, error)
 	// UpdateRole writes a role of the catalog.
-	UpdateRole(ctx context.Context, profile config.AgentProfile) error
+	UpdateRole(ctx context.Context, profile capabilities.AgentProfile) error
 }
 
 // Capabilities is what the setup needs to offer the MCP servers and the
@@ -246,11 +247,11 @@ type Roles interface {
 // configuration of the agents, and these are the tools the agents get.
 type Capabilities interface {
 	// ListMCPServers returns the MCP servers the catalog holds.
-	ListMCPServers(ctx context.Context) ([]config.MCPServer, error)
+	ListMCPServers(ctx context.Context) ([]capabilities.MCPServer, error)
 	// SeedMCPServers installs the MCP servers pandorx ships.
 	SeedMCPServers(ctx context.Context) error
 	// ListSkills returns the skills the catalog holds.
-	ListSkills(ctx context.Context) ([]config.Skill, error)
+	ListSkills(ctx context.Context) ([]capabilities.Skill, error)
 	// SeedSkills installs the skills pandorx ships.
 	SeedSkills(ctx context.Context) error
 }
@@ -459,7 +460,7 @@ type Model struct {
 
 	// MCPServers is the state of the screen that offers the MCP servers.
 	MCPServers       MCPServers
-	capabilityPreset config.CapabilityPreset
+	capabilityPreset capabilities.CapabilityPreset
 
 	// Skills is the state of the screen that offers the skills.
 	Skills Skills

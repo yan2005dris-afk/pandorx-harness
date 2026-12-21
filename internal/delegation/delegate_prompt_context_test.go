@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 type workspaceFilesOS struct{}
@@ -127,7 +127,7 @@ func TestDelegatePromptInjectsProjectContext(t *testing.T) {
 		t.Fatalf("write AGENTS.md: %v", err)
 	}
 
-	profile := config.AgentProfile{
+	profile := capabilities.AgentProfile{
 		ID:          "implementer",
 		Description: "Implementation work.",
 	}
@@ -149,7 +149,7 @@ func TestDelegatePromptInjectsProjectContext(t *testing.T) {
 func TestDelegatePromptDegradesWhenNoContextFiles(t *testing.T) {
 	dir := t.TempDir()
 
-	profile := config.AgentProfile{
+	profile := capabilities.AgentProfile{
 		ID:          "implementer",
 		Description: "Implementation work.",
 	}

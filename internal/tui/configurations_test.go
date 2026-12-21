@@ -7,31 +7,32 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // stubLevels is the catalog of the screen of the configurations: it holds
 // the roles and remembers the ones the person changed.
 type stubLevels struct {
-	roles   []config.AgentProfile
-	updated []config.AgentProfile
+	roles   []capabilities.AgentProfile
+	updated []capabilities.AgentProfile
 }
 
-func (c *stubLevels) List(_ context.Context) ([]config.AgentProfile, error) {
+func (c *stubLevels) List(_ context.Context) ([]capabilities.AgentProfile, error) {
 	return c.roles, nil
 }
 
 func (c *stubLevels) Seed(_ context.Context) ([]string, error) { return nil, nil }
 
-func (c *stubLevels) UpdateRole(_ context.Context, profile config.AgentProfile) error {
+func (c *stubLevels) UpdateRole(_ context.Context, profile capabilities.AgentProfile) error {
 	c.updated = append(c.updated, profile)
 	return nil
 }
 
 // levelRoles are the roles the screen shows: one that answers to the person
 // and one that reports to the orchestrator.
-func levelRoles() []config.AgentProfile {
-	return []config.AgentProfile{
+func levelRoles() []capabilities.AgentProfile {
+	return []capabilities.AgentProfile{
 		{
 			ID:          "orchestrator",
 			Version:     "1.0.0",
@@ -202,7 +203,7 @@ func TestTheDetectionContinuesToTheConfigurations(t *testing.T) {
 // catalog hands them in the order it stores them, and the screen shows them
 // in the order the flow runs them.
 func TestTheRolesAreShownInTheOrderTheyRunIn(t *testing.T) {
-	catalog := &stubLevels{roles: []config.AgentProfile{
+	catalog := &stubLevels{roles: []capabilities.AgentProfile{
 		{ID: "reviewer", Version: "1.0.0"},
 		{ID: "implementer", Version: "1.0.0"},
 		{ID: "orchestrator", Version: "1.0.0"},

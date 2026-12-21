@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/tui"
@@ -48,7 +49,7 @@ func TestProbeTheChosenLevelLandsInTheProfileOfTheMachine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the roles of the machine: %v", err)
 	}
-	byID := map[string]config.AgentProfile{}
+	byID := map[string]capabilities.AgentProfile{}
 	for _, p := range profiles {
 		byID[p.ID] = p
 	}

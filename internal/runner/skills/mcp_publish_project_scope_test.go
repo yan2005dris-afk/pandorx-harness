@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 // projectScopeCase describes one agent and the file of the project it reads.
@@ -56,8 +56,8 @@ func TestTheMCPIsPublishedInTheScopeOfTheProject(t *testing.T) {
 					},
 				},
 			}}
-			catalog := fakeCatalog{servers: []config.MCPServer{
-				{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+			catalog := fakeCatalog{servers: []capabilities.MCPServer{
+				{ID: "docs-server", Transport: capabilities.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 			}}
 			service := NewService(manifest, catalog, fakeEnvironment{home: home}, agents.Registry())
 
@@ -108,8 +108,8 @@ func TestTheEntryOfTheProjectCarriesNoAbsolutePath(t *testing.T) {
 			},
 		},
 	}}
-	catalog := fakeCatalog{servers: []config.MCPServer{
-		{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"/opt/pandorx/bin/pandorx", "mcp", "stdio"}},
+	catalog := fakeCatalog{servers: []capabilities.MCPServer{
+		{ID: "docs-server", Transport: capabilities.MCPTransportStdio, Command: []string{"/opt/pandorx/bin/pandorx", "mcp", "stdio"}},
 	}}
 	service := NewService(manifest, catalog, fakeEnvironment{home: home}, agents.Registry())
 
@@ -147,8 +147,8 @@ func TestTheReportSaysTheFileOfEveryScope(t *testing.T) {
 			},
 		},
 	}}
-	catalog := fakeCatalog{servers: []config.MCPServer{
-		{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+	catalog := fakeCatalog{servers: []capabilities.MCPServer{
+		{ID: "docs-server", Transport: capabilities.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 	}}
 	service := NewService(manifest, catalog, fakeEnvironment{home: home}, agents.Registry())
 
@@ -197,8 +197,8 @@ func TestTheScopeOfTheMachineIsNotChanged(t *testing.T) {
 			},
 		},
 	}}
-	catalog := fakeCatalog{servers: []config.MCPServer{
-		{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+	catalog := fakeCatalog{servers: []capabilities.MCPServer{
+		{ID: "docs-server", Transport: capabilities.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 	}}
 	service := NewService(manifest, catalog, fakeEnvironment{home: home}, agents.Registry())
 
@@ -227,8 +227,8 @@ func TestTheScopeOfTheProjectNeedsAProject(t *testing.T) {
 			},
 		},
 	}}
-	catalog := fakeCatalog{servers: []config.MCPServer{
-		{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+	catalog := fakeCatalog{servers: []capabilities.MCPServer{
+		{ID: "docs-server", Transport: capabilities.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 	}}
 	service := NewService(manifest, catalog, fakeEnvironment{home: home}, agents.Registry())
 
@@ -261,8 +261,8 @@ func TestTheRevertTakesTheEntriesOfEveryScope(t *testing.T) {
 			},
 		},
 	}}
-	catalog := fakeCatalog{servers: []config.MCPServer{
-		{ID: "docs-server", Transport: config.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
+	catalog := fakeCatalog{servers: []capabilities.MCPServer{
+		{ID: "docs-server", Transport: capabilities.MCPTransportStdio, Command: []string{"docs-server", "mcp", "stdio"}},
 	}}
 	service := NewService(manifest, catalog, fakeEnvironment{home: home}, agents.Registry())
 

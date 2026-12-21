@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
@@ -18,7 +19,7 @@ import (
 // level - what they write is a report, and a report is always complete.
 type Configurations struct {
 	// Roles are the roles the catalog holds.
-	Roles []config.AgentProfile
+	Roles []capabilities.AgentProfile
 
 	// Level is the radio of the levels: the cursor is the choice.
 	Level Picker
@@ -62,7 +63,7 @@ var audienceLabels = map[config.Audience]string{
 
 // configurationsMsg carries the roles to the screen.
 type configurationsMsg struct {
-	roles []config.AgentProfile
+	roles []capabilities.AgentProfile
 	err   error
 }
 
@@ -88,8 +89,8 @@ func (m Model) configurationsCmd() tea.Cmd {
 // The catalog hands the roles in the order it stores them, which is the
 // alphabetical one: a screen that showed the implementer before the
 // orchestrator would hide the order the roles run in.
-func orderedRoles(roles []config.AgentProfile) []config.AgentProfile {
-	ordered := make([]config.AgentProfile, 0, len(roles))
+func orderedRoles(roles []capabilities.AgentProfile) []capabilities.AgentProfile {
+	ordered := make([]capabilities.AgentProfile, 0, len(roles))
 	for _, id := range modelRoles {
 		for _, role := range roles {
 			if role.ID == id {

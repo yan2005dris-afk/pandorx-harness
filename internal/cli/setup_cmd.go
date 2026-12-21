@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/codeindex/lsp"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/config/hooks"
@@ -314,7 +315,7 @@ type setupCatalog struct {
 }
 
 // List returns the roles the catalog holds.
-func (c *setupCatalog) List(ctx context.Context) ([]config.AgentProfile, error) {
+func (c *setupCatalog) List(ctx context.Context) ([]capabilities.AgentProfile, error) {
 	return runner.NewGlobalCatalogReader(c.home).ListAgentProfiles(ctx)
 }
 
@@ -325,7 +326,7 @@ func (c *setupCatalog) Seed(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	defer sink.Close()
-	service, err := config.NewCapabilityService(sink)
+	service, err := capabilities.NewCapabilityService(sink)
 	if err != nil {
 		return nil, err
 	}
@@ -337,13 +338,13 @@ func (c *setupCatalog) Seed(ctx context.Context) ([]string, error) {
 }
 
 // UpdateRole writes a role of the catalog.
-func (c *setupCatalog) UpdateRole(ctx context.Context, profile config.AgentProfile) error {
+func (c *setupCatalog) UpdateRole(ctx context.Context, profile capabilities.AgentProfile) error {
 	sink, err := runner.OpenGlobalCatalog(c.home)
 	if err != nil {
 		return err
 	}
 	defer sink.Close()
-	service, err := config.NewCapabilityService(sink)
+	service, err := capabilities.NewCapabilityService(sink)
 	if err != nil {
 		return err
 	}
@@ -362,26 +363,26 @@ type setupCapabilities struct {
 }
 
 // ListMCPServers returns the MCP servers the catalog holds.
-func (c *setupCapabilities) ListMCPServers(ctx context.Context) ([]config.MCPServer, error) {
+func (c *setupCapabilities) ListMCPServers(ctx context.Context) ([]capabilities.MCPServer, error) {
 	return runner.NewGlobalCatalogReader(c.home).ListMCPServers(ctx)
 }
 
 // SeedMCPServers installs the MCP servers pandorx ships.
 func (c *setupCapabilities) SeedMCPServers(ctx context.Context) error {
-	return seedCapabilities(ctx, c.home, func(service *config.CapabilityService) error {
+	return seedCapabilities(ctx, c.home, func(service *capabilities.CapabilityService) error {
 		_, err := service.RetireMCPServers(ctx)
 		return err
 	})
 }
 
 // ListSkills returns the skills the catalog holds.
-func (c *setupCapabilities) ListSkills(ctx context.Context) ([]config.Skill, error) {
+func (c *setupCapabilities) ListSkills(ctx context.Context) ([]capabilities.Skill, error) {
 	return runner.NewGlobalCatalogReader(c.home).ListSkills(ctx)
 }
 
 // SeedSkills installs the skills pandorx ships.
 func (c *setupCapabilities) SeedSkills(ctx context.Context) error {
-	return seedCapabilities(ctx, c.home, func(service *config.CapabilityService) error {
+	return seedCapabilities(ctx, c.home, func(service *capabilities.CapabilityService) error {
 		_, err := service.SeedBuiltinSkills(ctx)
 		return err
 	})
@@ -396,14 +397,14 @@ func (c *setupCapabilities) ImportSkill(ctx context.Context, source string) erro
 			return err
 		}
 	}
-	return seedCapabilities(ctx, c.home, func(service *config.CapabilityService) error {
-		_, err := service.ImportSkill(ctx, source, home, config.SkillFetcherGit{})
+	return seedCapabilities(ctx, c.home, func(service *capabilities.CapabilityService) error {
+		_, err := service.ImportSkill(ctx, source, home, capabilities.SkillFetcherGit{})
 		return err
 	})
 }
 
-func (c *setupCapabilities) AddMCPServer(ctx context.Context, input config.MCPRegistration) error {
-	return seedCapabilities(ctx, c.home, func(service *config.CapabilityService) error {
+func (c *setupCapabilities) AddMCPServer(ctx context.Context, input capabilities.MCPRegistration) error {
+	return seedCapabilities(ctx, c.home, func(service *capabilities.CapabilityService) error {
 		_, err := service.AddMCPServer(ctx, input)
 		return err
 	})
@@ -411,13 +412,13 @@ func (c *setupCapabilities) AddMCPServer(ctx context.Context, input config.MCPRe
 
 // seedCapabilities runs the seed of the capabilities with the catalog of the
 // machine open, and closes it right away.
-func seedCapabilities(ctx context.Context, home string, seed func(*config.CapabilityService) error) error {
+func seedCapabilities(ctx context.Context, home string, seed func(*capabilities.CapabilityService) error) error {
 	sink, err := runner.OpenGlobalCatalog(home)
 	if err != nil {
 		return err
 	}
 	defer sink.Close()
-	service, err := config.NewCapabilityService(sink)
+	service, err := capabilities.NewCapabilityService(sink)
 	if err != nil {
 		return err
 	}
@@ -498,7 +499,7 @@ type setupSyncer struct {
 // Sync refreshes the installed agents and reports what it did.
 func (a *setupSyncer) Sync(ctx context.Context) (*skills.SyncReport, error) {
 	if sink, err := runner.OpenGlobalCatalog(""); err == nil {
-		if svc, err := config.NewCapabilityService(sink); err == nil {
+		if svc, err := capabilities.NewCapabilityService(sink); err == nil {
 			_, _ = svc.RetireMCPServers(ctx)
 			_, _ = svc.SeedBuiltinSkills(ctx)
 		}

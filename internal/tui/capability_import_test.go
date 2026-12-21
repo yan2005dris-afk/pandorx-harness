@@ -7,28 +7,28 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 type recordingCapabilityImporter struct {
 	catalog *stubCapabilities
 	err     error
 	source  string
-	server  config.MCPRegistration
+	server  capabilities.MCPRegistration
 }
 
 func (r *recordingCapabilityImporter) ImportSkill(_ context.Context, source string) error {
 	r.source = source
 	if r.err == nil {
-		r.catalog.skills = append(r.catalog.skills, config.Skill{ID: "new-skill"})
+		r.catalog.skills = append(r.catalog.skills, capabilities.Skill{ID: "new-skill"})
 	}
 	return r.err
 }
 
-func (r *recordingCapabilityImporter) AddMCPServer(_ context.Context, input config.MCPRegistration) error {
+func (r *recordingCapabilityImporter) AddMCPServer(_ context.Context, input capabilities.MCPRegistration) error {
 	r.server = input
 	if r.err == nil {
-		r.catalog.servers = append(r.catalog.servers, config.MCPServer{ID: input.ID})
+		r.catalog.servers = append(r.catalog.servers, capabilities.MCPServer{ID: input.ID})
 	}
 	return r.err
 }
@@ -36,7 +36,7 @@ func (r *recordingCapabilityImporter) AddMCPServer(_ context.Context, input conf
 func TestCapabilityImportFormKeepsDraftOnErrorAndRefreshesOnSuccess(t *testing.T) {
 	m := New(nil)
 	m.Screen = ScreenSkills
-	catalog := &stubCapabilities{skills: []config.Skill{{ID: "existing"}}}
+	catalog := &stubCapabilities{skills: []capabilities.Skill{{ID: "existing"}}}
 	importer := &recordingCapabilityImporter{catalog: catalog, err: errors.New("source invalid")}
 	m.Capabilities, m.CapabilityImporter = catalog, importer
 	next, _ := m.Update(skillsMsg{skills: catalog.skills})

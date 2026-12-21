@@ -16,7 +16,7 @@ import (
 	"context"
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 // Manifest is the record of what the person chose and of what pandorx
@@ -33,11 +33,11 @@ type Manifest interface {
 // Catalog is where the skills, roles and MCP servers live.
 type Catalog interface {
 	// ListSkills returns the skills the catalog holds.
-	ListSkills(ctx context.Context) ([]config.Skill, error)
+	ListSkills(ctx context.Context) ([]capabilities.Skill, error)
 	// ListAgentProfiles returns the roles the catalog holds.
-	ListAgentProfiles(ctx context.Context) ([]config.AgentProfile, error)
+	ListAgentProfiles(ctx context.Context) ([]capabilities.AgentProfile, error)
 	// ListMCPServers returns the MCP servers the catalog holds.
-	ListMCPServers(ctx context.Context) ([]config.MCPServer, error)
+	ListMCPServers(ctx context.Context) ([]capabilities.MCPServer, error)
 }
 
 // Environment tells the service where the home of the machine is and what

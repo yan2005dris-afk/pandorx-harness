@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
@@ -309,7 +309,7 @@ func TestWorkerExecuteJobWithoutGitWorkspaceKeepsTheWorkInTheWorkspace(t *testin
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -448,7 +448,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		if slug != "" {
 			_, err = pdd.NewBoardStoreSQLite(sink.DB()).UpsertTask(ctx, pdd.Task{
@@ -606,7 +606,7 @@ func TestWorkerExecuteJobPreservesWorktreeOnFailure(t *testing.T) {
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -714,7 +714,7 @@ func TestWorkerTicketJobRetainsWorktreeAfterSuccess(t *testing.T) {
 					t.Fatalf("open: %v", err)
 				}
 				for _, id := range []string{"implementer", "reviewer"} {
-					if err := sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"}); err != nil {
+					if err := sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"}); err != nil {
 						t.Fatalf("register %s: %v", id, err)
 					}
 				}
@@ -798,7 +798,7 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -909,7 +909,7 @@ func TestWorkerHonorsQueuedReviewApproval(t *testing.T) {
 					t.Fatalf("open: %v", err)
 				}
 				for _, id := range []string{"implementer", "reviewer"} {
-					_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+					_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 				}
 				_ = sink.Close()
 			}
@@ -1110,7 +1110,7 @@ func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"implementer", "reviewer"} {
-		if err := sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test"}); err != nil {
+		if err := sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test"}); err != nil {
 			t.Fatal(err)
 		}
 	}

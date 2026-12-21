@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
@@ -17,7 +18,7 @@ func TestApplyRoleAssignmentWinsOverTheCatalogProfile(t *testing.T) {
 			"opencode/nemotron-3.5-lightning-free": "opencode",
 		},
 	}
-	profile := config.AgentProfile{ID: "reviewer", Provider: "minimax", Model: "MiniMax-M3"}
+	profile := capabilities.AgentProfile{ID: "reviewer", Provider: "minimax", Model: "MiniMax-M3"}
 
 	got := applyRoleAssignment(cfg, profile, "reviewer")
 
@@ -36,7 +37,7 @@ func TestApplyRoleAssignmentKeepsTheProfileWhenTheRoleWasNotConfigured(t *testin
 			"claude-opus-4-8": "claude",
 		},
 	}
-	profile := config.AgentProfile{ID: "implementer", Provider: "junie", Model: "junie/junie-lite"}
+	profile := capabilities.AgentProfile{ID: "implementer", Provider: "junie", Model: "junie/junie-lite"}
 
 	got := applyRoleAssignment(cfg, profile, "implementer")
 
@@ -52,7 +53,7 @@ func TestApplyRoleAssignmentWarnsAndKeepsTheProfileForAnUnknownModel(t *testing.
 		ModelProviders:  map[string]string{"junie/junie-lite": "junie"},
 		Warn:            func(message string) { warnings = append(warnings, message) },
 	}
-	profile := config.AgentProfile{ID: "implementer", Provider: "junie", Model: "junie/junie-lite"}
+	profile := capabilities.AgentProfile{ID: "implementer", Provider: "junie", Model: "junie/junie-lite"}
 
 	got := applyRoleAssignment(cfg, profile, "implementer")
 

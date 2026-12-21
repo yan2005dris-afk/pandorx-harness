@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/devin"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
@@ -240,9 +240,9 @@ func TestCompleteMaterializesCapabilities(t *testing.T) {
 		Prompt:       "hello",
 		WorkspaceDir: workspace,
 		CapabilityRecords: &provider.CapabilityRecords{
-			Skills: []config.Skill{{ID: "review", Description: "Review"}},
-			MCPServers: []config.MCPServer{{
-				ID: "tools", Transport: config.MCPTransportStdio, Command: []string{"mcp-tool"},
+			Skills: []capabilities.Skill{{ID: "review", Description: "Review"}},
+			MCPServers: []capabilities.MCPServer{{
+				ID: "tools", Transport: capabilities.MCPTransportStdio, Command: []string{"mcp-tool"},
 			}},
 		},
 	})

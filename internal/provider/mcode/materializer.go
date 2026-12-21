@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
@@ -96,7 +96,7 @@ func randomNonce() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-func writeMaterializedSkills(skillsRoot string, skills []config.Skill) error {
+func writeMaterializedSkills(skillsRoot string, skills []capabilities.Skill) error {
 	for _, skill := range skills {
 		dirName, ok := safeSkillDirName(skill.ID)
 		if !ok {
@@ -122,7 +122,7 @@ func safeSkillDirName(id string) (string, bool) {
 	return strings.ReplaceAll(trimmed, ":", "-"), true
 }
 
-func readSkillContentOrFallback(skill config.Skill) string {
+func readSkillContentOrFallback(skill capabilities.Skill) string {
 	if p := expandHome(strings.TrimSpace(skill.Path)); p != "" {
 		if data, err := os.ReadFile(p); err == nil {
 			return string(data)
@@ -150,7 +150,7 @@ func renderMCPPayload(records *provider.CapabilityRecords) ([]byte, error) {
 	}
 	for _, server := range records.MCPServers {
 		entry := map[string]any{}
-		if server.Transport == config.MCPTransportStdio {
+		if server.Transport == capabilities.MCPTransportStdio {
 			if len(server.Command) > 0 {
 				entry["command"] = server.Command[0]
 				args := append([]string(nil), server.Command[1:]...)

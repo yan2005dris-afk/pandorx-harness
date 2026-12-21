@@ -8,19 +8,20 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
 // cpCatalog is the catalog of the screen of the configurations, as the
 // verification drives it.
 type cpCatalog struct {
-	roles   []config.AgentProfile
-	updated []config.AgentProfile
+	roles   []capabilities.AgentProfile
+	updated []capabilities.AgentProfile
 }
 
-func (c *cpCatalog) List(_ context.Context) ([]config.AgentProfile, error) { return c.roles, nil }
-func (c *cpCatalog) Seed(_ context.Context) ([]string, error)              { return nil, nil }
-func (c *cpCatalog) UpdateRole(_ context.Context, p config.AgentProfile) error {
+func (c *cpCatalog) List(_ context.Context) ([]capabilities.AgentProfile, error) { return c.roles, nil }
+func (c *cpCatalog) Seed(_ context.Context) ([]string, error)                    { return nil, nil }
+func (c *cpCatalog) UpdateRole(_ context.Context, p capabilities.AgentProfile) error {
 	c.updated = append(c.updated, p)
 	return nil
 }
@@ -28,15 +29,15 @@ func (c *cpCatalog) UpdateRole(_ context.Context, p config.AgentProfile) error {
 // cpCapabilities is the catalog of the MCP servers and the skills, as the
 // verification drives it.
 type cpCapabilities struct {
-	servers []config.MCPServer
-	skills  []config.Skill
+	servers []capabilities.MCPServer
+	skills  []capabilities.Skill
 }
 
-func (c *cpCapabilities) ListMCPServers(_ context.Context) ([]config.MCPServer, error) {
+func (c *cpCapabilities) ListMCPServers(_ context.Context) ([]capabilities.MCPServer, error) {
 	return c.servers, nil
 }
 func (c *cpCapabilities) SeedMCPServers(_ context.Context) error { return nil }
-func (c *cpCapabilities) ListSkills(_ context.Context) ([]config.Skill, error) {
+func (c *cpCapabilities) ListSkills(_ context.Context) ([]capabilities.Skill, error) {
 	return c.skills, nil
 }
 func (c *cpCapabilities) SeedSkills(_ context.Context) error { return nil }
@@ -51,8 +52,8 @@ func (d *cpDetector) Detect(_ context.Context, _ []agents.AgentID) ([]agents.Det
 }
 
 // cpRoles are the roles of the machine.
-func cpRoles() []config.AgentProfile {
-	return []config.AgentProfile{
+func cpRoles() []capabilities.AgentProfile {
+	return []capabilities.AgentProfile{
 		{
 			ID:          "orchestrator",
 			Version:     "1.0.0",

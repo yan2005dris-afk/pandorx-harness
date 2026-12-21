@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
@@ -33,7 +33,7 @@ func TestLineageQueriesPreserveMinimalProfile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dbPath := filepath.Join(t.TempDir(), "pandorx.db")
 			ctx := context.Background()
-			profile := config.AgentProfile{
+			profile := capabilities.AgentProfile{
 				ID:       "exclusive-implementer",
 				Version:  "1.0.0",
 				Provider: "claude",

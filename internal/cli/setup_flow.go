@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
@@ -72,7 +73,7 @@ func (r setupFlowRunner) RunRequirement(ctx context.Context, request tui.Require
 		return tui.RequirementResult{}, fmt.Errorf("open lineage store: %w", err)
 	}
 	defer sink.Close()
-	capabilities, err := config.NewCapabilityService(sink)
+	capabilities, err := capabilities.NewCapabilityService(sink)
 	if err != nil {
 		return tui.RequirementResult{}, err
 	}

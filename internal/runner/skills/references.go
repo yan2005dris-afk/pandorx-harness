@@ -7,13 +7,13 @@ import (
 	"path/filepath"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 const referenceAssets = "assets/pandorx/references"
 
 func publishPandorxReferences(home string, req Request, pub *publishedBody, undo *undoList) error {
-	entries, err := config.PandorxReferenceFiles.ReadDir(referenceAssets)
+	entries, err := capabilities.PandorxReferenceFiles.ReadDir(referenceAssets)
 	if err != nil {
 		return err
 	}
@@ -25,7 +25,7 @@ func publishPandorxReferences(home string, req Request, pub *publishedBody, undo
 	for _, entry := range entries {
 		name := entry.Name()
 		path := filepath.Join(dir, name)
-		data, err := config.PandorxReferenceFiles.ReadFile(referenceAssets + "/" + name)
+		data, err := capabilities.PandorxReferenceFiles.ReadFile(referenceAssets + "/" + name)
 		if err != nil {
 			return err
 		}

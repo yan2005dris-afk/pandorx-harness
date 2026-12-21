@@ -3,7 +3,7 @@ package lineage_test
 import (
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -11,7 +11,7 @@ import (
 // to the state machine. The identifiers the catalog ships are the roles a
 // flow step may declare, and a flow that declares every one of them is valid.
 func TestTheShippedRolesAreTheRolesAFlowStepMayDeclare(t *testing.T) {
-	roles := config.BuiltinRoles()
+	roles := capabilities.BuiltinRoles()
 	if len(roles) == 0 {
 		t.Fatal("the catalog ships no role")
 	}

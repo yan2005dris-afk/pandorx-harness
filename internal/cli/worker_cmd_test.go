@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
@@ -133,7 +133,7 @@ func TestWorkerExecuteJobUnauthorizedFails(t *testing.T) {
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -186,7 +186,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -275,7 +275,7 @@ func TestWorkerExecuteEmitsProgressEvents(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -339,7 +339,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 			{
 				sink, _ := runner.Open(dbPath)
 				for _, id := range []string{"implementer", "reviewer"} {
-					_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+					_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 				}
 				_ = sink.Close()
 			}
@@ -389,7 +389,7 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -496,7 +496,7 @@ func newWorkerTestHarness(t *testing.T, provider runner.Provider) (*cobra.Comman
 		t.Fatalf("open profile database: %v", err)
 	}
 	for _, id := range []string{"implementer", "reviewer"} {
-		if err := sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"}); err != nil {
+		if err := sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"}); err != nil {
 			t.Fatalf("register %s profile: %v", id, err)
 		}
 	}
@@ -761,7 +761,7 @@ func TestWorkerRunOnceContinuousDrain(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -974,7 +974,7 @@ func TestWorkerPreFlightSkipsCompletedTicketWithZeroTokens(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}

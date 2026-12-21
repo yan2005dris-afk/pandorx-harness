@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
@@ -174,7 +174,7 @@ func (m *delegatedMaterializer) written() []string {
 // delegatedRole builds a role of a delegated run.
 func delegatedRole(id, ref, provider, model string) runner.DelegatedRole {
 	return runner.DelegatedRole{
-		Profile: config.AgentProfile{ID: id, Version: "1.0.0", Provider: provider, Model: model},
+		Profile: capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: provider, Model: model},
 		Ref:     ref,
 	}
 }

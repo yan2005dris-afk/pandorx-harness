@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/tui"
@@ -256,8 +257,8 @@ func TestVerifyTheCatalogOfTheMachineHoldsTheCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the skills of the machine: %v", err)
 	}
-	if len(skills) != len(config.BuiltinSkills()) {
-		t.Fatalf("the catalog of the machine holds %d skills, want %d", len(skills), len(config.BuiltinSkills()))
+	if len(skills) != len(capabilities.BuiltinSkills()) {
+		t.Fatalf("the catalog of the machine holds %d skills, want %d", len(skills), len(capabilities.BuiltinSkills()))
 	}
 	held := map[string]bool{}
 	for _, skill := range skills {

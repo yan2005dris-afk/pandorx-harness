@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
@@ -17,10 +17,10 @@ func TestMaterializeCarriesToolAllowlist(t *testing.T) {
 	defer restore()
 
 	mat, err := materializeCapabilities(workspace, &provider.CapabilityRecords{
-		Profile:       config.AgentProfile{ID: "implementer", Version: "1.0.0", ToolAllowlist: []string{"search_memory", "remember_project"}},
+		Profile:       capabilities.AgentProfile{ID: "implementer", Version: "1.0.0", ToolAllowlist: []string{"search_memory", "remember_project"}},
 		ToolAllowlist: []string{"search_memory", "remember_project"},
-		MCPServers: []config.MCPServer{{
-			ID: "pandorx", Version: "0.1.0", Transport: config.MCPTransportStdio,
+		MCPServers: []capabilities.MCPServer{{
+			ID: "pandorx", Version: "0.1.0", Transport: capabilities.MCPTransportStdio,
 			Command: []string{"pandorx", "mcp", "stdio"},
 		}},
 	})

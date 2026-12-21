@@ -5,6 +5,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
@@ -51,12 +52,12 @@ type DelegationConfig struct {
 
 	// Catalog resolves the roles. It is optional: without it the server has no
 	// roles to describe.
-	Catalog config.CatalogReader
+	Catalog capabilities.CatalogReader
 
 	// WorkspaceCatalog is the catalog of the workspace, without the global
 	// floor. It is optional: with it the server can say which layer every
 	// role came from.
-	WorkspaceCatalog config.CatalogReader
+	WorkspaceCatalog capabilities.CatalogReader
 
 	// Sink persists the lineage of every delegation. A lineage belongs to one
 	// workspace, so this is the workspace sink.

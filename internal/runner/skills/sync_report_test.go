@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 func TestSyncRefreshesManagedBuiltinAndReportsReferences(t *testing.T) {
@@ -22,13 +22,13 @@ func TestSyncRefreshesManagedBuiltinAndReportsReferences(t *testing.T) {
 		ID: id, Path: canonical, Source: "builtin:" + id, Digest: digest(old), Created: true,
 	}}
 	fm := &fakeManifest{manifest: manifest}
-	service := NewSyncService(fm, fakeCatalog{skills: []config.Skill{builtinPandorxSkill(id)}}, fakeEnvironment{home: home}, agents.Registry())
+	service := NewSyncService(fm, fakeCatalog{skills: []capabilities.Skill{builtinPandorxSkill(id)}}, fakeEnvironment{home: home}, agents.Registry())
 
 	report, err := service.Sync(context.Background(), Request{})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
-	want, _ := config.BuiltinSkillBodyForMode(id, true)
+	want, _ := capabilities.BuiltinSkillBodyForMode(id, true)
 	if got, err := os.ReadFile(canonical); err != nil || string(got) != string(want) {
 		t.Fatalf("canonical = %q, err %v; want builtin body", got, err)
 	}
@@ -78,7 +78,7 @@ func TestSyncConflictPreservesExistingAgentReference(t *testing.T) {
 		ID: id, Target: link, Kind: agents.PublishedSymlink, Source: canonical, Digest: digest(managed), Created: true,
 	}}}
 	fm := &fakeManifest{manifest: manifest}
-	report, err := NewSyncService(fm, fakeCatalog{skills: []config.Skill{builtinPandorxSkill(id)}}, fakeEnvironment{home: home}, agents.Registry()).Sync(context.Background(), Request{})
+	report, err := NewSyncService(fm, fakeCatalog{skills: []capabilities.Skill{builtinPandorxSkill(id)}}, fakeEnvironment{home: home}, agents.Registry()).Sync(context.Background(), Request{})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -109,13 +109,13 @@ func writeLegacyCanonical(t *testing.T, home, id string, content []byte) string 
 	return path
 }
 
-func builtinPandorxSkill(id string) config.Skill {
-	for _, skill := range config.BuiltinSkills() {
+func builtinPandorxSkill(id string) capabilities.Skill {
+	for _, skill := range capabilities.BuiltinSkills() {
 		if skill.ID == id {
 			return skill
 		}
 	}
-	return config.Skill{}
+	return capabilities.Skill{}
 }
 
 func pandorxBackupPath(home, id string, content []byte) string {
@@ -123,6 +123,6 @@ func pandorxBackupPath(home, id string, content []byte) string {
 	return filepath.Join(home, ".agents", "skills", ".pandorx-backups", name)
 }
 
-func pandorxSyncService(home string, manifest Manifest, skills []config.Skill) *SyncService {
+func pandorxSyncService(home string, manifest Manifest, skills []capabilities.Skill) *SyncService {
 	return NewSyncService(manifest, fakeCatalog{skills: skills}, fakeEnvironment{home: home}, agents.Registry())
 }

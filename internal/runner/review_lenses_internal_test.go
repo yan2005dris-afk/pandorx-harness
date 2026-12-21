@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -112,8 +112,8 @@ func makeTestProviders(reviewer Provider) map[string]Provider {
 }
 
 // makeTestCapabilities returns an empty capabilities map.
-func makeTestCapabilities() map[string]config.ResolvedCapabilities {
-	return map[string]config.ResolvedCapabilities{}
+func makeTestCapabilities() map[string]capabilities.ResolvedCapabilities {
+	return map[string]capabilities.ResolvedCapabilities{}
 }
 
 // TestRunReviewerLenses_preservesLensOrder verifies lenses execute in FlowSpec order.

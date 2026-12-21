@@ -3,7 +3,7 @@ package gemini
 import (
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
@@ -22,8 +22,8 @@ func TestMaterializeCapabilities_NilRecords(t *testing.T) {
 
 func TestMaterializeCapabilities_WithRecords(t *testing.T) {
 	got, err := materializeCapabilities("", &provider.CapabilityRecords{
-		Profile: config.AgentProfile{ID: "implementer", Version: "1.0.0"},
-		Skills:  []config.Skill{{ID: "review", Description: "Review", Source: "catalog"}},
+		Profile: capabilities.AgentProfile{ID: "implementer", Version: "1.0.0"},
+		Skills:  []capabilities.Skill{{ID: "review", Description: "Review", Source: "catalog"}},
 	})
 	if err != nil {
 		t.Fatal(err)

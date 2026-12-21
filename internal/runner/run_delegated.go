@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
@@ -38,7 +39,7 @@ import (
 // DelegatedRole is one of the two roles of a delegated run.
 type DelegatedRole struct {
 	// Profile is the role: its runtime, its model and its capabilities.
-	Profile config.AgentProfile
+	Profile capabilities.AgentProfile
 
 	// Ref is the name the role is known by inside the run. It is the name
 	// of the provider reference in the flow spec the run synthesizes.
@@ -125,7 +126,7 @@ type DelegatedRunRequest struct {
 
 	// Capabilities resolves the capabilities of each role, by the ref of the
 	// role.
-	Capabilities map[string]config.ResolvedCapabilities
+	Capabilities map[string]capabilities.ResolvedCapabilities
 
 	// CapabilityRecords holds the catalog records of each role, by the
 	// identifier of its profile.
@@ -894,7 +895,7 @@ func (s *RunFlowService) runDelegatedReviewer(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -1034,7 +1035,7 @@ func validateDelegatedRequest(req DelegatedRunRequest) error {
 // step. The owner is the lineage, and the provider/model pair is the worker
 // role: a changed model is a typed error, never a resume by resemblance
 // (ADR 0048 D4).
-func delegatedWorkerSession(lineage *orchestration.Lineage, worker config.AgentProfile) (*orchestration.ProviderSession, error) {
+func delegatedWorkerSession(lineage *orchestration.Lineage, worker capabilities.AgentProfile) (*orchestration.ProviderSession, error) {
 	steps := lineage.StepsList()
 	for i := len(steps) - 1; i >= 0; i-- {
 		step := steps[i]
@@ -1071,15 +1072,15 @@ func lensNames(lenses []orchestration.Lens) []string {
 
 // orderedCapabilities lists the capabilities of the roles in a stable order,
 // so the lineage records them the same way every time.
-func orderedCapabilities(capabilities map[string]config.ResolvedCapabilities) []config.ResolvedCapabilities {
-	refs := make([]string, 0, len(capabilities))
-	for ref := range capabilities {
+func orderedCapabilities(resolved map[string]capabilities.ResolvedCapabilities) []capabilities.ResolvedCapabilities {
+	refs := make([]string, 0, len(resolved))
+	for ref := range resolved {
 		refs = append(refs, ref)
 	}
 	sort.Strings(refs)
-	ordered := make([]config.ResolvedCapabilities, 0, len(refs))
+	ordered := make([]capabilities.ResolvedCapabilities, 0, len(refs))
 	for _, ref := range refs {
-		ordered = append(ordered, capabilities[ref])
+		ordered = append(ordered, resolved[ref])
 	}
 	return ordered
 }

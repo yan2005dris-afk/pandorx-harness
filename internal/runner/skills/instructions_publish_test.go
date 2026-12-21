@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
@@ -33,10 +34,10 @@ func TestPublishOperatingInstructionsAntigravity(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []config.MCPServer{
+		servers: []capabilities.MCPServer{
 			{ID: "pandorx", Command: []string{"pandorx", "mcp"}},
 		},
-		roles: []config.AgentProfile{
+		roles: []capabilities.AgentProfile{
 			{ID: "implementer", MCPServerIDs: []string{"pandorx"}},
 		},
 	}
@@ -104,7 +105,7 @@ func TestPublishOperatingInstructionsClaude(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []config.MCPServer{
+		servers: []capabilities.MCPServer{
 			{ID: "pandorx", Command: []string{"pandorx", "mcp"}},
 		},
 	}
@@ -163,7 +164,7 @@ func TestPublishOperatingInstructionsOpenCode(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []config.MCPServer{
+		servers: []capabilities.MCPServer{
 			{ID: "pandorx", Command: []string{"pandorx", "mcp"}},
 		},
 	}
@@ -210,7 +211,7 @@ func TestEnsureCanonicalLayerExists(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		skills: []config.Skill{
+		skills: []capabilities.Skill{
 			{ID: "pandorx", Source: "builtin:pandorx"},
 		},
 	}

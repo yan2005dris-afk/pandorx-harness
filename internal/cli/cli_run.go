@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
@@ -107,7 +108,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 			if err != nil {
 				return err
 			}
-			capabilities, err := config.NewCapabilityService(sink)
+			capabilities, err := capabilities.NewCapabilityService(sink)
 			if err != nil {
 				return err
 			}

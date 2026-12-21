@@ -4,17 +4,17 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
-func catalogWithRoles(t *testing.T, ids ...string) config.CatalogReader {
+func catalogWithRoles(t *testing.T, ids ...string) capabilities.CatalogReader {
 	t.Helper()
-	catalog := config.NewMemoryRepository()
+	catalog := capabilities.NewMemoryRepository()
 	for _, id := range ids {
-		if err := catalog.RegisterSkill(context.Background(), config.Skill{ID: id + "-skill", Version: "1"}); err != nil {
+		if err := catalog.RegisterSkill(context.Background(), capabilities.Skill{ID: id + "-skill", Version: "1"}); err != nil {
 			t.Fatalf("register skill: %v", err)
 		}
-		if err := catalog.RegisterAgentProfile(context.Background(), config.AgentProfile{
+		if err := catalog.RegisterAgentProfile(context.Background(), capabilities.AgentProfile{
 			ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model",
 			SkillIDs: []string{id + "-skill"},
 		}); err != nil {
@@ -27,7 +27,7 @@ func catalogWithRoles(t *testing.T, ids ...string) config.CatalogReader {
 func TestListRolesReportsTheLayerAndKeepsExistingFields(t *testing.T) {
 	workspaceCatalog := catalogWithRoles(t, "implementer")
 	globalCatalog := catalogWithRoles(t, "implementer", "reviewer")
-	layered, err := config.NewLayeredCatalog(workspaceCatalog, globalCatalog)
+	layered, err := capabilities.NewLayeredCatalog(workspaceCatalog, globalCatalog)
 	if err != nil {
 		t.Fatalf("layered catalog: %v", err)
 	}

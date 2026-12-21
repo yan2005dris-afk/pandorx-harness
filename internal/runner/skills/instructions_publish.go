@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
@@ -119,7 +120,7 @@ func (s *Service) publishOperatingInstructions(
 	}
 
 	targets := s.resolveInstructionsTargets(req, id, plan, hasPandorx)
-	body := config.OperatingInstructionsBody()
+	body := capabilities.OperatingInstructionsBody()
 	if len(body) == 0 {
 		return nil
 	}

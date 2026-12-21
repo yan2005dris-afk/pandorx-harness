@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
@@ -25,10 +25,10 @@ func TestMaterializeCapabilities_NilRecords(t *testing.T) {
 func TestMaterializeCapabilities_MCPServers(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &provider.CapabilityRecords{
-		MCPServers: []config.MCPServer{
+		MCPServers: []capabilities.MCPServer{
 			{
 				ID:        "pandorx",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			},
 		},
@@ -72,7 +72,7 @@ func TestMaterializeCapabilities_MCPServers(t *testing.T) {
 func TestMaterializeCapabilities_Skills(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &provider.CapabilityRecords{
-		Skills: []config.Skill{
+		Skills: []capabilities.Skill{
 			{ID: "review", Description: "Review carefully", Source: "catalog"},
 		},
 	})
@@ -91,10 +91,10 @@ func TestMaterializeCapabilities_Skills(t *testing.T) {
 func TestMaterializeCapabilities_DirectoryPermissions(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &provider.CapabilityRecords{
-		MCPServers: []config.MCPServer{
+		MCPServers: []capabilities.MCPServer{
 			{
 				ID:        "test-server",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"test"},
 			},
 		},
@@ -120,15 +120,15 @@ func TestMaterializeCapabilities_DirectoryPermissions(t *testing.T) {
 
 func TestRenderConfigTOML(t *testing.T) {
 	records := &provider.CapabilityRecords{
-		MCPServers: []config.MCPServer{
+		MCPServers: []capabilities.MCPServer{
 			{
 				ID:        "pandorx",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			},
 			{
 				ID:        "remote",
-				Transport: config.MCPTransportHTTP,
+				Transport: capabilities.MCPTransportHTTP,
 				URL:       "https://example.com/mcp",
 			},
 		},

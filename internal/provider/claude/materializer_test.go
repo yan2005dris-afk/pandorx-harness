@@ -7,16 +7,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
 func TestMaterializeCapabilities(t *testing.T) {
 	workspace := t.TempDir()
 	got, err := materializeCapabilities(workspace, &provider.CapabilityRecords{
-		Skills: []config.Skill{{ID: "review", Description: "Review carefully", Source: "catalog"}},
-		MCPServers: []config.MCPServer{{
-			ID: "tools", Transport: config.MCPTransportStdio,
+		Skills: []capabilities.Skill{{ID: "review", Description: "Review carefully", Source: "catalog"}},
+		MCPServers: []capabilities.MCPServer{{
+			ID: "tools", Transport: capabilities.MCPTransportStdio,
 			Command: []string{"mcp-tool", "--safe"}, EnvRefs: map[string]string{"TOKEN": "secret-ref"},
 		}},
 	})

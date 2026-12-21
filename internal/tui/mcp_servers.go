@@ -13,7 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 // MCPServers is the state of the setup screen for MCP servers in the user's catalog.
@@ -24,7 +24,7 @@ type MCPServers struct {
 	manageOnly bool
 	// Servers are the servers the catalog holds, in the order they are
 	// shown.
-	Servers []config.MCPServer
+	Servers []capabilities.MCPServer
 
 	// Checklist is the list the person chooses from.
 	Checklist Checklist
@@ -43,7 +43,7 @@ type MCPServers struct {
 	// InstallStatus holds the installation status of each MCP server, keyed
 	// by server id. It is filled when the catalog answers and is refreshed
 	// after an installation.
-	InstallStatus map[string]config.ToolStatus
+	InstallStatus map[string]capabilities.ToolStatus
 
 	// InstallingID is the id of the server currently being installed. While
 	// it matches a server id, that row shows a spinner instead of its badge.
@@ -60,13 +60,13 @@ type MCPServers struct {
 	BatchProgress []BatchItem
 
 	probe            *mcpProbeRequest
-	health           map[string]config.HealthReport
+	health           map[string]capabilities.HealthReport
 	showProbeDetails bool
 }
 
 // mcpServersMsg carries the servers to the screen.
 type mcpServersMsg struct {
-	servers []config.MCPServer
+	servers []capabilities.MCPServer
 	err     error
 }
 
@@ -88,11 +88,11 @@ func (m Model) mcpServersCmd() tea.Cmd {
 	}
 }
 
-func mergeRecommendedMCPServers(existing []config.MCPServer) []config.MCPServer {
+func mergeRecommendedMCPServers(existing []capabilities.MCPServer) []capabilities.MCPServer {
 	if len(existing) > 0 {
 		return existing
 	}
-	recs := config.RecommendedMCPServers()
+	recs := capabilities.RecommendedMCPServers()
 	for i := range recs {
 		recs[i].Recommended = false
 	}
@@ -200,7 +200,7 @@ func (m Model) updateMCPServers(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "t":
 			return m.startMCPProbe()
 		case "d":
-			if report, ok := m.selectedMCPHealth(); ok && report.Status != config.HealthHealthy {
+			if report, ok := m.selectedMCPHealth(); ok && report.Status != capabilities.HealthHealthy {
 				m.MCPServers.showProbeDetails = !m.MCPServers.showProbeDetails
 			}
 			return m, nil
@@ -234,7 +234,7 @@ type mcpProbeRequest struct {
 
 type mcpProbeMsg struct {
 	request *mcpProbeRequest
-	report  config.HealthReport
+	report  capabilities.HealthReport
 }
 
 func (m Model) startMCPProbe() (tea.Model, tea.Cmd) {
@@ -251,9 +251,9 @@ func (m Model) startMCPProbe() (tea.Model, tea.Cmd) {
 	return m, func() tea.Msg {
 		workspace, err := worktree.ResolveWorkspace("", os.Getenv(worktree.WorkspaceEnvVar))
 		if err != nil {
-			return mcpProbeMsg{request, config.HealthReport{Status: config.HealthUnhealthy, Error: err.Error()}}
+			return mcpProbeMsg{request, capabilities.HealthReport{Status: capabilities.HealthUnhealthy, Error: err.Error()}}
 		}
-		return mcpProbeMsg{request, config.ProbeHealth(ctx, config.HealthProbeMCP{}, server, workspace.Dir)}
+		return mcpProbeMsg{request, capabilities.ProbeHealth(ctx, capabilities.HealthProbeMCP{}, server, workspace.Dir)}
 	}
 }
 
@@ -270,19 +270,19 @@ func (m Model) updateMCPProbe(msg mcpProbeMsg) (tea.Model, tea.Cmd) {
 	}
 	m.cancelMCPProbe()
 	if m.MCPServers.health == nil {
-		m.MCPServers.health = make(map[string]config.HealthReport)
+		m.MCPServers.health = make(map[string]capabilities.HealthReport)
 	}
 	m.MCPServers.health[msg.request.id] = msg.report
 	return m, nil
 }
 
-func (m Model) selectedMCPHealth() (config.HealthReport, bool) {
+func (m Model) selectedMCPHealth() (capabilities.HealthReport, bool) {
 	cursor := m.MCPServers.Checklist.Cursor
 	if cursor >= 0 && cursor < len(m.MCPServers.Servers) {
 		report, ok := m.MCPServers.health[m.MCPServers.Servers[cursor].ID]
 		return report, ok
 	}
-	return config.HealthReport{}, false
+	return capabilities.HealthReport{}, false
 }
 
 // mcpBatchProgressMsg carries progress updates for MCP batch install.
@@ -306,7 +306,7 @@ func (m Model) installAllSelectedMCPCmd() tea.Cmd {
 			continue
 		}
 		st, ok := m.MCPServers.InstallStatus[server.ID]
-		if ok && (st.Status == config.StatusInstalled || st.Status == config.StatusRemote) {
+		if ok && (st.Status == capabilities.StatusInstalled || st.Status == capabilities.StatusRemote) {
 			continue
 		}
 		items = append(items, BatchItem{
@@ -335,12 +335,12 @@ func (m Model) mcpBatchInstallStepCmd(index int) tea.Cmd {
 	}
 	return func() tea.Msg {
 		runner := &capturingCommandRunner{}
-		svc := config.NewProvisionerService(runner)
+		svc := capabilities.NewProvisionerService(runner)
 		// Check current status
 		statuses := svc.CheckStatus(context.Background(), m.MCPServers.Servers, nil)
 		for _, ts := range statuses {
 			if ts.ID == item.ID {
-				if ts.Status == config.StatusInstalled || ts.Status == config.StatusRemote {
+				if ts.Status == capabilities.StatusInstalled || ts.Status == capabilities.StatusRemote {
 					m.MCPServers.BatchProgress[index].Status = BatchDone
 					next := m.mcpBatchInstallStepCmd(index + 1)
 					return mcpBatchProgressMsg{items: m.MCPServers.BatchProgress, done: false, next: next}
@@ -367,16 +367,16 @@ func (m Model) installMCPCmd() tea.Cmd {
 		return nil
 	}
 	server := m.MCPServers.Servers[m.MCPServers.Checklist.Cursor]
-	if st, ok := m.MCPServers.InstallStatus[server.ID]; ok && st.Status == config.StatusInstalled {
+	if st, ok := m.MCPServers.InstallStatus[server.ID]; ok && st.Status == capabilities.StatusInstalled {
 		return nil
 	}
-	if st, ok := m.MCPServers.InstallStatus[server.ID]; ok && st.Status == config.StatusRemote {
+	if st, ok := m.MCPServers.InstallStatus[server.ID]; ok && st.Status == capabilities.StatusRemote {
 		return nil
 	}
 	return func() tea.Msg {
 		_ = server.ID
 		runner := &capturingCommandRunner{}
-		svc := config.NewProvisionerService(runner)
+		svc := capabilities.NewProvisionerService(runner)
 		if err := svc.InstallTool(context.Background(), server.ID, m.MCPServers.Servers, nil); err != nil {
 			return installMsg{id: server.ID, kind: "mcp_server", err: err}
 		}
@@ -391,7 +391,7 @@ type installMsg struct {
 	id       string
 	kind     string // "mcp_server" or "skill"
 	err      error
-	statuses []config.ToolStatus
+	statuses []capabilities.ToolStatus
 }
 
 func (m Model) updateInstallMsg(msg installMsg) (tea.Model, tea.Cmd) {
@@ -411,13 +411,13 @@ func (m Model) updateInstallMsg(msg installMsg) (tea.Model, tea.Cmd) {
 	}
 	if msg.statuses != nil {
 		if msg.kind == "skill" {
-			m.Skills.InstallStatus = make(map[string]config.ToolStatus)
+			m.Skills.InstallStatus = make(map[string]capabilities.ToolStatus)
 			for _, st := range msg.statuses {
 				m.Skills.InstallStatus[st.ID] = st
 			}
 			m.Skills.StatusMsg = "Instalado: " + msg.id
 		} else {
-			m.MCPServers.InstallStatus = make(map[string]config.ToolStatus)
+			m.MCPServers.InstallStatus = make(map[string]capabilities.ToolStatus)
 			for _, st := range msg.statuses {
 				m.MCPServers.InstallStatus[st.ID] = st
 			}
@@ -489,9 +489,9 @@ func (m Model) viewMCPServers() string {
 			health = " [probando sesión…]"
 		} else if report, ok := m.MCPServers.health[server.ID]; ok {
 			switch report.Status {
-			case config.HealthHealthy:
+			case capabilities.HealthHealthy:
 				health = fmt.Sprintf(" [activo · %d herramientas · %d ms]", report.Tools, report.Duration.Milliseconds())
-			case config.HealthBinaryMissing:
+			case capabilities.HealthBinaryMissing:
 				health = " [binario ausente]"
 			default:
 				health = fmt.Sprintf(" [falló la sonda · %d ms]", report.Duration.Milliseconds())
@@ -619,14 +619,14 @@ func (m Model) viewMCPBatchProgress() string {
 
 // installBadge returns a short status badge for a tool's installation status.
 // installing shows a spinner instead of the badge while the command runs.
-func installBadge(st config.ToolStatus, installing bool) string {
+func installBadge(st capabilities.ToolStatus, installing bool) string {
 	if installing {
 		return hintStyle.Render("[⟳ Instalando...]")
 	}
 	switch st.Status {
-	case config.StatusInstalled:
+	case capabilities.StatusInstalled:
 		return hintStyle.Render("[✓ Instalado]")
-	case config.StatusRemote:
+	case capabilities.StatusRemote:
 		return hintStyle.Render("[remoto]")
 	default:
 		return hintStyle.Render("[! No instalado]")
@@ -645,7 +645,7 @@ func dependencyBadge(deps []string) string {
 // recommendedMCPServers says which servers start chosen: the ones the catalog
 // marks as recommended. Pandorx ships no MCP servers, so the catalog —the
 // person's curation— is the only source.
-func recommendedMCPServers(servers []config.MCPServer) map[string]bool {
+func recommendedMCPServers(servers []capabilities.MCPServer) map[string]bool {
 	recommended := make(map[string]bool, len(servers))
 	for _, server := range servers {
 		recommended[server.ID] = server.Recommended
@@ -658,7 +658,7 @@ func recommendedMCPServers(servers []config.MCPServer) map[string]bool {
 //
 // The choice of the person survives a list that arrives again: a server she
 // deselected stays deselected.
-func mcpChecklist(servers []config.MCPServer, chosen map[string]bool) Checklist {
+func mcpChecklist(servers []capabilities.MCPServer, chosen map[string]bool) Checklist {
 	ids := make([]string, 0, len(servers))
 	recommended := recommendedMCPServers(servers)
 	for _, server := range servers {
