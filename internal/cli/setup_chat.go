@@ -4,137 +4,38 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/chat/turn"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/tui"
 )
 
-// orchestratorRoleID is the id of the role that talks with the person.
-const orchestratorRoleID = "orchestrator"
-
-// setupOrchestrator answers the person with the provider of the Orchestrator
-// role.
+// setupOrchestrator adapts the conversational turn service to the TUI.
 //
-// The model and the capabilities are resolved on every turn: the person can
-// change the role's model from the chat itself, and the next turn has to
-// answer with the new one.
+// The service owns the resolution of the role, the model and the
+// capabilities; this adapter only maps the types of the surface, so the
+// terminal and Studio run the same turn.
 type setupOrchestrator struct {
-	config       *config.ConfigService
-	catalog      tui.Roles
-	capabilities tui.Capabilities
-	workspace    string
+	service turn.Service
 }
 
 // Complete answers one conversational turn of the orchestrator.
 func (o setupOrchestrator) Complete(ctx context.Context, req runner.ProviderRequest) (tui.OrchestratorTurn, error) {
-	assignments, err := o.config.GetRoleAssignments(ctx)
-	if err != nil {
-		return tui.OrchestratorTurn{}, fmt.Errorf("read the role assignments: %w", err)
-	}
-	catalog, err := o.config.GetCombinedCatalog(ctx)
-	if err != nil {
-		return tui.OrchestratorTurn{}, fmt.Errorf("read the model catalog: %w", err)
-	}
-	model, found := lookupModel(catalog, assignments.OrchestratorModel)
-	if !found {
-		return tui.OrchestratorTurn{}, fmt.Errorf("the orchestrator role references unknown model %q", assignments.OrchestratorModel)
-	}
-	if !config.RuntimeHasAdapter(model.Provider) {
-		return tui.OrchestratorTurn{}, fmt.Errorf("the selected %s model %q has no run_flow adapter yet", model.Provider, model.ID)
-	}
-	providers, err := BuildProviders(model.Provider+":"+orchestratorRoleID, o.config)
-	if err != nil {
-		return tui.OrchestratorTurn{}, fmt.Errorf("configure the orchestrator provider: %w", err)
-	}
-	if len(providers) == 0 {
-		return tui.OrchestratorTurn{}, fmt.Errorf("no provider is configured for %q", model.Provider)
-	}
-
-	records, err := o.capabilityRecords(ctx)
-	if err != nil {
-		return tui.OrchestratorTurn{}, err
-	}
-
-	// What the provider can do is decided here, where the provider is
-	// known: the chat does not know it, and the model must not be told it
-	// can read the project when it cannot.
-	readsWorkspace := false
-	if reader, ok := providers[0].(runner.WorkspaceReader); ok {
-		readsWorkspace = reader.ReadsWorkspace()
-	}
-
-	req.Provider = model.Provider
-	req.Model = model.ID
-	req.WorkspaceDir = o.workspace
-	req.CapabilityRecords = &records
-	req.Prompt = capabilitySentence(req.Prompt, readsWorkspace)
-	// Resume or replay is decided once, by the declaration of the adapter
-	// (ADR 0044 D8), also in the chat.
-	path := runner.ChooseSessionPath(providers[0], req.SessionID, req.History)
-	if path.SessionID != "" && req.StoredSession != nil {
-		// A stored handle is verified against its owner, provider and
-		// model before it is sent: a mismatch is a typed refusal, never
-		// a silent new session (ADR 0048 D4).
-		id, err := orchestration.ResolveProviderSession(req.SessionOwner,
-			orchestration.ProviderRef{Provider: model.Provider, Model: model.ID}, req.StoredSession, true)
-		if err != nil {
-			return tui.OrchestratorTurn{}, err
-		}
-		path.SessionID = id
-	}
-	req.SessionID, req.History = path.SessionID, path.History
-
-	resp, err := providers[0].Complete(ctx, req)
+	result, err := o.service.Complete(ctx, turn.Request{
+		Prompt:        req.Prompt,
+		History:       req.History,
+		SessionID:     req.SessionID,
+		StoredSession: req.StoredSession,
+		SessionOwner:  req.SessionOwner,
+	})
 	if err != nil {
 		return tui.OrchestratorTurn{}, err
 	}
 	return tui.OrchestratorTurn{
-		Response: resp, Provider: model.Provider, Model: model.ID, Workspace: readsWorkspace,
+		Response: result.Response, Provider: result.Provider, Model: result.Model,
+		Workspace: result.ReadsWorkspace,
 	}, nil
-}
-
-// capabilitySentence tells the orchestrator what its provider can do.
-//
-// A provider that cannot read the project must not be left to answer from
-// what it assumes the documentation says: that is how the orchestrator ended
-// up explaining the roles of a project it had never read.
-func capabilitySentence(prompt string, readsWorkspace bool) string {
-	if readsWorkspace {
-		return prompt + "\n\nTienes acceso al workspace: lee la documentación del proyecto antes de afirmar cómo funciona."
-	}
-	return prompt + "\n\nTu proveedor no puede leer los archivos del workspace: no afirmes qué dice la documentación del proyecto; decí qué no sabés y de qué fuente hablas."
-}
-
-// capabilityRecords are the skills and the MCP servers of the orchestrator
-// role: what the provider materializes so the orchestrator can work on the
-// project instead of talking about it.
-func (o setupOrchestrator) capabilityRecords(ctx context.Context) (runner.CapabilityRecords, error) {
-	profiles, err := o.catalog.List(ctx)
-	if err != nil {
-		return runner.CapabilityRecords{}, fmt.Errorf("read the role catalog: %w", err)
-	}
-	var profile capabilities.AgentProfile
-	for _, candidate := range profiles {
-		if candidate.ID == orchestratorRoleID {
-			profile = candidate
-			break
-		}
-	}
-	if profile.ID == "" {
-		return runner.CapabilityRecords{}, fmt.Errorf("the catalog holds no %q role", orchestratorRoleID)
-	}
-	skills, err := o.capabilities.ListSkills(ctx)
-	if err != nil {
-		return runner.CapabilityRecords{}, fmt.Errorf("read the skills: %w", err)
-	}
-	servers, err := o.capabilities.ListMCPServers(ctx)
-	if err != nil {
-		return runner.CapabilityRecords{}, fmt.Errorf("read the MCP servers: %w", err)
-	}
-	return runner.SelectCapabilityRecords(profile, skills, servers), nil
 }
 
 // setupConversations persists the conversation of the chat in the store of

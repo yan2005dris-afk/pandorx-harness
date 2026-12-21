@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
 	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
+	"github.com/yan2005dris-afk/pandorx/internal/chat/turn"
 	"github.com/yan2005dris-afk/pandorx/internal/codeindex/lsp"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/config/hooks"
@@ -201,10 +202,11 @@ func newSetupModel() (tui.Model, func(), error) {
 	// role, resolved on every turn, and the conversation it lives in. The
 	// thread survives closing the chat because the session is persisted in
 	// the store of the workspace.
-	model.Orchestrator = setupOrchestrator{
-		config: setupConfiguration.service, catalog: model.Catalog,
-		capabilities: model.Capabilities, workspace: workspace,
-	}
+	model.Orchestrator = setupOrchestrator{service: turn.Service{
+		Config: setupConfiguration.service, Roles: model.Catalog,
+		Capabilities: model.Capabilities, Workspace: workspace,
+		BuildProviders: BuildProviders,
+	}}
 	model.Conversations = setupConversations{
 		dbPath: setupFlowDBPath(workspace), workspace: workspace,
 	}
