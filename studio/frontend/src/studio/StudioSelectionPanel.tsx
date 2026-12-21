@@ -97,7 +97,7 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
                 const picked = await workspace.open()
                 if (!picked.workspace) return { label: 'Carpeta', detail: 'selección cancelada' }
                 onSelection({ workspace: picked.workspace, dbPath: picked.dbPath, socketPath: picked.socketPath })
-                return { label: 'Carpeta abierta', detail: picked.workspace }
+                return { label: 'Carpeta abierta', detail: `${picked.workspace} · broker ${picked.broker}` }
               })}>Abrir carpeta…</Button>
               <Button type="button" variant="secondary" disabled={busy || !selection.jobID || !selection.socketPath || !selection.workspace || !selection.dbPath} onClick={() => void perform('Conexión', async () => {
                 await actions.connect(selection)

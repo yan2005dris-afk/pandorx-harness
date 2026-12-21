@@ -12,14 +12,17 @@ type WorkspacePaths struct {
 	Workspace  string `json:"workspace"`
 	DBPath     string `json:"dbPath"`
 	SocketPath string `json:"socketPath"`
+	Broker     string `json:"broker"`
 }
 
-// WorkspaceService opens a directory picker and resolves the shared project
-// paths. It never opens the workspace database.
-type WorkspaceService struct{}
+// WorkspaceService opens a directory picker, resolves the shared project paths
+// and ensures the local broker. It never opens the workspace database.
+type WorkspaceService struct {
+	broker *brokerRuntime
+}
 
 // NewWorkspaceService returns the service bound by main.
-func NewWorkspaceService() *WorkspaceService { return &WorkspaceService{} }
+func NewWorkspaceService() *WorkspaceService { return &WorkspaceService{broker: &brokerRuntime{}} }
 
 // Open asks for a project directory and returns its resolved paths. A
 // cancelled dialog returns the zero value.
@@ -36,7 +39,16 @@ func (s *WorkspaceService) Open() (WorkspacePaths, error) {
 	if err != nil {
 		return WorkspacePaths{}, err
 	}
-	return resolveWorkspace(dir)
+	paths, err := resolveWorkspace(dir)
+	if err != nil || paths.Workspace == "" {
+		return paths, err
+	}
+	state, err := s.broker.Ensure(paths.SocketPath, paths.Workspace, paths.DBPath)
+	if err != nil {
+		return WorkspacePaths{}, err
+	}
+	paths.Broker = state
+	return paths, nil
 }
 
 // resolveWorkspace resolves one directory; "" means the dialog was cancelled.
