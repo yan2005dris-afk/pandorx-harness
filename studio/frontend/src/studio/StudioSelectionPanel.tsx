@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ReviewDecision, ReviewOutcome } from '../review/review-decision'
+import { reviewBadges, type ReviewDecision, type ReviewOutcome } from '../review/review-decision'
 import { Button, Field, Surface } from '../shared/ui/components'
 import type { StudioActions } from './wails-studio'
 import './studio.css'
@@ -16,7 +16,7 @@ export type StudioSelection = {
   dbPath: string
 }
 
-type Outcome = { label: string; detail: string; accepted?: boolean; confirmed?: boolean }
+type Outcome = { label: string; detail: string; review?: ReviewOutcome }
 
 type StudioSelectionPanelProps = {
   actions: StudioActions | null
@@ -35,8 +35,7 @@ const decisions: { id: ReviewDecision; label: string }[] = [
 function reviewResult(label: string, result: ReviewOutcome): Outcome {
   return {
     label,
-    accepted: result.kind !== 'not_accepted',
-    confirmed: result.kind === 'confirmed',
+    review: result,
     detail: [result.approvalId && `aprobación ${result.approvalId}`,
       result.lineageState && `lineage ${result.lineageState}`,
       result.jobState && `job ${result.jobState}`].filter(Boolean).join(' · ') || 'sin datos durables',
@@ -124,10 +123,11 @@ export function StudioSelectionPanel({ actions, selection, onSelection }: Studio
       {outcome && (
         <div className="studio-outcome" role="status" aria-live="polite">
           <strong>{outcome.label}</strong>
-          {outcome.accepted !== undefined && (
+          {outcome.review && (
             <p className="studio-badges">
-              <span className={`studio-badge${outcome.accepted ? ' studio-badge--ok' : ''}`}>{outcome.accepted ? 'Aceptada' : 'No aceptada'}</span>
-              {outcome.accepted && <span className={`studio-badge${outcome.confirmed ? ' studio-badge--ok' : ' studio-badge--pending'}`}>{outcome.confirmed ? 'Transición confirmada' : 'Transición pendiente'}</span>}
+              {reviewBadges(outcome.review).map((badge) => (
+                <span key={badge.label} className={`studio-badge studio-badge--${badge.tone}`}>{badge.label}</span>
+              ))}
             </p>
           )}
           <p>{outcome.detail}</p>

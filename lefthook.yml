@@ -16,12 +16,17 @@ pre-commit:
         fi
     go-vet:
       glob: "*.go"
-      exclude: "^studio/"
+      exclude: "studio/**"
       run: |
         pkgs=$(printf '%s\n' {staged_files} | xargs -r -n1 dirname | sort -u | sed 's|^|./|')
         if [ -n "$pkgs" ]; then
           CGO_ENABLED=0 go vet $pkgs
         fi
+    studio-go-vet:
+      root: "studio/"
+      glob: "*.go"
+      run: |
+        go vet -mod=mod ./...
     studio-typecheck:
       root: "studio/frontend/"
       glob: "*.{ts,tsx}"
