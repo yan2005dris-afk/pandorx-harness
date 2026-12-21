@@ -1,0 +1,54 @@
+import type { SessionServiceBinding } from '../events/adapters/wails/wails-event-console'
+import type { ReviewDecisionRequest, ReviewDecisionResult } from '../review/review-decision'
+
+// Tipos de los contratos A46 tal como viajan por el binding Wails: son
+// proyecciones, nunca structs internos del harness.
+export type TaskView = {
+  schema: string
+  id: string
+  slug: string
+  title: string
+  status: string
+  revision: number
+  chat_session_id?: string
+  lineage_id?: string
+  review_verdict?: string
+  plan_markdown?: string
+  subtasks?: { id: string; seq: number; title: string; role: string; status: string }[]
+}
+export type TaskListView = { schema: string; tasks: TaskView[] }
+export type RunView = {
+  schema: string
+  id: string
+  state: string
+  generation: number
+  task: { slug: string; representation: string; revision: number; status: string; plan_hash: string }
+  authorization: { basis: string; approval_id?: string; scope?: string; source?: string; reason?: string }
+  references: { lineage_id?: string; step_id?: string }
+  created_at: string
+  updated_at: string
+}
+export type ConversationView = {
+  schema: string
+  id: string
+  message_count: number
+  messages: { id: string; role: string; content: string }[]
+}
+export type RunAuthorizationRequest = { task_slug: string; task?: string; command_id?: string }
+
+// StudioBinding es la superficie que Wails genera del SessionService: el
+// frontend habla IPC y nunca abre la base del workspace.
+export type StudioBinding = SessionServiceBinding & {
+  Tasks(status: string): Promise<TaskListView>
+  Task(slug: string): Promise<TaskView>
+  Run(id: string): Promise<RunView>
+  Conversation(id: string): Promise<ConversationView>
+  AuthorizeRun(request: RunAuthorizationRequest): Promise<RunView>
+  ReviewJob(request: ReviewDecisionRequest): Promise<ReviewDecisionResult>
+}
+
+// wailsStudioBinding devuelve el servicio Wails si la app corre dentro de Wails.
+export function wailsStudioBinding(): StudioBinding | undefined {
+  const g = globalThis as { go?: { main?: { SessionService?: StudioBinding } } }
+  return g.go?.main?.SessionService
+}

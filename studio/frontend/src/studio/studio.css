@@ -1,0 +1,9 @@
+.studio-panel { display: grid; gap: var(--space-4); }
+.studio-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-3); }
+.studio-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.studio-outcome { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.studio-badges { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+.studio-badge { padding: .2rem .55rem; border: 1px solid var(--color-border); border-radius: 999px; font-size: .8rem; }
+.studio-badge--ok { border-color: var(--color-accent); color: var(--color-accent); }
+.studio-badge--pending { border-color: var(--color-warning, #a15c00); color: var(--color-warning, #a15c00); }
+.studio-note { margin: 0; font-size: .85rem; color: var(--color-text-secondary); }
