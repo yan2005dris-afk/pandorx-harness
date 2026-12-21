@@ -2,6 +2,7 @@ import { useEffect, useRef, type ComponentType, type ReactNode } from 'react'
 import { Button } from '../shared/ui/components'
 import {
   IconCapabilities,
+  IconChat,
   IconEvents,
   IconOverview,
   IconProviders,
@@ -12,12 +13,13 @@ import { useI18n } from '../shared/i18n/I18nProvider'
 import { languages, type Language, type MessageKey } from '../shared/i18n/messages'
 import { ReservedSection, isReservedSection } from './ReservedSection'
 
-export type SectionId = 'overview' | 'tasks' | 'events' | 'providers' | 'capabilities'
+export type SectionId = 'overview' | 'tasks' | 'events' | 'chat' | 'providers' | 'capabilities'
 
 const sections: { id: SectionId; label: MessageKey; description: MessageKey; icon: ComponentType }[] = [
   { id: 'overview', label: 'nav.overview', description: 'section.overview.description', icon: IconOverview },
   { id: 'tasks', label: 'nav.tasks', description: 'section.tasks.description', icon: IconTasks },
   { id: 'events', label: 'nav.events', description: 'section.events.description', icon: IconEvents },
+  { id: 'chat', label: 'nav.chat', description: 'section.chat.description', icon: IconChat },
   { id: 'providers', label: 'nav.providers', description: 'section.providers.description', icon: IconProviders },
   { id: 'capabilities', label: 'nav.capabilities', description: 'section.capabilities.description', icon: IconCapabilities },
 ]

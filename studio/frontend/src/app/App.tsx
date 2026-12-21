@@ -15,6 +15,7 @@ import { createWailsEventConsole } from '../events/adapters/wails/wails-event-co
 import { createEventConsole } from '../events/application/event-console'
 import type { EventConsoleScenario } from '../events/ports/event-console-reader'
 import { EventConsole } from '../events/ui/EventConsole'
+import { ChatPanel } from '../chat/ui/ChatPanel'
 import { StudioSelectionPanel, type StudioSelection } from '../studio/StudioSelectionPanel'
 import { wailsStudioBinding, wailsWorkspaceBinding, type WorkspacePaths } from '../studio/binding'
 import { createWailsStudioActions, createWailsWorkspaceActions } from '../studio/wails-studio'
@@ -72,6 +73,7 @@ export default function App() {
         overview: 'Resumen',
         tasks: 'Tareas',
         events: 'Eventos',
+        chat: 'Chat',
         providers: 'Proveedores',
         capabilities: 'Capacidades',
       }
@@ -138,6 +140,8 @@ export default function App() {
           <TaskBoard board={taskBoard} scenario={taskScenario} onScenarioChange={setTaskScenario} />
         ) : activeSection === 'events' ? (
           <EventConsole actions={eventConsole} scenario={eventScenario} onScenarioChange={setEventScenario} />
+        ) : activeSection === 'chat' ? (
+          <ChatPanel workspace={workspaceActions} workspaceOpened={openedWorkspace !== null} />
         ) : undefined}
       </StudioShell>
       {settingsOpen && <SettingsModal theme={theme} onChange={setTheme} onClose={() => setSettingsOpen(false)} />}

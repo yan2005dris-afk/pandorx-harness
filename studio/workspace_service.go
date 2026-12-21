@@ -111,6 +111,15 @@ func (s *WorkspaceService) Task(slug string) (ipc.TaskDetail, error) {
 	return client.Task(context.Background(), slug)
 }
 
+// Conversation reads one conversation with its newest messages.
+func (s *WorkspaceService) Conversation(id string) (ipc.Conversation, error) {
+	client, err := s.studio()
+	if err != nil {
+		return ipc.Conversation{}, err
+	}
+	return client.ReadConversation(context.Background(), id)
+}
+
 // Close ends the IPC client and the broker started here.
 func (s *WorkspaceService) Close() {
 	s.mu.Lock()
