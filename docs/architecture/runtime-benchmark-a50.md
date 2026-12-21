@@ -42,8 +42,8 @@ Bases temporales creadas por cada benchmark (`t.TempDir()`), con volúmenes decl
 ## 6. Procedimiento reproducible
 
 ```bash
-go test ./internal/project/adapters/sqlite/ -run '^$' -bench BenchmarkJobEventSubscription -benchmem -benchtime=2s -count=3
-go test ./internal/shared/platform/sqlite/ -run '^$' -bench 'BenchmarkWorkspaceScan|BenchmarkMemorySearch' -benchmem -benchtime=2s -count=3
+go test ./internal/jobs -run '^$' -bench BenchmarkJobEventSubscription -benchmem -benchtime=2s -count=3
+go test ./internal/sqlite -run '^$' -bench 'BenchmarkWorkspaceScan|BenchmarkMemorySearch' -benchmem -benchtime=2s -count=3
 ```
 
 Se toma la mediana de `-count=3`; se descarta una corrida con la máquina cargada por otra tarea.
