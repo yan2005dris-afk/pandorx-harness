@@ -59,6 +59,9 @@ type Request struct {
 	StoredSession *orchestration.ProviderSession
 	// SessionOwner is the durable owner of the session.
 	SessionOwner orchestration.SessionOwner
+	// OnDelta, when set, receives the answer as it is generated. A provider
+	// that cannot stream delivers the whole answer in one final delta.
+	OnDelta func(string)
 }
 
 // Result is the answer of one turn: what the provider said, who answered and
@@ -158,7 +161,19 @@ func (s Service) Complete(ctx context.Context, req Request) (Result, error) {
 	}
 	providerReq.SessionID, providerReq.History = path.SessionID, path.History
 
-	resp, err := providers[0].Complete(ctx, providerReq)
+	var resp runner.ProviderResponse
+	if streamer, ok := providers[0].(runner.StreamingProvider); ok && req.OnDelta != nil {
+		resp, err = streamer.CompleteStream(ctx, providerReq, func(delta string) error {
+			req.OnDelta(delta)
+			return nil
+		})
+	} else {
+		resp, err = providers[0].Complete(ctx, providerReq)
+		if err == nil && req.OnDelta != nil {
+			// No streaming port: the consumer still gets the answer, once.
+			req.OnDelta(resp.Output)
+		}
+	}
 	if err != nil {
 		return Result{}, err
 	}

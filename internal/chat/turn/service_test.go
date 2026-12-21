@@ -53,6 +53,84 @@ func (p *workspaceProvider) CountChangedLines(_, _ string) int { return 0 }
 
 func (p *workspaceProvider) ReadsWorkspace() bool { return true }
 
+// streamingProvider is a Provider that also implements the optional streaming
+// port: it hands its fragments to the consumer one by one.
+type streamingProvider struct {
+	workspaceProvider
+	deltas []string
+}
+
+func (p *streamingProvider) CompleteStream(_ context.Context, req runner.ProviderRequest, onDelta func(string) error) (runner.ProviderResponse, error) {
+	p.received = req
+	for _, delta := range p.deltas {
+		_ = onDelta(delta)
+	}
+	return p.response, nil
+}
+
+// testService wires a turn service with one provider and a one-model catalog.
+func testService(t *testing.T, answer runner.Provider) Service {
+	t.Helper()
+	workspace := t.TempDir()
+	store := config.NewConfigStoreFS(workspace)
+	cfg := config.NewConfig()
+	cfg.RoleAssignments = config.RoleAssignments{OrchestratorModel: "test-model"}
+	cfg.CustomModels = []config.ModelCatalogEntry{{ID: "test-model", Provider: "claude", Agent: "claude"}}
+	if err := store.Save(cfg); err != nil {
+		t.Fatalf("save the configuration: %v", err)
+	}
+	return Service{
+		Config:       config.NewConfigService(nil, store),
+		Roles:        fakeRoles{profiles: []capabilities.AgentProfile{{ID: orchestratorRoleID}}},
+		Capabilities: fakeCapabilities{},
+		Workspace:    workspace,
+		BuildProviders: func(string, *config.ConfigService) ([]runner.Provider, error) {
+			return []runner.Provider{answer}, nil
+		},
+	}
+}
+
+// TestCompleteStreamsDeltasThroughTheOptionalPort proves the service uses the
+// streaming port when the provider has it and the caller wants deltas.
+func TestCompleteStreamsDeltasThroughTheOptionalPort(t *testing.T) {
+	answer := &streamingProvider{
+		workspaceProvider: workspaceProvider{response: runner.ProviderResponse{Output: "uno dos"}},
+		deltas:            []string{"uno ", "dos"},
+	}
+	var got []string
+	_, err := testService(t, answer).Complete(context.Background(), Request{
+		Prompt:  "hola",
+		OnDelta: func(delta string) { got = append(got, delta) },
+	})
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	if strings.Join(got, "") != "uno dos" {
+		t.Errorf("deltas = %#v, want the streamed fragments", got)
+	}
+}
+
+// TestCompleteEmitsOneFinalDeltaWithoutTheStreamingPort proves the fallback:
+// a provider that cannot stream still delivers its answer to the consumer,
+// once.
+func TestCompleteEmitsOneFinalDeltaWithoutTheStreamingPort(t *testing.T) {
+	answer := &workspaceProvider{response: runner.ProviderResponse{Output: "respuesta completa"}}
+	var got []string
+	result, err := testService(t, answer).Complete(context.Background(), Request{
+		Prompt:  "hola",
+		OnDelta: func(delta string) { got = append(got, delta) },
+	})
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	if len(got) != 1 || got[0] != "respuesta completa" {
+		t.Errorf("deltas = %#v, want one final delta with the whole answer", got)
+	}
+	if result.Response.Output != "respuesta completa" {
+		t.Errorf("response = %#v, want the provider answer", result.Response)
+	}
+}
+
 // TestCapabilitySentenceTellsWhatTheProviderCanDo pins the sentence the
 // orchestrator reads about its own capabilities.
 //

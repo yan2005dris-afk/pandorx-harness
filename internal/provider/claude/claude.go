@@ -98,8 +98,6 @@ func (p *Provider) Complete(ctx context.Context, req provider.ProviderRequest) (
 	}
 
 	prompt := req.Prompt
-	var findings []orchestration.Finding
-	var findingsParseError string
 	if req.Lens != "" {
 		prompt = textutil.WrapLensPrompt(req.Lens, prompt)
 	}
@@ -136,120 +134,20 @@ func (p *Provider) Complete(ctx context.Context, req provider.ProviderRequest) (
 		LiveWriter: req.LiveWriter,
 	})
 	if err != nil {
-		// The answer carries no session id: a resume that failed (the
-		// session is unknown to the CLI) must not be retried in a loop, and
-		// the harness opens a fresh session on the next turn.
-		if runErr, ok := err.(*cliexec.RunError); ok {
-			if runErr.Kind == cliexec.KindTimeout {
-				return provider.ProviderResponse{}, fmt.Errorf("claude: timeout after %s", p.Timeout)
-			}
-			if resumed && resumeExpired(runErr.Stdout, runErr.Stderr) {
-				// The CLI said the conversation no longer exists: the failure
-				// is typed as expired so the owner retires the handle instead
-				// of resending it (ADR 0048 D7).
-				return provider.ProviderResponse{}, &orchestration.SessionError{
-					Kind:     orchestration.ErrSessionExpired,
-					ID:       orchestration.RedactProviderSessionID(sessionID),
-					Provider: req.Provider, Model: req.Model,
-					Reason: "the provider no longer knows the session",
-				}
-			}
-			// Claude Code often emits the diagnostic on stdout (e.g.
-			// "Not logged in · Please run /login"). Include both streams in
-			// the error message so users can see what failed.
-			return provider.ProviderResponse{}, fmt.Errorf("claude: %w (stderr=%q, stdout=%q)",
-				runErr.Err, strings.TrimSpace(runErr.Stderr), strings.TrimSpace(runErr.Stdout))
-		}
-		return provider.ProviderResponse{}, err
+		return provider.ProviderResponse{}, p.executionError(err, sessionID, req)
 	}
 
 	output := res.Stdout
 
 	// Unwrap the JSON result envelope to extract response text, tokens, and cost.
-	var jsonResp struct {
-		Type        string   `json:"type"`
-		Result      *string  `json:"result"`
-		TotalCostUS *float64 `json:"total_cost_usd"`
-		Usage       struct {
-			InputTokens              *int `json:"input_tokens"`
-			CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
-			CacheReadInputTokens     *int `json:"cache_read_input_tokens"`
-			OutputTokens             *int `json:"output_tokens"`
-		} `json:"usage"`
-	}
+	var jsonResp resultEnvelope
 	if err := json.Unmarshal([]byte(output), &jsonResp); err == nil && jsonResp.Type == "result" && jsonResp.Result != nil {
-		inTokens, outTokens, cost := 0, 0, 0.0
-		measuredIn, measuredOut, measuredCost := false, false, false
-		if jsonResp.Usage.InputTokens != nil {
-			inTokens, measuredIn = *jsonResp.Usage.InputTokens, true
-		}
-		if jsonResp.Usage.CacheCreationInputTokens != nil {
-			inTokens += *jsonResp.Usage.CacheCreationInputTokens
-			measuredIn = true
-		}
-		if jsonResp.Usage.CacheReadInputTokens != nil {
-			inTokens += *jsonResp.Usage.CacheReadInputTokens
-			measuredIn = true
-		}
-		if jsonResp.Usage.OutputTokens != nil {
-			outTokens, measuredOut = *jsonResp.Usage.OutputTokens, true
-		}
-		if jsonResp.TotalCostUS != nil {
-			cost, measuredCost = *jsonResp.TotalCostUS, true
-		}
-
-		// If lenses are provided, parse findings from the unwrapped response text
-		if len(req.Lenses) > 0 {
-			parsed, parseErr := textutil.ParseFindingsForLenses(req.Lenses, *jsonResp.Result)
-			if parseErr != nil {
-				findingsParseError = parseErr.Error()
-			} else {
-				findings = parsed
-			}
-		} else if req.Lens != "" {
-			// For lens calls the answer has to be readable as findings.
-			parsed, parseErr := textutil.ParseFindings(req.Lens, *jsonResp.Result)
-			if parseErr != nil {
-				findingsParseError = parseErr.Error()
-			} else {
-				findings = parsed
-			}
-		}
-
-		return provider.ProviderResponse{
-			Output:             *jsonResp.Result,
-			TokensIn:           inTokens,
-			TokensOut:          outTokens,
-			CostUSD:            cost,
-			TokensInMeasured:   ptr(measuredIn),
-			TokensOutMeasured:  ptr(measuredOut),
-			CostMeasured:       ptr(measuredCost),
-			Findings:           findings,
-			FindingsParseError: findingsParseError,
-			DurationMs:         res.Duration.Milliseconds(),
-			SessionID:          sessionID,
-			SessionResumed:     resumed,
-		}, nil
+		return projectResult(req, sessionID, resumed, res.Duration.Milliseconds(), jsonResp.resultMetrics), nil
 	}
 
 	// Fallback: if JSON parsing fails or envelope is unexpected, treat stdout as plain text
 	// and parse findings from it (preserving existing behavior for backward compatibility).
-	if len(req.Lenses) > 0 {
-		parsed, parseErr := textutil.ParseFindingsForLenses(req.Lenses, output)
-		if parseErr != nil {
-			findingsParseError = parseErr.Error()
-		} else {
-			findings = parsed
-		}
-	} else if req.Lens != "" {
-		parsed, parseErr := textutil.ParseFindings(req.Lens, output)
-		if parseErr != nil {
-			findingsParseError = parseErr.Error()
-		} else {
-			findings = parsed
-		}
-	}
-
+	findings, findingsParseError := parseFindings(req, output)
 	return provider.ProviderResponse{
 		Output:             output,
 		TokensIn:           0,
@@ -264,6 +162,37 @@ func (p *Provider) Complete(ctx context.Context, req provider.ProviderRequest) (
 		SessionID:          sessionID,
 		SessionResumed:     resumed,
 	}, nil
+}
+
+// executionError maps a failed CLI run to the typed error the caller sees.
+//
+// The answer carries no session id: a resume that failed (the session is
+// unknown to the CLI) must not be retried in a loop, and the harness opens a
+// fresh session on the next turn.
+func (p *Provider) executionError(err error, sessionID string, req provider.ProviderRequest) error {
+	runErr, ok := err.(*cliexec.RunError)
+	if !ok {
+		return err
+	}
+	if runErr.Kind == cliexec.KindTimeout {
+		return fmt.Errorf("claude: timeout after %s", p.Timeout)
+	}
+	if req.SessionID != "" && resumeExpired(runErr.Stdout, runErr.Stderr) {
+		// The CLI said the conversation no longer exists: the failure is
+		// typed as expired so the owner retires the handle instead of
+		// resending it (ADR 0048 D7).
+		return &orchestration.SessionError{
+			Kind:     orchestration.ErrSessionExpired,
+			ID:       orchestration.RedactProviderSessionID(sessionID),
+			Provider: req.Provider, Model: req.Model,
+			Reason: "the provider no longer knows the session",
+		}
+	}
+	// Claude Code often emits the diagnostic on stdout (e.g.
+	// "Not logged in · Please run /login"). Include both streams in the
+	// error message so users can see what failed.
+	return fmt.Errorf("claude: %w (stderr=%q, stdout=%q)",
+		runErr.Err, strings.TrimSpace(runErr.Stderr), strings.TrimSpace(runErr.Stdout))
 }
 
 // ptr returns a pointer to the given value.
