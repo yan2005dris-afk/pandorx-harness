@@ -1,8 +1,13 @@
 {
-  "schema": "pandorx.studio.review_decision/v1",
-  "command_id": "cmd_9b21d4f6a8c0e235",
-  "task_slug": "example-feature",
-  "expected_revision": 4,
+  "protocol": "pandorx.job-subscription",
+  "version": 1,
+  "type": "review",
+  "request_id": "review-1797000000000000002",
+  "job_id": "job-1797000000000000001",
+  "after_cursor": null,
+  "answer": "",
+  "selections": null,
   "decision": "approve",
-  "feedback": ""
+  "command_id": "cmd_9b21d4f6a8c0e235",
+  "expected_review_revision": 4
 }

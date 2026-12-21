@@ -1,4 +1,13 @@
 {
-  "schema": "pandorx.studio.error/v1",
-  "error": {"code": "stale_version", "message": "the task revision moved", "retryable": false, "details": {"expected": 3, "current": 4}}
+  "protocol": "pandorx.job-subscription",
+  "version": 1,
+  "type": "error",
+  "request_id": "review-1797000000000000002",
+  "error": {
+    "code": "stale_version",
+    "details": {
+      "expected": 3,
+      "current": 4
+    }
+  }
 }
