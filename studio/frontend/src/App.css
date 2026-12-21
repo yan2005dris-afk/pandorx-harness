@@ -35,14 +35,6 @@ body {
   min-height: 100vh;
 }
 
-.shell {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: var(--space-6);
-  min-height: 100vh;
-  padding: clamp(24px, 7vw, 72px);
-}
-
 h1 {
   margin: 12px 0 8px;
   font-size: var(--font-size-display);
@@ -88,10 +80,3 @@ footer {
 .button--secondary { border-color: var(--color-border-control); background: var(--color-surface-raised); color: var(--color-text-primary); }
 .button--secondary:hover { background: var(--color-surface-muted); }
 :focus-visible { outline: var(--focus-ring-width) solid var(--color-focus); outline-offset: var(--focus-ring-offset); }
-
-@media (max-width: 600px) {
-  .shell {
-    gap: var(--space-5);
-    padding: 24px;
-  }
-}

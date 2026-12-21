@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import { Button, Surface } from '../shared/ui/components'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Button } from '../shared/ui/components'
+import { ReservedSection, isReservedSection } from './ReservedSection'
 
 export type SectionId = 'overview' | 'tasks' | 'events' | 'providers' | 'capabilities' | 'settings'
 
@@ -20,6 +21,15 @@ type StudioShellProps = {
 
 export function StudioShell({ activeSection, onNavigate, children }: StudioShellProps) {
   const active = sections.find((section) => section.id === activeSection) ?? sections[0]
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const previousSection = useRef(activeSection)
+
+  // Move focus to the page heading on navigation, but not on the initial mount.
+  useEffect(() => {
+    if (previousSection.current === activeSection) return
+    previousSection.current = activeSection
+    headingRef.current?.focus()
+  }, [activeSection])
 
   return (
     <div className="studio-shell">
@@ -47,7 +57,7 @@ export function StudioShell({ activeSection, onNavigate, children }: StudioShell
             ))}
           </ul>
         </nav>
-        <div className="sidebar-note"><strong>Vista de demostración</strong>Solo datos locales y ficticios.</div>
+        <div className="sidebar-note"><strong>Vista de demostración</strong>Datos de demostración salvo conexión real por IPC.</div>
       </aside>
 
       <div className="main-column">
@@ -59,20 +69,14 @@ export function StudioShell({ activeSection, onNavigate, children }: StudioShell
           <header className="page-heading">
             <div>
               <p className="eyebrow">Studio workspace</p>
-              <h1>{active.label}</h1>
+              <h1 ref={headingRef} tabIndex={-1}>{active.label}</h1>
               <p className="summary">{active.description}</p>
             </div>
             <span className="workspace-mark" aria-hidden="true">S</span>
           </header>
-          {children ?? (
-            <Surface className="placeholder">
-              <p className="eyebrow">Próximamente</p>
-              <h2>{active.label}</h2>
-              <p>Esta sección es un marcador de navegación; no ejecuta acciones ni conecta servicios.</p>
-            </Surface>
-          )}
+          {children ?? (isReservedSection(activeSection) ? <ReservedSection section={activeSection} /> : null)}
         </main>
-        <footer className="statusbar">Studio · prototipo navegable · sin conexión a servicios reales</footer>
+        <footer className="statusbar">Studio · prototipo navegable · datos de demostración salvo conexión real por IPC</footer>
       </div>
     </div>
   )
