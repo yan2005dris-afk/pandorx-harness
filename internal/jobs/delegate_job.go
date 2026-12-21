@@ -40,8 +40,14 @@ func (s DelegateJobState) Terminal() bool {
 // DelegateJob is the pure type representing a queued delegation job.
 // It lives in the delegation_jobs table and survives client death.
 type DelegateJob struct {
-	// Recovered indicates that Claim recovered a running job with an expired lease.
-	Recovered bool `db:"-" json:"-"`
+	// HumanAnswerPending marks a queued Job whose last queue entry is an
+	// applied human answer that no claim consumed yet. The queue TTL never
+	// expires it; only an explicit cancellation discards it.
+	HumanAnswerPending bool `db:"human_answer_pending" json:"-"`
+	// ResumedFromAnswer is the pre-claim snapshot of HumanAnswerPending,
+	// read from the selected row before the claim CAS consumes it. It is
+	// never persisted.
+	ResumedFromAnswer bool `db:"-" json:"-"`
 	// ResultCode identifies a classified provider failure.
 	ResultCode string `db:"result_code" json:"result_code,omitempty"`
 	// CancelReason is the sanitized motive recorded when a human cancels the

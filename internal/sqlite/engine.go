@@ -21,7 +21,7 @@ const (
 
 	// currentSchemaVersion is the knowledge-scope schema version.
 	currentSchemaVersion   = 1  // knowledge schema
-	workspaceSchemaVersion = 22 // per-job execution budget; v21 checkpoint answer command identity; v20 chat message sequence; v19 execution run table; v18 refinement approval ledger; v17 per-job execution timeout; v16 child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
+	workspaceSchemaVersion = 23 // pending human answer marker; v22 per-job execution budget; v21 checkpoint answer command identity; v20 chat message sequence; v19 execution run table; v18 refinement approval ledger; v17 per-job execution timeout; v16 child batch ledger and budget lines; v15 required capabilities; v14 provider cooldowns and event detail; v13 task revision; v12 scheduler capacity indexes; v11 priority; v10 cancel reason
 )
 
 // WorkspaceSchemaVersion is the workspace schema version this binary expects.
@@ -438,6 +438,9 @@ WHERE schema_migrations.version < excluded.version;`, string(scope), targetVersi
 			if err := migrateDelegationCheckpointAnswerTx(ctx, tx); err != nil {
 				return err
 			}
+			if err := migrateDelegationHumanAnswerPendingTx(ctx, tx); err != nil {
+				return err
+			}
 		}
 		switch scope {
 		case ScopeWorkspace:
@@ -697,6 +700,36 @@ func migrateDelegationCheckpointAnswerTx(ctx context.Context, tx *sql.Tx) error 
 		if _, err := tx.ExecContext(ctx, column.ddl); err != nil {
 			return fmt.Errorf("sqlite: add delegation_jobs.%s: %w", column.name, err)
 		}
+	}
+	return nil
+}
+
+// migrateDelegationHumanAnswerPendingTx upgrades delegation_jobs to v23
+// (A32.3): a queued Job resumed by an applied human answer carries a durable
+// marker so the queue TTL cannot discard the answer before a worker consumes
+// it. The column is additive; the one-time backfill is conservative and only
+// covers rows that are queued with an applied answer and no scheduled retry, so
+// it can over-protect a row but never discards an answer.
+func migrateDelegationHumanAnswerPendingTx(ctx context.Context, tx *sql.Tx) error {
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('delegation_jobs') WHERE name = 'human_answer_pending'`).Scan(&exists); err != nil {
+		return fmt.Errorf("sqlite: inspect delegation_jobs.human_answer_pending: %w", err)
+	}
+	if exists > 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE delegation_jobs ADD COLUMN human_answer_pending INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return fmt.Errorf("sqlite: add delegation_jobs.human_answer_pending: %w", err)
+	}
+	// A pending answer is queued with its command recorded and no retry date:
+	// the claim that produced the pause cleared next_attempt_at, and only a
+	// later retry sets it again. The predicate can over-protect a row resumed by
+	// a child batch that still carries an old command id, but it never discards
+	// an answer.
+	if _, err := tx.ExecContext(ctx, `UPDATE delegation_jobs
+		SET human_answer_pending = 1
+		WHERE state = 'queued' AND answer_command_id IS NOT NULL AND next_attempt_at IS NULL`); err != nil {
+		return fmt.Errorf("sqlite: backfill delegation_jobs.human_answer_pending: %w", err)
 	}
 	return nil
 }
