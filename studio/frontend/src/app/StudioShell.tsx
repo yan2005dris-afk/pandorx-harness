@@ -88,7 +88,7 @@ export function StudioShell({ activeSection, onNavigate, onOpenSettings, childre
           <p className="breadcrumb"><span>Studio</span><span aria-hidden="true">/</span><span aria-current="page">{active.label}</span></p>
           <span className="demo-flag"><span aria-hidden="true">●</span> Demo · datos ficticios</span>
         </header>
-        <main id="main-content" className="main-content" tabIndex={-1}>
+        <main id="main-content" className={`main-content main-content--${activeSection}`} tabIndex={-1}>
           <header className="page-heading">
             <div>
               <p className="eyebrow">Studio workspace</p>
