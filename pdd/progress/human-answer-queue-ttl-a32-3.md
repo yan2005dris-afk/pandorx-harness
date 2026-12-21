@@ -438,3 +438,10 @@ Work Units (WU1 y WU2) es explícito y cada PR se mide contra su base inmediata.
   `internal/sqlite/human_answer_pending_migration_test.go` (migración, backfill,
   copia previa e idempotencia).
 - Verificación: `go test ./...` en verde; `gofmt` y `go vet` limpios.
+
+### WU2 - Integración worker
+
+- Fecha: 2026-12-21 · Rama: `feat/a32-3-wu2-worker-integration` (base WU1).
+- `internal/cli/worker_queue_ttl_test.go`: un Job respondido con `queued_at` vencido
+  se reclama y ejecuta (`done`, proveedor invocado); un Job nunca respondido con la
+  misma antigüedad se expira sin invocar al proveedor.
