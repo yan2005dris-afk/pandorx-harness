@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import '../App.css'
 import './StudioShell.css'
 import { OverviewPanel } from '../overview/OverviewPanel'
@@ -17,6 +17,9 @@ import { StudioSelectionPanel, type StudioSelection } from '../studio/StudioSele
 import { wailsStudioBinding } from '../studio/binding'
 import { createWailsStudioActions } from '../studio/wails-studio'
 import { StudioShell, type SectionId } from './StudioShell'
+import { applyTheme, loadTheme, saveTheme } from '../theme/application/theme-service'
+import type { Theme } from '../theme/domain/theme'
+import { SettingsPanel } from '../theme/ui/SettingsPanel'
 
 const emptySelection: StudioSelection = {
   jobID: '', taskSlug: '', runID: '', conversationID: '', socketPath: '', workspace: '', dbPath: '',
@@ -28,6 +31,12 @@ export default function App() {
   const [taskScenario, setTaskScenario] = useState<TaskScenario>('sample')
   const [eventScenario, setEventScenario] = useState<EventConsoleScenario>('sample')
   const [selection, setSelection] = useState<StudioSelection>(emptySelection)
+  const [theme, setTheme] = useState<Theme>(() => loadTheme())
+  const [prefersDark, setPrefersDark] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false,
+  )
   const binding = useMemo(() => wailsStudioBinding(), [])
   const studioActions = useMemo(() => (binding ? createWailsStudioActions(binding) : null), [binding])
   const reader = useMemo(() => createMockOverviewReader(scenario), [scenario])
@@ -56,6 +65,25 @@ export default function App() {
     }
   }, [activeSection])
 
+  // `system` follows prefers-color-scheme; explicit modes keep their listener off.
+  useEffect(() => {
+    if (theme.mode !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const sync = (event: MediaQueryListEvent) => setPrefersDark(event.matches)
+    setPrefersDark(media.matches)
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [theme.mode])
+
+  // Layout effect: the Settings panel reads the computed colors right after mount.
+  useLayoutEffect(() => {
+    applyTheme(theme, document.documentElement, prefersDark)
+  }, [theme, prefersDark])
+
+  useEffect(() => {
+    saveTheme(theme)
+  }, [theme])
+
   return (
     <StudioShell activeSection={activeSection} onNavigate={setActiveSection}>
       {activeSection === 'overview' ? (
@@ -71,6 +99,8 @@ export default function App() {
         <TaskBoard board={taskBoard} scenario={taskScenario} onScenarioChange={setTaskScenario} />
       ) : activeSection === 'events' ? (
         <EventConsole actions={eventConsole} scenario={eventScenario} onScenarioChange={setEventScenario} />
+      ) : activeSection === 'settings' ? (
+        <SettingsPanel theme={theme} onChange={setTheme} />
       ) : undefined}
     </StudioShell>
   )
