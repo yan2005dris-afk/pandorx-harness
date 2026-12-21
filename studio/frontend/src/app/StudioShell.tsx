@@ -46,7 +46,6 @@ export function StudioShell({ activeSection, onNavigate, onOpenSettings, childre
         <a className="brand" href="#main-content" aria-label="Studio, inicio">
           <span className="brand-mark" aria-hidden="true">S</span>
         </a>
-        <p className="sidebar-label">Navegación</p>
         <nav aria-label="Navegación principal">
           <ul className="nav-list">
             {sections.map((section) => {
@@ -57,10 +56,12 @@ export function StudioShell({ activeSection, onNavigate, onOpenSettings, childre
                     type="button"
                     variant="secondary"
                     className="nav-item"
+                    aria-label={section.label}
+                    title={section.label}
                     aria-current={activeSection === section.id ? 'page' : undefined}
                     onClick={() => onNavigate(section.id)}
                   >
-                    <Icon />{section.label}
+                    <Icon />
                   </Button>
                 </li>
               )
@@ -72,12 +73,13 @@ export function StudioShell({ activeSection, onNavigate, onOpenSettings, childre
             type="button"
             variant="secondary"
             className="settings-trigger"
+            aria-label="Ajustes"
+            title="Ajustes"
             aria-haspopup="dialog"
             onClick={onOpenSettings}
           >
-            <IconSettings />Ajustes
+            <IconSettings />
           </Button>
-          <div className="sidebar-note"><strong>Vista de demostración</strong>Datos de demostración salvo conexión real por IPC.</div>
         </div>
       </aside>
 
