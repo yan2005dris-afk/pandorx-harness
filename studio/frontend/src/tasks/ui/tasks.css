@@ -8,16 +8,19 @@
 .task-board-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .task-board-heading h2, .task-dialog-header h2, .task-editor h2 { margin: 0; }
 .task-board-heading p, .task-editor > p { margin: .375rem 0 0; color: var(--color-text-secondary); }
+.task-readonly-tag { display: inline-flex; align-items: center; margin-inline-end: .4rem; padding: .125rem .5rem; border: 1px solid var(--color-accent); border-radius: 999px; background: var(--color-surface-muted); color: var(--color-accent); font-size: .7rem; font-weight: var(--font-weight-semibold); letter-spacing: .04em; }
 
 .task-board { display: grid; flex: 1; min-height: 0; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-4); margin-block-start: var(--space-5); }
 .task-column { display: flex; min-width: 0; min-height: 0; flex-direction: column; padding: var(--space-3); border: 1px solid var(--color-border); border-top-width: 2px; border-radius: var(--radius-card); background: var(--color-surface-canvas); transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease; }
-.task-column--planned { border-top-color: var(--color-text-secondary); }
-.task-column--inProgress { border-top-color: var(--color-warning); }
+.task-column--plan { border-top-color: var(--color-text-secondary); }
+.task-column--progress { border-top-color: var(--color-warning); }
+.task-column--review { border-top-color: var(--color-accent); }
 .task-column--done { border-top-color: var(--color-success); }
 .task-column--drop { border-color: var(--color-accent); border-style: dashed; background: var(--color-surface-muted); box-shadow: inset 0 0 0 1px var(--color-accent); }
 .task-column h3 { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 0 var(--space-3); font-size: 1rem; }
 .task-column-count { display: inline-flex; min-width: 1.5rem; align-items: center; justify-content: center; padding: .1rem .45rem; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface-raised); color: var(--color-text-secondary); font-size: .75rem; font-weight: var(--font-weight-semibold); }
-.task-column--inProgress .task-column-count { color: var(--color-warning); }
+.task-column--progress .task-column-count { color: var(--color-warning); }
+.task-column--review .task-column-count { color: var(--color-accent); }
 .task-column--done .task-column-count { color: var(--color-success); }
 
 .task-list { display: grid; min-height: 0; align-content: start; gap: var(--space-3); margin: 0; padding: 0; overflow: auto; list-style: none; }
@@ -73,7 +76,8 @@
 
 .task-status { display: inline-flex; align-items: center; gap: .35rem; width: fit-content; padding: .125rem .5rem; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface-muted); color: var(--color-text-secondary); font-size: .75rem; font-weight: var(--font-weight-semibold); }
 .task-status-dot { width: .45rem; height: .45rem; flex: 0 0 auto; border-radius: 50%; background: currentColor; }
-.task-status--inProgress { color: var(--color-warning); }
+.task-status--progress { color: var(--color-warning); }
+.task-status--review { color: var(--color-accent); }
 .task-status--done { color: var(--color-success); }
 
 .task-column-empty, .task-state p { margin: 0; color: var(--color-text-secondary); }

@@ -1,10 +1,22 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestReadsWithoutWorkspaceFailCleanly(t *testing.T) {
+	service := NewWorkspaceService()
+
+	if _, err := service.Tasks(""); !errors.Is(err, errNoWorkspace) {
+		t.Errorf("Tasks error = %v, want %v", err, errNoWorkspace)
+	}
+	if _, err := service.Task("example"); !errors.Is(err, errNoWorkspace) {
+		t.Errorf("Task error = %v, want %v", err, errNoWorkspace)
+	}
+}
 
 func TestResolveWorkspaceCancelled(t *testing.T) {
 	paths, err := resolveWorkspace("")

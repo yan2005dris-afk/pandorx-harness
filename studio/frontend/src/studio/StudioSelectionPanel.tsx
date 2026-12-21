@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { reviewBadges, type ReviewDecision, type ReviewOutcome } from '../review/review-decision'
 import { Button, Field, Surface } from '../shared/ui/components'
+import type { WorkspacePaths } from './binding'
 import type { StudioActions, WorkspaceActions } from './wails-studio'
 import './studio.css'
 
@@ -23,6 +24,7 @@ type StudioSelectionPanelProps = {
   workspace: WorkspaceActions | null
   selection: StudioSelection
   onSelection: (patch: Partial<StudioSelection>) => void
+  onWorkspaceOpened?: (paths: WorkspacePaths) => void
 }
 
 const decisions: { id: ReviewDecision; label: string }[] = [
@@ -53,7 +55,7 @@ function outcomeTone(outcome: Outcome): 'neutral' | 'ok' | 'pending' | 'error' {
   return 'neutral'
 }
 
-export function StudioSelectionPanel({ actions, workspace, selection, onSelection }: StudioSelectionPanelProps) {
+export function StudioSelectionPanel({ actions, workspace, selection, onSelection, onWorkspaceOpened }: StudioSelectionPanelProps) {
   const [commandID, setCommandID] = useState('')
   const [expectedRevision, setExpectedRevision] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -97,6 +99,7 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
                 const picked = await workspace.open()
                 if (!picked.workspace) return { label: 'Carpeta', detail: 'selección cancelada' }
                 onSelection({ workspace: picked.workspace, dbPath: picked.dbPath, socketPath: picked.socketPath })
+                onWorkspaceOpened?.(picked)
                 return { label: 'Carpeta abierta', detail: `${picked.workspace} · broker ${picked.broker}` }
               })}>Abrir carpeta…</Button>
               <Button type="button" variant="secondary" disabled={busy || !selection.jobID || !selection.socketPath || !selection.workspace || !selection.dbPath} onClick={() => void perform('Conexión', async () => {

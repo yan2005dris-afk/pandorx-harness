@@ -14,7 +14,7 @@ export function TaskEditor({ task, headingRef, saveError, onCancel, onSave }: Ta
   const [title, setTitle] = useState(task?.title ?? '')
   const [summary, setSummary] = useState(task?.summary ?? '')
   const [description, setDescription] = useState(task?.description ?? '')
-  const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'planned')
+  const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'plan')
   const [attempted, setAttempted] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const descriptionId = useId()

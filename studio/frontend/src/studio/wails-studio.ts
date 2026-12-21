@@ -14,11 +14,20 @@ export type StudioActions = {
   review(request: ReviewDecisionRequest): Promise<ReviewOutcome>
 }
 
-// WorkspaceActions opens the native folder picker and resolves its paths.
-export type WorkspaceActions = { open(): Promise<WorkspacePaths> }
+// WorkspaceActions opens the native folder picker, resolves its paths and
+// reads the task board of the opened project.
+export type WorkspaceActions = {
+  open(): Promise<WorkspacePaths>
+  tasks(status: string): Promise<TaskListView>
+  task(slug: string): Promise<TaskView>
+}
 
 export function createWailsWorkspaceActions(binding: WorkspaceServiceBinding): WorkspaceActions {
-  return { open: () => binding.Open() }
+  return {
+    open: () => binding.Open(),
+    tasks: (status) => binding.Tasks(status),
+    task: (slug) => binding.Task(slug),
+  }
 }
 
 export function createWailsStudioActions(binding: StudioBinding): StudioActions {

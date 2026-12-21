@@ -6,11 +6,12 @@ import { taskStatusLabels, type Task } from '../domain/task'
 type TaskDetailProps = {
   task: Task
   headingRef: RefObject<HTMLHeadingElement>
+  readOnly?: boolean
   onBack: () => void
   onEdit: () => void
 }
 
-export function TaskDetail({ task, headingRef, onBack, onEdit }: TaskDetailProps) {
+export function TaskDetail({ task, headingRef, readOnly = false, onBack, onEdit }: TaskDetailProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
 
   // `showModal` traps focus, handles Escape and restores focus on close.
@@ -58,11 +59,11 @@ export function TaskDetail({ task, headingRef, onBack, onEdit }: TaskDetailProps
             <h3>Criterios de ejemplo</h3>
             {task.criteria.length ? <ul>{task.criteria.map((criterion) => <li key={criterion}>{criterion}</li>)}</ul> : <p>Sin criterios añadidos.</p>}
           </section>
-          <p className="task-note">Las aprobaciones no se solicitan ni se resuelven desde esta demostración.</p>
+          <p className="task-note">{readOnly ? 'Tablero del proyecto real en solo lectura: no se puede editar desde Studio.' : 'Las aprobaciones no se solicitan ni se resuelven desde esta demostración.'}</p>
         </div>
         <footer className="task-dialog-footer">
           <Button type="button" variant="secondary" onClick={close}>Cerrar</Button>
-          <Button type="button" onClick={onEdit}>Editar tarea</Button>
+          {!readOnly && <Button type="button" onClick={onEdit}>Editar tarea</Button>}
         </footer>
       </div>
     </dialog>

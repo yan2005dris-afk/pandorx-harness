@@ -5,6 +5,7 @@ import { OverviewPanel } from '../overview/OverviewPanel'
 import { createMockOverviewReader } from '../overview/mock/overview-reader-mock'
 import type { DemoScenario } from '../overview/overview-reader'
 import { createMockTaskRepository } from '../tasks/adapters/mock/mock-task-repository'
+import { createWailsTaskRepository } from '../tasks/adapters/wails/wails-task-repository'
 import { createTaskBoard } from '../tasks/application/task-board'
 import type { TaskScenario } from '../tasks/ports/task-repository'
 import { TaskBoard } from '../tasks/ui/TaskBoard'
@@ -14,7 +15,7 @@ import { createEventConsole } from '../events/application/event-console'
 import type { EventConsoleScenario } from '../events/ports/event-console-reader'
 import { EventConsole } from '../events/ui/EventConsole'
 import { StudioSelectionPanel, type StudioSelection } from '../studio/StudioSelectionPanel'
-import { wailsStudioBinding, wailsWorkspaceBinding } from '../studio/binding'
+import { wailsStudioBinding, wailsWorkspaceBinding, type WorkspacePaths } from '../studio/binding'
 import { createWailsStudioActions, createWailsWorkspaceActions } from '../studio/wails-studio'
 import { StudioShell, type SectionId } from './StudioShell'
 import { applyTheme, loadTheme, saveTheme } from '../theme/application/theme-service'
@@ -31,6 +32,7 @@ export default function App() {
   const [taskScenario, setTaskScenario] = useState<TaskScenario>('sample')
   const [eventScenario, setEventScenario] = useState<EventConsoleScenario>('sample')
   const [selection, setSelection] = useState<StudioSelection>(emptySelection)
+  const [openedWorkspace, setOpenedWorkspace] = useState<WorkspacePaths | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<Theme>(() => loadTheme())
   const [prefersDark, setPrefersDark] = useState(() =>
@@ -43,7 +45,14 @@ export default function App() {
   const studioActions = useMemo(() => (binding ? createWailsStudioActions(binding) : null), [binding])
   const workspaceActions = useMemo(() => (workspaceBinding ? createWailsWorkspaceActions(workspaceBinding) : null), [workspaceBinding])
   const reader = useMemo(() => createMockOverviewReader(scenario), [scenario])
-  const taskBoard = useMemo(() => createTaskBoard(createMockTaskRepository(taskScenario)), [taskScenario])
+  // Con una carpeta abierta el tablero lee el proyecto real por IPC y es de solo
+  // lectura; sin ella se conserva el tablero de demostración con escenarios.
+  const taskBoard = useMemo(
+    () => openedWorkspace && workspaceActions
+      ? createTaskBoard(createWailsTaskRepository(workspaceActions), { readOnly: true })
+      : createTaskBoard(createMockTaskRepository(taskScenario)),
+    [openedWorkspace, workspaceActions, taskScenario],
+  )
   // Inside Wails the event console follows the selected Job over IPC; outside
   // it keeps the demo mock. The mocks are the test doubles of the UI.
   const eventConsole = useMemo(() => {
@@ -97,6 +106,7 @@ export default function App() {
               workspace={workspaceActions}
               selection={selection}
               onSelection={(patch) => setSelection((current) => ({ ...current, ...patch }))}
+              onWorkspaceOpened={setOpenedWorkspace}
             />
           </>
         ) : activeSection === 'tasks' ? (
