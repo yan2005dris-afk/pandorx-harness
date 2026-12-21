@@ -10,7 +10,7 @@ const sections: { id: SectionId; label: string; description: string }[] = [
   { id: 'events', label: 'Eventos', description: 'Observa eventos durables y conexiones de suscripción ficticias.' },
   { id: 'providers', label: 'Proveedores', description: 'Un espacio reservado para futuras conexiones de proveedores.' },
   { id: 'capabilities', label: 'Capacidades', description: 'Un espacio reservado para descubrir capacidades.' },
-  { id: 'settings', label: 'Ajustes', description: 'Un espacio reservado para preferencias futuras.' },
+  { id: 'settings', label: 'Ajustes', description: 'Personaliza el modo y los colores de tu espacio de Studio.' },
 ]
 
 type StudioShellProps = {

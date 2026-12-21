@@ -1,10 +1,10 @@
 import { Surface } from '../shared/ui/components'
 import type { SectionId } from './StudioShell'
 
-export type ReservedSectionId = 'providers' | 'capabilities' | 'settings'
+export type ReservedSectionId = 'providers' | 'capabilities'
 
 export function isReservedSection(section: SectionId): section is ReservedSectionId {
-  return section === 'providers' || section === 'capabilities' || section === 'settings'
+  return section === 'providers' || section === 'capabilities'
 }
 
 const reservedContent: Record<ReservedSectionId, { title: string; body: string }> = {
@@ -15,10 +15,6 @@ const reservedContent: Record<ReservedSectionId, { title: string; body: string }
   capabilities: {
     title: 'Capacidades',
     body: 'Aquí se explorarán las capacidades que expone el harness. Falta el contrato de capacidades en el harness, así que todavía no hay nada que descubrir ni invocar desde esta vista.',
-  },
-  settings: {
-    title: 'Ajustes',
-    body: 'Aquí vivirán las preferencias de Studio. El esquema de tema Aurora v1 ya existe en studio/frontend/src/theme, pero todavía no hay loader, persistencia ni ajustes conectados.',
   },
 }
 

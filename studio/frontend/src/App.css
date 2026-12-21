@@ -20,6 +20,15 @@
   text-rendering: optimizeLegibility;
 }
 
+[data-theme='dark'] {
+  --color-surface-canvas: #171614; --color-surface-raised: #1f1e1b; --color-surface-muted: #262521;
+  --color-text-primary: #f1efe9; --color-text-secondary: #b0aba1; --color-accent: #9aa5f2;
+  --color-accent-hover: #b3bcff; --color-on-accent: #16161d; --color-border: #3a3833;
+  --color-border-control: #77726a;
+  --color-focus: #aab3ff; --color-error: #f2938b; --color-success: #86ce9f;
+  --color-warning: #e7bd6a; --color-disabled-surface: #262521; --color-disabled-text: #7f7a72;
+}
+
 * {
   box-sizing: border-box;
 }
