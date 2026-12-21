@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/yan2005dris-afk/pandorx/internal/storage"
@@ -221,6 +222,9 @@ func (m *WorktreeManager) CreateWithOptions(ctx context.Context, opts WorktreeOp
 	if _, err := m.run(ctx, root, "worktree", "add", "-b", branch, dir, baseSHA); err != nil {
 		return nil, fmt.Errorf("run_flow: add the worktree of job %q: %w", id, err)
 	}
+	if err := writeWorktreeMarker(dir, root, id, branch, baseSHA); err != nil {
+		fmt.Fprintf(os.Stderr, "run_flow: write the worktree marker of job %q: %v\n", id, err)
+	}
 
 	return &JobWorktree{
 		Dir:      dir,
@@ -233,22 +237,24 @@ func (m *WorktreeManager) CreateWithOptions(ctx context.Context, opts WorktreeOp
 }
 
 func (m *WorktreeManager) resumeTicketWorktree(ctx context.Context, root, dir, branch, baseRef, jobID string) (*JobWorktree, error) {
-	list, err := m.run(ctx, root, "worktree", "list", "--porcelain", "-z")
+	list, err := m.registeredWorktrees(ctx, root)
 	if err != nil {
 		return nil, fmt.Errorf("run_flow: list worktrees while resuming %q: %w", branch, err)
 	}
-	for _, record := range strings.Split(string(list), "\x00\x00") {
-		fields := strings.Split(record, "\x00")
-		if len(fields) < 3 || !strings.HasPrefix(fields[0], "worktree ") || fields[2] != "branch refs/heads/"+branch {
+	for _, entry := range list {
+		if entry.Branch != branch {
 			continue
 		}
-		registeredDir := strings.TrimPrefix(fields[0], "worktree ")
+		registeredDir := entry.Path
 		if registeredDir != dir {
 			return nil, fmt.Errorf("run_flow: branch %q is already checked out at %q", branch, registeredDir)
 		}
 		baseSHA, err := m.mergeBase(ctx, root, branch, baseRef)
 		if err != nil {
 			return nil, err
+		}
+		if err := writeWorktreeMarker(dir, root, jobID, branch, baseSHA); err != nil {
+			fmt.Fprintf(os.Stderr, "run_flow: write the worktree marker of job %q: %v\n", jobID, err)
 		}
 		return &JobWorktree{Dir: dir, Branch: branch, manager: m, jobID: jobID, repoRoot: root, baseSHA: baseSHA}, nil
 	}
@@ -266,6 +272,9 @@ func (m *WorktreeManager) resumeTicketWorktree(ctx context.Context, root, dir, b
 	baseSHA, err := m.mergeBase(ctx, root, branch, baseRef)
 	if err != nil {
 		return nil, err
+	}
+	if err := writeWorktreeMarker(dir, root, jobID, branch, baseSHA); err != nil {
+		fmt.Fprintf(os.Stderr, "run_flow: write the worktree marker of job %q: %v\n", jobID, err)
 	}
 	return &JobWorktree{Dir: dir, Branch: branch, manager: m, jobID: jobID, repoRoot: root, baseSHA: baseSHA}, nil
 }
@@ -286,14 +295,16 @@ func (m *WorktreeManager) ReopenInput(ctx context.Context, jobID, dir, branch, b
 	if err != nil {
 		return nil, err
 	}
-	records, err := m.run(ctx, root, "worktree", "list", "--porcelain", "-z")
+	records, err := m.registeredWorktrees(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	for _, record := range strings.Split(string(records), "\x00\x00") {
-		fields := strings.Split(record, "\x00")
-		if len(fields) < 3 || fields[0] != "worktree "+dir || fields[2] != "branch refs/heads/"+branch || dir == root || base == "" {
+	for _, entry := range records {
+		if entry.Path != dir || entry.Branch != branch || dir == root || base == "" {
 			continue
+		}
+		if err := writeWorktreeMarker(dir, root, jobID, branch, base); err != nil {
+			fmt.Fprintf(os.Stderr, "run_flow: write the worktree marker of job %q: %v\n", jobID, err)
 		}
 		return &JobWorktree{Dir: dir, Branch: branch, manager: m, jobID: jobID, repoRoot: root, baseSHA: base}, nil
 	}
@@ -602,6 +613,147 @@ func defaultWorktreeBaseDir() string {
 // in other packages can verify the expected path.
 func DefaultWorktreeBaseDirForTest() string {
 	return defaultWorktreeBaseDir()
+}
+
+// worktreeMarkerName is the file written inside the gitdir of a linked
+// worktree to record the Job and branch it belongs to. The gitdir is outside
+// the working tree, so the marker never pollutes the checkout, and
+// `git worktree remove/prune` deletes it with the registration.
+const worktreeMarkerName = "pandorx-job.json"
+
+// worktreeMarkerSchema versions the marker. A reader that does not know the
+// schema ignores the marker instead of guessing.
+const worktreeMarkerSchema = "pandorx.worktree/v1"
+
+// worktreeMarker is the durable evidence that maps one worktree to one Job.
+type worktreeMarker struct {
+	Schema    string `json:"schema"`
+	JobID     string `json:"job_id"`
+	Branch    string `json:"branch"`
+	BaseSHA   string `json:"base_sha"`
+	RepoRoot  string `json:"repo_root"`
+	CreatedAt string `json:"created_at"`
+}
+
+// writeWorktreeMarker records the Job of a worktree in its gitdir. It is
+// best-effort by contract: callers log the error and keep the Job running,
+// and the GC treats a worktree without evidence as not removable.
+func writeWorktreeMarker(dir, repoRoot, jobID, branch, baseSHA string) error {
+	gitdir, ok := worktreeGitdir(dir)
+	if !ok {
+		return fmt.Errorf("worktree %q has no linked gitdir", dir)
+	}
+	if !pathWithin(filepath.Join(repoRoot, ".git", "worktrees"), gitdir) {
+		return fmt.Errorf("gitdir %q is outside the worktrees of %q", gitdir, repoRoot)
+	}
+	marker := worktreeMarker{
+		Schema:    worktreeMarkerSchema,
+		JobID:     strings.TrimSpace(jobID),
+		Branch:    strings.TrimSpace(branch),
+		BaseSHA:   strings.TrimSpace(baseSHA),
+		RepoRoot:  filepath.Clean(repoRoot),
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	if marker.JobID == "" || marker.Branch == "" {
+		return errors.New("worktree marker needs a job and a branch")
+	}
+	data, err := json.Marshal(marker)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(gitdir, ".pandorx-job-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, filepath.Join(gitdir, worktreeMarkerName))
+}
+
+// readWorktreeMarker reads the marker of a worktree. A missing, unreadable or
+// unknown-schema marker is reported as absent: evidence must be exact.
+func readWorktreeMarker(dir string) (worktreeMarker, bool) {
+	gitdir, ok := worktreeGitdir(dir)
+	if !ok {
+		return worktreeMarker{}, false
+	}
+	data, err := os.ReadFile(filepath.Join(gitdir, worktreeMarkerName))
+	if err != nil {
+		return worktreeMarker{}, false
+	}
+	var marker worktreeMarker
+	if err := json.Unmarshal(data, &marker); err != nil {
+		return worktreeMarker{}, false
+	}
+	if marker.Schema != worktreeMarkerSchema || marker.JobID == "" || marker.Branch == "" {
+		return worktreeMarker{}, false
+	}
+	return marker, true
+}
+
+// registeredWorktree is one entry of `git worktree list --porcelain`.
+type registeredWorktree struct {
+	Path     string
+	HEAD     string
+	Branch   string
+	Detached bool
+	Locked   bool
+	Prunable bool
+}
+
+// registeredWorktrees lists the worktrees the repository knows about.
+func (m *WorktreeManager) registeredWorktrees(ctx context.Context, root string) ([]registeredWorktree, error) {
+	out, err := m.run(ctx, root, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var worktrees []registeredWorktree
+	for _, record := range strings.Split(string(out), "\x00\x00") {
+		var entry registeredWorktree
+		for _, field := range strings.Split(record, "\x00") {
+			switch {
+			case strings.HasPrefix(field, "worktree "):
+				entry.Path = strings.TrimPrefix(field, "worktree ")
+			case strings.HasPrefix(field, "HEAD "):
+				entry.HEAD = strings.TrimPrefix(field, "HEAD ")
+			case strings.HasPrefix(field, "branch "):
+				entry.Branch = strings.TrimPrefix(strings.TrimPrefix(field, "branch "), "refs/heads/")
+			case field == "detached":
+				entry.Detached = true
+			case field == "locked":
+				entry.Locked = true
+			case field == "prunable":
+				entry.Prunable = true
+			}
+		}
+		if entry.Path != "" {
+			worktrees = append(worktrees, entry)
+		}
+	}
+	return worktrees, nil
+}
+
+// pathWithin reports whether path is root or lives under it, after cleaning
+// both. It is a lexical check on purpose: callers decide whether to follow
+// symlinks, and the GC never does.
+func pathWithin(root, path string) bool {
+	root, path = filepath.Clean(root), filepath.Clean(path)
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 // sanitizeWorktreeName turns a job id into a safe file and branch segment.
