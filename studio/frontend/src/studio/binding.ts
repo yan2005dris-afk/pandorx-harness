@@ -49,7 +49,7 @@ export type StudioBinding = SessionServiceBinding & {
 }
 
 // WorkspacePaths son las rutas resueltas de una carpeta de proyecto.
-export type WorkspacePaths = { workspace: string; dbPath: string; socketPath: string; broker: string }
+export type WorkspacePaths = { workspace: string; dbPath: string; socketPath: string; broker: string; initialized: boolean }
 
 // WorkspaceServiceBinding abre el selector nativo de carpeta, resuelve sus
 // rutas y expone las lecturas del tablero del proyecto abierto por IPC.

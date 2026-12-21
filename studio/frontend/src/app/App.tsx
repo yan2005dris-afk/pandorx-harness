@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { Events } from '@wailsio/runtime'
 import '../App.css'
 import './StudioShell.css'
 import { OverviewPanel } from '../overview/OverviewPanel'
@@ -17,6 +18,7 @@ import { EventConsole } from '../events/ui/EventConsole'
 import { StudioSelectionPanel, type StudioSelection } from '../studio/StudioSelectionPanel'
 import { wailsStudioBinding, wailsWorkspaceBinding, type WorkspacePaths } from '../studio/binding'
 import { createWailsStudioActions, createWailsWorkspaceActions } from '../studio/wails-studio'
+import { hasWailsRuntime } from '../studio/wails-runtime'
 import { StudioShell, type SectionId } from './StudioShell'
 import { applyTheme, loadTheme, saveTheme } from '../theme/application/theme-service'
 import type { Theme } from '../theme/domain/theme'
@@ -33,6 +35,7 @@ export default function App() {
   const [eventScenario, setEventScenario] = useState<EventConsoleScenario>('sample')
   const [selection, setSelection] = useState<StudioSelection>(emptySelection)
   const [openedWorkspace, setOpenedWorkspace] = useState<WorkspacePaths | null>(null)
+  const [workspaceNotice, setWorkspaceNotice] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<Theme>(() => loadTheme())
   const [prefersDark, setPrefersDark] = useState(() =>
@@ -95,9 +98,29 @@ export default function App() {
     saveTheme(theme)
   }, [theme])
 
+  // El menú nativo File → Abrir carpeta… vive en Go y responde por eventos.
+  useEffect(() => {
+    if (!hasWailsRuntime()) return
+    const offOpened = Events.On('workspace:opened', (event) => {
+      const paths = event.data as WorkspacePaths
+      if (!paths.initialized) {
+        setWorkspaceNotice(`La carpeta ${paths.workspace} no tiene un proyecto Pandorx inicializado.`)
+        return
+      }
+      setSelection((current) => ({ ...current, workspace: paths.workspace, dbPath: paths.dbPath, socketPath: paths.socketPath }))
+      setOpenedWorkspace(paths)
+      setWorkspaceNotice(`Proyecto abierto: ${paths.workspace}`)
+    })
+    const offError = Events.On('workspace:error', (event) => setWorkspaceNotice(String(event.data)))
+    return () => {
+      offOpened()
+      offError()
+    }
+  }, [])
+
   return (
     <>
-      <StudioShell activeSection={activeSection} onNavigate={setActiveSection} onOpenSettings={() => setSettingsOpen(true)}>
+      <StudioShell activeSection={activeSection} onNavigate={setActiveSection} onOpenSettings={() => setSettingsOpen(true)} notice={workspaceNotice}>
         {activeSection === 'overview' ? (
           <>
             <OverviewPanel reader={reader} scenario={scenario} onScenarioChange={setScenario} />
