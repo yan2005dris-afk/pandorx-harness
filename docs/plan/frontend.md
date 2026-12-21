@@ -185,6 +185,22 @@ uno verificado con build/tests y CI verde antes de fusionar.
 - Ajustes deja de ser una sección del shell: se abre como modal nativo `<dialog>` desde el pie de la barra lateral (`aria-haspopup="dialog"`), con sidebar interna de categorías (Apariencia, Colores), panel de contenido con scroll propio y pie con restablecer/cerrar.
 - El modal conserva todo el contrato del tema (modo, 15 tokens, overrides y reset) y se apoya en `showModal()` para el foco atrapado, Escape y la devolución del foco al disparador; pasa a una columna por debajo de 640px.
 
+## Fase 4: conexión de Studio con el proyecto real
+
+La Fase 4 conecta Studio al proyecto abierto sin abrir nunca su base de datos: el
+frontend habla IPC con el broker local.
+
+- PRs previos: #333 (rutas compartidas del workspace), #334 (selector de
+  carpeta), #335 (broker en proceso) y #336 (cliente IPC de lectura
+  `ipc.StudioClient` en `pkg/ipc`).
+- Este tablero: `WorkspaceService` guarda el cliente IPC del workspace abierto y
+  expone `Tasks`/`Task`; el tablero usa el repositorio Wails cuando «Abrir
+  carpeta…» tiene éxito y mantiene el mock con escenarios en modo demo.
+- Decisión: el tablero real muestra las **4 columnas canónicas del harness**
+  (`plan`, `progress`, `review`, `done`, tomadas del `TaskStatus` de
+  `internal/pdd`) y es de **solo lectura**: no crea, edita ni mueve tareas; esas
+  acciones siguen solo en la demostración.
+
 ## Decisiones abiertas
 
 - Modo oscuro: los valores concretos de la paleta oscura se proponen en el PR 8.

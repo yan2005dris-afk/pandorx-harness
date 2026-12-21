@@ -12,7 +12,7 @@ const baseTask: Task = {
   title: 'Preparar notas de entrega',
   summary: 'Reunir los puntos de la próxima versión.',
   description: 'Listar los cambios visibles para que el equipo los revise.',
-  status: 'planned',
+  status: 'plan',
   criteria: ['Incluir cambios visibles', 'Mantener el texto breve'],
 }
 
@@ -50,6 +50,7 @@ describe('createTaskBoard', () => {
     const { repository, tasks, updates } = createMemoryRepository([baseTask])
     const board = createTaskBoard(repository)
 
+    expect(board.readOnly).toBe(false)
     const moved = await board.move('task-1', 'done')
 
     expect(moved).toEqual({ ...baseTask, status: 'done' })
@@ -77,7 +78,7 @@ describe('createTaskBoard', () => {
     const { repository, updates } = createMemoryRepository([baseTask])
     const board = createTaskBoard(repository)
 
-    const unchanged = await board.move('task-1', 'planned')
+    const unchanged = await board.move('task-1', 'plan')
 
     expect(unchanged).toEqual(baseTask)
     expect(updates).toHaveLength(0)
@@ -87,13 +88,22 @@ describe('createTaskBoard', () => {
     const { repository } = createMemoryRepository([baseTask, { ...baseTask, id: 'task-2', title: 'Otra tarea' }])
     const board = createTaskBoard(repository)
 
-    await board.move('task-1', 'inProgress')
+    await board.move('task-1', 'progress')
     const listed = await board.list()
 
     expect(listed.kind).toBe('ready')
     if (listed.kind !== 'ready') return
     expect(listed.tasks).toHaveLength(2)
-    expect(listed.tasks.find((task) => task.id === 'task-1')?.status).toBe('inProgress')
-    expect(listed.tasks.find((task) => task.id === 'task-2')?.status).toBe('planned')
+    expect(listed.tasks.find((task) => task.id === 'task-1')?.status).toBe('progress')
+    expect(listed.tasks.find((task) => task.id === 'task-2')?.status).toBe('plan')
+  })
+
+  it('never writes on a read-only board', async () => {
+    const { repository, updates } = createMemoryRepository([baseTask])
+    const board = createTaskBoard(repository, { readOnly: true })
+
+    expect(board.readOnly).toBe(true)
+    await expect(board.move('task-1', 'done')).resolves.toBeNull()
+    expect(updates).toHaveLength(0)
   })
 })

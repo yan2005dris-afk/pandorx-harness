@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	ipc "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 	"github.com/yan2005dris-afk/pandorx/pkg/project"
 )
 
@@ -16,16 +19,21 @@ type WorkspacePaths struct {
 }
 
 // WorkspaceService opens a directory picker, resolves the shared project paths
-// and ensures the local broker. It never opens the workspace database.
+// and ensures the local broker. It never opens the workspace database: the
+// Studio reads go over IPC through the broker socket.
 type WorkspaceService struct {
 	broker *brokerRuntime
+
+	mu     sync.Mutex
+	client *ipc.StudioClient
 }
 
 // NewWorkspaceService returns the service bound by main.
 func NewWorkspaceService() *WorkspaceService { return &WorkspaceService{broker: &brokerRuntime{}} }
 
 // Open asks for a project directory and returns its resolved paths. A
-// cancelled dialog returns the zero value.
+// cancelled dialog returns the zero value. On success it reconnects the Studio
+// IPC client to the broker of the opened workspace.
 func (s *WorkspaceService) Open() (WorkspacePaths, error) {
 	app := application.Get()
 	if app == nil {
@@ -47,8 +55,62 @@ func (s *WorkspaceService) Open() (WorkspacePaths, error) {
 	if err != nil {
 		return WorkspacePaths{}, err
 	}
+	client, err := ipc.DialStudio(context.Background(), paths.SocketPath)
+	if err != nil {
+		return WorkspacePaths{}, err
+	}
+	s.mu.Lock()
+	previous := s.client
+	s.client = client
+	s.mu.Unlock()
+	if previous != nil {
+		_ = previous.Close()
+	}
 	paths.Broker = state
 	return paths, nil
+}
+
+// errNoWorkspace is the error of a read before any project is opened.
+var errNoWorkspace = errors.New("workspace: no project is open")
+
+// studio returns the IPC client of the opened workspace or a clear error.
+func (s *WorkspaceService) studio() (*ipc.StudioClient, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil {
+		return nil, errNoWorkspace
+	}
+	return s.client, nil
+}
+
+// Tasks lists the tasks of the opened workspace, optionally by status.
+func (s *WorkspaceService) Tasks(status string) (ipc.TaskList, error) {
+	client, err := s.studio()
+	if err != nil {
+		return ipc.TaskList{}, err
+	}
+	return client.Tasks(context.Background(), status)
+}
+
+// Task reads one task by slug with its plan and subtasks.
+func (s *WorkspaceService) Task(slug string) (ipc.TaskDetail, error) {
+	client, err := s.studio()
+	if err != nil {
+		return ipc.TaskDetail{}, err
+	}
+	return client.Task(context.Background(), slug)
+}
+
+// Close ends the IPC client and the broker started here.
+func (s *WorkspaceService) Close() {
+	s.mu.Lock()
+	client := s.client
+	s.client = nil
+	s.mu.Unlock()
+	if client != nil {
+		_ = client.Close()
+	}
+	s.broker.Stop()
 }
 
 // resolveWorkspace resolves one directory; "" means the dialog was cancelled.
