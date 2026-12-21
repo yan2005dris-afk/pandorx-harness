@@ -21,6 +21,7 @@ export type WorkspaceActions = {
   close(): Promise<void>
   tasks(status: string): Promise<TaskListView>
   task(slug: string): Promise<TaskView>
+  conversation(id: string): Promise<ConversationView>
 }
 
 export function createWailsWorkspaceActions(binding: WorkspaceServiceBinding): WorkspaceActions {
@@ -29,6 +30,7 @@ export function createWailsWorkspaceActions(binding: WorkspaceServiceBinding): W
     close: () => binding.Close(),
     tasks: (status) => binding.Tasks(status),
     task: (slug) => binding.Task(slug),
+    conversation: (id) => binding.Conversation(id),
   }
 }
 

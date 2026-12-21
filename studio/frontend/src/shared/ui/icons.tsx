@@ -52,6 +52,15 @@ export function IconEvents() {
   )
 }
 
+export function IconChat() {
+  return (
+    <IconBase>
+      <path d="M2 3.25a1.75 1.75 0 0 1 1.75-1.75h8.5A1.75 1.75 0 0 1 14 3.25v5.5a1.75 1.75 0 0 1-1.75 1.75H7l-3.5 3v-3H3.75A1.75 1.75 0 0 1 2 8.75v-5.5Z" />
+      <path d="M5 5.5h6M5 7.75h4" />
+    </IconBase>
+  )
+}
+
 export function IconProviders() {
   return (
     <IconBase>

@@ -34,6 +34,9 @@ func TestReadsWithoutWorkspaceFailCleanly(t *testing.T) {
 	if _, err := service.Task("example"); !errors.Is(err, errNoWorkspace) {
 		t.Errorf("Task error = %v, want %v", err, errNoWorkspace)
 	}
+	if _, err := service.Conversation("cs_example"); !errors.Is(err, errNoWorkspace) {
+		t.Errorf("Conversation error = %v, want %v", err, errNoWorkspace)
+	}
 }
 
 func TestResolveWorkspaceCancelled(t *testing.T) {

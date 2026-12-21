@@ -58,6 +58,7 @@ export type WorkspaceServiceBinding = {
   Close(): Promise<void>
   Tasks(status: string): Promise<TaskListView>
   Task(slug: string): Promise<TaskView>
+  Conversation(id: string): Promise<ConversationView>
 }
 
 // wailsStudioBinding devuelve el servicio Wails si la app corre dentro de Wails.
@@ -83,5 +84,6 @@ export function wailsWorkspaceBinding(): WorkspaceServiceBinding | undefined {
     Close: () => callByName<void>('main.WorkspaceService.Close'),
     Tasks: (status) => callByName<TaskListView>('main.WorkspaceService.Tasks', status),
     Task: (slug) => callByName<TaskView>('main.WorkspaceService.Task', slug),
+    Conversation: (id) => callByName<ConversationView>('main.WorkspaceService.Conversation', id),
   }
 }
