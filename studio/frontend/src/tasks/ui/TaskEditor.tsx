@@ -50,7 +50,7 @@ export function TaskEditor({ task, headingRef, saveError, onCancel, onSave }: Ta
         </div>
         <p className="task-note">Este formulario no crea Jobs ni solicita aprobaciones.</p>
         {saveError && <p className="task-save-error" role="alert">No se pudo guardar la tarea de demostración. Vuelve a intentarlo.</p>}
-        <div className="task-detail-actions">
+        <div className="task-form-actions">
           <Button type="submit">Guardar en la demostración</Button>
           <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>
         </div>
