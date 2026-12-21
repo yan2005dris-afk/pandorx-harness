@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useId, useState, type SelectHTMLAttributes } from 'react'
 import { reviewBadges, type ReviewDecision, type ReviewOutcome } from '../review/review-decision'
 import { Button, Field, Surface } from '../shared/ui/components'
 import { useI18n } from '../shared/i18n/I18nProvider'
-import type { WorkspacePaths } from './binding'
+import type { TaskView, WorkspacePaths } from './binding'
+import { conversationOption, jobOptions } from './selection-options'
 import type { StudioActions, WorkspaceActions } from './wails-studio'
 import './studio.css'
 
@@ -20,6 +21,8 @@ export type StudioSelection = {
 
 type Outcome = { label: string; detail: string; review?: ReviewOutcome }
 
+type LoadPhase = 'idle' | 'loading' | 'ready' | 'error'
+
 type StudioSelectionPanelProps = {
   actions: StudioActions | null
   workspace: WorkspaceActions | null
@@ -35,6 +38,33 @@ const decisions: { id: ReviewDecision; label: string }[] = [
   { id: 'reject', label: 'Rechazar revisión' },
   { id: 'request_changes', label: 'Pedir cambios' },
 ]
+
+// Advanced fields keep their free text inputs: opening a folder fills them,
+// but they can still be typed when the workspace is resolved by hand.
+const advancedFields = [
+  ['Run', 'runID'], ['Socket IPC', 'socketPath'], ['Workspace', 'workspace'], ['Base de datos', 'dbPath'],
+] as const
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string; helperText?: string }
+
+// SelectField mirrors Field for native selects: visible label, same control
+// styles and an optional helper message wired with aria-describedby.
+function SelectField({ id, label, helperText, children, ...selectProps }: SelectFieldProps) {
+  const generatedId = useId()
+  const selectId = id ?? `select-${generatedId}`
+  const messageId = helperText ? `${selectId}-message` : undefined
+  return (
+    <div className="field">
+      <label htmlFor={selectId}>{label}</label>
+      <select {...selectProps} id={selectId} aria-describedby={messageId}>{children}</select>
+      {helperText && <p id={messageId} className="field-message">{helperText}</p>}
+    </div>
+  )
+}
 
 // reviewResult projects the outcome without ever reading `confirmed` from an
 // acceptance that observed no transition (S7).
@@ -65,6 +95,72 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
   const [feedback, setFeedback] = useState('')
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
+  const [tasks, setTasks] = useState<TaskView[]>([])
+  const [tasksPhase, setTasksPhase] = useState<LoadPhase>('idle')
+  const [tasksError, setTasksError] = useState('')
+  const [tasksReload, setTasksReload] = useState(0)
+  const [detail, setDetail] = useState<TaskView | null>(null)
+  const [detailPhase, setDetailPhase] = useState<LoadPhase>('idle')
+  const [detailError, setDetailError] = useState('')
+
+  // The task list belongs to the opened project: reload when a project is
+  // opened, changed or closed, and on demand from the refresh button. The
+  // effect only reads, so it can never loop.
+  useEffect(() => {
+    if (!workspace || !workspaceOpened) {
+      setTasks([])
+      setTasksPhase('idle')
+      setTasksError('')
+      return
+    }
+    let cancelled = false
+    setTasksPhase('loading')
+    setTasksError('')
+    workspace.tasks('')
+      .then((list) => {
+        if (cancelled) return
+        setTasks(list.tasks)
+        setTasksPhase('ready')
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setTasks([])
+        setTasksError(errorMessage(error))
+        setTasksPhase('error')
+      })
+    return () => { cancelled = true }
+  }, [workspace, workspaceOpened, tasksReload])
+
+  // The detail of the chosen task feeds both derived selects. The cleanup
+  // drops the answer of a task that is no longer selected.
+  useEffect(() => {
+    if (!workspace || !selection.taskSlug) {
+      setDetail(null)
+      setDetailPhase('idle')
+      setDetailError('')
+      return
+    }
+    let cancelled = false
+    setDetail(null)
+    setDetailPhase('loading')
+    setDetailError('')
+    workspace.task(selection.taskSlug)
+      .then((task) => {
+        if (cancelled) return
+        setDetail(task)
+        setDetailPhase('ready')
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setDetail(null)
+        setDetailError(errorMessage(error))
+        setDetailPhase('error')
+      })
+    return () => { cancelled = true }
+  }, [workspace, selection.taskSlug])
+
+  const jobs = detail ? jobOptions(detail) : []
+  const conversation = detail ? conversationOption(detail) : null
 
   async function perform(label: string, action: () => Promise<Outcome>) {
     setBusy(true)
@@ -75,6 +171,12 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
     } finally {
       setBusy(false)
     }
+  }
+
+  // Choosing a task resets the derived ids: a Job or conversation from the
+  // previous task can never leak into the new one.
+  function chooseTask(slug: string) {
+    onSelection({ taskSlug: slug, jobID: '', conversationID: '' })
   }
 
   return (
@@ -90,13 +192,35 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
           <section className="studio-section" aria-labelledby="studio-connection-title">
             <h3 id="studio-connection-title">Conexión</h3>
             <div className="studio-grid">
-              {([
-                ['Job', 'jobID'], ['Tarea', 'taskSlug'], ['Run', 'runID'], ['Conversación', 'conversationID'],
-                ['Socket IPC', 'socketPath'], ['Workspace', 'workspace'], ['Base de datos', 'dbPath'],
-              ] as const).map(([label, key]) => (
-                <Field key={key} label={label} value={selection[key]} onChange={(event) => onSelection({ [key]: event.target.value })} />
-              ))}
+              <SelectField label="Tarea" value={selection.taskSlug} onChange={(event) => chooseTask(event.target.value)}>
+                <option value="">— elige una tarea —</option>
+                {tasks.map((task) => <option key={task.slug} value={task.slug}>{task.title} ({task.slug})</option>)}
+              </SelectField>
+              <SelectField label="Job" value={selection.jobID} disabled={jobs.length === 0} onChange={(event) => onSelection({ jobID: event.target.value })}>
+                <option value="">sin Job</option>
+                {jobs.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+              </SelectField>
+              <SelectField label="Conversación" value={selection.conversationID} disabled={conversation === null} onChange={(event) => onSelection({ conversationID: event.target.value })}>
+                <option value="">sin conversación</option>
+                {conversation && <option value={conversation.id}>{conversation.label}</option>}
+              </SelectField>
             </div>
+            {tasksPhase === 'loading' && <p className="studio-status" role="status">Cargando tareas del proyecto…</p>}
+            {tasksPhase === 'error' && <p className="studio-status studio-status--error" role="alert">No se pudieron cargar las tareas: {tasksError}</p>}
+            {tasksPhase === 'ready' && tasks.length === 0 && <p className="studio-status" role="status">El proyecto no tiene tareas.</p>}
+            {detailPhase === 'loading' && <p className="studio-status" role="status">Cargando detalle de la tarea {selection.taskSlug}…</p>}
+            {detailPhase === 'error' && <p className="studio-status studio-status--error" role="alert">No se pudo cargar la tarea {selection.taskSlug}: {detailError}</p>}
+            <div className="studio-actions">
+              <Button type="button" variant="secondary" disabled={busy || !workspace || !workspaceOpened || tasksPhase === 'loading'} onClick={() => setTasksReload((count) => count + 1)}>Actualizar tareas</Button>
+            </div>
+            <details className="studio-advanced">
+              <summary>Campos avanzados</summary>
+              <div className="studio-grid">
+                {advancedFields.map(([label, key]) => (
+                  <Field key={key} label={label} value={selection[key]} onChange={(event) => onSelection({ [key]: event.target.value })} />
+                ))}
+              </div>
+            </details>
             <div className="studio-actions">
               <Button type="button" variant="secondary" disabled={busy || !workspace} onClick={() => void perform('Carpeta', async () => {
                 if (!workspace) return { label: 'Carpeta', detail: 'sin binding Wails' }
