@@ -26,7 +26,7 @@ var _ JobRepository = (*DelegateJobRepositorySQLite)(nil)
 var _ LeaseVerifier = (*DelegateJobRepositorySQLite)(nil)
 var _ CancellationReconciler = (*DelegateJobRepositorySQLite)(nil)
 
-const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, cancel_reason, priority, required_capabilities, budget_lines, execution_timeout_ms, checkpoint_id, answer_command_id, answered_by, answered_at, max_tokens, max_cost_usd, max_turns`
+const delegateJobColumns = `id, seq, role, provider, model, task, phase, ticket_id, group_id, base_branch, resume, skills, idempotency_key, state, question, user_answer, require_review_approval, lineage_id, step_id, output, error, created_at, claimed_by, lease_expires_at, finished_at, result_code, question_details, lease_generation, queued_at, started_at, heartbeat_at, request_hash, max_attempts, retry_count, next_attempt_at, last_error_code, cancel_reason, priority, required_capabilities, budget_lines, execution_timeout_ms, checkpoint_id, answer_command_id, answered_by, answered_at, max_tokens, max_cost_usd, max_turns, human_answer_pending`
 
 const (
 	cancellationIndeterminateCode    = "cancellation_indeterminate"
@@ -50,7 +50,7 @@ func scanDelegateJob(row interface {
 		&queuedAt, &startedAt, &heartbeatAt, &requestHash, &job.MaxAttempts, &job.RetryCount, &nextAttemptAt, &lastErrorCode, &cancelReason,
 		&job.Priority, &requiredCapabilities, &job.BudgetLines, &job.ExecutionTimeoutMS,
 		&checkpointID, &answerCommandID, &answeredBy, &answeredAt,
-		&job.MaxTokens, &job.MaxCostUSD, &job.MaxTurns,
+		&job.MaxTokens, &job.MaxCostUSD, &job.MaxTurns, &job.HumanAnswerPending,
 	)
 	if err != nil {
 		return nil, err
@@ -350,8 +350,10 @@ type claimStatement interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-// Claim atomically claims a queued job (or running with expired lease), marks it
-// running with claimed_by and lease_expires_at, and returns it.
+// Claim atomically claims a queued job whose lease is empty or expired, marks
+// it running with claimed_by and lease_expires_at, and returns it. A running
+// job with an expired lease is never selected here: finalizeExpiredLeases
+// closes it before the claim.
 //
 // The claim is a compare-and-set: the UPDATE carries the predicate, so SQLite
 // decides the winner and two workers can never own the same job. A worker
@@ -653,7 +655,7 @@ func claimSelectedJob(ctx context.Context, q claimStatement, selected *DelegateJ
 	claimed, err := scanDelegateJob(q.QueryRowContext(ctx, `
 		UPDATE delegation_jobs
 		SET state = 'running', claimed_by = ?, lease_expires_at = ?, next_attempt_at = NULL,
-		    lease_generation = lease_generation + 1,
+		    lease_generation = lease_generation + 1, human_answer_pending = 0,
 		    started_at = ?, heartbeat_at = ?
 		WHERE id = ? AND state = ? AND lease_generation = ?
 		  AND state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
@@ -665,7 +667,9 @@ func claimSelectedJob(ctx context.Context, q claimStatement, selected *DelegateJ
 	if err != nil {
 		return nil, fmt.Errorf("delegate_jobs: claim update: %w", err)
 	}
-	claimed.Recovered = false
+	// The TTL decision in Service.Claim must see the pre-claim value: the CAS
+	// above consumed the marker in the same statement that granted the lease.
+	claimed.ResumedFromAnswer = selected.HumanAnswerPending
 	attemptID, err := NewDelegateAttemptID()
 	if err != nil {
 		return nil, fmt.Errorf("delegate_jobs: generate claim attempt id: %w", err)
@@ -859,7 +863,7 @@ func (r *DelegateJobRepositorySQLite) ScheduleRetryWithDetail(ctx context.Contex
 		&delegateAttemptUpdate{lease: lease, state: DelegateAttemptFailed, provider: lease.Provider, model: lease.Model, resultCode: errorCode, errorCode: errorCode, finishedAt: failedAt}, detail, `
 		UPDATE delegation_jobs
 		SET state = 'queued', retry_count = retry_count + 1, next_attempt_at = ?, last_error_code = ?,
-		    queued_at = ?, error = NULL, result_code = NULL, finished_at = NULL,
+		    queued_at = ?, human_answer_pending = 0, error = NULL, result_code = NULL, finished_at = NULL,
 		    claimed_by = NULL, lease_expires_at = NULL, started_at = NULL, heartbeat_at = NULL
 		WHERE id = ? AND claimed_by = ? AND lease_generation = ? AND state = 'running'
 		  AND lease_expires_at > ? AND retry_count = ? AND retry_count + 1 < max_attempts`,
@@ -1028,7 +1032,7 @@ func (r *DelegateJobRepositorySQLite) Expire(ctx context.Context, id string, rea
 	}
 	err := r.mutateWithEvent(ctx, id, string(DelegateJobQueued), JobEventActorSystem, JobEventCauseQueueExpired, ErrNotFound, `
 		UPDATE delegation_jobs
-		SET state = 'expired', error = ?, finished_at = ?
+		SET state = 'expired', error = ?, finished_at = ?, human_answer_pending = 0
 		WHERE id = ? AND state = 'queued'`, nullString(reason), finishedAt, id)
 	if err != nil {
 		return fmt.Errorf("delegate_jobs: expire: %w", err)
@@ -1246,6 +1250,7 @@ func (r *DelegateJobRepositorySQLite) PauseNeedsInput(ctx context.Context, lease
   SET state = 'needs_input', question_details=?,user_answer=NULL,
 		    question = ?,
 		    checkpoint_id = ?, answer_command_id = NULL, answered_by = NULL, answered_at = NULL,
+		    human_answer_pending = 0,
 		    lineage_id = coalesce(nullif(?, ''), lineage_id),
 		    step_id = coalesce(nullif(?, ''), step_id),
 		    claimed_by = NULL,
@@ -1424,7 +1429,7 @@ func (r *DelegateJobRepositorySQLite) requestCancellationTx(ctx context.Context,
 	changed, err := tx.ExecContext(ctx, `UPDATE delegation_jobs
 		SET state = 'cancelled', result_code = 'cancelled', finished_at = ?,
 		    cancel_reason = COALESCE(cancel_reason, ?),
-		    next_attempt_at = NULL, last_error_code = NULL,
+		    next_attempt_at = NULL, last_error_code = NULL, human_answer_pending = 0,
 		    claimed_by = NULL, lease_expires_at = NULL
 		WHERE id = ? AND state = 'queued'`, now, nullString(reason), id)
 	if err != nil {

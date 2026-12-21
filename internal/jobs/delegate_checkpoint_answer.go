@@ -35,6 +35,7 @@ func (r *DelegateJobRepositorySQLite) AnswerInputCheckpoint(ctx context.Context,
 		UPDATE delegation_jobs
 		SET state = 'queued', user_answer = ?, queued_at = ?,
 		    checkpoint_id = ?, answer_command_id = ?, answered_by = ?, answered_at = ?,
+		    human_answer_pending = 1,
 		    claimed_by = NULL, lease_expires_at = NULL
 		WHERE id = ? AND state = 'needs_input'
 		  AND coalesce(step_id, '') = ? AND coalesce(question, '') = ? AND coalesce(question_details, '') = ?

@@ -1,7 +1,7 @@
 # Plan: [A32.3] Proteger la respuesta humana del TTL de cola
 
 Slug: human-answer-queue-ttl-a32-3
-Status: plan
+Status: progress
 Revision: 1
 Fecha: 2026-12-21
 Issue: [#66](https://github.com/yan2005dris-afk/pandorx-harness/issues/66) (épica A32)
@@ -402,7 +402,7 @@ Work Units (WU1 y WU2) es explícito y cada PR se mide contra su base inmediata.
 
 | Check | Requerido | Comando | Estado |
 |---|---|---|---|
-| Validación del plan | Sí | `pandorx pdd validate plan pdd/plan/human-answer-queue-ttl-a32-3.md --strict` | passed |
+| Validación del plan | Sí | `pandorx pdd validate plan pdd/progress/human-answer-queue-ttl-a32-3.md --strict` | passed |
 | Unitarias de jobs | Sí | `go test ./internal/jobs/ -run 'QueueTTL|Answer|Expire'` | pending |
 | Migración | Sí | `go test ./internal/sqlite/ -run 'Migration|Migrates'` | pending |
 | Integración worker | Sí | `go test ./internal/cli/ -run 'Worker.*QueueTTL'` | pending |
@@ -420,3 +420,21 @@ Work Units (WU1 y WU2) es explícito y cada PR se mide contra su base inmediata.
   `delegate_job.go`, `delegate_job_repository_sqlite.go`; `internal/sqlite/engine.go`,
   `schema_workspace.go`; `internal/cli/job_answer.go`, `worker_cmd.go`.
 - S7.5: `TestResumedJobGetsFreshQueueTTL` (`internal/jobs/delegate_job_lifecycle_test.go`).
+
+## 19. Registro de implementación
+
+### WU1 - Marcador, claim, TTL y retiro de R7
+
+- Fecha: 2026-12-21 · Rama: `feat/a32-3-wu1-answer-ttl`.
+- El diff medido de la unidad completa superaba 600 líneas (~616), así que se aplicó
+  el fallback del plan: WU1 (A32.3 + R7 + unitarias/migración) y WU2 (integración
+  worker).
+- Implementado: migración v23 aditiva con backfill conservador; marcador escrito en
+  `AnswerInputCheckpoint`; consumo en el CAS de `claimSelectedJob` con
+  `ResumedFromAnswer`; exención en `Service.Claim`; limpieza en pausa, retry,
+  cancelación y expiración; retiro de `DelegateJob.Recovered` (R7) y corrección del
+  comentario de `Claim`.
+- Pruebas: `internal/jobs/delegate_job_answer_ttl_test.go` (8 unitarias) y
+  `internal/sqlite/human_answer_pending_migration_test.go` (migración, backfill,
+  copia previa e idempotencia).
+- Verificación: `go test ./...` en verde; `gofmt` y `go vet` limpios.

@@ -89,7 +89,10 @@ func (s *Service) Enqueue(ctx context.Context, job *DelegateJob) error {
 // Claim atomically claims a queued job whose lease is empty or expired, marks it
 // running with claimed_by and lease_expires_at, and returns it.
 // If a claimed job is older than queueTTL, it is marked expired and the next
-// claimable job is claimed without invoking any LLM provider.
+// claimable job is claimed without invoking any LLM provider. A Job resumed by
+// an applied human answer is never expired by the queue TTL: the answer waits
+// until a worker consumes it, and discarding it requires an explicit
+// cancellation.
 //
 // When a scheduling policy with shared rules (capacity limits or priority
 // aging) is configured and the repository supports scheduled claims, the claim
@@ -109,11 +112,18 @@ func (s *Service) Claim(ctx context.Context, claimedBy string, leaseTTL time.Dur
 		// queue, not since it was created: a job resumed after a human answer
 		// gets a fresh wait window. Legacy rows without queued_at fall back to
 		// created_at.
+		//
+		// A Job whose last queue entry is an applied human answer is exempt
+		// while that answer is pending consumption (A32.3, R3 of the A32
+		// audit): the claim above consumed the durable marker and exposed it
+		// as ResumedFromAnswer, so the answer waits for a worker instead of
+		// being discarded. Only an explicit cancellation discards it. Retries
+		// and Jobs nobody answered keep the TTL.
 		queuedAt := job.QueuedAt
 		if queuedAt.IsZero() {
 			queuedAt = job.CreatedAt
 		}
-		if !job.Recovered && s.queueTTL > 0 && !queuedAt.IsZero() && now.Sub(queuedAt) > s.queueTTL {
+		if !job.ResumedFromAnswer && s.queueTTL > 0 && !queuedAt.IsZero() && now.Sub(queuedAt) > s.queueTTL {
 			lease := Lease{JobID: job.ID, WorkerID: job.ClaimedBy, Generation: job.LeaseGeneration, AttemptID: job.AttemptID}
 			if err := s.repository.ExpireClaimed(ctx, lease, "job expired in queue", now); err != nil {
 				return nil, err
