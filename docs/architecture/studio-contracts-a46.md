@@ -9,49 +9,57 @@ Consumidor: A47 (#81), que validará los mismos fixtures en Go y TypeScript.
 
 Studio es un cliente externo: no importa paquetes Go del harness ni abre SQLite. Lee Tasks, Runs y conversaciones, y muta checkpoints y revisiones a través de contratos versionados.
 
-- **Envelope versionado.** Todo payload lleva `schema` con la forma `pandorx.studio.<tipo>/v<n>`. Un cliente que no conoce una versión mayor la rechaza; los campos nuevos son aditivos y opcionales dentro de la misma versión (S1).
+- **Envelope versionado.** Las lecturas usan `schema` con la forma `pandorx.studio.<tipo>/v<n>`: un cliente que no conoce una versión mayor la rechaza y los campos nuevos son aditivos y opcionales dentro de la misma versión (S1). Las mutaciones no tienen envelope propio: viajan como peticiones JSON-RPC `jobs/answer` y `jobs/review` del protocolo `pandorx.job-subscription` v1 (`protocol`, `version`, `type`, `request_id`, `job_id`), como está implementado (§4).
 - **Proyección, no structs internos.** Cada DTO es explícito; nunca se serializa un struct de dominio tal cual (S2). Lo que no se expone está en §6.
-- **Errores estables.** Un envelope de error con un conjunto cerrado de códigos (S3, §3).
-- **Command id y versión esperada.** Toda mutación es idempotente por `command_id` y exige la versión que el cliente leyó (S4, S5).
-- **Aceptación no es confirmación.** La respuesta separa `accepted` de `transition.confirmed` (S6).
-- **Autorización declarada.** Quién puede mutar y qué error devuelve el resto (S7).
+- **Errores estables.** Los errores del protocolo llevan un código de aplicación estable en `data.error.code`, con `details` solo cuando aporta contexto (S3, §2.2).
+- **Idempotencia y versión esperada.** La revisión acepta `command_id` y `expected_review_revision`; la respuesta a un checkpoint usa el `request_id` del frame como command id y no lleva generación esperada (S4, S5).
+- **Aceptación no es confirmación.** La respuesta a un checkpoint solo devuelve aceptación (`answer_accepted`); la revisión devuelve `accepted` y `transition.confirmed` por separado (S6).
+- **Autorización declarada.** La revisión exige orquestador raíz; la respuesta viaja por una suscripción viva y la superficie que el broker declara (S7).
 
 ## 2. Modelo común
 
 ### 2.1 Envelope
 
-Cada respuesta es un objeto JSON con `schema` en la raíz. Las listas llevan su propio tipo (`task_list/v1`) y los errores también (`error/v1`).
+Las lecturas son objetos JSON con `schema` en la raíz; las listas llevan su propio tipo (`task_list/v1`). Las mutaciones son peticiones JSON-RPC del protocolo `pandorx.job-subscription` v1 y los errores viajan en el `data` de un error JSON-RPC (§2.2).
 
 ### 2.2 Error (S3)
 
+Un fallo del protocolo es un error JSON-RPC `{code, message, data}`. `data` es el envelope que comparten cliente y broker:
+
 ```json
-{"schema": "pandorx.studio.error/v1",
- "error": {"code": "stale_version", "message": "the task revision moved",
-           "retryable": false, "details": {"expected": 3, "current": 4}}}
+{"protocol": "pandorx.job-subscription", "version": 1, "type": "error",
+ "request_id": "review-1797000000000000002",
+ "error": {"code": "stale_version", "details": {"expected": 3, "current": 4}}}
 ```
 
-Códigos cerrados:
+`message` vive en el error JSON-RPC, no dentro de `error`; no hay campo `retryable` ni un `schema` `pandorx.studio.error/v1`. Códigos de aplicación observados en las mutaciones:
 
-| Código | Cuándo | `retryable` |
-|---|---|---|
-| `invalid_request` | Payload inválido, `schema` desconocido o command id reusado con otro payload | false |
-| `unauthorized` | Rol delegado o sin autorización (ADR 0032) | false |
-| `not_found` | El Task, Run, checkpoint o conversación no existe | false |
-| `stale_version` | La revisión/generación esperada no es la actual; `details` lleva `expected` y `current` | false (releer y reintentar) |
-| `invalid_state` | La transición no es válida en el estado actual; `details.state` | false |
-| `duplicate_command` | Reservado para un command id ya usado con otro payload | false |
-| `unavailable` | Fallo transitorio (base ocupada, worker caído) | true |
+| Código | RPC | Cuándo |
+|---|---:|---|
+| `invalid_params` | -32602 | Payload inválido, decisión desconocida, feedback faltante o `answer` y `selections` juntos |
+| `unauthorized` | -32003 | Rol delegado en una revisión |
+| `subscription_not_found` | -32602 | No hay suscripción viva para ese `job_id` |
+| `job_not_found` | -32004 | Se intentó suscribir a un Job inexistente |
+| `lineage_not_found` | -32004 | La revisión no tiene lineage |
+| `invalid_state` | -32002 | El lineage no espera revisión o el Job no es respondable |
+| `not_respondable` | -32001 | Checkpoint obsoleto o batch hijo |
+| `invalid_answer` | -32602 | Respuesta inválida o command id en conflicto con otra respuesta |
+| `duplicate_command` | -32006 | El `command_id` de revisión ya se usó con otro payload |
+| `stale_version` | -32005 | `expected_review_revision` no es la actual; `details` lleva `expected` y `current` |
+| `internal_error` | -32000 | Fallo transitorio (base ocupada, worker caído) |
 
-Un error nunca incluye rutas del workspace, handles completos ni contenido de otra conversación. `details` solo lleva datos del objeto que el cliente ya puede leer.
+El framing añade `parse_error`, `invalid_request`, `unsupported_version`, `invalid_cursor`, `subscription_exists` y `method_not_found`. Un error nunca incluye rutas del workspace, handles completos ni contenido de otra conversación; `details` solo lleva datos del objeto que el cliente ya puede leer. Los fixtures `error-*` son el objeto `data`, no el error JSON-RPC completo.
 
 ### 2.3 Mutaciones (S4, S5, S6)
 
-Toda petición de mutación lleva `schema`, `command_id` (opaco, acuñado por el cliente) y la versión esperada del objeto. Repetir el mismo `command_id` con el mismo payload devuelve el mismo cuerpo otra vez sin mutar dos veces; con otro payload es `invalid_request`.
+Ambas mutaciones exigen una suscripción `jobs/subscribe` aceptada y viajan como peticiones JSON-RPC sobre ella:
 
-La respuesta distingue:
+- `jobs/answer` con `type: "answer"`: `job_id`, `answer` y/o `selections`. El `request_id` del frame es el command id que el broker registra en la respuesta durable; no hay un campo `command_id` separado.
+- `jobs/review` con `type: "review"`: `job_id`, `decision`, `feedback`, `command_id` opcional y `expected_review_revision` opcional (0 o ausente = sin CAS).
 
-- `accepted`: el comando quedó registrado y no se perderá.
-- `transition`: el estado durable observado. `confirmed: false` significa que la transición aún no se observó (el Job sigue en pausa, el Task sigue en la revisión anterior); el cliente no puede presentar una aceptación como transición hecha.
+La identidad del checkpoint (`checkpoint_id`) la deriva el broker de `step_id + question` (`InputCheckpointIdentity.CheckpointID()`) y la guarda en el detalle de la respuesta; el cliente no la envía. No existe `expected_generation` en el wire.
+
+La respuesta a un checkpoint solo confirma la aceptación: `answer_accepted` no tiene transición. Una respuesta repetida se acepta con `already_answered`. La revisión sí separa `accepted` de `transition.confirmed`: `confirmed: false` significa que la decisión quedó registrada pero la transición durable aún no se observó, y el cliente no puede presentarla como hecha.
 
 ## 3. A46.1: lectura
 
@@ -63,7 +71,7 @@ La respuesta distingue:
 |---|---|---|
 | `id`, `slug`, `title` | string | Identidad estable |
 | `status` | `plan`\|`progress`\|`review`\|`done` | Estado canónico del tablero |
-| `revision` | int64 | CAS: el cliente la devuelve en cada mutación |
+| `revision` | int64 | CAS: el cliente la compara con la que leyó; la decisión de revisión usa `expected_review_revision` |
 | `chat_session_id`, `lineage_id` | string, opcional | Referencias, no contenido |
 | `review_verdict` | string, opcional | Último veredicto registrado |
 | `created_at`, `updated_at` | RFC 3339 UTC | |
@@ -100,63 +108,62 @@ Mensaje: `id`, `conversation_id`, `role` (`user`\|`assistant`\|`system`\|`tool`)
 
 ### 4.1 Respuesta a checkpoint (S6, S7)
 
-`schema: pandorx.studio.checkpoint_answer/v1`
+Petición `jobs/answer` (fixture `checkpoint-answer-request-v1.json`):
 
 ```json
-{"schema": "pandorx.studio.checkpoint_answer/v1",
- "command_id": "cmd_7f3a…",
- "job_id": "job-1797…",
- "checkpoint_id": "9c1e…",
- "expected_generation": 2,
- "answer": "Sí, aplica el cambio"}
+{"protocol": "pandorx.job-subscription", "version": 1, "type": "answer",
+ "request_id": "answer-1797000000000000001", "job_id": "job-1797000000000000001",
+ "after_cursor": null, "answer": "Sí, aplica el cambio", "selections": null}
 ```
 
-- `checkpoint_id` es la clave opaca durable (`InputCheckpointIdentity.CheckpointID()`, `delegate_checkpoint.go:24-34`); el cliente no la deriva.
-- `expected_generation` es la generación del lease del Job que el cliente leyó.
-- Autorización: solo el orquestador raíz (misma guarda que `job answer`, `requireParentOrchestrator`). Un rol delegado recibe `unauthorized`.
+`ProtocolParams` serializa siempre `after_cursor`, `answer` y `selections`; los campos no usados van vacíos o en `null`. `checkpoint_id` y `expected_generation` no forman parte del contrato del cliente: la identidad la deriva el broker (`InputCheckpointIdentity.CheckpointID()`, `delegate_checkpoint.go:24-34`) y no hay generación esperada en el wire.
 
-Resultado `pandorx.studio.checkpoint_answer_result/v1`:
+Resultado (fixture `checkpoint-answer-result-v1.json`):
 
 ```json
-{"schema": "pandorx.studio.checkpoint_answer_result/v1",
- "command_id": "cmd_7f3a…",
- "accepted": true,
- "transition": {"confirmed": false, "job_state": "needs_input",
-                "reason": "the answer is recorded and the worker will resume the job"}}
+{"protocol": "pandorx.job-subscription", "version": 1, "type": "answer_accepted",
+ "request_id": "answer-1797000000000000001", "job_id": "job-1797000000000000001"}
 ```
 
-`confirmed: true` solo cuando la fila del Job ya salió del checkpoint (con `job_state` y la nueva generación). Una respuesta repetida devuelve el mismo cuerpo.
+Campos opcionales: `already_answered` (respuesta repetida) y `job_state`/`runner_status` solo cuando el runner no pudo arrancar tras aceptar la respuesta. El cliente observa la transición por los eventos de la suscripción, no por este resultado.
 
-Errores: `unauthorized`, `not_found` (checkpoint inexistente), `stale_version` (`expected_generation`), `invalid_state` (el Job no está pausado en ese checkpoint), `unavailable`.
+Autorización: suscripción viva al mismo `job_id` y superficie declarada por el broker (`AnswerSurface`: stdio/broker); la frontera real es la cuenta del SO (ADR 0032).
+
+Errores: `subscription_not_found`, `invalid_params`, `invalid_answer`, `not_respondable`, `internal_error`.
 
 ### 4.2 Decisión de revisión (S6, S7)
 
-`schema: pandorx.studio.review_decision/v1`
+Petición `jobs/review` (fixture `review-decision-request-v1.json`):
 
 ```json
-{"schema": "pandorx.studio.review_decision/v1",
- "command_id": "cmd_9b21…",
- "task_slug": "studio-contracts-a46",
- "expected_revision": 4,
- "decision": "approve",
- "feedback": ""}
+{"protocol": "pandorx.job-subscription", "version": 1, "type": "review",
+ "request_id": "review-1797000000000000002", "job_id": "job-1797000000000000001",
+ "after_cursor": null, "answer": "", "selections": null,
+ "decision": "approve", "command_id": "cmd_9b21d4f6a8c0e235", "expected_review_revision": 4}
 ```
 
-`decision` es `approve` o `request_changes`. Se apoya en el ledger de aprobaciones PDD (`internal/pdd/domain/approval.go:74-78`) y en la autorización de A40: la decisión es de un humano mediante el orquestador raíz.
+`decision` es `approve`, `reject` o `request_changes`; `request_changes` exige `feedback`. `expected_review_revision` es la revisión de revisión que el cliente leyó y es opcional (0 o ausente = sin CAS). Se apoya en el ledger de aprobaciones PDD (`internal/pdd/domain/approval.go:74-78`) y en la autorización de A40.
 
-Resultado `pandorx.studio.review_decision_result/v1`:
+Resultado (fixture `review-decision-result-v1.json`):
 
 ```json
 {"schema": "pandorx.studio.review_decision_result/v1",
- "command_id": "cmd_9b21…",
- "accepted": true,
- "transition": {"confirmed": true, "task_status": "progress", "revision": 5,
-                "approval_id": "apr_…"}}
+ "command_id": "cmd_9b21d4f6a8c0e235", "accepted": true,
+ "transition": {"confirmed": true, "lineage_id": "6f1c2a9e4b7d8031",
+   "lineage_state": "approved", "job_state": "succeeded",
+   "approval_id": "apr_01HQ0000000000000000000008", "task_slug": "example-feature",
+   "task_status": "progress", "task_revision": 5}}
 ```
 
-Aceptación (`accepted`) registra la decisión; confirmación (`transition.confirmed`) es que el tablero y la aprobación ya la reflejan. Con `request_changes`, `task_status` vuelve a `progress` y el feedback viaja en la aprobación.
+`accepted` es que la aprobación quedó registrada; `transition.confirmed` es que la aprobación se aplicó y el lineage salió del checkpoint (o avanzó a otra revisión). `task_revision` (no `revision`) es la revisión de la tarea leída tras decidir.
 
-Errores: `unauthorized`, `not_found`, `stale_version` (revisión del Task), `invalid_state` (no está en `review`), `invalid_request` (decisión desconocida).
+Autorización: `delegation.RequireParentOrchestrator("review")`; un rol delegado recibe `unauthorized`.
+
+Errores: `unauthorized`, `lineage_not_found`, `invalid_state`, `duplicate_command`, `stale_version`, `invalid_params`, `internal_error`.
+
+### 4.3 Propuesto, no implementado
+
+El borrador anterior describía un envelope propio de Studio para mutaciones (`pandorx.studio.checkpoint_answer/v1`, `pandorx.studio.review_decision/v1`) con `checkpoint_id` y `expected_generation`. No está implementado: si se retoma, será un contrato nuevo con su propia versión y pruebas, no una descripción del wire actual.
 
 ## 5. Mapa criterio -> fixture
 
@@ -164,11 +171,11 @@ Errores: `unauthorized`, `not_found`, `stale_version` (revisión del Task), `inv
 |---|---|
 | A46.1: DTO de lectura Task/Run | `task-read-v1.json`, `run-read-v1.json` |
 | A46.1: conversación | `conversation-read-v1.json` |
-| A46.2: checkpoint con command id y generación | `checkpoint-answer-request-v1.json`, `checkpoint-answer-result-v1.json` |
-| A46.2: revisión con versión y aceptación vs confirmación | `review-decision-request-v1.json`, `review-decision-result-v1.json` |
+| A46.2: respuesta a checkpoint | `checkpoint-answer-request-v1.json`, `checkpoint-answer-result-v1.json` |
+| A46.2: revisión con command id y revisión esperada | `review-decision-request-v1.json`, `review-decision-result-v1.json` |
 | Errores estables | `error-stale-version-v1.json`, `error-unauthorized-v1.json` |
 
-Cada fixture declara su `schema`; A47 los valida en ambos lados con una versión desconocida y campos opcionales ausentes.
+Los fixtures de lectura declaran su `schema`; los de mutación son el objeto `params` o `result` y los de error el objeto `data` del protocolo `pandorx.job-subscription` v1. A47 los valida en ambos lados con una versión desconocida y campos opcionales ausentes.
 
 ## 6. Qué nunca se expone
 
@@ -180,4 +187,4 @@ Cada fixture declara su `schema`; A47 los valida en ambos lados con una versión
 
 ## 7. Compatibilidad y gobernanza
 
-Los contratos no añaden reglas de gobernanza: citan A38 (checkpoints), A40 (autorización) y ADR 0032/0041. El destino del repositorio de Studio no se decide aquí; A47 consumirá los fixtures. No se cierra #80 ni issues relacionados.
+Los contratos no añaden reglas de gobernanza: citan A38 (checkpoints), A40 (autorización) y ADR 0032/0041. Esta revisión reconcilia el documento con el wire de `pkg/ipc` como fuente de verdad y no cambia código de producción. El destino del repositorio de Studio no se decide aquí; A47 consumirá los fixtures. No se cierra #80 ni issues relacionados.

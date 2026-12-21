@@ -2,5 +2,14 @@
   "schema": "pandorx.studio.review_decision_result/v1",
   "command_id": "cmd_9b21d4f6a8c0e235",
   "accepted": true,
-  "transition": {"confirmed": true, "task_status": "progress", "revision": 5, "approval_id": "apr_01HQ0000000000000000000008"}
+  "transition": {
+    "confirmed": true,
+    "lineage_id": "6f1c2a9e4b7d8031",
+    "lineage_state": "approved",
+    "job_state": "succeeded",
+    "approval_id": "apr_01HQ0000000000000000000008",
+    "task_slug": "example-feature",
+    "task_status": "progress",
+    "task_revision": 5
+  }
 }
