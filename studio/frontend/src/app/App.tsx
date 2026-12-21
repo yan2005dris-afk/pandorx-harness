@@ -14,8 +14,8 @@ import { createEventConsole } from '../events/application/event-console'
 import type { EventConsoleScenario } from '../events/ports/event-console-reader'
 import { EventConsole } from '../events/ui/EventConsole'
 import { StudioSelectionPanel, type StudioSelection } from '../studio/StudioSelectionPanel'
-import { wailsStudioBinding } from '../studio/binding'
-import { createWailsStudioActions } from '../studio/wails-studio'
+import { wailsStudioBinding, wailsWorkspaceBinding } from '../studio/binding'
+import { createWailsStudioActions, createWailsWorkspaceActions } from '../studio/wails-studio'
 import { StudioShell, type SectionId } from './StudioShell'
 import { applyTheme, loadTheme, saveTheme } from '../theme/application/theme-service'
 import type { Theme } from '../theme/domain/theme'
@@ -39,7 +39,9 @@ export default function App() {
       : false,
   )
   const binding = useMemo(() => wailsStudioBinding(), [])
+  const workspaceBinding = useMemo(() => wailsWorkspaceBinding(), [])
   const studioActions = useMemo(() => (binding ? createWailsStudioActions(binding) : null), [binding])
+  const workspaceActions = useMemo(() => (workspaceBinding ? createWailsWorkspaceActions(workspaceBinding) : null), [workspaceBinding])
   const reader = useMemo(() => createMockOverviewReader(scenario), [scenario])
   const taskBoard = useMemo(() => createTaskBoard(createMockTaskRepository(taskScenario)), [taskScenario])
   // Inside Wails the event console follows the selected Job over IPC; outside
@@ -92,6 +94,7 @@ export default function App() {
             <OverviewPanel reader={reader} scenario={scenario} onScenarioChange={setScenario} />
             <StudioSelectionPanel
               actions={studioActions}
+              workspace={workspaceActions}
               selection={selection}
               onSelection={(patch) => setSelection((current) => ({ ...current, ...patch }))}
             />

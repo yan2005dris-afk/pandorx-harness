@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { reviewBadges, type ReviewDecision, type ReviewOutcome } from '../review/review-decision'
 import { Button, Field, Surface } from '../shared/ui/components'
-import type { StudioActions } from './wails-studio'
+import type { StudioActions, WorkspaceActions } from './wails-studio'
 import './studio.css'
 
 // StudioSelection is the Job/task the real adapters act on, plus the local
@@ -20,6 +20,7 @@ type Outcome = { label: string; detail: string; review?: ReviewOutcome }
 
 type StudioSelectionPanelProps = {
   actions: StudioActions | null
+  workspace: WorkspaceActions | null
   selection: StudioSelection
   onSelection: (patch: Partial<StudioSelection>) => void
 }
@@ -52,7 +53,7 @@ function outcomeTone(outcome: Outcome): 'neutral' | 'ok' | 'pending' | 'error' {
   return 'neutral'
 }
 
-export function StudioSelectionPanel({ actions, selection, onSelection }: StudioSelectionPanelProps) {
+export function StudioSelectionPanel({ actions, workspace, selection, onSelection }: StudioSelectionPanelProps) {
   const [commandID, setCommandID] = useState('')
   const [expectedRevision, setExpectedRevision] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -91,6 +92,13 @@ export function StudioSelectionPanel({ actions, selection, onSelection }: Studio
               ))}
             </div>
             <div className="studio-actions">
+              <Button type="button" variant="secondary" disabled={busy || !workspace} onClick={() => void perform('Carpeta', async () => {
+                if (!workspace) return { label: 'Carpeta', detail: 'sin binding Wails' }
+                const picked = await workspace.open()
+                if (!picked.workspace) return { label: 'Carpeta', detail: 'selección cancelada' }
+                onSelection({ workspace: picked.workspace, dbPath: picked.dbPath, socketPath: picked.socketPath })
+                return { label: 'Carpeta abierta', detail: picked.workspace }
+              })}>Abrir carpeta…</Button>
               <Button type="button" variant="secondary" disabled={busy || !selection.jobID || !selection.socketPath || !selection.workspace || !selection.dbPath} onClick={() => void perform('Conexión', async () => {
                 await actions.connect(selection)
                 return { label: 'Conexión', detail: `sesión iniciada para ${selection.jobID}` }
