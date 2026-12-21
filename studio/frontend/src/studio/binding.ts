@@ -47,8 +47,20 @@ export type StudioBinding = SessionServiceBinding & {
   ReviewJob(request: ReviewDecisionRequest): Promise<ReviewDecisionResult>
 }
 
+// WorkspacePaths son las rutas resueltas de una carpeta de proyecto.
+export type WorkspacePaths = { workspace: string; dbPath: string; socketPath: string }
+
+// WorkspaceServiceBinding abre el selector nativo de carpeta y resuelve sus rutas.
+export type WorkspaceServiceBinding = { Open(): Promise<WorkspacePaths> }
+
 // wailsStudioBinding devuelve el servicio Wails si la app corre dentro de Wails.
 export function wailsStudioBinding(): StudioBinding | undefined {
   const g = globalThis as { go?: { main?: { SessionService?: StudioBinding } } }
   return g.go?.main?.SessionService
+}
+
+// wailsWorkspaceBinding devuelve el servicio de carpetas si corre dentro de Wails.
+export function wailsWorkspaceBinding(): WorkspaceServiceBinding | undefined {
+  const g = globalThis as { go?: { main?: { WorkspaceService?: WorkspaceServiceBinding } } }
+  return g.go?.main?.WorkspaceService
 }

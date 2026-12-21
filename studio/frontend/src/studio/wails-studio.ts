@@ -1,5 +1,5 @@
 import { createWailsReviewDecider, type ReviewDecisionRequest, type ReviewOutcome } from '../review/review-decision'
-import type { ConversationView, RunAuthorizationRequest, RunView, StudioBinding, TaskListView, TaskView } from './binding'
+import type { ConversationView, RunAuthorizationRequest, RunView, StudioBinding, TaskListView, TaskView, WorkspacePaths, WorkspaceServiceBinding } from './binding'
 
 // StudioActions is the real surface App composes: the A46 reads and the
 // governed mutations, all over the broker. It never opens the database.
@@ -12,6 +12,13 @@ export type StudioActions = {
   readConversation(id: string): Promise<ConversationView>
   authorizeRun(request: RunAuthorizationRequest): Promise<RunView>
   review(request: ReviewDecisionRequest): Promise<ReviewOutcome>
+}
+
+// WorkspaceActions opens the native folder picker and resolves its paths.
+export type WorkspaceActions = { open(): Promise<WorkspacePaths> }
+
+export function createWailsWorkspaceActions(binding: WorkspaceServiceBinding): WorkspaceActions {
+  return { open: () => binding.Open() }
 }
 
 export function createWailsStudioActions(binding: StudioBinding): StudioActions {
