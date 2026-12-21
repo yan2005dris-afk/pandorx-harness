@@ -31,6 +31,8 @@ func main() {
 		MinWidth:  480,
 		MinHeight: 320,
 		URL:       "/",
+		// En Windows/Linux la ventana hereda el menú de la aplicación.
+		UseApplicationMenu: true,
 	})
 
 	app.Menu.Set(studioMenu(app, workspace))
