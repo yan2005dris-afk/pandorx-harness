@@ -15,8 +15,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/demuxer"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 

@@ -12,8 +12,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // listOutput is the JSON output of `pandorx init stage list`.

@@ -12,7 +12,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/demuxer"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
+	"github.com/yan2005dris-afk/pandorx/internal/testutil/testfake"
 )
 
 type failingWriter struct{ err error }

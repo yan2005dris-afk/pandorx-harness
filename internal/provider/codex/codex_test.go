@@ -13,7 +13,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/codex"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
+	"github.com/yan2005dris-afk/pandorx/internal/testutil/testfake"
 )
 
 func TestCodexProvider_NameAndWorkspace(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
+	"github.com/yan2005dris-afk/pandorx/internal/testutil/testfake"
 )
 
 // fakeOpencode installs a fake that records its arguments (one per line) and

@@ -14,7 +14,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 func TestMemoryRememberCLIEnforcesCallerProvenanceAndReturnsLifecycle(t *testing.T) {

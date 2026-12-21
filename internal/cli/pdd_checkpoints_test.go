@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // newCheckpointDoctorWorkspace creates a workspace database at the current

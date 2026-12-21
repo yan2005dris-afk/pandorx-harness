@@ -1,4 +1,4 @@
-package distill
+package runner
 
 import (
 	"fmt"
@@ -15,7 +15,7 @@ func TestDistillTestOutput_SuccessCondensed(t *testing.T) {
 	}
 	b.WriteString("PASS\nok  \tgithub.com/yan2005dris-afk/pandorx/internal/foo\t2.3s\n")
 
-	got := TestOutput(b.String(), 0)
+	got := DistillTestOutput(b.String(), 0)
 	if strings.Count(strings.TrimSpace(got), "\n") != 0 {
 		t.Fatalf("expected single condensed line on exitCode 0, got:\n%s", got)
 	}
@@ -33,7 +33,7 @@ func TestDistillTestOutput_FailureExtractsWindow(t *testing.T) {
 	lines[26] = "    foo_test.go:42: Error: expected 1, got 2"
 
 	raw := strings.Join(lines, "\n")
-	got := TestOutput(raw, 1)
+	got := DistillTestOutput(raw, 1)
 
 	if !strings.Contains(got, "--- FAIL: TestSomethingBroken") {
 		t.Fatalf("expected failure marker in output, got:\n%s", got)
@@ -74,7 +74,7 @@ func TestDistillDiffOutput_PrunesLockfilesAndTruncates(t *testing.T) {
 		"+line6",
 	}, "\n")
 
-	got := DiffOutput(rawDiff, 5)
+	got := DistillDiffOutput(rawDiff, 5)
 	if !strings.Contains(got, "[pnpm-lock.yaml]: Lockfile updated (+3/-1 lines). Diff omitted for context efficiency.") {
 		t.Fatalf("expected lockfile summary line, got:\n%s", got)
 	}
@@ -103,7 +103,7 @@ func TestPropertyDistillDiffNeverExpandsLockfileBody(t *testing.T) {
 			b.WriteString("-secret_hash_removed_line\n")
 		}
 
-		got := DiffOutput(b.String(), 100)
+		got := DistillDiffOutput(b.String(), 100)
 		if strings.Contains(got, "secret_hash_") {
 			rt.Fatalf("lockfile body leaked into distilled diff: %s", got)
 		}

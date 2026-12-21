@@ -12,7 +12,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 func TestMemoryReviewCLIIsStableAndVersionScoped(t *testing.T) {

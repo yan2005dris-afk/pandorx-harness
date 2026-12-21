@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/project"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // writeTestFiles creates a workspace with a go.mod referencing bbolt and a

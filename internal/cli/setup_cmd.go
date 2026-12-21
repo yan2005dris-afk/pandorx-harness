@@ -15,8 +15,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/tui"
 	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 )

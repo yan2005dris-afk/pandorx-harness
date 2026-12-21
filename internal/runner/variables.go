@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/distill"
 )
 
 var (
@@ -114,7 +113,7 @@ func correctionContext(findings, diff, reference string) string {
 // is the reference only; the content has explicit names and the composite stays
 // for templates written before the registry.
 func correctionVars(rc renderContext, findings, previousOutput string) map[string]string {
-	diff := distill.DiffOutput(strings.TrimSpace(previousOutput), 200)
+	diff := DistillDiffOutput(strings.TrimSpace(previousOutput), 200)
 	reference := rc.PreviousOutput.Render()
 	findings = strings.TrimSpace(findings)
 	vars := map[string]string{

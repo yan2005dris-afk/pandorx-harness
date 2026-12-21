@@ -21,7 +21,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/provider/ollama"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/opencode"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
+	"github.com/yan2005dris-afk/pandorx/internal/testutil/testfake"
 )
 
 // init lets a copied test binary impersonate the fake CLI of a provider.
