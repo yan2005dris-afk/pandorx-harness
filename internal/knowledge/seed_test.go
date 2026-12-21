@@ -2,6 +2,7 @@ package knowledge_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
@@ -35,6 +36,19 @@ func TestSeedBuiltinKnowledge(t *testing.T) {
 		}
 	}
 
+	// Verify go project-structure subtopic exists
+	var goProjectStructureCount int
+	if err := db.QueryRowContext(
+		ctx,
+		"SELECT COUNT(*) FROM knowledge_subtopics WHERE id = ? AND topic_id = ? AND slug = ?",
+		"subtopic-go-project-structure", "topic-go", "project-structure",
+	).Scan(&goProjectStructureCount); err != nil {
+		t.Fatalf("query go project-structure subtopic: %v", err)
+	}
+	if goProjectStructureCount != 1 {
+		t.Errorf("expected subtopic-go-project-structure count = 1, got %d", goProjectStructureCount)
+	}
+
 	// Verify subtopics were inserted
 	var subtopicCount int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM knowledge_subtopics;").Scan(&subtopicCount); err != nil {
@@ -42,6 +56,28 @@ func TestSeedBuiltinKnowledge(t *testing.T) {
 	}
 	if subtopicCount == 0 {
 		t.Errorf("expected subtopics to be seeded, got 0")
+	}
+
+	// Verify curated builtin knowledge items were inserted with verifiable source_url
+	expectedItems := knowledge.BuiltinSeedItems()
+	if len(expectedItems) == 0 {
+		t.Fatalf("expected non-empty BuiltinSeedItems()")
+	}
+	var itemCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM knowledge_items WHERE kind = 'practice';").Scan(&itemCount); err != nil {
+		t.Fatalf("query knowledge_items count: %v", err)
+	}
+	if itemCount != len(expectedItems) {
+		t.Errorf("expected %d seeded knowledge_items, got %d", len(expectedItems), itemCount)
+	}
+	for _, item := range expectedItems {
+		var srcURL string
+		if err := db.QueryRowContext(ctx, "SELECT source_url FROM knowledge_items WHERE id = ?", item.ID).Scan(&srcURL); err != nil {
+			t.Fatalf("query knowledge_item %q: %v", item.ID, err)
+		}
+		if !strings.HasPrefix(srcURL, "https://") {
+			t.Errorf("expected verifiable https:// source_url for %q, got %q", item.ID, srcURL)
+		}
 	}
 
 	// 2. Second seed execution (idempotency check)
@@ -63,5 +99,44 @@ func TestSeedBuiltinKnowledge(t *testing.T) {
 	}
 	if subtopicCountAfter != subtopicCount {
 		t.Errorf("expected subtopic count to remain %d, got %d", subtopicCount, subtopicCountAfter)
+	}
+
+	var itemCountAfter int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM knowledge_items WHERE kind = 'practice';").Scan(&itemCountAfter); err != nil {
+		t.Fatalf("query knowledge_items count after second seed: %v", err)
+	}
+	if itemCountAfter != itemCount {
+		t.Errorf("expected knowledge_items count to remain %d, got %d", itemCount, itemCountAfter)
+	}
+
+	// 3. Offline FTS5 search verification (no network, no Context7)
+	store := knowledge.NewKnowledgeStoreSQLite(db, nil)
+	for _, tc := range []struct {
+		query  string
+		wantID string
+	}{
+		{query: "go project structure", wantID: "practice:go:project-structure-packages"},
+		{query: "hexagonal go", wantID: "practice:go:project-structure-hexagonal"},
+		{query: "archetypes cli desktop", wantID: "practice:go:project-structure-archetypes"},
+	} {
+		results, err := store.SearchFree(ctx, tc.query, 5)
+		if err != nil {
+			t.Fatalf("SearchFree(%q) error: %v", tc.query, err)
+		}
+		if len(results) == 0 {
+			t.Fatalf("SearchFree(%q) returned 0 results, want match including %q", tc.query, tc.wantID)
+		}
+		found := false
+		for _, r := range results {
+			if r.ID == tc.wantID {
+				found = true
+				if r.SourceURL == "" {
+					t.Errorf("SearchFree(%q) result %q missing SourceURL", tc.query, r.ID)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("SearchFree(%q) did not include expected item %q (got %d results)", tc.query, tc.wantID, len(results))
+		}
 	}
 }

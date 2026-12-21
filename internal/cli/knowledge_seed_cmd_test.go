@@ -114,4 +114,23 @@ func TestKnowledgeSeedCmd(t *testing.T) {
 			t.Errorf("Skipped = %v, want empty", res.Skipped)
 		}
 	})
+
+	t.Run("builtin go project structure items are searchable offline after seed", func(t *testing.T) {
+		db, err := sqlite.Open(dbPath, sqlite.ScopeKnowledge)
+		if err != nil {
+			t.Fatalf("Open(%q): %v", dbPath, err)
+		}
+		defer db.Close()
+
+		store := knowledge.NewKnowledgeStoreSQLite(db, nil)
+		for _, query := range []string{"go project structure", "hexagonal go"} {
+			results, err := store.SearchFree(context.Background(), query, 5)
+			if err != nil {
+				t.Fatalf("SearchFree(%q): %v", query, err)
+			}
+			if len(results) == 0 {
+				t.Errorf("SearchFree(%q) returned 0 results after knowledge seed", query)
+			}
+		}
+	})
 }

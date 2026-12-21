@@ -42,6 +42,12 @@ var builtinSeedTopics = []TopicWithSubtopics{
 				Slug:    "testing",
 				Summary: "Table-driven tests, subtests, fake implementations, and benchmarks.",
 			},
+			{
+				ID:      "subtopic-go-project-structure",
+				Name:    "Project Structure",
+				Slug:    "project-structure",
+				Summary: "Idiomatic Go package layout, selective hexagonal architecture, and API/CLI/desktop archetypes.",
+			},
 		},
 	},
 	{
@@ -162,7 +168,8 @@ func BuiltinSeedTopics() []TopicWithSubtopics {
 }
 
 // SeedBuiltinKnowledge executes an idempotent seed into the knowledge database.
-// It inserts topics and subtopics using INSERT OR IGNORE and transactional consistency.
+// It inserts topics, subtopics, and curated knowledge items using INSERT OR IGNORE
+// and transactional consistency.
 func SeedBuiltinKnowledge(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return fmt.Errorf("seed builtin knowledge: db is nil")
@@ -221,6 +228,34 @@ VALUES (?, ?, ?, ?, ?, ?);
 			); err != nil {
 				return fmt.Errorf("insert subtopic %q for topic %q: %w", sub.Slug, item.Topic.Slug, err)
 			}
+		}
+	}
+
+	const insertItemSQL = `
+INSERT OR IGNORE INTO knowledge_items (id, topic_id, kind, title, source_url, payload, score, created_at, updated_at)
+VALUES (?, ?, 'practice', ?, ?, ?, 100, ?, ?);
+`
+	itemStmt, err := tx.PrepareContext(ctx, insertItemSQL)
+	if err != nil {
+		return fmt.Errorf("prepare knowledge item stmt: %w", err)
+	}
+	defer itemStmt.Close()
+
+	for _, item := range builtinSeedItems {
+		payload, err := item.marshalPracticePayload()
+		if err != nil {
+			return err
+		}
+		if _, err := itemStmt.ExecContext(ctx,
+			item.ID,
+			item.TopicID,
+			item.Title,
+			item.SourceURL,
+			payload,
+			now,
+			now,
+		); err != nil {
+			return fmt.Errorf("insert knowledge item %q: %w", item.ID, err)
 		}
 	}
 
