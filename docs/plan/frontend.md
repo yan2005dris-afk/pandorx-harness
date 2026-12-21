@@ -1,7 +1,7 @@
 # Plan de UI de Studio
 
-Estado: **borrador para aprobación humana**. No se escribe código de producción de UI
-hasta que este documento se apruebe.
+Estado: **Fase 1 aprobada e implementada** (PRs #322–#326). **Fase 2 aprobada
+por el humano**; su alcance y orden están fijados en la sección de Fase 2.
 
 Fuentes del concepto:
 
@@ -132,13 +132,55 @@ fuera de este plan de UI y no se da por cubierta.
 
 - No se mueve lógica de negocio al frontend.
 - No se añade framework ni librería de componentes.
-- No se implementa el loader/persistencia del tema (el esquema queda como contrato).
 - No se rediseña la TUI ni el CLI.
+
+## Fase 2: chrome de escritorio y tablero interactivo
+
+Decisiones del humano: menú nativo de escritorio, tarjetas movibles con puntero y
+teclado, Ajustes con tema y colores personalizados, en ese orden. Tres PRs, cada
+uno verificado con build/tests y CI verde antes de fusionar.
+
+### PR 6: menú nativo de escritorio
+
+- Menú de la aplicación Wails v3 en `studio/` (Go): **File** (Cerrar ventana, Salir),
+  **Edit** (deshacer/rehacer, cortar/copiar/pegar, seleccionar todo con roles
+  nativos), **View** (recargar, zoom +/-, zoom normal, herramientas de desarrollo),
+  **Help** (Acerca de Studio).
+- Atajos estándar: `Ctrl/Cmd+Q` salir, `Ctrl/Cmd+R` recargar, `Ctrl/Cmd+±/0` zoom,
+  `Ctrl/Cmd+Z/Y/X/C/V/A` edición.
+- Solo escritorio: la vista de navegador no muestra menú. No cambia el frontend.
+- Verificación: `cd studio && go vet -mod=mod ./... && go test -mod=mod ./...` y
+  prueba manual de la ventana.
+
+### PR 7: tarjetas de tarea movibles entre estados
+
+- Arrastrar con puntero (ratón/táctil) entre columnas Pendiente / En curso /
+  Completada, con zona de drop resaltada y sin reordenar dentro de la columna.
+- Alternativa de teclado: botones «Mover a …» en la tarjeta (o en el detalle) y
+  anuncio `role="status"` del nuevo estado.
+- El movimiento actualiza la tarea en el repositorio de demostración en memoria
+  (`board.update`); sin backend real todavía.
+- Foco gestionado tras mover: la tarjeta conserva/reencuentra el foco.
+- Tests unitarios del helper de transición y del anuncio; los escenarios de
+  demostración siguen funcionando.
+
+### PR 8: Ajustes de tema
+
+- Implementa el loader del esquema Aurora v1 en el frontend: validación propia
+  (sin dependencias) de `schemaVersion`, `mode` y `overrides` allowlisted, con
+  fallback a Aurora ante entrada inválida o desconocida.
+- Aplica `mode` (`system`/`light`/`dark`) y los overrides como custom properties;
+  `system` sigue `prefers-color-scheme`.
+- Modo oscuro: se definen tokens oscuros por defecto (paleta cálida, contraste AA)
+  para todos los tokens semánticos; los overrides se aplican encima.
+- Pantalla Ajustes: selector de modo, inputs de color para cada token permitido,
+  vista previa y «Restablecer». Persistencia en `localStorage` (sin IPC nuevo).
+- Tests: validación (campos desconocidos, token no permitido, hex inválido,
+  fallback) y aplicación/restauración.
+- Si el PR excede 600 líneas contadas, se divide en motor de tema y pantalla.
 
 ## Decisiones abiertas
 
-- Modo oscuro: el esquema ya admite `mode`, pero no hay tokens oscuros definidos;
-  se decide tras el PR 1.
-- Detalle de tarea: drawer en ancho grande y vista completa en narrow (propuesta);
-  confirmar con el usuario.
-- Orden de PRs 3 y 4: intercambiables según prioridad del usuario.
+- Modo oscuro: los valores concretos de la paleta oscura se proponen en el PR 8.
+- Persistencia de ajustes: `localStorage` en Fase 2; un contrato IPC de
+  preferencias queda para cuando el harness lo defina.

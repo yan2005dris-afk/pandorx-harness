@@ -31,6 +31,8 @@ func main() {
 		URL:       "/",
 	})
 
+	app.Menu.Set(studioMenu(app))
+
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
