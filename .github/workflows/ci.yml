@@ -67,7 +67,7 @@ jobs:
           -skip 'TestDelegateCommandRunsTheDelegationAndSealsTheStep|TestDelegateCommandWithEventsFlag|TestProjectScopeRollsTheCatalogBackWhenTheConfigCannotBeWritten|TestSetRoleAssignmentsForScopeProjectSyncsTheProjectCatalog|TestProbeTheSetupWritesTheMachine|TestProbeTheInstallationIsIdempotent|TestProbeTheSetupFromTheHomeDirectory'
 
       - name: Fuzz skill frontmatter
-        run: go test ./internal/orchestration/app/apply_skills -run '^$' -fuzz '^FuzzParseSkill$' -fuzztime=15s -parallel=2
+        run: go test ./internal/runner/skills -run '^$' -fuzz '^FuzzParseSkill$' -fuzztime=15s -parallel=2
 
   job-stdio:
     name: job stdio (${{ matrix.os }})
@@ -88,7 +88,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Run focused STDIO tests
-        run: go test ./cmd/pandorx -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace|TestJobUnixBroker|TestJobUnixEndpoint|TestListenJobUnixEndpoint|TestJobWindowsCursor.*|TestJobWindowsIPC.*)' -count=1 -timeout 3m
+        run: go test ./internal/ipc -run '^(TestJobStdio|TestJobAnswer|TestEffectiveWorkerDBPathRejectsInvalidWorkspace|TestJobUnixBroker|TestJobUnixEndpoint|TestListenJobUnixEndpoint|TestJobWindowsCursor.*|TestJobWindowsIPC.*)' -count=1 -timeout 3m
 
   build:
     name: build (${{ matrix.os }})
