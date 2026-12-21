@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/knowledge/community"
 	"github.com/yan2005dris-afk/pandorx/internal/knowledge/context7"
@@ -56,8 +57,8 @@ func NewRootCmd() *cobra.Command {
 		newMemoryCmd(),
 		NewCodeCmd(),
 		NewDBCmd(),
-		catalogReportCommand("list-roles", "List effective roles, sources and available providers", runner.ListRoles),
-		catalogReportCommand("list-skills", "List effective skill IDs and descriptions", runner.ListAvailableSkills),
+		catalogReportCommand("list-roles", "List effective roles, sources and available providers", delegation.ListRoles),
+		catalogReportCommand("list-skills", "List effective skill IDs and descriptions", delegation.ListAvailableSkills),
 		projectMemoryRecordCommand("remember-project", "Store a structured project-memory declaration with caller provenance"),
 		recordCommand("remember-knowledge", "Store shared technical knowledge with its source", false, rememberKnowledge),
 		relationCommand("create-relation", "Link two records with a typed relation", createRelation),

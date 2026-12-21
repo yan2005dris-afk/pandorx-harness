@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 )
 
 // consolidateCommands gives each family of commands one home, the way
@@ -54,9 +54,9 @@ func consolidateCommands(root *cobra.Command) {
 	mustFind(root, "code").AddCommand(detach(NewReviewCmd(), "complexity"))
 	// capability: the effective (merged) catalog next to the stored one.
 	mustFind(root, "capability", "profile").AddCommand(
-		catalogReportCommand("effective", "List effective roles, sources and available providers", runner.ListRoles))
+		catalogReportCommand("effective", "List effective roles, sources and available providers", delegation.ListRoles))
 	mustFind(root, "capability", "skill").AddCommand(
-		catalogReportCommand("effective", "List effective skill IDs and descriptions", runner.ListAvailableSkills))
+		catalogReportCommand("effective", "List effective skill IDs and descriptions", delegation.ListAvailableSkills))
 
 	for old, replacement := range map[string]string{
 		"search-knowledge":    "pandorx knowledge search",

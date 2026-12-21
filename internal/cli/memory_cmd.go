@@ -12,6 +12,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 type memorySearchOptions struct {
@@ -37,7 +38,7 @@ func newMemoryCmd() *cobra.Command {
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query := strings.Join(args, " ")
-			workspace, err := runner.ResolveWorkspace(opts.workspace, os.Getenv(runner.WorkspaceEnvVar))
+			workspace, err := worktree.ResolveWorkspace(opts.workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}

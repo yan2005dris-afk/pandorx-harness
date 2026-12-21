@@ -7,6 +7,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // stepObserver is a hand-rolled WorkspaceObserver: it answers the next
@@ -39,7 +40,7 @@ func TestADelegatedRunThatChangedNothingIsNotApproved(t *testing.T) {
 		wantState  state.State
 		wantReason string
 	}{
-		{"nothing changed", &stepObserver{prints: []string{"a", "a"}}, state.StateEscalated, runner.EscalationEmptyChange},
+		{"nothing changed", &stepObserver{prints: []string{"a", "a"}}, state.StateEscalated, worktree.EscalationEmptyChange},
 		{"the workspace changed", &stepObserver{prints: []string{"a", "b"}}, state.StateApproved, ""},
 	}
 	for _, tc := range cases {
@@ -88,7 +89,7 @@ func TestDescribeChange(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := runner.DescribeChange(tc.before, tc.after); got != tc.want {
+			if got := worktree.DescribeChange(tc.before, tc.after); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})

@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
@@ -22,6 +23,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // newWorkerCmd returns the `pandorx worker` command.
@@ -51,7 +53,7 @@ func newWorkerCmd() *cobra.Command {
 			if err := requireParentOrchestrator("worker"); err != nil {
 				return err
 			}
-			retention, err := runner.ParseWorktreeRetention(worktreeRetention)
+			retention, err := worktree.ParseWorktreeRetention(worktreeRetention)
 			if err != nil {
 				return err
 			}
@@ -121,7 +123,7 @@ func newWorkerCmd() *cobra.Command {
 				cfg.Jobs = jobsRepo
 			}
 
-			concurrency, err := runner.ResolveWorkerConcurrency(runner.WorkerConcurrencyRequest{Flag: concurrencyFlag})
+			concurrency, err := delegation.ResolveWorkerConcurrency(delegation.WorkerConcurrencyRequest{Flag: concurrencyFlag})
 			if err != nil {
 				return err
 			}
@@ -177,7 +179,7 @@ func newWorkerCmd() *cobra.Command {
 	c.Flags().DurationVar(&leaseDuration, "lease", 30*time.Minute, "lease TTL for claimed jobs")
 	c.Flags().DurationVar(&queueTTL, "queue-ttl", jobs.DefaultQueuedTTL, "expiration TTL for stale queued jobs (0 = unlimited)")
 	c.Flags().DurationVar(&shutdownGrace, "shutdown-grace", 30*time.Second, "time for active jobs to finish after continuous worker shutdown is requested")
-	c.Flags().StringVar(&worktreeRetention, "worktree-retention", string(runner.WorktreeRetentionPreserve), "what a cancelled job does with its worktree: \"preserve\" keeps it for diagnosis, \"cleanup\" removes it as maintenance")
+	c.Flags().StringVar(&worktreeRetention, "worktree-retention", string(worktree.WorktreeRetentionPreserve), "what a cancelled job does with its worktree: \"preserve\" keeps it for diagnosis, \"cleanup\" removes it as maintenance")
 	return c
 }
 
@@ -202,7 +204,7 @@ func capWorkerConcurrency(concurrency, globalLimit int) int {
 // delegation, and the working directory of a detached process is not a
 // promise about where the work belongs.
 func workerWorkspace() (string, error) {
-	if declared := strings.TrimSpace(os.Getenv(runner.WorkspaceEnvVar)); declared != "" {
+	if declared := strings.TrimSpace(os.Getenv(worktree.WorkspaceEnvVar)); declared != "" {
 		abs, err := filepath.Abs(declared)
 		if err != nil {
 			return "", fmt.Errorf("the workspace %q: %w", declared, err)
@@ -223,7 +225,7 @@ func workerWorkspace() (string, error) {
 	return workspace, nil
 }
 
-func runOnce(ctx context.Context, cmd *cobra.Command, cfg runner.DelegationConfig, jobSvc *jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
+func runOnce(ctx context.Context, cmd *cobra.Command, cfg delegation.DelegationConfig, jobSvc *jobs.Service, gate *admissionGate, concurrency int, leaseDuration time.Duration) error {
 	writer := jobs.NewJobWriter(jobSvc, concurrency)
 	err := newCommandWorkerPool(cmd, cfg, jobSvc, writer, gate, concurrency, leaseDuration, nil).Drain(ctx)
 	if errors.Is(err, jobs.ErrJobsFailed) {
@@ -235,7 +237,7 @@ func runOnce(ctx context.Context, cmd *cobra.Command, cfg runner.DelegationConfi
 // runContinuously serves until the drain context ends (first shutdown
 // signal), then graces active runs. forceCtx ends the grace early (second
 // signal) by canceling active runs; the join and cleanup still happen.
-func runContinuously(ctx, forceCtx context.Context, cmd *cobra.Command, cfg runner.DelegationConfig, jobSvc *jobs.Service, gate *admissionGate, concurrency int, leaseDuration, shutdownGrace time.Duration) error {
+func runContinuously(ctx, forceCtx context.Context, cmd *cobra.Command, cfg delegation.DelegationConfig, jobSvc *jobs.Service, gate *admissionGate, concurrency int, leaseDuration, shutdownGrace time.Duration) error {
 	if shutdownGrace <= 0 {
 		return errors.New("--shutdown-grace must be positive")
 	}
@@ -302,7 +304,7 @@ func executionDeadline(job *jobs.DelegateJob, now time.Time) (time.Time, bool) {
 	return startedAt.Add(timeout), true
 }
 
-func newCommandWorkerPool(cmd *cobra.Command, cfg runner.DelegationConfig, jobSvc *jobs.Service, writer *jobs.JobWriter, gate *admissionGate, concurrency int, leaseDuration time.Duration, forceCtx context.Context) *jobs.Pool {
+func newCommandWorkerPool(cmd *cobra.Command, cfg delegation.DelegationConfig, jobSvc *jobs.Service, writer *jobs.JobWriter, gate *admissionGate, concurrency int, leaseDuration time.Duration, forceCtx context.Context) *jobs.Pool {
 	return jobs.NewPool(
 		jobs.Config{
 			Concurrency: concurrency,
@@ -342,13 +344,13 @@ func newCommandWorkerPool(cmd *cobra.Command, cfg runner.DelegationConfig, jobSv
 // A job runs inside an isolated git worktree when the workspace is a git
 // repository, so concurrent workers never collide in the parent working tree.
 // When the workspace is not a repository the job runs in the shared workspace.
-func executeJob(ctx context.Context, cmd *cobra.Command, cfg runner.DelegationConfig, jobSvc *jobs.Service, job *jobs.DelegateJob, leaseDuration time.Duration) error {
+func executeJob(ctx context.Context, cmd *cobra.Command, cfg delegation.DelegationConfig, jobSvc *jobs.Service, job *jobs.DelegateJob, leaseDuration time.Duration) error {
 	return executeJobWithRetryJitter(ctx, cmd, cfg, jobSvc, job, leaseDuration, workerRetryJitter)
 }
 
 // executeJobWithRetryJitter runs one job with a writer scoped to that job. The
 // worker pool shares one writer across every job of the process instead.
-func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg runner.DelegationConfig, jobSvc *jobs.Service, job *jobs.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) error {
+func executeJobWithRetryJitter(ctx context.Context, cmd *cobra.Command, cfg delegation.DelegationConfig, jobSvc *jobs.Service, job *jobs.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) error {
 	writer := jobs.NewJobWriter(jobSvc, 1)
 	defer func() { _ = closeJobWriter(writer) }()
 	return executeJobWithWriter(ctx, cmd, cfg, jobSvc, writer, job, leaseDuration, jitter)
@@ -404,7 +406,7 @@ func executionSeedForJob(ctx context.Context, jobs *jobs.Service, job *jobs.Dele
 	return seed, nil
 }
 
-func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg runner.DelegationConfig, jobSvc *jobs.Service, writer *jobs.JobWriter, job *jobs.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) (err error) {
+func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg delegation.DelegationConfig, jobSvc *jobs.Service, writer *jobs.JobWriter, job *jobs.DelegateJob, leaseDuration time.Duration, jitter func(time.Duration) time.Duration) (err error) {
 	// The agent and its test runs get a temp dir on disk, removed at the end.
 	if jobCtx, cleanupTemp, tmpErr := prepareJobTempDir(ctx, job.ID); tmpErr != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s %v; using the inherited temp dir\n", job.ID, tmpErr)
@@ -422,14 +424,14 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg runner.De
 	// The run this Job executes, if any. A crash between enqueue and the
 	// AttachJob CAS leaves it unbound; the Job key still names it, so
 	// reconciliation binds it instead of losing the run.
-	runID := runner.ExecutionRunIDForJob(ctx, cfg.Runs, job)
+	runID := delegation.ExecutionRunIDForJob(ctx, cfg.Runs, job)
 	reconcileRun := func() {
 		if runID == "" {
 			return
 		}
 		runCtx, cancel := cleanupContext()
 		defer cancel()
-		if _, reconcileErr := runner.DelegationService(cfg).Reconcile(runCtx, runID); reconcileErr != nil {
+		if _, reconcileErr := delegation.DelegationService(cfg).Reconcile(runCtx, runID); reconcileErr != nil {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "run=%s reconcile=failed error=%q\n", runID, reconcileErr)
 			logJob(job.ID, fmt.Sprintf("run=%s reconcile=failed error=%q", runID, reconcileErr))
 		}
@@ -476,7 +478,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg runner.De
 	var stepID, partialOutput string
 	// providerResult is the delegation result, kept for the timeout detail: it
 	// carries measured usage only when the provider returned before the deadline.
-	var providerResult runner.DelegateResult
+	var providerResult delegation.DelegateResult
 	// cleanupCancelledWorktree is set by the worktree defer when a cancelled
 	// job must be cleaned. The outer defer owns the confirmation of the
 	// cancellation, so it also owns the cleanup: a worktree is removed only
@@ -669,11 +671,11 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg runner.De
 	runCfg := cfg
 	runCfg.ReviewJobID = job.ID
 	keepForReview := false
-	worktrees := runner.NewWorktreeManager(cfg.WorkspaceDir)
+	worktrees := worktree.NewWorktreeManager(cfg.WorkspaceDir)
 	if cfg.WorktreeStrategy != nil {
 		worktrees.SetStrategy(cfg.WorktreeStrategy)
 	}
-	var wt *runner.JobWorktree
+	var wt *worktree.JobWorktree
 	var wtErr error
 	var resumeInput string
 	if job.HasInputCheckpoint && job.UserAnswer != "" {
@@ -692,20 +694,20 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg runner.De
 		}
 		resumeInput = saved.ID
 		if saved.ReviewWorktree == "" {
-			wtErr = runner.ErrNotGitRepository
+			wtErr = worktree.ErrNotGitRepository
 		} else {
 			wt, wtErr = worktrees.ReopenInput(ctx, job.ID, saved.ReviewWorktree, saved.InputBranch, saved.InputBaseSHA)
 		}
 	}
 	if resumeInput == "" {
-		options := runner.WorktreeOptions{
+		options := worktree.WorktreeOptions{
 			JobID:    job.ID,
 			Task:     job.Task,
 			TicketID: job.TicketID,
 		}
 		if isTicketWorktreeJob(job) {
 			options.BaseBranch = job.BaseBranch
-			options.BranchName = runner.TicketBranchName(job.TicketID, job.Task)
+			options.BranchName = worktree.TicketBranchName(job.TicketID, job.Task)
 			options.Resume = job.Resume
 			options.Directory, wtErr = storage.TicketWorktreePath(cfg.WorkspaceDir, job.TicketID)
 		}
@@ -728,7 +730,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg runner.De
 				return
 			}
 			if cause := context.Cause(ctx); cause != nil || errors.Is(err, jobs.ErrLeaseLost) {
-				if errors.Is(cause, jobs.ErrCancellationRequested) && cfg.WorktreeRetention == runner.WorktreeRetentionCleanup {
+				if errors.Is(cause, jobs.ErrCancellationRequested) && cfg.WorktreeRetention == worktree.WorktreeRetentionCleanup {
 					// The policy asks for maintenance, but the job is not
 					// cancelled durably yet: the outer defer confirms the
 					// cancellation and then removes the worktree.
@@ -766,7 +768,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg runner.De
 				logJob(job.ID, "job="+job.ID+" worktree_state=cleaned")
 			}
 		}()
-	case errors.Is(wtErr, runner.ErrNotGitRepository):
+	case errors.Is(wtErr, worktree.ErrNotGitRepository):
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job=%s worktree=skipped reason=%q\n", job.ID, wtErr.Error())
 		logJob(job.ID, fmt.Sprintf("job=%s worktree=skipped reason=%q", job.ID, wtErr.Error()))
 	default:
@@ -793,7 +795,7 @@ func executeJobWithWriter(ctx context.Context, cmd *cobra.Command, cfg runner.De
 		return err
 	}
 	runCfg.Providers = trackProviderEffects(cfg.Providers, providerEffects)
-	out, err := runner.DelegationService(runCfg).Execute(ctx, runner.DelegateRequest{
+	out, err := delegation.DelegationService(runCfg).Execute(ctx, delegation.DelegateRequest{
 		ResumeInputLineage:    resumeInput,
 		Role:                  job.Role,
 		Task:                  taskText,
@@ -1204,7 +1206,7 @@ func workerDBPath(workspace string) string {
 	return path
 }
 
-func ticketCompleted(ctx context.Context, board runner.DelegationWorkBoard, ticketID string) bool {
+func ticketCompleted(ctx context.Context, board delegation.DelegationWorkBoard, ticketID string) bool {
 	id := strings.TrimSpace(ticketID)
 	if id == "" || board == nil {
 		return false

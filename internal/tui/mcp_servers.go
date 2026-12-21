@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 	"os"
 	"os/exec"
 	"strings"
@@ -249,7 +249,7 @@ func (m Model) startMCPProbe() (tea.Model, tea.Cmd) {
 	m.MCPServers.probe = request
 	m.MCPServers.showProbeDetails = false
 	return m, func() tea.Msg {
-		workspace, err := runner.ResolveWorkspace("", os.Getenv(runner.WorkspaceEnvVar))
+		workspace, err := worktree.ResolveWorkspace("", os.Getenv(worktree.WorkspaceEnvVar))
 		if err != nil {
 			return mcpProbeMsg{request, config.HealthReport{Status: config.HealthUnhealthy, Error: err.Error()}}
 		}

@@ -19,6 +19,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 )
 
 // RunFlowService is the facade. It is stateless; safe for concurrent use as long
@@ -108,7 +109,7 @@ func (s *RunFlowService) verifyScopeGate(ctx context.Context, req RunFlowRequest
 	if strings.TrimSpace(planContent) == "" {
 		return nil
 	}
-	declared := ExtractDeclaredFiles(planContent)
+	declared := verifier.ExtractDeclaredFiles(planContent)
 	if len(declared) == 0 {
 		return nil
 	}
@@ -123,7 +124,7 @@ func verifyWorkspaceScopeGate(ctx context.Context, workspaceDir string, declared
 	if err != nil {
 		return err
 	}
-	if err := VerifyFileBoundaries(declared, modified); err != nil {
+	if err := verifier.VerifyFileBoundaries(declared, modified); err != nil {
 		return &ErrScopeViolation{Cause: err}
 	}
 	return nil
@@ -146,7 +147,7 @@ func (s *RunFlowService) verifyDiffBudgetGate(ctx context.Context, req RunFlowRe
 	planContent := latestPlanOutput(lineage)
 	hasStacked := false
 	if strings.TrimSpace(planContent) != "" {
-		hasStacked = StackedStrategyFromPlan(planContent)
+		hasStacked = verifier.StackedStrategyFromPlan(planContent)
 	}
 	return verifyWorkspaceDiffBudgetGate(ctx, req.WorkspaceDir, hasStacked)
 }
@@ -155,12 +156,12 @@ func verifyWorkspaceDiffBudgetGate(ctx context.Context, workspaceDir string, has
 	if strings.TrimSpace(workspaceDir) == "" {
 		return nil
 	}
-	maxBudget := DefaultMaxDiffBudget
-	authored, err := AuthoredChangedLines(ctx, workspaceDir)
+	maxBudget := verifier.DefaultMaxDiffBudget
+	authored, err := verifier.AuthoredChangedLines(ctx, workspaceDir)
 	if err != nil {
 		return err
 	}
-	if err := VerifyDiffBudget(authored, maxBudget, hasStacked); err != nil {
+	if err := verifier.VerifyDiffBudget(authored, maxBudget, hasStacked); err != nil {
 		return &ErrDiffBudgetExceeded{Cause: err}
 	}
 	return nil

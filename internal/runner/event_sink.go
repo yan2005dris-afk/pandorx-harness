@@ -64,3 +64,15 @@ func JobCompletionEvent(jobID, lineageID, state, warning string) Event {
 		Phase:     EventPhaseEnd,
 	}
 }
+
+func emitEvent(sink EventSink, lineageID, step, state string, phase EventPhase) {
+	if sink == nil {
+		return
+	}
+	sink.Emit(Event{
+		LineageID: lineageID,
+		Step:      step,
+		State:     state,
+		Phase:     phase,
+	})
+}

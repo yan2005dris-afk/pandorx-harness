@@ -18,6 +18,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // The delegated run is the second shape of the same engine: one role does a
@@ -133,7 +134,7 @@ type DelegatedRunRequest struct {
 	// Observer, when set together with WorkspaceDir, enables the
 	// empty-change guard: a work that left the workspace as it found it is
 	// never approved. Nil keeps the verdict of the review alone.
-	Observer WorkspaceObserver
+	Observer worktree.WorkspaceObserver
 
 	// LearningsSink receives the ## Aprendizajes section of the worker
 	// output, when one is present. Nil keeps the old behavior: no
@@ -600,7 +601,7 @@ func (s *RunFlowService) RunDelegated(ctx context.Context, req DelegatedRunReque
 						return s.failDelegated(ctx, runReq, lineage, stepsExecuted, oerr, req.Events)
 					}
 					if now == baseline {
-						next, reason = state.StateEscalated, EscalationEmptyChange
+						next, reason = state.StateEscalated, worktree.EscalationEmptyChange
 					}
 				}
 				if err := lineage.Transition(next); err != nil {
@@ -813,7 +814,7 @@ func (s *RunFlowService) sealDelegated(
 	}, nil
 }
 
-func observeReviewWorkspace(observer WorkspaceObserver, dir, baseline string) (*orchestration.ReviewWorkspace, error) {
+func observeReviewWorkspace(observer worktree.WorkspaceObserver, dir, baseline string) (*orchestration.ReviewWorkspace, error) {
 	if observer == nil || dir == "" {
 		return nil, nil
 	}
@@ -920,18 +921,6 @@ func (s *RunFlowService) runDelegatedReviewer(
 
 	return s.runReviewerLenses(ctx, req, lineage, providers, capabilities, step, rc,
 		parentStepID, stepsExecuted, invoker, emitter)
-}
-
-func emitEvent(sink EventSink, lineageID, step, state string, phase EventPhase) {
-	if sink == nil {
-		return
-	}
-	sink.Emit(Event{
-		LineageID: lineageID,
-		Step:      step,
-		State:     state,
-		Phase:     phase,
-	})
 }
 
 func lineageIDOf(lineage *orchestration.Lineage) string {
@@ -1104,7 +1093,7 @@ func (s *RunFlowService) materializeChange(req DelegatedRunRequest, baseline str
 		if err != nil {
 			return err
 		}
-		change := DescribeChange(baseline, now)
+		change := worktree.DescribeChange(baseline, now)
 		if change != "" {
 			listing = change
 		}

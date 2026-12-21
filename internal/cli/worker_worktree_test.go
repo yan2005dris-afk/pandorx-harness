@@ -14,12 +14,14 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // initGitRepo creates a git repository with one commit and returns its root.
@@ -99,12 +101,12 @@ func scrubGitEnv(env []string) []string {
 // the branch name (e.g., "pandorx-feat-write-a-marker-jobisolated").
 func wtDirForJobWithTask(repo, jobID, task string) string {
 	ctx := context.Background()
-	account := runner.NewWorktreeManager(repo).ResolveGitAccount(ctx)
-	branch := runner.SynthesizeBranchName(account, runner.WorktreeOptions{
+	account := worktree.NewWorktreeManager(repo).ResolveGitAccount(ctx)
+	branch := worktree.SynthesizeBranchName(account, worktree.WorktreeOptions{
 		JobID: jobID,
 		Task:  task,
 	})
-	return filepath.Join(runner.DefaultWorktreeBaseDirForTest(), sanitizeForWorktree(branch+"-"+jobID))
+	return filepath.Join(worktree.DefaultWorktreeBaseDirForTest(), sanitizeForWorktree(branch+"-"+jobID))
 }
 
 func sanitizeForWorktree(id string) string {
@@ -131,12 +133,12 @@ func TestWorktreeCreatesAndPrunesCleanWorktree(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-clean")
+	wt, err := worktree.NewWorktreeManager(repo).Create(ctx, "job-clean")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	// Worktree lives outside the repo, under os.TempDir()/pandorx/worktrees/
-	wantDir := filepath.Join(runner.DefaultWorktreeBaseDirForTest(), "job-clean")
+	wantDir := filepath.Join(worktree.DefaultWorktreeBaseDirForTest(), "job-clean")
 	if wt.Dir != wantDir {
 		t.Fatalf("worktree dir = %q, want %q", wt.Dir, wantDir)
 	}
@@ -162,7 +164,7 @@ func TestWorktreePersistsChangesOnBranch(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-changed")
+	wt, err := worktree.NewWorktreeManager(repo).Create(ctx, "job-changed")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -197,7 +199,7 @@ func TestWorktreeCheckpointKeepsTheWorkOfTheJob(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-checkpoint")
+	wt, err := worktree.NewWorktreeManager(repo).Create(ctx, "job-checkpoint")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -242,7 +244,7 @@ func TestWorktreeCheckpointOfAnUnchangedJobIsNotAnError(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-unchanged")
+	wt, err := worktree.NewWorktreeManager(repo).Create(ctx, "job-unchanged")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -259,7 +261,7 @@ func TestWorktreePreserveKeepsTheWorkAndTheDirectory(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-preserved")
+	wt, err := worktree.NewWorktreeManager(repo).Create(ctx, "job-preserved")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -361,7 +363,7 @@ func TestWorktreeIgnoresMaterializedPandorxArtifacts(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepo(t)
 
-	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-artifacts")
+	wt, err := worktree.NewWorktreeManager(repo).Create(ctx, "job-artifacts")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -389,8 +391,8 @@ func TestWorktreeIgnoresMaterializedPandorxArtifacts(t *testing.T) {
 
 func TestWorktreeNonGitWorkspaceReturnsErrNotGitRepository(t *testing.T) {
 	dir := t.TempDir()
-	_, err := runner.NewWorktreeManager(dir).Create(context.Background(), "job-nogit")
-	if !errors.Is(err, runner.ErrNotGitRepository) {
+	_, err := worktree.NewWorktreeManager(dir).Create(context.Background(), "job-nogit")
+	if !errors.Is(err, worktree.ErrNotGitRepository) {
 		t.Fatalf("err = %v, want ErrNotGitRepository", err)
 	}
 }
@@ -486,7 +488,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 	cfg.Authorization = allowAuth{}
 
 	jobSvc := jobs.NewService(cfg.Jobs)
-	queued, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
+	queued, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{
 		Role: "implementer", Task: "write a marker", Ticket: slug, Background: true, RequireReviewApproval: new(bool),
 	})
 	if err != nil || queued.JobID == "" {
@@ -521,7 +523,7 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 	if _, err := os.Stat(filepath.Join(repo, "worktree-marker.txt")); !os.IsNotExist(err) {
 		t.Fatal("the job mutated the parent workspace instead of the worktree")
 	}
-	expectedBranch := runner.SynthesizeBranchName(runner.NewWorktreeManager(repo).ResolveGitAccount(ctx), runner.WorktreeOptions{
+	expectedBranch := worktree.SynthesizeBranchName(worktree.NewWorktreeManager(repo).ResolveGitAccount(ctx), worktree.WorktreeOptions{
 		JobID:    claimed.ID,
 		Task:     claimed.Task,
 		TicketID: claimed.TicketID,
@@ -531,21 +533,21 @@ func testWorkerExecuteJobRunsInIsolatedWorktree(t *testing.T, slug string) {
 		t.Fatalf("branch does not carry the isolated work: %q", got)
 	}
 	// Worktree dir is outside the repo now; verify it was removed.
-	wtDir := filepath.Join(runner.DefaultWorktreeBaseDirForTest(), sanitizeForWorktree(expectedBranch+"-"+claimed.ID))
+	wtDir := filepath.Join(worktree.DefaultWorktreeBaseDirForTest(), sanitizeForWorktree(expectedBranch+"-"+claimed.ID))
 	if _, err := os.Stat(wtDir); !os.IsNotExist(err) {
 		t.Fatal("the worktree was not removed after the job")
 	}
 
 	if slug != "" {
 		prompts = nil
-		svc := runner.DelegationService(cfg)
-		paused, err := svc.Execute(ctx, runner.DelegateRequest{
+		svc := delegation.DelegationService(cfg)
+		paused, err := svc.Execute(ctx, delegation.DelegateRequest{
 			Role: "implementer", Task: "write a marker in the foreground", Ticket: slug,
 		})
 		if err != nil || paused.LineageID == "" || paused.State != "awaiting_review_approval" {
 			t.Fatalf("expected foreground delegation to pause for review: %+v, %v", paused, err)
 		}
-		review, err := svc.Execute(ctx, runner.DelegateRequest{
+		review, err := svc.Execute(ctx, delegation.DelegateRequest{
 			Role: "implementer", TargetID: paused.LineageID, ReviewDecision: "approve",
 		})
 		if err != nil || review.State != "approved" {
@@ -626,7 +628,7 @@ func TestWorkerExecuteJobPreservesWorktreeOnFailure(t *testing.T) {
 	// failure. The default EphemeralPruneStrategy always removes the
 	// directory, which is the correct behavior for WSL2/Linux but not
 	// what this test validates.
-	cfg.WorktreeStrategy = &runner.PersistentStrategy{}
+	cfg.WorktreeStrategy = &worktree.PersistentStrategy{}
 
 	jobSvc := jobs.NewService(cfg.Jobs)
 	job := &jobs.DelegateJob{ID: "job-failed-review", RequireReviewApproval: new(bool), Role: "implementer", Task: "write and fail review", Provider: "mock", Model: "a-model"}
@@ -650,7 +652,7 @@ func TestWorkerExecuteJobPreservesWorktreeOnFailure(t *testing.T) {
 	}
 
 	// Verify the branch is preserved and carries the work
-	branchName := runner.SynthesizeBranchName(runner.NewWorktreeManager(repo).ResolveGitAccount(ctx), runner.WorktreeOptions{
+	branchName := worktree.SynthesizeBranchName(worktree.NewWorktreeManager(repo).ResolveGitAccount(ctx), worktree.WorktreeOptions{
 		JobID: claimed.ID,
 		Task:  job.Task,
 	})
@@ -729,7 +731,7 @@ func TestWorkerTicketJobRetainsWorktreeAfterSuccess(t *testing.T) {
 			}
 			defer closeFn()
 			cfg.Authorization = allowAuth{}
-			cfg.WorktreeStrategy = &runner.EphemeralPruneStrategy{}
+			cfg.WorktreeStrategy = &worktree.EphemeralPruneStrategy{}
 			if tc.ticketID != "" {
 				if _, err := cfg.Board.Record(ctx, &project.WorkLogEntry{
 					ID: tc.ticketID, Kind: project.WorkKindTask, Title: "retain ticket worktree",
@@ -756,12 +758,12 @@ func TestWorkerTicketJobRetainsWorktreeAfterSuccess(t *testing.T) {
 				t.Fatalf("execute: %v", err)
 			}
 
-			branch := runner.SynthesizeBranchName(runner.NewWorktreeManager(repo).ResolveGitAccount(ctx), runner.WorktreeOptions{
+			branch := worktree.SynthesizeBranchName(worktree.NewWorktreeManager(repo).ResolveGitAccount(ctx), worktree.WorktreeOptions{
 				JobID: claimed.ID, Task: claimed.Task, TicketID: claimed.TicketID,
 			})
 			worktreeDir := wtDirForJobWithTask(repo, claimed.ID, claimed.Task)
 			if tc.keep {
-				branch = runner.TicketBranchName(tc.ticketID, claimed.Task)
+				branch = worktree.TicketBranchName(tc.ticketID, claimed.Task)
 				worktreeDir, err = storage.TicketWorktreePath(repo, tc.ticketID)
 				if err != nil {
 					t.Fatalf("ticket worktree path: %v", err)
@@ -844,7 +846,7 @@ func TestWorkerCanResumeReviewAfterQuotaFailure(t *testing.T) {
 	}
 
 	provider.reviewError = nil
-	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
+	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{
 		Role: "implementer", Task: job.Task, TargetID: paused.LineageID, ReviewDecision: "approve",
 	})
 	if err != nil {
@@ -926,7 +928,7 @@ func TestWorkerHonorsQueuedReviewApproval(t *testing.T) {
 			defer closeFn()
 			cfg.Authorization = allowAuth{}
 
-			queued, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
+			queued, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{
 				Role: "implementer", Task: "write for review", Background: true, RequireReviewApproval: tc.option,
 			})
 			if err != nil {
@@ -971,7 +973,7 @@ func TestWorkerHonorsQueuedReviewApproval(t *testing.T) {
 			if err != nil || lineage == nil || lineage.ReviewJobID != job.ID || lineage.ReviewWorktree == "" {
 				t.Fatalf("checkpoint did not retain workspace and job: %+v, %v", lineage, err)
 			}
-			out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
+			out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{
 				Role: job.Role, Task: job.Task, TargetID: result.LineageID, ReviewDecision: tc.decision,
 			})
 			want := "approved"
@@ -1030,7 +1032,7 @@ func TestTheCheckpointWorksOnARepositoryThatIgnoresItsRuntimeData(t *testing.T) 
 	ctx := context.Background()
 	repo := initGitRepoIgnoringPandorxData(t)
 
-	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-ignored")
+	wt, err := worktree.NewWorktreeManager(repo).Create(ctx, "job-ignored")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -1058,7 +1060,7 @@ func TestThePreserveWorksOnARepositoryThatIgnoresItsRuntimeData(t *testing.T) {
 	ctx := context.Background()
 	repo := initGitRepoIgnoringPandorxData(t)
 
-	wt, err := runner.NewWorktreeManager(repo).Create(ctx, "job-ignored-preserve")
+	wt, err := worktree.NewWorktreeManager(repo).Create(ctx, "job-ignored-preserve")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -1122,9 +1124,9 @@ func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
 		}
 		cfg.Authorization = allowAuth{}
 		cfg.Runner = nil
-		service := runner.DelegationService(cfg)
+		service := delegation.DelegationService(cfg)
 		if attempt == 0 {
-			out, err := service.Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "edit partial", Background: true})
+			out, err := service.Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "edit partial", Background: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1134,7 +1136,7 @@ func TestWorkerResumesPartialEditsAfterRestart(t *testing.T) {
 			if err != nil || job.Question != "Which items?" || !job.MultiSelect || len(job.Options) != 2 || !job.Options[0].Recommended {
 				t.Fatalf("lost question: %+v %v", job, err)
 			}
-			req := runner.DelegateRequest{TargetID: jobID, SelectedOptions: []string{"A,B", "bad"}}
+			req := delegation.DelegateRequest{TargetID: jobID, SelectedOptions: []string{"A,B", "bad"}}
 			if _, err := service.Execute(ctx, req); err == nil {
 				t.Fatal("invalid answer accepted")
 			}

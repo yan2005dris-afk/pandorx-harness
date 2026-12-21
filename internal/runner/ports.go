@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
-	"io/fs"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 var (
@@ -74,37 +74,9 @@ type MaterializerFactory interface {
 	New(string) Materializer
 }
 
-// WorkspaceFiles reads workspace metadata needed to build delegation prompts and tickets.
-type WorkspaceFiles interface {
-	Lstat(string) (fs.FileInfo, error)
-	ReadFile(string) ([]byte, error)
-	Stat(string) (fs.FileInfo, error)
-}
-
 // PlanSymbolMap resolves the declared-file symbol context for a work item.
 type PlanSymbolMap interface {
 	Resolve(context.Context, string, string) string
-}
-
-// TicketWorktreeRequest describes an isolated ticket workspace to prepare.
-type TicketWorktreeRequest struct {
-	WorkspaceDir string
-	TicketSlug   string
-	Task         string
-	BaseBranch   string
-	Resume       bool
-}
-
-// TicketWorktree is the Git workspace prepared for a ticket delegation.
-type TicketWorktree struct {
-	Dir     string
-	Branch  string
-	BaseSHA string
-}
-
-// TicketWorktreeFactory prepares a ticket branch and its isolated workspace.
-type TicketWorktreeFactory interface {
-	CreateTicketWorktree(context.Context, TicketWorktreeRequest) (TicketWorktree, error)
 }
 
 // DelegateConfig contains the dependencies shared by all delegation entrypoints.
@@ -134,7 +106,7 @@ type DelegateConfig struct {
 	NativeOverflow     NativeOverflow
 	Board              DelegateWorkBoard
 	Events             EventSink
-	Observer           WorkspaceObserver
+	Observer           worktree.WorkspaceObserver
 	Jobs               DelegateJobStore
 	ReviewJobID        string
 	InputBaseSHA       string `json:"input_base_sha,omitempty"`
@@ -160,7 +132,7 @@ type DelegateConfig struct {
 	Warn                func(string)
 	LiveWriter          io.Writer
 	MaterializerFactory MaterializerFactory
-	WorkspaceFiles      WorkspaceFiles
+	WorkspaceFiles      worktree.WorkspaceFiles
 	PlanSymbolMap       PlanSymbolMap
-	TicketWorktrees     TicketWorktreeFactory
+	TicketWorktrees     worktree.TicketWorktreeFactory
 }

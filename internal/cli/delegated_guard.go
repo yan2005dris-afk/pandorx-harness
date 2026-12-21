@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 )
 
 // requireParentOrchestrator keeps the local name of the shared use-case
@@ -13,5 +13,5 @@ import (
 // account is the boundary (ADR 0032) and the delegated role is a cooperative
 // environment hint. See run_flow.RequireParentOrchestrator.
 func requireParentOrchestrator(command string) error {
-	return runner.RequireParentOrchestrator(command)
+	return delegation.RequireParentOrchestrator(command)
 }

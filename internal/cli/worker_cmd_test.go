@@ -12,11 +12,13 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 func TestWorkerConfigFlagDefaults(t *testing.T) {
@@ -204,7 +206,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	cfg.WorkspaceDir = work
 
 	// Enqueue in background.
-	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: true})
+	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: true})
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
@@ -236,7 +238,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	// Compare with sync execution of same task: the mock is deterministic,
 	// so the background-executed job must seal the same output the sync
 	// path produces for the same input (S5).
-	syncOut, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: false})
+	syncOut, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: false})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -291,7 +293,7 @@ func TestWorkerExecuteEmitsProgressEvents(t *testing.T) {
 	rec := &recordingEvents{}
 	cfg.Events = rec
 
-	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "emit events", Background: true})
+	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "emit events", Background: true})
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
@@ -353,7 +355,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 			cfg.Authorization = allowAuth{}
 			cfg.WorkspaceDir = work
 
-			first, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "first", Background: true})
+			first, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "first", Background: true})
 			if err != nil {
 				t.Fatalf("first background: %v", err)
 			}
@@ -365,7 +367,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 				if _, err := jobSvc.Claim(ctx, "w", time.Minute); err != nil {
 					t.Fatalf("claim first to simulate a live runner: %v", err)
 				}
-				second, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "second", Background: true})
+				second, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "second", Background: true})
 				if err != nil {
 					t.Fatalf("second background: %v", err)
 				}
@@ -410,7 +412,7 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("record ticket: %v", err)
 	}
-	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "budgeted task", Ticket: "wl-budget", Background: true})
+	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "budgeted task", Ticket: "wl-budget", Background: true})
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
@@ -481,7 +483,7 @@ func (b *blockingProvider) concurrency() (active, max int) {
 	return b.active, b.max
 }
 
-func newWorkerTestHarness(t *testing.T, provider runner.Provider) (*cobra.Command, runner.DelegationConfig, *jobs.Service) {
+func newWorkerTestHarness(t *testing.T, provider runner.Provider) (*cobra.Command, delegation.DelegationConfig, *jobs.Service) {
 	t.Helper()
 	unsetGitEnv(t)
 	ctx := context.Background()
@@ -1048,7 +1050,7 @@ func TestTheWorkerResolvesTheDeclaredWorkspaceOverItsWorkingDirectory(t *testing
 	// the person that launched the server.
 	elsewhere := t.TempDir()
 	t.Chdir(elsewhere)
-	t.Setenv(runner.WorkspaceEnvVar, declared)
+	t.Setenv(worktree.WorkspaceEnvVar, declared)
 
 	got, err := workerWorkspace()
 	if err != nil {
@@ -1064,7 +1066,7 @@ func TestTheWorkerResolvesTheDeclaredWorkspaceOverItsWorkingDirectory(t *testing
 func TestTheWorkerFallsBackToItsWorkingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	t.Setenv(runner.WorkspaceEnvVar, "")
+	t.Setenv(worktree.WorkspaceEnvVar, "")
 
 	got, err := workerWorkspace()
 	if err != nil {
@@ -1082,7 +1084,7 @@ func TestTheWorkerFallsBackToItsWorkingDirectory(t *testing.T) {
 func TestTheWorkerRefusesADeclaredWorkspaceThatIsNotThere(t *testing.T) {
 	t.Chdir(t.TempDir())
 	missing := filepath.Join(t.TempDir(), "missing")
-	t.Setenv(runner.WorkspaceEnvVar, missing)
+	t.Setenv(worktree.WorkspaceEnvVar, missing)
 
 	if _, err := workerWorkspace(); err == nil {
 		t.Fatal("expected an error for a workspace that is not there")

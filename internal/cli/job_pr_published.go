@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -155,7 +155,7 @@ func enqueuePRReview(cmd *cobra.Command, ctx context.Context, workspace, groupID
 	}
 	defer closeSink()
 	noApprovalPause := false
-	result, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
+	result, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{
 		Role:                  "reviewer",
 		Task:                  task,
 		GroupID:               groupID,

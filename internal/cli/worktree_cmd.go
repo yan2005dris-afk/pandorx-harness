@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // newWorktreeCmd returns `pandorx worktree`, the maintenance of job worktrees.
@@ -34,8 +34,8 @@ func newWorktreeCmd() *cobra.Command {
 // collectOrphanWorktrees removes (or with dryRun lists) the orphan worktrees
 // under the job worktrees directory and reports the count to out.
 func collectOrphanWorktrees(out io.Writer, dryRun bool) error {
-	base := runner.WorktreeBaseDir()
-	removed, err := runner.CollectOrphanWorktrees(base, dryRun)
+	base := worktree.WorktreeBaseDir()
+	removed, err := worktree.CollectOrphanWorktrees(base, dryRun)
 	verb := "removed"
 	if dryRun {
 		verb = "would remove"

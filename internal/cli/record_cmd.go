@@ -12,12 +12,13 @@ import (
 
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // recordCommand reads one JSON request and writes one result. Global knowledge
@@ -35,7 +36,7 @@ func recordCommand[I any](name, short string, projectScoped bool, run func(*cobr
 		}
 		var dir string
 		if projectScoped {
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -228,7 +229,7 @@ func projectMemoryRecordCommandWithTTY(name, short string, isTTY func(io.Reader,
 				in.Provenance = project.MemoryProvenanceHumanConfirmed
 			}
 			in.AllowOther = allowOther
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -326,11 +327,11 @@ func relatedRecords(cmd *cobra.Command, svc *memory.RelationsService, in related
 	return map[string]any{"records": records, "count": len(records)}, err
 }
 
-func catalogReportCommand[T any](name, short string, report func(context.Context, *runner.DelegationConfig) (T, error)) *cobra.Command {
+func catalogReportCommand[T any](name, short string, report func(context.Context, *delegation.DelegationConfig) (T, error)) *cobra.Command {
 	var workspace string
 	cmd := &cobra.Command{Use: name, Short: short, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}

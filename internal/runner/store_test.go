@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
+	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 )
 
 func TestSaveArtifactWritesTheFileOfTheStage(t *testing.T) {
@@ -34,7 +35,7 @@ func TestSaveArtifactWritesTheFileOfTheStage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	if string(data) != Render(artifact) {
+	if string(data) != verifier.Render(artifact) {
 		t.Fatalf("the file is not the rendered artifact:\n%s", data)
 	}
 

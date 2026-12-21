@@ -9,9 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // executionRunSchemaVersion is the workspace schema that added execution_runs
@@ -50,7 +50,7 @@ func openRunReadDB(ctx context.Context, rootDir string) (*sqlite.DB, error) {
 
 // resolveRunWorkspace resolves the project directory shared by the run commands.
 func resolveRunWorkspace(workspaceFlag string) (string, error) {
-	resolved, err := runner.ResolveWorkspace(workspaceFlag, os.Getenv(runner.WorkspaceEnvVar))
+	resolved, err := worktree.ResolveWorkspace(workspaceFlag, os.Getenv(worktree.WorkspaceEnvVar))
 	if err != nil {
 		return "", fmt.Errorf("the workspace: %w", err)
 	}

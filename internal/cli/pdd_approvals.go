@@ -14,6 +14,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // refinementLedgerSchemaVersion is the workspace schema that added the ledger.
@@ -59,7 +60,7 @@ func newPddApprovalsCmd() *cobra.Command {
 			"Rows are listed newest first; with a slug only that task's approvals are shown.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}

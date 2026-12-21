@@ -14,6 +14,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
+	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 )
 
 // TestResult represents the structured output of `pandorx test properties --json`.
@@ -55,7 +56,7 @@ func newTestPropertiesCmd() *cobra.Command {
 				return fmt.Errorf("failed to resolve profiles: %w", err)
 			}
 
-			verifySvc := runner.NewVerifyService()
+			verifySvc := verifier.NewVerifyService()
 			steps, err := verifySvc.Resolve(context.Background(), profilesList, nil, workspaceDir)
 			if err != nil {
 				return fmt.Errorf("failed to resolve verification steps: %w", err)

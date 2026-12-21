@@ -14,8 +14,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 func newMemoryReviewCmd() *cobra.Command {
@@ -135,7 +135,7 @@ func newMemoryReclassifyCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra
 			if err := confirmMemoryMutation(cmd, "reclassify", isTTY); err != nil {
 				return err
 			}
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -196,7 +196,7 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 			if replacement.Provenance == project.MemoryProvenanceHumanConfirmed {
 				return fmt.Errorf("memory supersede: replacement cannot assert human_confirmed; confirm it separately")
 			}
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -223,7 +223,7 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 }
 
 func openMemoryLifecycleService(workspace string) (*sqlite.DB, *memory.LifecycleService, error) {
-	ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+	ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -235,7 +235,7 @@ func openMemoryLifecycleService(workspace string) (*sqlite.DB, *memory.Lifecycle
 }
 
 func regenerateMemoryViewsForWorkspace(ctx context.Context, workspace string, db *sqlite.DB) (bool, error) {
-	ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+	ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 	if err != nil {
 		return false, err
 	}

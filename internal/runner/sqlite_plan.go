@@ -6,15 +6,15 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
-func projectWorkspace(cfg DelegateConfig) string {
+func ProjectWorkspace(cfg DelegateConfig) string {
 	if cfg.ProjectWorkspace != "" {
 		return cfg.ProjectWorkspace
 	}
 	return cfg.WorkspaceDir
 }
 
-func sqlitePlanInstructions(cfg DelegateConfig, slug string) string {
-	workspace := " --workspace " + shellArgument(projectWorkspace(cfg))
+func SQLitePlanInstructions(cfg DelegateConfig, slug string) string {
+	workspace := " --workspace " + shellArgument(ProjectWorkspace(cfg))
 	database := ""
 	if cfg.ProjectDBPath != "" {
 		database = " --db " + shellArgument(cfg.ProjectDBPath)
@@ -28,9 +28,9 @@ func sqlitePlanInstructions(cfg DelegateConfig, slug string) string {
 		"pandorx memory search '<focused search terms>'" + workspace + database + " --source memory"
 }
 
-func sqliteReviewPrompt(cfg DelegateConfig, ticket *project.WorkLogEntry, canRead bool) string {
+func SQLiteReviewPrompt(cfg DelegateConfig, ticket *project.WorkLogEntry, canRead bool) string {
 	if canRead {
-		return sqlitePlanInstructions(cfg, ticket.ID)
+		return SQLitePlanInstructions(cfg, ticket.ID)
 	}
 	return "## PDD plan from the project SQLite board\n" + ticket.Body
 }

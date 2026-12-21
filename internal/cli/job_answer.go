@@ -4,9 +4,9 @@ import (
 	"errors"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/ipc"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -37,7 +37,7 @@ func newJobAnswerCmd() *cobra.Command {
 			if err != nil && !errors.Is(err, jobs.ErrAlreadyAnswered) {
 				return err
 			}
-			_, err = runner.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
+			_, err = delegation.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
 			return err
 		},
 	}

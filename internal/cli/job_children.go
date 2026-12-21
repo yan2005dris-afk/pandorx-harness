@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
@@ -66,7 +66,7 @@ func newJobChildrenCmd() *cobra.Command {
 					return fmt.Errorf("batch ID does not match the parent's current proposal")
 				}
 			}
-			spawner := runner.NewWorkerSpawnerExec(workspace, dbPath)
+			spawner := delegation.NewWorkerSpawnerExec(workspace, dbPath)
 			switch {
 			case rejection != "":
 				if err := repo.DecideChildBatch(ctx, parent, batch, "reject"); err != nil {
@@ -111,7 +111,7 @@ func newJobChildrenCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := runner.ValidateChildBatch(parent, proposal, limits, admission); err != nil {
+				if err := delegation.ValidateChildBatch(parent, proposal, limits, admission); err != nil {
 					return err
 				}
 				parentUsage := state.ExecutionUsage{}
@@ -150,15 +150,15 @@ func newJobChildrenCmd() *cobra.Command {
 				defer closeConfig()
 				cfg.MaxQueued = maxQueued
 				cfg.Runner = spawner
-				service := runner.DelegationService(cfg)
-				results := make([]runner.DelegateResult, 0, len(proposal.Units))
+				service := delegation.DelegationService(cfg)
+				results := make([]delegation.DelegateResult, 0, len(proposal.Units))
 				for index, unit := range proposal.Units {
 					// The child is derived from the parent, never from defaults:
 					// it cannot gain skills, capabilities, priority, attempts,
 					// review, PR authorization or budget that the parent lacks.
-					request := runner.InheritChildRequest(parent, unit, parent.BudgetLines)
+					request := delegation.InheritChildRequest(parent, unit, parent.BudgetLines)
 					request.ExecutionBudget = request.ExecutionBudget.MostRestrictive(
-						runner.RemainingChildBudget(parent, parentUsage))
+						delegation.RemainingChildBudget(parent, parentUsage))
 					request.GroupID = batch
 					request.IdempotencyKey = fmt.Sprintf("%s-%d", batch, index+1)
 					result, err := service.Execute(ctx, request)
@@ -187,7 +187,7 @@ func newJobChildrenCmd() *cobra.Command {
 					return err
 				}
 				verdict := map[string]any{"allowed": true, "limits": limits, "limits_source": source}
-				if err := runner.ValidateChildBatch(parent, proposal, limits, admission); err != nil {
+				if err := delegation.ValidateChildBatch(parent, proposal, limits, admission); err != nil {
 					verdict["allowed"] = false
 					verdict["reason"] = err.Error()
 				}
@@ -209,22 +209,22 @@ func newJobChildrenCmd() *cobra.Command {
 }
 
 // measureChildBatchAdmission gathers the tree, batch and queue facts the admission policy reads; it only queries.
-func measureChildBatchAdmission(ctx context.Context, repo *jobs.DelegateJobRepositorySQLite, parent *jobs.DelegateJob, proposal jobs.ChildDelegationProposal, batch string, maxQueued int) (runner.ChildBatchAdmission, error) {
+func measureChildBatchAdmission(ctx context.Context, repo *jobs.DelegateJobRepositorySQLite, parent *jobs.DelegateJob, proposal jobs.ChildDelegationProposal, batch string, maxQueued int) (delegation.ChildBatchAdmission, error) {
 	depth, err := repo.Depth(ctx, parent.ID)
 	if err != nil {
-		return runner.ChildBatchAdmission{}, err
+		return delegation.ChildBatchAdmission{}, err
 	}
 	tree, err := repo.Descendants(ctx, parent.ID)
 	if err != nil {
-		return runner.ChildBatchAdmission{}, err
+		return delegation.ChildBatchAdmission{}, err
 	}
 	ancestors, err := repo.Ancestors(ctx, parent.ID)
 	if err != nil {
-		return runner.ChildBatchAdmission{}, err
+		return delegation.ChildBatchAdmission{}, err
 	}
-	admission := runner.ChildBatchAdmission{
+	admission := delegation.ChildBatchAdmission{
 		ParentDepth: depth,
-		Descendants: runner.DescendantUnits(tree),
+		Descendants: delegation.DescendantUnits(tree),
 		Truncated:   tree.Truncated,
 		MaxQueued:   maxQueued,
 	}
@@ -236,10 +236,10 @@ func measureChildBatchAdmission(ctx context.Context, repo *jobs.DelegateJobRepos
 	if _, err := repo.GetChildBatch(ctx, batch); err == nil {
 		admission.Decided = true
 	} else if !errors.Is(err, jobs.ErrChildBatchNotFound) {
-		return runner.ChildBatchAdmission{}, err
+		return delegation.ChildBatchAdmission{}, err
 	}
 	if admission.Queued, err = repo.CountQueued(ctx); err != nil {
-		return runner.ChildBatchAdmission{}, err
+		return delegation.ChildBatchAdmission{}, err
 	}
 	admission.Pending = len(proposal.Units)
 	if proposal.Mode == "native" {
@@ -250,7 +250,7 @@ func measureChildBatchAdmission(ctx context.Context, repo *jobs.DelegateJobRepos
 	}
 	members, err := repo.ListGroup(ctx, batch)
 	if err != nil && !errors.Is(err, jobs.ErrGroupNotFound) {
-		return runner.ChildBatchAdmission{}, err
+		return delegation.ChildBatchAdmission{}, err
 	}
 	dispatched := 0
 	for _, job := range members {
@@ -318,7 +318,7 @@ func terminalChildState(state jobs.DelegateJobState) bool {
 // sealed only when every child is terminal; native units are sealed host_owned
 // because Pandorx cannot stop or confirm an agent the host owns. Repeating the
 // command is safe: an existing matching seal is resumed, never rewritten.
-func abandonChildBatch(ctx context.Context, cmd *cobra.Command, repo *jobs.DelegateJobRepositorySQLite, spawner *runner.WorkerSpawnerExec, parent *jobs.DelegateJob, batch string) error {
+func abandonChildBatch(ctx context.Context, cmd *cobra.Command, repo *jobs.DelegateJobRepositorySQLite, spawner *delegation.WorkerSpawnerExec, parent *jobs.DelegateJob, batch string) error {
 	ledger, err := repo.GetChildBatch(ctx, batch)
 	if err != nil {
 		return fmt.Errorf("abandon batch %s: %w", batch, err)
@@ -382,7 +382,7 @@ func abandonChildBatch(ctx context.Context, cmd *cobra.Command, repo *jobs.Deleg
 // resumeAbandonedBatch delivers an abandoned seal to the paused parent. It is
 // the second half of the operation, so repeating it after an interruption
 // between the seal and the resume finishes the recovery.
-func resumeAbandonedBatch(ctx context.Context, repo *jobs.DelegateJobRepositorySQLite, spawner *runner.WorkerSpawnerExec, parent *jobs.DelegateJob, batch string, outcome jobs.ChildBatchOutcome) error {
+func resumeAbandonedBatch(ctx context.Context, repo *jobs.DelegateJobRepositorySQLite, spawner *delegation.WorkerSpawnerExec, parent *jobs.DelegateJob, batch string, outcome jobs.ChildBatchOutcome) error {
 	answer := fmt.Sprintf("Child batch %s was abandoned (%s). Do not wait for it; report the blocker or propose a new batch.", batch, outcome)
 	if outcome == jobs.ChildBatchOutcomeHostOwned {
 		answer += " Its native units are host-owned: Pandorx cannot stop or confirm them."

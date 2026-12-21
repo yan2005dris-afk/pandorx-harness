@@ -13,6 +13,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/cli"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 )
 
@@ -138,7 +139,7 @@ func TestBuildDelegationConfigUnavailableGlobalCatalogFallsBackWithoutAuthorizin
 			// The project policy can restrict the machine trust, not create
 			// it: without a machine policy the delegation is refused even
 			// though the project allowed it.
-			_, err = runner.DelegationService(cfg).Execute(context.Background(), runner.DelegateRequest{
+			_, err = delegation.DelegationService(cfg).Execute(context.Background(), delegation.DelegateRequest{
 				Role: "implementer",
 				Task: "say hello",
 			})

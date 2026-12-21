@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/claude"
@@ -33,6 +34,7 @@ import (
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 )
 
 // NewRunCmd returns the cobra command for `pandorx run --flow=<file>
@@ -74,7 +76,7 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 			// the same way approving a review is: a delegated agent requests
 			// changes to its parent instead of deciding its own plan.
 			if planDecision != "" {
-				if err := runner.RequireParentOrchestrator("run --plan-decision"); err != nil {
+				if err := delegation.RequireParentOrchestrator("run --plan-decision"); err != nil {
 					return err
 				}
 			}
@@ -820,7 +822,7 @@ func marshalReceipt(r orchestration.Receipt) ([]byte, error) {
 // were written go to stdout, and the run continues.
 func writeArtifacts(flowPath string, lineage *orchestration.Lineage) {
 	store := runner.NewStore(runner.DefaultRoot(artifactWorkspace(flowPath)))
-	paths, err := runner.NewReportService(store).SaveLineage(context.Background(), lineage)
+	paths, err := verifier.NewReportService(store).SaveLineage(context.Background(), lineage)
 	for _, p := range paths {
 		fmt.Println(p)
 	}

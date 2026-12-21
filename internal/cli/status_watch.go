@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 )
 
 // errWorkerLost ends a watch whose running job stopped renewing its lease.
@@ -28,7 +28,7 @@ type statusEvent struct {
 	CancelReason   string     `json:"cancel_reason,omitempty"`
 }
 
-func eventOf(s runner.TaskStatusOutput) statusEvent {
+func eventOf(s delegation.TaskStatusOutput) statusEvent {
 	id := s.JobID
 	if id == "" {
 		id = s.LineageID
@@ -46,12 +46,12 @@ func eventOf(s runner.TaskStatusOutput) statusEvent {
 // log or the database) and at least every tick (a lost lease writes nothing),
 // emits only what changed, and returns at a terminal state. Human checkpoints
 // (needs_input, awaiting_review_approval) and success end without error.
-func watchTaskStatus(ctx context.Context, load func(context.Context) (runner.TaskStatusOutput, error),
-	wake <-chan struct{}, tick time.Duration, emit func(statusEvent)) (runner.TaskStatusOutput, error) {
+func watchTaskStatus(ctx context.Context, load func(context.Context) (delegation.TaskStatusOutput, error),
+	wake <-chan struct{}, tick time.Duration, emit func(statusEvent)) (delegation.TaskStatusOutput, error) {
 	var last *statusEvent
 	for {
 		if err := ctx.Err(); err != nil {
-			return runner.TaskStatusOutput{}, err
+			return delegation.TaskStatusOutput{}, err
 		}
 		s, err := load(ctx)
 		if err != nil {
@@ -96,19 +96,19 @@ type statusCheckpointEvent struct {
 }
 
 func followJobCheckpoints(ctx context.Context, jobID string, afterCursor int64,
-	load func(context.Context) (runner.TaskStatusOutput, error),
+	load func(context.Context) (delegation.TaskStatusOutput, error),
 	list func(context.Context, string, int64, int) ([]jobs.DelegateJobEvent, error),
-	wake <-chan struct{}, tick time.Duration, emit func(statusCheckpointEvent) error) (runner.TaskStatusOutput, error) {
+	wake <-chan struct{}, tick time.Duration, emit func(statusCheckpointEvent) error) (delegation.TaskStatusOutput, error) {
 	if jobID == "" {
-		return runner.TaskStatusOutput{}, fmt.Errorf("job checkpoint watch: job id is required")
+		return delegation.TaskStatusOutput{}, fmt.Errorf("job checkpoint watch: job id is required")
 	}
 	if afterCursor < 0 {
-		return runner.TaskStatusOutput{}, fmt.Errorf("job checkpoint watch: event cursor must not be negative")
+		return delegation.TaskStatusOutput{}, fmt.Errorf("job checkpoint watch: event cursor must not be negative")
 	}
 	cursor := afterCursor
 	for {
 		if err := ctx.Err(); err != nil {
-			return runner.TaskStatusOutput{}, err
+			return delegation.TaskStatusOutput{}, err
 		}
 		status, err := load(ctx)
 		if err != nil {

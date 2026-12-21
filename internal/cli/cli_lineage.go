@@ -11,11 +11,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/telemetry"
 )
 
 // NewLineageCmd returns the cobra command for `pandorx lineage ...`,
@@ -80,7 +82,7 @@ func newLineageShowCmd() *cobra.Command {
 			switch strings.ToLower(strings.TrimSpace(format)) {
 			case "", "plain":
 			case "otlp":
-				raw, err := runner.ExportLineageOTLPJSON(l)
+				raw, err := telemetry.ExportLineageOTLPJSON(l)
 				if err != nil {
 					return err
 				}
@@ -165,7 +167,7 @@ consolidated result, and the verdict is the one the engine takes after every
 review.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := runner.RequireParentOrchestrator("review rerun"); err != nil {
+			if err := delegation.RequireParentOrchestrator("review rerun"); err != nil {
 				return err
 			}
 			ctx := context.Background()

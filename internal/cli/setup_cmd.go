@@ -17,6 +17,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/tui"
+	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 )
 
 // newSetupCmd returns the command that configures the machine
@@ -189,7 +190,7 @@ func newSetupModel() (tui.Model, func(), error) {
 	if err != nil {
 		return model, closeCatalog, fmt.Errorf("the workspace: %w", err)
 	}
-	model.Reports = runner.NewReportService(runner.NewStore(runner.DefaultRoot(workspace)))
+	model.Reports = verifier.NewReportService(runner.NewStore(runner.DefaultRoot(workspace)))
 	model.Requirements = setupFlowRunner{
 		config: setupConfiguration.service, workspace: workspace,
 		dbPath: setupFlowDBPath(workspace),
