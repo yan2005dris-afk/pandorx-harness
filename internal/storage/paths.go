@@ -5,8 +5,10 @@
 //	~/.pandorx/knowledge/knowledge.db              shared knowledge (Context7 docs, community gotchas)
 //
 // The project-id is derived deterministically from the workspace absolute path
-// (<slug>-<hash8>) so clones and worktrees of the same repository get distinct
-// isolated databases. $PANDORX_HOME overrides the storage root for tests and CI.
+// (<slug>-<hash8>): clones of a repository get distinct isolated databases,
+// while linked git worktrees resolve to the repository they belong to and
+// share its project database. $PANDORX_HOME overrides the storage root for
+// tests and CI.
 package storage
 
 import (
@@ -88,6 +90,11 @@ func ProjectDBPath(workspaceDir string) (string, error) {
 	abs, err := resolveAbs(workspaceDir)
 	if err != nil {
 		return "", err
+	}
+	// A linked worktree is the same project as the repository it belongs to:
+	// all its worktrees share one database instead of creating one per path.
+	if root := linkedWorktreeRoot(abs); root != "" {
+		abs = root
 	}
 
 	// Declarative project name takes priority: all workspaces declaring the
@@ -179,6 +186,43 @@ func EnsureDirs() error {
 		return fmt.Errorf("storage: mkdir knowledge: %w", err)
 	}
 	return nil
+}
+
+// linkedWorktreeRoot returns the root of the repository a linked git worktree
+// belongs to, or "" when dir is not a linked worktree.
+//
+// Git writes a .git *file* in every linked worktree with the line
+// "gitdir: <root>/.git/worktrees/<name>", so the root is found by pure file
+// inspection, without running git. Submodules also use a .git file but point at
+// <super>/.git/modules/<name>: they are separate projects and are not resolved.
+func linkedWorktreeRoot(dir string) string {
+	gitPath := filepath.Join(dir, ".git")
+	info, err := os.Lstat(gitPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	data, err := os.ReadFile(gitPath)
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(string(data))
+	const prefix = "gitdir:"
+	if !strings.HasPrefix(line, prefix) {
+		return ""
+	}
+	gitdir := strings.TrimSpace(strings.TrimPrefix(line, prefix))
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(dir, gitdir)
+	}
+	gitdir = filepath.Clean(gitdir)
+	if filepath.Base(filepath.Dir(gitdir)) != "worktrees" {
+		return ""
+	}
+	common := filepath.Dir(filepath.Dir(gitdir)) // <root>/.git
+	if filepath.Base(common) != ".git" {
+		return ""
+	}
+	return filepath.Dir(common)
 }
 
 // resolveAbs returns workspaceDir as an absolute path with symlinks resolved.
