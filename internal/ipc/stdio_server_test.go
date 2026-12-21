@@ -764,7 +764,7 @@ func getJob(t *testing.T, dbPath, id string) *jobs.DelegateJob {
 	return job
 }
 
-func mustJSON(t *testing.T, value any) []byte {
+func mustJSON(t testing.TB, value any) []byte {
 	t.Helper()
 	data, err := json.Marshal(value)
 	if err != nil {

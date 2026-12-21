@@ -180,7 +180,7 @@ func TestJobUnixEndpointClosePreservesReplacement(t *testing.T) {
 	}
 }
 
-func tempJobUnixSocketPath(t *testing.T) string {
+func tempJobUnixSocketPath(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
 	if len(filepath.Join(dir, "s")) >= 90 {
