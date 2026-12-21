@@ -1,0 +1,98 @@
+# Plan de chat en Studio
+
+Estado: **propuesta pendiente de aprobación humana**. No se escribe código de
+producción hasta que se apruebe.
+
+## Objetivo
+
+Chat propio en Studio que usa la misma cuenta y configuración que el CLI: el
+usuario elige el agente (rol), puede continuar una conversación existente o
+crear una nueva, y ve la respuesta en streaming de tokens. La UI no posee
+lógica de negocio: el turno lo ejecuta el harness y Studio solo llama al broker.
+
+## Decisiones aprobadas por el humano
+
+- El turno se ejecuta como en el CLI (broker en proceso), no como Job durable.
+- Selección de agente por rol; **orchestrator primero** y el resto después.
+- Streaming de tokens real, no la salida cruda del proceso.
+- Se pueden crear conversaciones nuevas desde Studio.
+- Los roles se mostrarán dentro de Proveedores cuando exista su lectura.
+
+## Punto de partida (verificado)
+
+- El turno conversacional de la TUI vive en `internal/cli/setup_chat.go`
+  (`setupOrchestrator`): resuelve rol → modelo del catálogo → proveedor →
+  capacidades → sesión del proveedor, y persiste con `internal/chat`.
+- El contrato de proveedores (`internal/provider.Provider`) solo tiene
+  `Complete`; no hay streaming de tokens. Los proveedores son CLIs.
+- Hay 11 proveedores declarados en `internal/config` (`claude`, `gemini`,
+  `openai`, `minimax`, `mcode`, `antigravity`, `codex`, `opencode`, `junie`,
+  `ollama`, `devin`), cada uno con su adapter.
+- El broker ya sirve lecturas de Studio y el protocolo JSON-RPC admite
+  notificaciones (`jobs/event`), así que hay sitio para deltas de chat.
+- Las conversaciones se guardan por ámbito (`TaskID`/`LineageID`) y se pueden
+  crear con `EnsureSession`.
+
+## Arquitectura propuesta
+
+```
+Studio (React) ── Call.ByName ──▶ WorkspaceService / ChatService (Go)
+                                        │
+                                        ▼
+                              broker IPC (en proceso)
+                                        │
+                    ┌───────────────────┴───────────────────┐
+                    ▼                                       ▼
+        chat/send · chat/cancel                  notificaciones chat/delta
+                    │                                       ▲
+                    ▼                                       │
+        servicio de turno conversacional ── StreamingProvider
+        (extraído de internal/cli)            (puerto opcional)
+                    │
+                    ▼
+        internal/chat (persistencia) + provider adapters
+```
+
+- **Servicio de turno**: se extrae la lógica de `setupOrchestrator` a un paquete
+  reutilizable (p. ej. `internal/chat/turn`) con su propio contexto, límites y
+  persistencia. La TUI pasa a usarlo sin cambiar comportamiento.
+- **Puerto de streaming**: interfaz opcional `StreamingProvider` con
+  `CompleteStream(ctx, req, onDelta)`; el adaptador que no la implemente usa
+  `Complete` y emite un único delta final. Matriz inicial: solo los proveedores
+  cuyo CLI emite eventos de tokens de forma documentada.
+- **Contrato del broker**: `chat/send` (rol, ámbito de conversación o id de
+  conversación, mensaje), `chat/cancel` y notificaciones `chat/delta`
+  (texto incremental), `chat/done` (mensaje final, uso y coste) y `chat/error`
+  (error tipado). El historial se acota como en las lecturas (máx. 500 mensajes).
+- **Persistencia**: el mensaje del usuario y el del asistente se guardan con
+  `internal/chat` en la misma sesión; una conversación nueva se crea con
+  `EnsureSession` para el ámbito elegido.
+- **Seguridad y límites**: las claves API nunca cruzan al frontend; timeout por
+  turno (2 min como la TUI), cancelación explícita, historial acotado y coste
+  devuelto en `chat/done` para mostrarlo.
+
+## Fases (un PR por fase)
+
+| PR | Alcance | Criterios de aceptación |
+|---|---|---|
+| 6.1 | Extraer el turno conversacional a un servicio reutilizable | TUI con el mismo comportamiento; tests del servicio; `go test ./...` verde |
+| 6.2 | Puerto `StreamingProvider` + adapter del proveedor del orchestrator que soporte streaming, con fallback | Tests de deltas y de fallback; sin cambios de protocolo |
+| 6.3 | Broker `chat/send`, `chat/cancel` y notificaciones | Tests de protocolo: deltas, done con uso/coste, cancelación, error, historial acotado |
+| 6.4 | UI de Chat en Studio: selector de agente (orchestrator), nueva conversación o existente, composer, deltas en vivo, cancelar | Build/tests verdes; probado en la ventana Wails |
+| 6.5 | Roles restantes (planner, implementer, reviewer) y lectura de Proveedores/roles | Selector completo; sección Proveedores con mapeo rol → modelo resuelto |
+
+Cada PR debe medir ≤600 líneas contadas; si una fase se excede, se divide.
+
+## Riesgos
+
+- La forma de streaming depende de cada CLI; puede que algunos proveedores no
+  emitan tokens y solo entreguen la respuesta final (fallback aceptado).
+- El turno dentro del broker usa las claves del usuario: hay que cuidar el
+  timeout, la cancelación y no filtrar credenciales en errores ni eventos.
+- Un turno puede ser largo; la UI debe poder cancelar y seguir navegable.
+
+## Decisiones abiertas
+
+- Matriz inicial de proveedores con streaming real (se propone en 6.2).
+- ¿El coste se muestra por turno o acumulado por conversación?
+- ¿Límite de turnos concurrentes por proyecto (uno como la TUI, o varios)?
