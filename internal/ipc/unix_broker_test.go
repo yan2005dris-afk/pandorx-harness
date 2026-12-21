@@ -49,7 +49,7 @@ func TestJobUnixBrokerStreamsEventsAndEOFDoesNotMutateJob(t *testing.T) {
 		t.Fatalf("exclusive resume cursor = %v, want %v", resumedEvent["cursor"], secondCursor)
 	}
 }
-func startJobUnixBrokerForTest(t *testing.T, workspace, dbPath string, limits jobUnixBrokerLimits) string {
+func startJobUnixBrokerForTest(t testing.TB, workspace, dbPath string, limits jobUnixBrokerLimits) string {
 	t.Helper()
 	socketPath := tempJobUnixSocketPath(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -76,7 +76,7 @@ func startJobUnixBrokerForTest(t *testing.T, workspace, dbPath string, limits jo
 	return ""
 }
 
-func dialJobUnixBrokerForTest(t *testing.T, socketPath string) *net.UnixConn {
+func dialJobUnixBrokerForTest(t testing.TB, socketPath string) *net.UnixConn {
 	t.Helper()
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socketPath, Net: "unix"})
 	if err != nil {
@@ -85,7 +85,7 @@ func dialJobUnixBrokerForTest(t *testing.T, socketPath string) *net.UnixConn {
 	return conn
 }
 
-func writeJobUnixBrokerRequest(t *testing.T, conn *net.UnixConn, id, method string, params any) {
+func writeJobUnixBrokerRequest(t testing.TB, conn *net.UnixConn, id, method string, params any) {
 	t.Helper()
 	data := append(mustJSON(t, map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}), '\n')
 	if _, err := conn.Write(data); err != nil {
@@ -93,7 +93,7 @@ func writeJobUnixBrokerRequest(t *testing.T, conn *net.UnixConn, id, method stri
 	}
 }
 
-func subscribeJobUnixBroker(t *testing.T, conn *net.UnixConn, reader *json.Decoder, id, jobID string, afterCursor any) map[string]any {
+func subscribeJobUnixBroker(t testing.TB, conn *net.UnixConn, reader *json.Decoder, id, jobID string, afterCursor any) map[string]any {
 	t.Helper()
 	writeJobUnixBrokerRequest(t, conn, id, "jobs/subscribe", map[string]any{
 		"protocol": "pandorx.job-subscription", "version": 1, "type": "subscribe", "request_id": id, "job_id": jobID, "after_cursor": afterCursor,
@@ -101,11 +101,11 @@ func subscribeJobUnixBroker(t *testing.T, conn *net.UnixConn, reader *json.Decod
 	return readJobUnixBrokerMessage(t, conn, reader)
 }
 
-func readJobUnixBrokerEvent(t *testing.T, conn *net.UnixConn, reader *json.Decoder) map[string]any {
+func readJobUnixBrokerEvent(t testing.TB, conn *net.UnixConn, reader *json.Decoder) map[string]any {
 	return readJobUnixBrokerMessage(t, conn, reader)["params"].(map[string]any)["event"].(map[string]any)
 }
 
-func readJobUnixBrokerMessage(t *testing.T, conn *net.UnixConn, reader *json.Decoder) map[string]any {
+func readJobUnixBrokerMessage(t testing.TB, conn *net.UnixConn, reader *json.Decoder) map[string]any {
 	t.Helper()
 	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	var message map[string]any

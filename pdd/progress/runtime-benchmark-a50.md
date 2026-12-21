@@ -15,7 +15,7 @@ Alcance:
 1. A50.1: metodología con entorno, carga, niveles (proceso, suscripción, consulta), métricas y qué no se informa.
 2. A50.2: baseline de `BenchmarkJobEventSubscription` (1000 eventos, páginas de 100) y tabla de referencia con los benchmarks SQLite de ADR 0049.
 
-Fuera de alcance: medir CPU/RSS de un worker real ejecutando un Job (no hay proveedor determinista en el CLI; se declara `not measured`), latencia extremo a extremo del broker y plataformas no ejecutadas.
+Fuera de alcance: medir CPU/RSS de un worker real ejecutando un Job (no hay proveedor determinista en el CLI; se declara `not measured`) y plataformas no ejecutadas. Extensión 2026-12-21: la latencia extremo a extremo del broker se mide con `BenchmarkJobUnixBrokerEventLatency` (`internal/ipc`), sin cambiar el broker.
 
 Tamaño estimado: S-M (~180 líneas).
 Estrategia de entrega: Single PR a develop, máximo 600 líneas contra su base inmediata.
