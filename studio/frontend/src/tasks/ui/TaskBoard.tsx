@@ -126,7 +126,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
           onSave={saveTask}
         />
       ) : (
-        <div className={`tasks-layout${selectedTask ? ' tasks-layout--with-detail' : ''}`}>
+        <>
           <Surface className="task-surface task-board-panel" aria-labelledby="task-board-title">
             <div className="task-board-heading">
               <div>
@@ -239,7 +239,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
               onEdit={() => setEditor('edit')}
             />
           )}
-        </div>
+        </>
       )}
       <p className="task-announcement" role="status">{statusMessage}</p>
       <p className="task-announcement" role="alert">{result.kind === 'error' ? 'No se pudieron cargar las tareas de demostración.' : ''}</p>
