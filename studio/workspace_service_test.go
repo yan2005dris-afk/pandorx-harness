@@ -2,10 +2,28 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestFileExists(t *testing.T) {
+	dir := t.TempDir()
+	if fileExists(dir) {
+		t.Error("a directory must not count as an initialized project")
+	}
+	if fileExists(filepath.Join(dir, "missing.db")) {
+		t.Error("a missing file reported as existing")
+	}
+	path := filepath.Join(dir, "pandorx.db")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !fileExists(path) {
+		t.Error("an existing project database was not detected")
+	}
+}
 
 func TestReadsWithoutWorkspaceFailCleanly(t *testing.T) {
 	service := NewWorkspaceService()

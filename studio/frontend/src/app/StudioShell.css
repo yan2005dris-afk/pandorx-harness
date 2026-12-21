@@ -18,6 +18,7 @@
 .language-picker { min-height: 1.9rem; padding: .1rem .35rem; border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; font-size: var(--font-size-small); cursor: pointer; }
 .demo-flag, .demo-tag { display: inline-flex; align-items: center; gap: .5rem; padding: .375rem .625rem; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface-muted); color: var(--color-text-secondary); font-size: .75rem; font-weight: var(--font-weight-semibold); white-space: nowrap; }
 .main-content { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(1.25rem, 3vw, 2.5rem); }
+.workspace-notice { margin: 0 0 1rem; padding: .5rem .75rem; border: 1px solid var(--color-border); border-left: 3px solid var(--color-accent); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-secondary); font-size: var(--font-size-small); }
 .main-content--tasks { display: flex; flex-direction: column; max-width: none; min-height: 0; }
 .main-content--tasks .tasks-view { flex: 1; min-height: 0; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 2rem; }

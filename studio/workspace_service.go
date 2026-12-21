@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -11,11 +12,14 @@ import (
 )
 
 // WorkspacePaths is the resolved selection for one workspace directory.
+// Initialized reports whether the project database already exists: without it
+// there is nothing to read and no broker is started.
 type WorkspacePaths struct {
-	Workspace  string `json:"workspace"`
-	DBPath     string `json:"dbPath"`
-	SocketPath string `json:"socketPath"`
-	Broker     string `json:"broker"`
+	Workspace   string `json:"workspace"`
+	DBPath      string `json:"dbPath"`
+	SocketPath  string `json:"socketPath"`
+	Broker      string `json:"broker"`
+	Initialized bool   `json:"initialized"`
 }
 
 // WorkspaceService opens a directory picker, resolves the shared project paths
@@ -51,6 +55,12 @@ func (s *WorkspaceService) Open() (WorkspacePaths, error) {
 	if err != nil || paths.Workspace == "" {
 		return paths, err
 	}
+	// A folder without an initialized project only reports its paths: starting
+	// a broker there would serve an empty database.
+	if !fileExists(paths.DBPath) {
+		return paths, nil
+	}
+	paths.Initialized = true
 	state, err := s.broker.Ensure(paths.SocketPath, paths.Workspace, paths.DBPath)
 	if err != nil {
 		return WorkspacePaths{}, err
@@ -111,6 +121,12 @@ func (s *WorkspaceService) Close() {
 		_ = client.Close()
 	}
 	s.broker.Stop()
+}
+
+// fileExists reports whether path is an existing regular file.
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 // resolveWorkspace resolves one directory; "" means the dialog was cancelled.

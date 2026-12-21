@@ -11,6 +11,7 @@ import (
 var assets embed.FS
 
 func main() {
+	workspace := NewWorkspaceService()
 	app := application.New(application.Options{
 		Name:        "pandorx-studio-poc",
 		Description: "Experimental desktop shell for Studio",
@@ -19,7 +20,7 @@ func main() {
 		},
 		Services: []application.Service{
 			application.NewService(NewSessionService()),
-			application.NewService(NewWorkspaceService()),
+			application.NewService(workspace),
 		},
 	})
 
@@ -32,7 +33,7 @@ func main() {
 		URL:       "/",
 	})
 
-	app.Menu.Set(studioMenu(app))
+	app.Menu.Set(studioMenu(app, workspace))
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

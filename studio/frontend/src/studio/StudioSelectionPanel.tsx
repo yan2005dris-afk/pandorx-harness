@@ -102,6 +102,9 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
                 if (!workspace) return { label: 'Carpeta', detail: 'sin binding Wails' }
                 const picked = await workspace.open()
                 if (!picked.workspace) return { label: 'Carpeta', detail: 'selección cancelada' }
+                if (!picked.initialized) {
+                  return { label: 'Carpeta sin proyecto', detail: `${picked.workspace} · no hay un proyecto Pandorx inicializado` }
+                }
                 onSelection({ workspace: picked.workspace, dbPath: picked.dbPath, socketPath: picked.socketPath })
                 onWorkspaceOpened?.(picked)
                 return { label: 'Carpeta abierta', detail: `${picked.workspace} · broker ${picked.broker}` }

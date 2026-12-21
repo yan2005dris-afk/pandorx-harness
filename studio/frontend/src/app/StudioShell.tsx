@@ -26,10 +26,11 @@ type StudioShellProps = {
   activeSection: SectionId
   onNavigate: (section: SectionId) => void
   onOpenSettings: () => void
+  notice?: string
   children?: ReactNode
 }
 
-export function StudioShell({ activeSection, onNavigate, onOpenSettings, children }: StudioShellProps) {
+export function StudioShell({ activeSection, onNavigate, onOpenSettings, notice, children }: StudioShellProps) {
   const { t, language, setLanguage } = useI18n()
   const active = sections.find((section) => section.id === activeSection) ?? sections[0]
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -102,6 +103,7 @@ export function StudioShell({ activeSection, onNavigate, onOpenSettings, childre
           </div>
         </header>
         <main id="main-content" className={`main-content main-content--${activeSection}`} tabIndex={-1}>
+          {notice && <p className="workspace-notice" role="status">{notice}</p>}
           <header className="page-heading">
             <div>
               <p className="eyebrow">Studio workspace</p>
