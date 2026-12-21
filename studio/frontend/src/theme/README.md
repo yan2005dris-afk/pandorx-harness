@@ -8,7 +8,7 @@ The Studio frontend now loads this contract itself: `application/theme-service.t
 validates it without dependencies, resolves `system` against
 `prefers-color-scheme`, applies the mode and overrides as CSS custom properties,
 and persists the result in `localStorage` (`pandorx.studio.theme`). The Ajustes
-screen (`ui/SettingsPanel.tsx`) offers the mode selector, per-token color inputs
+screen (`ui/SettingsModal.tsx`) offers the mode selector, per-token color inputs
 and a reset action.
 
 There is still no IPC for theme preferences and the harness does not send

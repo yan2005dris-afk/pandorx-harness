@@ -1,25 +1,33 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ComponentType, type ReactNode } from 'react'
 import { Button } from '../shared/ui/components'
+import {
+  IconCapabilities,
+  IconEvents,
+  IconOverview,
+  IconProviders,
+  IconSettings,
+  IconTasks,
+} from '../shared/ui/icons'
 import { ReservedSection, isReservedSection } from './ReservedSection'
 
-export type SectionId = 'overview' | 'tasks' | 'events' | 'providers' | 'capabilities' | 'settings'
+export type SectionId = 'overview' | 'tasks' | 'events' | 'providers' | 'capabilities'
 
-const sections: { id: SectionId; label: string; description: string }[] = [
-  { id: 'overview', label: 'Resumen', description: 'Un punto de partida claro para tu espacio de Studio.' },
-  { id: 'tasks', label: 'Tareas', description: 'Organiza y consulta tareas ficticias del espacio de Studio.' },
-  { id: 'events', label: 'Eventos', description: 'Observa eventos durables y conexiones de suscripción ficticias.' },
-  { id: 'providers', label: 'Proveedores', description: 'Un espacio reservado para futuras conexiones de proveedores.' },
-  { id: 'capabilities', label: 'Capacidades', description: 'Un espacio reservado para descubrir capacidades.' },
-  { id: 'settings', label: 'Ajustes', description: 'Personaliza el modo y los colores de tu espacio de Studio.' },
+const sections: { id: SectionId; label: string; description: string; icon: ComponentType }[] = [
+  { id: 'overview', label: 'Resumen', description: 'Un punto de partida claro para tu espacio de Studio.', icon: IconOverview },
+  { id: 'tasks', label: 'Tareas', description: 'Organiza y consulta tareas ficticias del espacio de Studio.', icon: IconTasks },
+  { id: 'events', label: 'Eventos', description: 'Observa eventos durables y conexiones de suscripción ficticias.', icon: IconEvents },
+  { id: 'providers', label: 'Proveedores', description: 'Un espacio reservado para futuras conexiones de proveedores.', icon: IconProviders },
+  { id: 'capabilities', label: 'Capacidades', description: 'Un espacio reservado para descubrir capacidades.', icon: IconCapabilities },
 ]
 
 type StudioShellProps = {
   activeSection: SectionId
   onNavigate: (section: SectionId) => void
+  onOpenSettings: () => void
   children?: ReactNode
 }
 
-export function StudioShell({ activeSection, onNavigate, children }: StudioShellProps) {
+export function StudioShell({ activeSection, onNavigate, onOpenSettings, children }: StudioShellProps) {
   const active = sections.find((section) => section.id === activeSection) ?? sections[0]
   const headingRef = useRef<HTMLHeadingElement>(null)
   const previousSection = useRef(activeSection)
@@ -37,27 +45,40 @@ export function StudioShell({ activeSection, onNavigate, children }: StudioShell
       <aside className="sidebar">
         <a className="brand" href="#main-content" aria-label="Studio, inicio">
           <span className="brand-mark" aria-hidden="true">S</span>
-          <span>Studio<small>Espacio de trabajo</small></span>
         </a>
         <p className="sidebar-label">Navegación</p>
         <nav aria-label="Navegación principal">
           <ul className="nav-list">
-            {sections.map((section) => (
-              <li key={section.id}>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="nav-item"
-                  aria-current={activeSection === section.id ? 'page' : undefined}
-                  onClick={() => onNavigate(section.id)}
-                >
-                  <span className="nav-marker" aria-hidden="true" />{section.label}
-                </Button>
-              </li>
-            ))}
+            {sections.map((section) => {
+              const Icon = section.icon
+              return (
+                <li key={section.id}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="nav-item"
+                    aria-current={activeSection === section.id ? 'page' : undefined}
+                    onClick={() => onNavigate(section.id)}
+                  >
+                    <Icon />{section.label}
+                  </Button>
+                </li>
+              )
+            })}
           </ul>
         </nav>
-        <div className="sidebar-note"><strong>Vista de demostración</strong>Datos de demostración salvo conexión real por IPC.</div>
+        <div className="sidebar-footer">
+          <Button
+            type="button"
+            variant="secondary"
+            className="settings-trigger"
+            aria-haspopup="dialog"
+            onClick={onOpenSettings}
+          >
+            <IconSettings />Ajustes
+          </Button>
+          <div className="sidebar-note"><strong>Vista de demostración</strong>Datos de demostración salvo conexión real por IPC.</div>
+        </div>
       </aside>
 
       <div className="main-column">
