@@ -93,9 +93,10 @@ Un flujo mínimo demostrable (crear→autorizar→ejecutar→responder→revisar
 - **Pruebas:** versión obsoleta, comando repetido, aceptación sin transición.
 - **Estimación:** 350-450 líneas.
 
-### WU5 - Composición del frontend (S2, S7)
+### WU5 - Composición del frontend (S2, S7) - entregada
 - **Alcance:** `App.tsx` compone los adaptadores reales con la selección de Job/tarea; mocks conservados para tests.
-- **Pruebas:** build + tests con mock (si se añade runner).
+- **Salida:** `SessionService` expone por Wails las lecturas A46 (Task/Run/conversación), la autorización de run y la decisión de revisión sobre la sesión IPC; `App.tsx` compone esos adaptadores con la selección de Job/tarea y conserva los mocks cuando no hay binding Wails. El adaptador `studio/frontend/src/review/review-decision.ts` separa aceptación de confirmación: `confirmed` solo existe en la variante confirmada.
+- **Pruebas:** build + typecheck del frontend (`npm run build`) y prueba Go del binding sobre un broker falso; la ventana Wails no se ejecuta en esta máquina (falta webkitgtk-6.0).
 - **Estimación:** 300-400 líneas.
 
 ## 9. Orden, dependencias y entrega

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net"
 	"sync"
 
@@ -68,15 +68,26 @@ func (s *SessionService) Snapshot() ipc.Snapshot {
 	return session.Snapshot()
 }
 
+// errNoSession is the error of a call without a running subscription.
+var errNoSession = errors.New("no session is running")
+
+// live returns the running session or the error of a call without one.
+func (s *SessionService) live() (*ipc.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.session == nil {
+		return nil, errNoSession
+	}
+	return s.session, nil
+}
+
 // Answer sends the human answer to the checkpoint of the followed Job over
 // the live subscription. The broker applies it: the UI gets the acceptance,
 // never a claimed transition, and the workspace database is never opened.
 func (s *SessionService) Answer(answer string) (ipc.AnswerAccepted, error) {
-	s.mu.Lock()
-	session := s.session
-	s.mu.Unlock()
-	if session == nil {
-		return ipc.AnswerAccepted{}, fmt.Errorf("no session is running")
+	session, err := s.live()
+	if err != nil {
+		return ipc.AnswerAccepted{}, err
 	}
 	return session.Answer(context.Background(), answer)
 }
@@ -84,24 +95,74 @@ func (s *SessionService) Answer(answer string) (ipc.AnswerAccepted, error) {
 // Checkpoint returns the current question of the followed Job: the broker
 // sends it, so the workspace database is never opened here.
 func (s *SessionService) Checkpoint() (ipc.Checkpoint, error) {
-	s.mu.Lock()
-	session := s.session
-	s.mu.Unlock()
-	if session == nil {
-		return ipc.Checkpoint{}, fmt.Errorf("no session is running")
+	session, err := s.live()
+	if err != nil {
+		return ipc.Checkpoint{}, err
 	}
 	return session.Checkpoint(context.Background())
 }
 
 // AnswerSelections answers a multi-select checkpoint with the chosen options.
 func (s *SessionService) AnswerSelections(selections []string) (ipc.AnswerAccepted, error) {
-	s.mu.Lock()
-	session := s.session
-	s.mu.Unlock()
-	if session == nil {
-		return ipc.AnswerAccepted{}, fmt.Errorf("no session is running")
+	session, err := s.live()
+	if err != nil {
+		return ipc.AnswerAccepted{}, err
 	}
 	return session.AnswerSelections(context.Background(), selections)
+}
+
+// Tasks lists the workspace tasks over the session.
+func (s *SessionService) Tasks(status string) (ipc.TaskList, error) {
+	session, err := s.live()
+	if err != nil {
+		return ipc.TaskList{}, err
+	}
+	return session.Tasks(context.Background(), status)
+}
+
+// Task reads one task by slug with its plan and subtasks.
+func (s *SessionService) Task(slug string) (ipc.TaskDetail, error) {
+	session, err := s.live()
+	if err != nil {
+		return ipc.TaskDetail{}, err
+	}
+	return session.Task(context.Background(), slug)
+}
+
+// Run reads one ExecutionRun by id.
+func (s *SessionService) Run(id string) (ipc.Run, error) {
+	session, err := s.live()
+	if err != nil {
+		return ipc.Run{}, err
+	}
+	return session.ReadRun(context.Background(), id)
+}
+
+// Conversation reads one conversation with its newest messages.
+func (s *SessionService) Conversation(id string) (ipc.Conversation, error) {
+	session, err := s.live()
+	if err != nil {
+		return ipc.Conversation{}, err
+	}
+	return session.ReadConversation(context.Background(), id)
+}
+
+// AuthorizeRun asks the broker to authorize and dispatch one run of a task.
+func (s *SessionService) AuthorizeRun(request ipc.RunAuthorizationRequest) (ipc.Run, error) {
+	session, err := s.live()
+	if err != nil {
+		return ipc.Run{}, err
+	}
+	return session.AuthorizeRun(context.Background(), request)
+}
+
+// ReviewJob sends one review decision over the followed Job.
+func (s *SessionService) ReviewJob(request ipc.ReviewDecisionRequest) (ipc.ReviewDecisionResult, error) {
+	session, err := s.live()
+	if err != nil {
+		return ipc.ReviewDecisionResult{}, err
+	}
+	return session.ReviewJob(context.Background(), request)
 }
 
 // Stop ends the subscription and waits for it.
