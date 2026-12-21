@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Button, Surface } from '../../shared/ui/components'
-import { taskStatuses, taskStatusLabels, type Task, type TaskDraft } from '../domain/task'
+import { taskStatuses, taskStatusLabels, type Task, type TaskDraft, type TaskStatus } from '../domain/task'
 import type { TaskBoardActions } from '../application/task-board'
 import type { TaskListResult, TaskScenario } from '../ports/task-repository'
 import { TaskDetail } from './TaskDetail'
@@ -27,9 +27,12 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
   const [revision, setRevision] = useState(0)
   const [saveError, setSaveError] = useState(false)
   const [announcement, setAnnouncement] = useState('')
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
+  const [dropStatus, setDropStatus] = useState<TaskStatus | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const detailHeadingRef = useRef<HTMLHeadingElement>(null)
   const returnTaskId = useRef<string | null>(null)
+  const pendingFocusTaskId = useRef<string | null>(null)
   const taskButtons = useRef(new Map<string, HTMLButtonElement>())
 
   useEffect(() => {
@@ -55,6 +58,14 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
     }
   }, [editor, selectedTask?.id])
 
+  // Después del re-render que recoloca la tarjeta, devolvemos el foco a su botón.
+  useEffect(() => {
+    if (result.kind !== 'ready' || !pendingFocusTaskId.current) return
+    const taskId = pendingFocusTaskId.current
+    pendingFocusTaskId.current = null
+    taskButtons.current.get(taskId)?.focus()
+  }, [result])
+
   async function saveTask(draft: TaskDraft) {
     setSaveError(false)
     try {
@@ -69,6 +80,27 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
     } catch {
       setSaveError(true)
     }
+  }
+
+  async function moveTask(task: Task, status: TaskStatus) {
+    if (task.status === status) return
+    const moved = await board.move(task.id, status)
+    if (!moved) return
+    pendingFocusTaskId.current = moved.id
+    setSelectedTask((current) => (current && current.id === moved.id ? moved : current))
+    setAnnouncement(`Tarea «${moved.title}» movida a «${taskStatusLabels[moved.status]}»`)
+    setRevision((value) => value + 1)
+  }
+
+  function startDrag(event: DragEvent<HTMLElement>, task: Task) {
+    event.dataTransfer.setData('text/plain', task.id)
+    event.dataTransfer.effectAllowed = 'move'
+    setDraggingTaskId(task.id)
+  }
+
+  function endDrag() {
+    setDraggingTaskId(null)
+    setDropStatus(null)
   }
 
   const statusMessage = result.kind === 'loading'
@@ -124,18 +156,45 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                   const tasks = result.tasks.filter((task) => task.status === status)
                   const headingId = `task-column-${status}`
                   return (
-                    <section className={`task-column task-column--${status}`} key={status} aria-labelledby={headingId}>
+                    <section
+                      className={`task-column task-column--${status}${dropStatus === status ? ' task-column--drop' : ''}`}
+                      key={status}
+                      aria-labelledby={headingId}
+                      onDragOver={(event) => {
+                        event.preventDefault()
+                        event.dataTransfer.dropEffect = 'move'
+                        setDropStatus((current) => (current === status ? current : status))
+                      }}
+                      onDragLeave={(event) => {
+                        const next = event.relatedTarget
+                        if (next instanceof Node && event.currentTarget.contains(next)) return
+                        setDropStatus((current) => (current === status ? null : current))
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault()
+                        setDropStatus(null)
+                        const id = event.dataTransfer.getData('text/plain')
+                        const task = result.tasks.find((item) => item.id === id)
+                        if (task) void moveTask(task, status)
+                      }}
+                    >
                       <h3 id={headingId}>{taskStatusLabels[status]} <span className="task-column-count">{tasks.length}</span></h3>
                       {tasks.length ? (
                         <ul className="task-list">
                           {tasks.map((task) => (
-                            <li key={task.id}>
+                            <li
+                              key={task.id}
+                              className={`task-card${draggingTaskId === task.id ? ' task-card--dragging' : ''}`}
+                              draggable
+                              onDragStart={(event) => startDrag(event, task)}
+                              onDragEnd={endDrag}
+                            >
                               <button
                                 ref={(button) => {
                                   if (button) taskButtons.current.set(task.id, button)
                                   else taskButtons.current.delete(task.id)
                                 }}
-                                className="task-card"
+                                className="task-card-open"
                                 type="button"
                                 onClick={() => { void board.get(task.id).then((next) => { if (next) setSelectedTask(next) }) }}
                               >
@@ -144,6 +203,17 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                                 <span className="task-card-summary">{task.summary}</span>
                                 <span className="task-card-action" aria-hidden="true">Ver detalle →</span>
                               </button>
+                              <div className="task-card-move">
+                                <span className="task-card-move-label" aria-hidden="true">Mover a</span>
+                                <select
+                                  className="task-card-move-select"
+                                  aria-label={`Mover «${task.title}» a otro estado`}
+                                  value={task.status}
+                                  onChange={(event) => { void moveTask(task, event.target.value as TaskStatus) }}
+                                >
+                                  {taskStatuses.map((value) => <option key={value} value={value}>{taskStatusLabels[value]}</option>)}
+                                </select>
+                              </div>
                             </li>
                           ))}
                         </ul>
