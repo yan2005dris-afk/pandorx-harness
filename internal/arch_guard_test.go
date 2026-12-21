@@ -10,9 +10,9 @@ package internal_test
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -26,15 +26,24 @@ type listedPackage struct {
 	Imports    []string
 }
 
-// repositoryRoot finds the module root from this test source: the file lives
-// at <root>/internal/arch_guard_test.go.
+// repositoryRoot finds the module root by walking up from the test working
+// directory until go.mod is found, so it remains valid under -trimpath.
 func repositoryRoot(t *testing.T) string {
 	t.Helper()
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller could not locate the guard source")
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
 	}
-	return filepath.Dir(filepath.Dir(source))
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("go.mod not found above %s", dir)
+		}
+		dir = parent
+	}
 }
 
 // listPackages asks the Go tool for every package of the module with its
