@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Surface } from '../shared/ui/components'
 import type { DemoScenario, OverviewReader, OverviewResult } from './overview-reader'
+import './overview.css'
 
 const scenarios: { id: DemoScenario; label: string }[] = [
   { id: 'summary', label: 'Datos' },
@@ -52,7 +53,7 @@ export function OverviewPanel({ reader, scenario, onScenarioChange }: OverviewPa
           ))}
         </div>
       </div>
-      <div className={`state-panel${result.kind === 'error' ? ' error-state' : ''}`} aria-live="polite" aria-busy={result.kind === 'loading'}>
+      <div className={`state-panel state-panel--${result.kind}${result.kind === 'error' ? ' error-state' : ''}`} aria-live="polite" aria-busy={result.kind === 'loading'}>
         {result.kind === 'summary' && (
           <>
             <p className="eyebrow">Espacio de ejemplo</p>
