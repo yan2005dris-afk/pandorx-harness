@@ -51,6 +51,20 @@ export function reviewOutcome(result: ReviewDecisionResult): ReviewOutcome {
   return result.transition.confirmed ? { kind: 'confirmed', ...shared } : { kind: 'accepted', ...shared }
 }
 
+// ReviewBadge is what the UI may show: the tone carries the honest state, so
+// an acceptance without a transition can never be painted as confirmed.
+export type ReviewBadge = { label: string; tone: 'neutral' | 'ok' | 'pending' }
+
+export function reviewBadges(outcome: ReviewOutcome): ReviewBadge[] {
+  if (outcome.kind === 'not_accepted') {
+    return [{ label: 'No aceptada', tone: 'neutral' }]
+  }
+  if (outcome.kind === 'accepted') {
+    return [{ label: 'Aceptada', tone: 'ok' }, { label: 'Transición pendiente', tone: 'pending' }]
+  }
+  return [{ label: 'Aceptada', tone: 'ok' }, { label: 'Transición confirmada', tone: 'ok' }]
+}
+
 // ReviewBinding es lo que el adaptador necesita del binding Wails.
 export type ReviewBinding = {
   ReviewJob(request: ReviewDecisionRequest): Promise<ReviewDecisionResult>
