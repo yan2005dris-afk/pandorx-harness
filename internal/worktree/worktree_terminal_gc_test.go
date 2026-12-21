@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -35,28 +37,6 @@ func terminalGCTestWorktree(t *testing.T, mgr *WorktreeManager, jobID string) *J
 		t.Fatalf("create worktree %s: %v", jobID, err)
 	}
 	return wt
-}
-
-func TestWorktreeMarkerWrittenOnCreateAndReopen(t *testing.T) {
-	repo, _, mgr := terminalGCTestRepo(t)
-	wt := terminalGCTestWorktree(t, mgr, "job-marker")
-	marker, ok := readWorktreeMarker(wt.Dir)
-	if !ok || marker.JobID != "job-marker" || marker.Branch != wt.Branch || marker.RepoRoot != repo {
-		t.Fatalf("marker = %+v, ok=%t; want the created job and branch", marker, ok)
-	}
-	gitdir, ok := worktreeGitdir(wt.Dir)
-	if !ok {
-		t.Fatal("no gitdir")
-	}
-	if err := os.Remove(filepath.Join(gitdir, worktreeMarkerName)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := mgr.ReopenInput(t.Context(), "job-marker", wt.Dir, wt.Branch, wt.BaseSHA()); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := readWorktreeMarker(wt.Dir); !ok {
-		t.Fatal("reopen must rewrite the marker")
-	}
 }
 
 func terminalGCLookup(snapshots map[string]JobSnapshot) JobLookup {
@@ -128,6 +108,28 @@ func TestCollectTerminalWorktreesEligibility(t *testing.T) {
 	}
 }
 
+func TestWorktreeMarkerWrittenOnCreateAndReopen(t *testing.T) {
+	repo, _, mgr := terminalGCTestRepo(t)
+	wt := terminalGCTestWorktree(t, mgr, "job-marker")
+	marker, ok := readWorktreeMarker(wt.Dir)
+	if !ok || marker.JobID != "job-marker" || marker.Branch != wt.Branch || marker.RepoRoot != repo {
+		t.Fatalf("marker = %+v, ok=%t; want the created job and branch", marker, ok)
+	}
+	gitdir, ok := worktreeGitdir(wt.Dir)
+	if !ok {
+		t.Fatal("no gitdir")
+	}
+	if err := os.Remove(filepath.Join(gitdir, worktreeMarkerName)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.ReopenInput(t.Context(), "job-marker", wt.Dir, wt.Branch, wt.BaseSHA()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readWorktreeMarker(wt.Dir); !ok {
+		t.Fatal("reopen must rewrite the marker")
+	}
+}
+
 func TestCollectTerminalWorktreesKeepsMismatchedMarker(t *testing.T) {
 	repo, base, mgr := terminalGCTestRepo(t)
 	wt := terminalGCTestWorktree(t, mgr, "job-mismatch")
@@ -179,6 +181,91 @@ func TestCollectTerminalWorktreesLegacyBranchEvidence(t *testing.T) {
 	}
 	if item := terminalGCItemFor(t, report, wt.Dir); item.Reason != reasonAmbiguousEvidence {
 		t.Fatalf("two jobs on one branch: reason = %q, want ambiguous", item.Reason)
+	}
+}
+
+func TestCollectTerminalWorktreesPersistsPatchAndBranchBeforeRemoval(t *testing.T) {
+	repo, base, mgr := terminalGCTestRepo(t)
+	wt := terminalGCTestWorktree(t, mgr, "job-dirty")
+	if err := os.WriteFile(filepath.Join(wt.Dir, "README.md"), []byte("changed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt.Dir, "new.txt"), []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A previous patch of the same job must never be overwritten.
+	patchDir := filepath.Join(repo, ".pandorx", "worktrees")
+	if err := os.MkdirAll(patchDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous := filepath.Join(patchDir, "job-dirty.patch")
+	if err := os.WriteFile(previous, []byte("previous evidence\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts := TerminalGCOptions{
+		BaseDir: base, RepoRoot: repo, DryRun: false,
+		Jobs: terminalGCLookup(map[string]JobSnapshot{"job-dirty": {ID: "job-dirty", State: "failed", Terminal: true, FinishedAt: time.Now().Add(-time.Hour)}}),
+	}
+	report, err := CollectTerminalWorktrees(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := terminalGCItemFor(t, report, wt.Dir)
+	if item.Outcome != TerminalGCRemoved || item.Patch == "" || item.Patch == previous {
+		t.Fatalf("item = %+v, want a removed worktree with a new patch", item)
+	}
+	if _, err := os.Stat(wt.Dir); !os.IsNotExist(err) {
+		t.Fatalf("worktree still present: %v", err)
+	}
+	if out := runGitCmd(t, repo, "branch", "--list", wt.Branch); !strings.Contains(out, wt.Branch) {
+		t.Fatalf("branch %q must be kept, got %q", wt.Branch, out)
+	}
+	patch, err := os.ReadFile(item.Patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"README.md", "new.txt"} {
+		if !strings.Contains(string(patch), want) {
+			t.Errorf("patch does not contain %s:\n%s", want, patch)
+		}
+	}
+	branch, err := os.ReadFile(filepath.Join(patchDir, "job-dirty.branch"))
+	if err != nil || strings.TrimSpace(string(branch)) != wt.Branch {
+		t.Fatalf("branch evidence = %q, %v; want %q", branch, err, wt.Branch)
+	}
+	if kept, err := os.ReadFile(previous); err != nil || string(kept) != "previous evidence\n" {
+		t.Fatalf("previous patch was overwritten: %q, %v", kept, err)
+	}
+
+	report, err = CollectTerminalWorktrees(t.Context(), opts)
+	if err != nil || len(report.Items) != 0 {
+		t.Fatalf("rerun = %+v, %v; want a no-op", report, err)
+	}
+}
+
+func TestCollectTerminalWorktreesPersistFailureKeepsWorktree(t *testing.T) {
+	repo, base, mgr := terminalGCTestRepo(t)
+	wt := terminalGCTestWorktree(t, mgr, "job-readonly")
+	runtimeDir := filepath.Join(repo, ".pandorx")
+	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(runtimeDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(runtimeDir, 0o755) })
+	report, err := CollectTerminalWorktrees(t.Context(), TerminalGCOptions{
+		BaseDir: base, RepoRoot: repo, DryRun: false,
+		Jobs: terminalGCLookup(map[string]JobSnapshot{"job-readonly": {ID: "job-readonly", Terminal: true, FinishedAt: time.Now().Add(-time.Hour)}}),
+	})
+	if err == nil {
+		t.Fatal("a persistence failure must be reported")
+	}
+	if item := terminalGCItemFor(t, report, wt.Dir); item.Outcome != TerminalGCFailed || item.Reason != reasonPersistFailed {
+		t.Fatalf("item = %+v, want a failed persistence", item)
+	}
+	if _, statErr := os.Stat(wt.Dir); statErr != nil {
+		t.Fatalf("worktree must be kept: %v", statErr)
 	}
 }
 
@@ -242,5 +329,41 @@ func TestCollectTerminalWorktreesDoesNotFollowSymlink(t *testing.T) {
 	}
 	if _, err := os.Stat(real); err != nil {
 		t.Fatalf("target must stay: %v", err)
+	}
+}
+
+func TestCollectTerminalWorktreesConcurrentRuns(t *testing.T) {
+	repo, base, mgr := terminalGCTestRepo(t)
+	wt := terminalGCTestWorktree(t, mgr, "job-concurrent")
+	opts := TerminalGCOptions{
+		BaseDir: base, RepoRoot: repo, DryRun: false,
+		Jobs: terminalGCLookup(map[string]JobSnapshot{"job-concurrent": {ID: "job-concurrent", Terminal: true, FinishedAt: time.Now().Add(-time.Hour)}}),
+	}
+	var wg sync.WaitGroup
+	reports := make([]TerminalGCReport, 2)
+	errs := make([]error, 2)
+	for i := range reports {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			reports[i], errs[i] = CollectTerminalWorktrees(t.Context(), opts)
+		}(i)
+	}
+	wg.Wait()
+	removed := 0
+	for i := range reports {
+		if errs[i] != nil {
+			t.Fatalf("run %d: %v", i, errs[i])
+		}
+		removed += reports[i].Removed
+	}
+	if removed == 0 {
+		t.Fatal("no run reported the removal")
+	}
+	if _, err := os.Stat(wt.Dir); !os.IsNotExist(err) {
+		t.Fatalf("worktree still present: %v", err)
+	}
+	if out := runGitCmd(t, repo, "branch", "--list", wt.Branch); !strings.Contains(out, wt.Branch) {
+		t.Fatalf("branch %q must survive the race, got %q", wt.Branch, out)
 	}
 }
