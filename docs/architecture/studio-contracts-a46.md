@@ -188,3 +188,9 @@ Los fixtures de lectura declaran su `schema`; los de mutación son el objeto `pa
 ## 7. Compatibilidad y gobernanza
 
 Los contratos no añaden reglas de gobernanza: citan A38 (checkpoints), A40 (autorización) y ADR 0032/0041. Esta revisión reconcilia el documento con el wire de `pkg/ipc` como fuente de verdad y no cambia código de producción. El destino del repositorio de Studio no se decide aquí; A47 consumirá los fixtures. No se cierra #80 ni issues relacionados.
+
+## 8. Validación de compatibilidad (A47.1)
+
+- **Go:** `pkg/ipc/studio_contract_fixtures_test.go` recorre cada fixture del directorio compartido y lo deserializa en su DTO (`TaskDetail`, `Run`, `Conversation`, `ProtocolParams`, `AnswerAccepted`, `ReviewDecisionResult`, envelope de error local). Falla si aparece un fixture sin caso, si un `schema` versionado no es el esperado o si un `schema` desconocido se acepta por el cliente.
+- **TypeScript:** `studio/frontend/src/studio/contract-fixtures.test.ts` importa los mismos JSON y los valida con `satisfies` contra los tipos de `binding.ts` y `review-decision.ts` (o tipos locales para el protocolo de mutación). En runtime comprueba que una versión mayor desconocida se rechaza, que los campos opcionales pueden faltar y que los errores conservan su forma.
+- **Límite:** la validación TS es de tipos más aserciones mínimas; no hay un validador de schema en runtime en producción. Los fixtures `error-*` no tienen DTO de producción y se validan con un envelope local.
