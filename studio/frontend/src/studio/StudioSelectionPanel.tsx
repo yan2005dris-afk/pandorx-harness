@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { reviewBadges, type ReviewDecision, type ReviewOutcome } from '../review/review-decision'
 import { Button, Field, Surface } from '../shared/ui/components'
+import { useI18n } from '../shared/i18n/I18nProvider'
 import type { WorkspacePaths } from './binding'
 import type { StudioActions, WorkspaceActions } from './wails-studio'
 import './studio.css'
@@ -58,6 +59,7 @@ function outcomeTone(outcome: Outcome): 'neutral' | 'ok' | 'pending' | 'error' {
 }
 
 export function StudioSelectionPanel({ actions, workspace, selection, onSelection, onWorkspaceOpened, workspaceOpened = false, onWorkspaceClosed }: StudioSelectionPanelProps) {
+  const { t } = useI18n()
   const [commandID, setCommandID] = useState('')
   const [expectedRevision, setExpectedRevision] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -103,14 +105,14 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
                 onSelection({ workspace: picked.workspace, dbPath: picked.dbPath, socketPath: picked.socketPath })
                 onWorkspaceOpened?.(picked)
                 return { label: 'Carpeta abierta', detail: `${picked.workspace} · broker ${picked.broker}` }
-              })}>{workspaceOpened ? 'Cambiar carpeta…' : 'Abrir carpeta…'}</Button>
+              })}>{workspaceOpened ? t('workspace.change') : t('workspace.open')}</Button>
               {workspaceOpened && (
                 <Button type="button" variant="secondary" disabled={busy || !workspace} onClick={() => void perform('Proyecto', async () => {
                   await workspace?.close()
                   onWorkspaceClosed?.()
                   onSelection({ jobID: '', taskSlug: '', runID: '', conversationID: '', socketPath: '', workspace: '', dbPath: '' })
                   return { label: 'Proyecto cerrado', detail: 'el tablero vuelve a la demostración' }
-                })}>Cerrar proyecto</Button>
+                })}>{t('workspace.close')}</Button>
               )}
               <Button type="button" variant="secondary" disabled={busy || !selection.jobID || !selection.socketPath || !selection.workspace || !selection.dbPath} onClick={() => void perform('Conexión', async () => {
                 await actions.connect(selection)

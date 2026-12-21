@@ -8,16 +8,18 @@ import {
   IconSettings,
   IconTasks,
 } from '../shared/ui/icons'
+import { useI18n } from '../shared/i18n/I18nProvider'
+import { languages, type Language, type MessageKey } from '../shared/i18n/messages'
 import { ReservedSection, isReservedSection } from './ReservedSection'
 
 export type SectionId = 'overview' | 'tasks' | 'events' | 'providers' | 'capabilities'
 
-const sections: { id: SectionId; label: string; description: string; icon: ComponentType }[] = [
-  { id: 'overview', label: 'Resumen', description: 'Un punto de partida claro para tu espacio de Studio.', icon: IconOverview },
-  { id: 'tasks', label: 'Tareas', description: 'Organiza y consulta tareas ficticias del espacio de Studio.', icon: IconTasks },
-  { id: 'events', label: 'Eventos', description: 'Observa eventos durables y conexiones de suscripción ficticias.', icon: IconEvents },
-  { id: 'providers', label: 'Proveedores', description: 'Un espacio reservado para futuras conexiones de proveedores.', icon: IconProviders },
-  { id: 'capabilities', label: 'Capacidades', description: 'Un espacio reservado para descubrir capacidades.', icon: IconCapabilities },
+const sections: { id: SectionId; label: MessageKey; description: MessageKey; icon: ComponentType }[] = [
+  { id: 'overview', label: 'nav.overview', description: 'section.overview.description', icon: IconOverview },
+  { id: 'tasks', label: 'nav.tasks', description: 'section.tasks.description', icon: IconTasks },
+  { id: 'events', label: 'nav.events', description: 'section.events.description', icon: IconEvents },
+  { id: 'providers', label: 'nav.providers', description: 'section.providers.description', icon: IconProviders },
+  { id: 'capabilities', label: 'nav.capabilities', description: 'section.capabilities.description', icon: IconCapabilities },
 ]
 
 type StudioShellProps = {
@@ -28,6 +30,7 @@ type StudioShellProps = {
 }
 
 export function StudioShell({ activeSection, onNavigate, onOpenSettings, children }: StudioShellProps) {
+  const { t, language, setLanguage } = useI18n()
   const active = sections.find((section) => section.id === activeSection) ?? sections[0]
   const headingRef = useRef<HTMLHeadingElement>(null)
   const previousSection = useRef(activeSection)
@@ -41,12 +44,12 @@ export function StudioShell({ activeSection, onNavigate, onOpenSettings, childre
 
   return (
     <div className="studio-shell">
-      <a className="skip-link" href="#main-content">Saltar al contenido</a>
+      <a className="skip-link" href="#main-content">{t('shell.skipContent')}</a>
       <aside className="sidebar">
-        <a className="brand" href="#main-content" aria-label="Studio, inicio">
+        <a className="brand" href="#main-content" aria-label={t('shell.brandHome')}>
           <span className="brand-mark" aria-hidden="true">S</span>
         </a>
-        <nav aria-label="Navegación principal">
+        <nav aria-label={t('shell.nav')}>
           <ul className="nav-list">
             {sections.map((section) => {
               const Icon = section.icon
@@ -56,8 +59,8 @@ export function StudioShell({ activeSection, onNavigate, onOpenSettings, childre
                     type="button"
                     variant="secondary"
                     className="nav-item"
-                    aria-label={section.label}
-                    title={section.label}
+                    aria-label={t(section.label)}
+                    title={t(section.label)}
                     aria-current={activeSection === section.id ? 'page' : undefined}
                     onClick={() => onNavigate(section.id)}
                   >
@@ -73,8 +76,8 @@ export function StudioShell({ activeSection, onNavigate, onOpenSettings, childre
             type="button"
             variant="secondary"
             className="settings-trigger"
-            aria-label="Ajustes"
-            title="Ajustes"
+            aria-label={t('shell.settings')}
+            title={t('shell.settings')}
             aria-haspopup="dialog"
             onClick={onOpenSettings}
           >
@@ -85,21 +88,31 @@ export function StudioShell({ activeSection, onNavigate, onOpenSettings, childre
 
       <div className="main-column">
         <header className="topbar">
-          <p className="breadcrumb"><span>Studio</span><span aria-hidden="true">/</span><span aria-current="page">{active.label}</span></p>
-          <span className="demo-flag"><span aria-hidden="true">●</span> Demo · datos ficticios</span>
+          <p className="breadcrumb"><span>Studio</span><span aria-hidden="true">/</span><span aria-current="page">{t(active.label)}</span></p>
+          <div className="topbar-actions">
+            <select
+              className="language-picker"
+              value={language}
+              aria-label={t('settings.language')}
+              onChange={(event) => setLanguage(event.target.value as Language)}
+            >
+              {languages.map((item) => <option key={item} value={item}>{item.toUpperCase()}</option>)}
+            </select>
+            <span className="demo-flag"><span aria-hidden="true">●</span> {t('shell.demo')}</span>
+          </div>
         </header>
         <main id="main-content" className={`main-content main-content--${activeSection}`} tabIndex={-1}>
           <header className="page-heading">
             <div>
               <p className="eyebrow">Studio workspace</p>
-              <h1 ref={headingRef} tabIndex={-1}>{active.label}</h1>
-              <p className="summary">{active.description}</p>
+              <h1 ref={headingRef} tabIndex={-1}>{t(active.label)}</h1>
+              <p className="summary">{t(active.description)}</p>
             </div>
             <span className="workspace-mark" aria-hidden="true">S</span>
           </header>
           {children ?? (isReservedSection(activeSection) ? <ReservedSection section={activeSection} /> : null)}
         </main>
-        <footer className="statusbar">Studio · prototipo navegable · datos de demostración salvo conexión real por IPC</footer>
+        <footer className="statusbar">{t('shell.statusbar')}</footer>
       </div>
     </div>
   )
