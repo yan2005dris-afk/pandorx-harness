@@ -8,6 +8,7 @@ Issue: [#66](https://github.com/yan2005dris-afk/pandorx-harness/issues/66) (épi
 Auditoría: [`docs/architecture/recovery-a32.md`](../../docs/architecture/recovery-a32.md) (riesgo R3 §5, unidad A32.3 §7)
 Base: `origin/develop`
 Decisión de producto: exención total, aprobada por el humano.
+Decisiones aprobadas: D1 backfill conservador, D2 marcador interno, D3 incluye R7, D4 no cerrar #66.
 
 ## 1. Descripción y alcance
 
@@ -42,6 +43,8 @@ Alcance:
    pendiente de consumo.
 5. Migración aditiva y backfill conservador de filas existentes.
 6. Pruebas unitarias, de migración y de integración con recursos temporales.
+7. Retiro del flag muerto `DelegateJob.Recovered` y corrección del comentario de
+   `Claim` (R7 de la auditoría).
 
 Fuera de alcance (qué NO entra):
 
@@ -52,12 +55,10 @@ Fuera de alcance (qué NO entra):
   filas terminales no se reabren.
 - Expiración administrativa explícita (`Service.Expire`, sin superficie CLI) y
   `job prune`: no son la ruta automática que este plan protege.
-- Retirar el flag muerto `Recovered` (deuda R7 de la auditoría): el nuevo término es
-  independiente y R7 merece su propia limpieza.
 - Reescribir la auditoría A32.1 ni cerrar la épica #66.
 
-Tamaño estimado: M (~400-500 líneas con pruebas).
-Estrategia de entrega: Single Pull Request a develop; si `pandorx pdd pr-size` supera 600 líneas, la integración CLI se separa como WU2 contra WU1.
+Tamaño estimado: M (~450-550 líneas con pruebas; el techo puede acercarse a 600 con la integración).
+Estrategia de entrega: Single Pull Request a develop; fallback explícito a 2 Work Units (WU1: A32.3 + retiro de R7 con unitarias y migración; WU2: integración worker) si `pandorx pdd pr-size` supera 600.
 
 ## 2. Dependencias previas
 
@@ -70,6 +71,7 @@ Estrategia de entrega: Single Pull Request a develop; si `pandorx pdd pr-size` s
 | TTL de cola | `DefaultQueuedTTL` y el chequeo en `Service.Claim` (`internal/jobs/service.go`) |
 | Expiración con lease | `ExpireClaimed` (transición `running → expired`, attempt `expired`) |
 | Cancelación | `requestCancellationTx` (`queued → cancelled` directo, sin lease) |
+| Flag muerto `Recovered` | `delegate_job.go`; `claimSelectedJob` lo fija a false; `Service.Claim` lo consulta (R7) |
 | Migraciones del workspace | `internal/sqlite/engine.go` (`workspaceSchemaVersion`), `schema_workspace.go`; v21 checkpoint, v22 budget |
 | Auditoría del hueco | `docs/architecture/recovery-a32.md` R3 y §7 |
 
@@ -120,7 +122,11 @@ externo para este cambio.
   `--queue-ttl 0` (sin expiración) no cambia.
 - **S12 - Pruebas con recursos temporales.** SQLite y workspaces efímeros en
   `t.TempDir()`, Jobs sintéticos; nunca la base, los Jobs ni los procesos del usuario.
-- **S13 - Referencias.** El plan y el PR citan #66, R3 y la unidad A32.3 de la auditoría.
+- **S13 - Referencias.** El plan y el PR citan #66, R3, R7 y la unidad A32.3 de la auditoría.
+- **S14 - Retiro de `Recovered` (R7).** Se elimina el campo `DelegateJob.Recovered`, su
+  asignación en el claim y el término `!job.Recovered` del TTL. El comentario de `Claim`
+  describe solo el CAS sobre `queued`: un `running` con lease vencida lo finaliza
+  `finalizeExpiredLeases` antes del claim, no el claim. Sin cambio de comportamiento.
 
 ## 4. Contrato de entrada
 
@@ -137,6 +143,7 @@ tomada: exención total. No se necesita proveedor, credencial, red ni datos del 
   `--queue-ttl`.
 - Un Job cancelado conserva la respuesta como evidencia y no vuelve a la cola.
 - Esquema v23 con la columna nueva, migración idempotente y copia previa.
+- El flag muerto `Recovered` ya no existe; el TTL no consulta estado en memoria del claim.
 - Sin cambios de CLI, JSON, estados ni cierre automático de issues.
 
 ## 6. Seguridad y resiliencia
@@ -196,7 +203,7 @@ En Go, tras el CAS: `claimed.ResumedFromAnswer = selected.HumanAnswerPending`. E
 chequeo del TTL queda:
 
 ```go
-if !job.Recovered && !job.ResumedFromAnswer && s.queueTTL > 0 && !queuedAt.IsZero() && now.Sub(queuedAt) > s.queueTTL {
+if !job.ResumedFromAnswer && s.queueTTL > 0 && !queuedAt.IsZero() && now.Sub(queuedAt) > s.queueTTL {
     // ExpireClaimed(...) y continuar, como hoy
 }
 ```
@@ -209,8 +216,7 @@ Por qué esta forma:
   cambió nada.
 - El marcador es un booleano ortogonal: no altera la máquina de estados, ni las
   consultas `state = 'queued'`, ni la selección por prioridad/aging.
-- `ResumedFromAnswer` es transitorio (`db:"-"`), como `Recovered`: no se persiste ni se
-  serializa.
+- `ResumedFromAnswer` es transitorio (`db:"-"`): no se persiste ni se serializa.
 
 ## 9. Diseño propuesto: expiración, cancelación y casos límite
 
@@ -218,9 +224,11 @@ Por qué esta forma:
   chequeo ocurre después porque `ExpireClaimed` exige un lease, y la exención solo decide
   si ese Job reclamado se expira o se entrega. `ExpireClaimed` sigue siendo la transición
   de los Jobs no respondidos. No se toca la selección de candidatos.
-- **`!job.Recovered`:** es hoy siempre verdadero porque el claim solo selecciona
-  `queued` y fija `Recovered=false` (R7 de la auditoría). El nuevo término
-  `!job.ResumedFromAnswer` es independiente y no se apoya en ese flag muerto.
+- **Retiro de `Recovered` (R7):** se elimina el campo, la asignación
+  `claimed.Recovered = false` y el término `!job.Recovered` del TTL. El comentario de
+  `Claim` deja de prometer que reclama un `running` con lease vencida: solo selecciona
+  `queued`, y el lease vencido lo finaliza `finalizeExpiredLeases` antes del claim. No hay
+  cambio de comportamiento, solo se retira código muerto y una promesa falsa.
 - **Backfill de la migración:** `state='queued' AND answer_command_id IS NOT NULL AND
   next_attempt_at IS NULL`. Una respuesta aplicada siempre deja `next_attempt_at` nulo
   (el claim previo lo limpió) y un retry posterior lo fija. El predicado puede
@@ -263,6 +271,8 @@ Por qué esta forma:
    hijos), y cada una tendría que recalcularlo.
 7. **No expirar nunca la cola.** Descartada: viola el requisito de que el TTL siga
    aplicando a Jobs nunca respondidos.
+8. **Mantener `Recovered` como deuda documentada.** Descartada por D3: es código muerto,
+   su comentario induce a error y el TTL no debe depender de un flag que nunca se activa.
 
 ## 11. Invariantes
 
@@ -276,6 +286,8 @@ Por qué esta forma:
 - **I6:** cancelar siempre es posible desde `queued` y conserva la evidencia.
 - **I7:** no hay doble propietario: `lease_generation`, el attempt y el CAS no cambian.
 - **I8:** la migración es idempotente y reversible con la copia previa.
+- **I9:** no queda estado en memoria del claim que el TTL consulte: `Recovered` no existe
+  y la única excepción es `ResumedFromAnswer`, derivado del marcador durable.
 
 ## 12. Pruebas
 
@@ -301,6 +313,11 @@ Unitarias (`internal/jobs/delegate_job_answer_ttl_test.go`, reutilizando
 - Regresiones existentes: `TestDelegateJobExpireStaleQueuedJobs`,
   `TestResumedJobGetsFreshQueueTTL`, `TestExpireRequeuedJob`,
   `TestAnswerInputCheckpoint*` y `TestExpireAndClaimRaceOnRequeuedJob`.
+- R7: `go test ./internal/jobs/ -run 'Lease|Claim|Expire'`
+  (`TestExpiredLeaseIsTerminalAndAttemptIsNotReclaimed`,
+  `TestDelegateJobDoesNotReclaimExpiredLease`, `TestTwoWorkersClaimTheSameJobOnce`,
+  `TestExpireAndClaimRaceOnRequeuedJob`): el retiro del flag no cambia la finalización
+  del lease vencido. El paquete compila sin `DelegateJob.Recovered`.
 
 Migración (`internal/sqlite/human_answer_pending_migration_test.go`, molde de
 `checkpoint_answer_migration_test.go`):
@@ -334,20 +351,23 @@ Integración (`internal/cli/worker_queue_ttl_test.go`, con el arnés de
 | El replay post-claim sigue siendo idempotente | `TestAnswerReplayAfterClaimStillReturnsAlreadyAnswered` |
 | Sin doble propietario | `TestTwoWorkersClaimTheSameJobOnce`, `TestAnswerAndClaimRaceHasOneOwner` |
 | Migración aditiva, idempotente y restaurable | `TestWorkspaceV22MigratesHumanAnswerPending` |
+| R7 retirado sin cambiar la recuperación de leases | sin `DelegateJob.Recovered` ni `!job.Recovered`; `go test ./internal/jobs/ -run 'Lease\|Claim'` |
 | Sin cambios de superficie | revisión del diff: sin flags, estados, tablas ni JSON |
 | Tamaño por PR ≤600 | `pandorx pdd pr-size --base origin/develop --head HEAD` |
 
 ## 14. Unidades de entrega y estimación
 
-- **WU1 - Marcador, claim y TTL (~350-450 líneas).** Columna y migración v23 con
-  backfill, campo en `DelegateJob`, scan/columnas, escritura al responder, consumo en el
-  CAS, exención en `Service.Claim`, limpiezas de pausa/retry/cancelación/expiración y
-  unitarias de `internal/jobs` + migración de `internal/sqlite`.
+- **WU1 - Marcador, claim, TTL y retiro de R7 (~350-450 líneas).** Columna y migración
+  v23 con backfill, campo en `DelegateJob`, scan/columnas, escritura al responder,
+  consumo en el CAS, exención en `Service.Claim`, limpiezas de
+  pausa/retry/cancelación/expiración, retiro de `Recovered` y corrección del comentario
+  de `Claim`, más unitarias de `internal/jobs` y migración de `internal/sqlite`.
 - **WU2 - Integración worker (~100-150 líneas).** `internal/cli/worker_queue_ttl_test.go`
   con worker `--once`, proveedor mock y base temporal; se entrega en el mismo PR si cabe
   o como PR apilado si WU1 lo agota.
 
-Total estimado: ~400-500 líneas, un PR objetivo; el corte se mide, no se asume.
+Total estimado: ~450-600 líneas. Con R7 el rango se acerca al límite: el fallback a 2
+Work Units (WU1 y WU2) es explícito y cada PR se mide contra su base inmediata.
 
 ## 15. Riesgos
 
@@ -366,19 +386,17 @@ Total estimado: ~400-500 líneas, un PR objetivo; el corte se mide, no se asume.
 - **R5 - Job exento esperando sin workers.** Es el comportamiento pedido, pero un
   operador debe poder verlo: `job status` muestra `queued` con la respuesta. Un aviso
   explícito queda como mejora futura.
-- **R6 - Alcance.** No se toca R7 ni las reanudaciones de hijos; si aparece un hueco
-  equivalente allí, es otra unidad.
+- **R6 - Alcance.** Se incluye el retiro de R7 por D3, pero no las reanudaciones de
+  hijos; si aparece un hueco equivalente allí, es otra unidad.
 
-## 16. Decisiones abiertas para aprobación humana
+## 16. Decisiones aprobadas
 
-- **D1 (recomendada):** backfill conservador en la migración (puede sobreproteger una
-  fila) frente a no backfill (las respuestas previas a la actualización mantienen su
-  ventana actual). Recomendada la primera por el principio de no descartar respuestas.
-- **D2 (recomendada):** marcador interno sin campo JSON ni cambio de `job status`.
-  Alternativa: exponer `human_answer_pending` en el JSON de status para observabilidad.
-- **D3 (recomendada):** dejar `Recovered` (R7) fuera de este PR. Alternativa: retirarlo
-  como limpieza adyacente.
-- **D4:** no cerrar #66 ni issues relacionados automáticamente.
+- **D1 (aprobada):** backfill conservador en la migración. Puede sobreproteger una fila
+  reanudada por lote de hijos, pero nunca descarta una respuesta.
+- **D2 (aprobada):** marcador interno, sin campo JSON ni cambio de `job status`.
+- **D3 (aprobada):** incluir R7 en este trabajo: retirar `DelegateJob.Recovered`, su
+  asignación en el claim y el término del TTL, y corregir el comentario de `Claim`.
+- **D4 (aprobada):** no cerrar #66 ni issues relacionados automáticamente.
 
 ## 17. Verificación
 
@@ -388,14 +406,15 @@ Total estimado: ~400-500 líneas, un PR objetivo; el corte se mide, no se asume.
 | Unitarias de jobs | Sí | `go test ./internal/jobs/ -run 'QueueTTL|Answer|Expire'` | pending |
 | Migración | Sí | `go test ./internal/sqlite/ -run 'Migration|Migrates'` | pending |
 | Integración worker | Sí | `go test ./internal/cli/ -run 'Worker.*QueueTTL'` | pending |
+| Regresión de leases tras retirar `Recovered` | Sí | `go test ./internal/jobs/ -run 'Lease|Claim'` | pending |
 | Regresión del paquete | Sí | `go test ./internal/jobs/ ./internal/sqlite/ ./internal/cli/` | pending |
 | Tamaño por PR | Sí | `pandorx pdd pr-size --base origin/develop --head HEAD` | pending |
 
 ## 18. Referencias
 
 - Épica [#66](https://github.com/yan2005dris-afk/pandorx-harness/issues/66) (A32).
-- Auditoría A32.1: `docs/architecture/recovery-a32.md`, riesgo R3 (§5), fila de la tabla
-  §4 "Respuesta aplicada, worker no arrancó" y unidad A32.3 (§7).
+- Auditoría A32.1: `docs/architecture/recovery-a32.md`, riesgo R3 (§5), riesgo R7 (§5),
+  fila de la tabla §4 "Respuesta aplicada, worker no arrancó" y unidad A32.3 (§7).
 - ADR 0042: `docs/decisions/0042-human-checkpoint-answers.md`.
 - Código: `internal/jobs/service.go`, `delegate_checkpoint_answer.go`,
   `delegate_job.go`, `delegate_job_repository_sqlite.go`; `internal/sqlite/engine.go`,
