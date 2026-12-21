@@ -19,7 +19,7 @@ import { createWailsStudioActions } from '../studio/wails-studio'
 import { StudioShell, type SectionId } from './StudioShell'
 import { applyTheme, loadTheme, saveTheme } from '../theme/application/theme-service'
 import type { Theme } from '../theme/domain/theme'
-import { SettingsPanel } from '../theme/ui/SettingsPanel'
+import { SettingsModal } from '../theme/ui/SettingsModal'
 
 const emptySelection: StudioSelection = {
   jobID: '', taskSlug: '', runID: '', conversationID: '', socketPath: '', workspace: '', dbPath: '',
@@ -31,6 +31,7 @@ export default function App() {
   const [taskScenario, setTaskScenario] = useState<TaskScenario>('sample')
   const [eventScenario, setEventScenario] = useState<EventConsoleScenario>('sample')
   const [selection, setSelection] = useState<StudioSelection>(emptySelection)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<Theme>(() => loadTheme())
   const [prefersDark, setPrefersDark] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -59,7 +60,6 @@ export default function App() {
         events: 'Eventos',
         providers: 'Proveedores',
         capabilities: 'Capacidades',
-        settings: 'Ajustes',
       }
       document.title = `${titles[activeSection]} · Studio`
     }
@@ -75,7 +75,7 @@ export default function App() {
     return () => media.removeEventListener('change', sync)
   }, [theme.mode])
 
-  // Layout effect: the Settings panel reads the computed colors right after mount.
+  // Layout effect: the Settings modal reads the computed colors right after it opens.
   useLayoutEffect(() => {
     applyTheme(theme, document.documentElement, prefersDark)
   }, [theme, prefersDark])
@@ -85,23 +85,24 @@ export default function App() {
   }, [theme])
 
   return (
-    <StudioShell activeSection={activeSection} onNavigate={setActiveSection}>
-      {activeSection === 'overview' ? (
-        <>
-          <OverviewPanel reader={reader} scenario={scenario} onScenarioChange={setScenario} />
-          <StudioSelectionPanel
-            actions={studioActions}
-            selection={selection}
-            onSelection={(patch) => setSelection((current) => ({ ...current, ...patch }))}
-          />
-        </>
-      ) : activeSection === 'tasks' ? (
-        <TaskBoard board={taskBoard} scenario={taskScenario} onScenarioChange={setTaskScenario} />
-      ) : activeSection === 'events' ? (
-        <EventConsole actions={eventConsole} scenario={eventScenario} onScenarioChange={setEventScenario} />
-      ) : activeSection === 'settings' ? (
-        <SettingsPanel theme={theme} onChange={setTheme} />
-      ) : undefined}
-    </StudioShell>
+    <>
+      <StudioShell activeSection={activeSection} onNavigate={setActiveSection} onOpenSettings={() => setSettingsOpen(true)}>
+        {activeSection === 'overview' ? (
+          <>
+            <OverviewPanel reader={reader} scenario={scenario} onScenarioChange={setScenario} />
+            <StudioSelectionPanel
+              actions={studioActions}
+              selection={selection}
+              onSelection={(patch) => setSelection((current) => ({ ...current, ...patch }))}
+            />
+          </>
+        ) : activeSection === 'tasks' ? (
+          <TaskBoard board={taskBoard} scenario={taskScenario} onScenarioChange={setTaskScenario} />
+        ) : activeSection === 'events' ? (
+          <EventConsole actions={eventConsole} scenario={eventScenario} onScenarioChange={setEventScenario} />
+        ) : undefined}
+      </StudioShell>
+      {settingsOpen && <SettingsModal theme={theme} onChange={setTheme} onClose={() => setSettingsOpen(false)} />}
+    </>
   )
 }

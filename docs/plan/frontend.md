@@ -179,6 +179,12 @@ uno verificado con build/tests y CI verde antes de fusionar.
   fallback) y aplicación/restauración.
 - Si el PR excede 600 líneas contadas, se divide en motor de tema y pantalla.
 
+## Fase 3: ajustes como modal y navegación con iconos
+
+- La barra lateral muestra solo la marca (el logo) y cada sección lleva un icono SVG inline de 16px (`shared/ui/icons.tsx`), sin dependencias nuevas.
+- Ajustes deja de ser una sección del shell: se abre como modal nativo `<dialog>` desde el pie de la barra lateral (`aria-haspopup="dialog"`), con sidebar interna de categorías (Apariencia, Colores), panel de contenido con scroll propio y pie con restablecer/cerrar.
+- El modal conserva todo el contrato del tema (modo, 15 tokens, overrides y reset) y se apoya en `showModal()` para el foco atrapado, Escape y la devolución del foco al disparador; pasa a una columna por debajo de 640px.
+
 ## Decisiones abiertas
 
 - Modo oscuro: los valores concretos de la paleta oscura se proponen en el PR 8.
