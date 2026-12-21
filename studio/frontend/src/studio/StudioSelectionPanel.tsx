@@ -25,6 +25,8 @@ type StudioSelectionPanelProps = {
   selection: StudioSelection
   onSelection: (patch: Partial<StudioSelection>) => void
   onWorkspaceOpened?: (paths: WorkspacePaths) => void
+  workspaceOpened?: boolean
+  onWorkspaceClosed?: () => void
 }
 
 const decisions: { id: ReviewDecision; label: string }[] = [
@@ -55,7 +57,7 @@ function outcomeTone(outcome: Outcome): 'neutral' | 'ok' | 'pending' | 'error' {
   return 'neutral'
 }
 
-export function StudioSelectionPanel({ actions, workspace, selection, onSelection, onWorkspaceOpened }: StudioSelectionPanelProps) {
+export function StudioSelectionPanel({ actions, workspace, selection, onSelection, onWorkspaceOpened, workspaceOpened = false, onWorkspaceClosed }: StudioSelectionPanelProps) {
   const [commandID, setCommandID] = useState('')
   const [expectedRevision, setExpectedRevision] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -101,7 +103,15 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
                 onSelection({ workspace: picked.workspace, dbPath: picked.dbPath, socketPath: picked.socketPath })
                 onWorkspaceOpened?.(picked)
                 return { label: 'Carpeta abierta', detail: `${picked.workspace} · broker ${picked.broker}` }
-              })}>Abrir carpeta…</Button>
+              })}>{workspaceOpened ? 'Cambiar carpeta…' : 'Abrir carpeta…'}</Button>
+              {workspaceOpened && (
+                <Button type="button" variant="secondary" disabled={busy || !workspace} onClick={() => void perform('Proyecto', async () => {
+                  await workspace?.close()
+                  onWorkspaceClosed?.()
+                  onSelection({ jobID: '', taskSlug: '', runID: '', conversationID: '', socketPath: '', workspace: '', dbPath: '' })
+                  return { label: 'Proyecto cerrado', detail: 'el tablero vuelve a la demostración' }
+                })}>Cerrar proyecto</Button>
+              )}
               <Button type="button" variant="secondary" disabled={busy || !selection.jobID || !selection.socketPath || !selection.workspace || !selection.dbPath} onClick={() => void perform('Conexión', async () => {
                 await actions.connect(selection)
                 return { label: 'Conexión', detail: `sesión iniciada para ${selection.jobID}` }

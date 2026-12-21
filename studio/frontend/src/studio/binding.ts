@@ -54,6 +54,7 @@ export type WorkspacePaths = { workspace: string; dbPath: string; socketPath: st
 // rutas y expone las lecturas del tablero del proyecto abierto por IPC.
 export type WorkspaceServiceBinding = {
   Open(): Promise<WorkspacePaths>
+  Close(): Promise<void>
   Tasks(status: string): Promise<TaskListView>
   Task(slug: string): Promise<TaskView>
 }

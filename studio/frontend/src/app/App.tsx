@@ -107,6 +107,8 @@ export default function App() {
               selection={selection}
               onSelection={(patch) => setSelection((current) => ({ ...current, ...patch }))}
               onWorkspaceOpened={setOpenedWorkspace}
+              workspaceOpened={openedWorkspace !== null}
+              onWorkspaceClosed={() => setOpenedWorkspace(null)}
             />
           </>
         ) : activeSection === 'tasks' ? (

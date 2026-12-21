@@ -18,6 +18,7 @@ export type StudioActions = {
 // reads the task board of the opened project.
 export type WorkspaceActions = {
   open(): Promise<WorkspacePaths>
+  close(): Promise<void>
   tasks(status: string): Promise<TaskListView>
   task(slug: string): Promise<TaskView>
 }
@@ -25,6 +26,7 @@ export type WorkspaceActions = {
 export function createWailsWorkspaceActions(binding: WorkspaceServiceBinding): WorkspaceActions {
   return {
     open: () => binding.Open(),
+    close: () => binding.Close(),
     tasks: (status) => binding.Tasks(status),
     task: (slug) => binding.Task(slug),
   }
