@@ -37,14 +37,17 @@ func TestMaterializeCapabilities_MCPServers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Args) != 2 {
-		t.Fatalf("expected 2 args, got %d: %v", len(got.Args), got.Args)
+	if len(got.Args) != 4 {
+		t.Fatalf("expected 4 args (--config command, --config args), got %d: %v", len(got.Args), got.Args)
 	}
-	if got.Args[0] != "--config" {
-		t.Errorf("args[0] = %q, want --config", got.Args[0])
+	if got.Args[0] != "--config" || got.Args[1] != `mcp_servers.pandorx.command="pandorx"` {
+		t.Errorf("unexpected command override args: %v", got.Args[:2])
 	}
-	// Verify config.toml content
-	data, err := os.ReadFile(got.Args[1])
+	if got.Args[2] != "--config" || got.Args[3] != `mcp_servers.pandorx.args=["mcp","stdio","--tool-allowlist=search_memory,remember_project"]` {
+		t.Errorf("unexpected args override: %v", got.Args[2:4])
+	}
+	// Verify config.toml content in the ephemeral bundle
+	data, err := os.ReadFile(got.ConfigPath)
 	if err != nil {
 		t.Fatalf("read config.toml: %v", err)
 	}
@@ -56,7 +59,7 @@ func TestMaterializeCapabilities_MCPServers(t *testing.T) {
 		t.Errorf("config.toml missing tool allowlist: %s", content)
 	}
 	// Verify permissions
-	info, err := os.Stat(got.Args[1])
+	info, err := os.Stat(got.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,9 +82,12 @@ func TestMaterializeCapabilities_Skills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Skills are written alongside config.toml
-	if len(got.Args) != 2 {
-		t.Fatalf("expected 2 args, got %d: %v", len(got.Args), got.Args)
+	// Skills-only records must not emit invalid --config path overrides.
+	if len(got.Args) != 0 {
+		t.Fatalf("expected 0 --config override args when no MCP servers are configured, got %d: %v", len(got.Args), got.Args)
+	}
+	if got.RunDir == "" {
+		t.Fatalf("expected non-empty RunDir")
 	}
 	if err := got.Cleanup(); err != nil {
 		t.Errorf("cleanup error: %v", err)
@@ -102,10 +108,7 @@ func TestMaterializeCapabilities_DirectoryPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Find the run directory
-	configPath := got.Args[1]
-	runDir := configPath[:strings.LastIndex(configPath, "/")]
-	info, err := os.Stat(runDir)
+	info, err := os.Stat(got.RunDir)
 	if err != nil {
 		t.Fatal(err)
 	}

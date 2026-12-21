@@ -257,19 +257,36 @@ func TestCodexProviderMaterializesCapabilityRecords(t *testing.T) {
 		t.Fatalf("read recorded args: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	configPath := ""
+	var overrides []string
 	for i, line := range lines {
 		if line == "--config" && i+1 < len(lines) {
-			configPath = lines[i+1]
+			overrides = append(overrides, lines[i+1])
 		}
 	}
-	if configPath == "" {
-		t.Fatalf("the adapter did not pass the materialized config: %v", lines)
+	if len(overrides) < 3 {
+		t.Fatalf("expected approval_policy and MCP server --config overrides, got: %v (all args: %v)", overrides, lines)
 	}
-	if !strings.HasPrefix(configPath, filepath.Join(workspace, ".pandorx", "materialized", "codex")) {
-		t.Errorf("config path %q is not the ephemeral bundle of the workspace", configPath)
+	var hasCommand, hasArgs bool
+	for _, ov := range overrides {
+		if !strings.Contains(ov, "=") {
+			t.Errorf("every --config override must be a key=value pair, got %q", ov)
+		}
+		if ov == `mcp_servers.pandorx.command="pandorx"` {
+			hasCommand = true
+		}
+		if ov == `mcp_servers.pandorx.args=["mcp","stdio"]` {
+			hasArgs = true
+		}
 	}
-	if _, err := os.Stat(filepath.Dir(configPath)); !os.IsNotExist(err) {
-		t.Errorf("the ephemeral bundle was not cleaned up: %v", err)
+	if !hasCommand || !hasArgs {
+		t.Errorf("missing pandorx MCP --config overrides (hasCommand=%v, hasArgs=%v): %v", hasCommand, hasArgs, overrides)
+	}
+	matRoot := filepath.Join(workspace, ".pandorx", "materialized", "codex")
+	entries, err := os.ReadDir(matRoot)
+	if err != nil {
+		t.Fatalf("read materialization root: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("expected ephemeral bundle under %q to be cleaned up, found %d entries", matRoot, len(entries))
 	}
 }

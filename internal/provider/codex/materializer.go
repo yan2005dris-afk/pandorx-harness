@@ -7,22 +7,25 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
-// materializedCapabilities holds the CLI flags and cleanup hook for an
-// ephemeral codex capability bundle rendered for a single invocation.
+// materializedCapabilities holds the CLI flags, ephemeral paths, and cleanup
+// hook for a codex capability bundle rendered for a single invocation.
 type materializedCapabilities struct {
-	Args    []string
-	Cleanup func() error
+	Args       []string
+	RunDir     string
+	ConfigPath string
+	Cleanup    func() error
 }
 
 // materializeCapabilities writes role skills and MCP server definitions into an
 // ephemeral directory under <workspace>/.pandorx/materialized/codex/run-<nonce>
-// and returns the corresponding --config argument pointing to config.toml.
+// and returns the corresponding --config key=value override arguments for Codex CLI.
 func materializeCapabilities(workspaceDir string, records *provider.CapabilityRecords) (materializedCapabilities, error) {
 	noop := func() error { return nil }
 	if records == nil {
@@ -70,7 +73,9 @@ func materializeCapabilities(workspaceDir string, records *provider.CapabilityRe
 		}
 	}
 
-	// Generate config.toml with MCP servers and aggregated instructions
+	// Generate config.toml in the ephemeral bundle for auditability, and emit
+	// Codex-compatible `--config key=value` overrides (Codex CLI parses -c/--config
+	// strictly as dotted TOML key=value overrides, not file paths).
 	configPath := filepath.Join(dir, "config.toml")
 	payload, err := renderConfigTOML(records)
 	if err != nil {
@@ -79,12 +84,85 @@ func materializeCapabilities(workspaceDir string, records *provider.CapabilityRe
 	if err := writeFileAtomic(configPath, payload, 0o600); err != nil {
 		return fail(err)
 	}
-	args = append(args, "--config", configPath)
+	args = append(args, renderConfigOverrideArgs(records)...)
 
 	return materializedCapabilities{
-		Args:    args,
-		Cleanup: cleanup,
+		Args:       args,
+		RunDir:     dir,
+		ConfigPath: configPath,
+		Cleanup:    cleanup,
 	}, nil
+}
+
+// renderConfigOverrideArgs translates MCP server capability records into
+// repeatable `--config <key=value>` flags accepted by Codex CLI.
+func renderConfigOverrideArgs(records *provider.CapabilityRecords) []string {
+	if records == nil || len(records.MCPServers) == 0 {
+		return nil
+	}
+
+	byID := make(map[string]capabilities.MCPServer, len(records.MCPServers))
+	ids := make([]string, 0, len(records.MCPServers))
+	for _, server := range records.MCPServers {
+		if strings.TrimSpace(server.ID) == "" {
+			continue
+		}
+		if _, seen := byID[server.ID]; !seen {
+			ids = append(ids, server.ID)
+		}
+		byID[server.ID] = server
+	}
+	sort.Strings(ids)
+
+	var args []string
+	for _, id := range ids {
+		server := byID[id]
+		prefix := "mcp_servers." + formatTOMLKeySegment(id)
+
+		if server.Transport == capabilities.MCPTransportStdio {
+			if len(server.Command) > 0 {
+				args = append(args, "--config", fmt.Sprintf("%s.command=%s", prefix, strconv.Quote(server.Command[0])))
+				cmdArgs := append([]string(nil), server.Command[1:]...)
+				if server.ID == "pandorx" && len(records.ToolAllowlist) > 0 {
+					cmdArgs = append(cmdArgs, "--tool-allowlist="+strings.Join(records.ToolAllowlist, ","))
+				}
+				if len(cmdArgs) > 0 {
+					quoted := make([]string, len(cmdArgs))
+					for i, a := range cmdArgs {
+						quoted[i] = strconv.Quote(a)
+					}
+					args = append(args, "--config", fmt.Sprintf("%s.args=[%s]", prefix, strings.Join(quoted, ",")))
+				}
+			}
+		} else if server.URL != "" {
+			args = append(args, "--config", fmt.Sprintf("%s.url=%s", prefix, strconv.Quote(server.URL)))
+		}
+
+		if len(server.EnvRefs) > 0 {
+			keys := make([]string, 0, len(server.EnvRefs))
+			for key := range server.EnvRefs {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				args = append(args, "--config", fmt.Sprintf("%s.env.%s=%s", prefix, formatTOMLKeySegment(key), strconv.Quote("${"+server.EnvRefs[key]+"}")))
+			}
+		}
+	}
+
+	return args
+}
+
+func formatTOMLKeySegment(s string) string {
+	if s == "" {
+		return `""`
+	}
+	for _, r := range s {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
+			return strconv.Quote(s)
+		}
+	}
+	return s
 }
 
 func randomNonce() (string, error) {
