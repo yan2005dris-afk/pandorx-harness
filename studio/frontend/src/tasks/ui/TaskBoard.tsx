@@ -28,6 +28,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
   const [saveError, setSaveError] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const detailHeadingRef = useRef<HTMLHeadingElement>(null)
   const returnTaskId = useRef<string | null>(null)
   const taskButtons = useRef(new Map<string, HTMLButtonElement>())
 
@@ -45,7 +46,8 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
   useEffect(() => {
     const viewTitle = editor === 'create' ? 'Crear tarea' : editor === 'edit' ? 'Editar tarea' : selectedTask?.title ?? 'Tablero de tareas'
     document.title = `${viewTitle} · Studio`
-    headingRef.current?.focus()
+    if (!editor && selectedTask) detailHeadingRef.current?.focus()
+    else headingRef.current?.focus()
     if (!editor && !selectedTask && returnTaskId.current) {
       if (returnTaskId.current === 'create') document.getElementById('create-task-button')?.focus()
       else taskButtons.current.get(returnTaskId.current)?.focus()
@@ -91,80 +93,83 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
           }}
           onSave={saveTask}
         />
-      ) : selectedTask ? (
-        <TaskDetail
-          task={selectedTask}
-          headingRef={headingRef}
-          onBack={() => {
-            returnTaskId.current = selectedTask.id
-            setSelectedTask(null)
-          }}
-          onEdit={() => setEditor('edit')}
-        />
       ) : (
-        <Surface className="task-surface" aria-labelledby="task-board-title">
-          <div className="task-board-heading">
-            <div>
-              <h2 id="task-board-title" ref={headingRef} tabIndex={-1}>
-                {result.kind === 'ready' ? 'Tablero de tareas' : result.kind === 'error' ? 'No se pudieron cargar las tareas' : result.kind === 'empty' ? 'Tablero vacío' : 'Cargando tareas'}
-              </h2>
-              <p>{result.kind === 'ready' ? 'Ejemplos locales; los cambios desaparecen al recargar la página.' : 'Escenarios de datos ficticios; no se consulta ningún servicio.'}</p>
+        <div className={`tasks-layout${selectedTask ? ' tasks-layout--with-detail' : ''}`}>
+          <Surface className="task-surface task-board-panel" aria-labelledby="task-board-title">
+            <div className="task-board-heading">
+              <div>
+                <h2 id="task-board-title" ref={headingRef} tabIndex={-1}>
+                  {result.kind === 'ready' ? 'Tablero de tareas' : result.kind === 'error' ? 'No se pudieron cargar las tareas' : result.kind === 'empty' ? 'Tablero vacío' : 'Cargando tareas'}
+                </h2>
+                <p>{result.kind === 'ready' ? 'Ejemplos locales; los cambios desaparecen al recargar la página.' : 'Escenarios de datos ficticios; no se consulta ningún servicio.'}</p>
+              </div>
+              {result.kind === 'ready' && (
+                <Button id="create-task-button" type="button" onClick={() => { setSaveError(false); setEditor('create') }}>
+                  Nueva tarea de ejemplo
+                </Button>
+              )}
             </div>
-            {result.kind === 'ready' && (
-              <Button id="create-task-button" type="button" onClick={() => { setSaveError(false); setEditor('create') }}>
-                Nueva tarea de ejemplo
-              </Button>
+            <label className="task-scenario">
+              <span>Estado de datos de demostración</span>
+              <select value={scenario} onChange={(event) => {
+                setAnnouncement('')
+                onScenarioChange(event.target.value as TaskScenario)
+              }}>
+                {scenarios.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+              </select>
+            </label>
+            {result.kind === 'ready' ? (
+              <div className="task-board">
+                {taskStatuses.map((status) => {
+                  const tasks = result.tasks.filter((task) => task.status === status)
+                  const headingId = `task-column-${status}`
+                  return (
+                    <section className={`task-column task-column--${status}`} key={status} aria-labelledby={headingId}>
+                      <h3 id={headingId}>{taskStatusLabels[status]} <span className="task-column-count">{tasks.length}</span></h3>
+                      {tasks.length ? (
+                        <ul className="task-list">
+                          {tasks.map((task) => (
+                            <li key={task.id}>
+                              <button
+                                ref={(button) => {
+                                  if (button) taskButtons.current.set(task.id, button)
+                                  else taskButtons.current.delete(task.id)
+                                }}
+                                className="task-card"
+                                type="button"
+                                onClick={() => { void board.get(task.id).then((next) => { if (next) setSelectedTask(next) }) }}
+                              >
+                                <span className={`task-status task-status--${task.status}`}><span className="task-status-dot" aria-hidden="true" />{taskStatusLabels[task.status]}</span>
+                                <strong>{task.title}</strong>
+                                <span className="task-card-summary">{task.summary}</span>
+                                <span className="task-card-action" aria-hidden="true">Ver detalle →</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : <p className="task-column-empty">No hay tareas en este estado.</p>}
+                    </section>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className={`task-state task-state--${result.kind}`}>
+                <p>{result.kind === 'error' ? 'Este error es intencional; no se ha consultado ningún servicio.' : result.kind === 'empty' ? 'No hay tareas en este escenario. Puedes cambiar el estado de demostración.' : 'La carga queda detenida de forma intencional en este escenario.'}</p>
+              </div>
             )}
-          </div>
-          <label className="task-scenario">
-            <span>Estado de datos de demostración</span>
-            <select value={scenario} onChange={(event) => {
-              setAnnouncement('')
-              onScenarioChange(event.target.value as TaskScenario)
-            }}>
-              {scenarios.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-            </select>
-          </label>
-          {result.kind === 'ready' ? (
-            <div className="task-board">
-              {taskStatuses.map((status) => {
-                const tasks = result.tasks.filter((task) => task.status === status)
-                const headingId = `task-column-${status}`
-                return (
-                  <section className="task-column" key={status} aria-labelledby={headingId}>
-                    <h3 id={headingId}>{taskStatusLabels[status]} <span>{tasks.length}</span></h3>
-                    {tasks.length ? (
-                      <ul className="task-list">
-                        {tasks.map((task) => (
-                          <li key={task.id}>
-                            <button
-                              ref={(button) => {
-                                if (button) taskButtons.current.set(task.id, button)
-                                else taskButtons.current.delete(task.id)
-                              }}
-                              className="task-card"
-                              type="button"
-                              onClick={() => { void board.get(task.id).then((next) => { if (next) setSelectedTask(next) }) }}
-                            >
-                              <span className={`task-status task-status--${task.status}`}>{taskStatusLabels[task.status]}</span>
-                              <strong>{task.title}</strong>
-                              <span>{task.summary}</span>
-                              <span className="task-card-action">Ver detalle</span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : <p className="task-column-empty">No hay tareas en este estado.</p>}
-                  </section>
-                )
-              })}
-            </div>
-          ) : (
-            <div className={`task-state task-state--${result.kind}`}>
-              <p>{result.kind === 'error' ? 'Este error es intencional; no se ha consultado ningún servicio.' : result.kind === 'empty' ? 'No hay tareas en este escenario. Puedes cambiar el estado de demostración.' : 'La carga queda detenida de forma intencional en este escenario.'}</p>
-            </div>
+          </Surface>
+          {selectedTask && (
+            <TaskDetail
+              task={selectedTask}
+              headingRef={detailHeadingRef}
+              onBack={() => {
+                returnTaskId.current = selectedTask.id
+                setSelectedTask(null)
+              }}
+              onEdit={() => setEditor('edit')}
+            />
           )}
-        </Surface>
+        </div>
       )}
       <p className="task-announcement" role="status">{statusMessage}</p>
       <p className="task-announcement" role="alert">{result.kind === 'error' ? 'No se pudieron cargar las tareas de demostración.' : ''}</p>
