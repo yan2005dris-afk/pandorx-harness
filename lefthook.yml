@@ -1,0 +1,99 @@
+# Lefthook configuration for pandorx-harness
+# Install locally with: lefthook install
+# Docs: https://lefthook.dev/configuration/
+
+pre-commit:
+  parallel: true
+  commands:
+    gofmt:
+      glob: "*.go"
+      run: |
+        unformatted=$(gofmt -l {staged_files})
+        if [ -n "$unformatted" ]; then
+          echo "ERROR: Unformatted Go files (run 'gofmt -w'):"
+          echo "$unformatted"
+          exit 1
+        fi
+    go-vet:
+      glob: "*.go"
+      exclude: "^studio/"
+      run: |
+        pkgs=$(printf '%s\n' {staged_files} | xargs -r -n1 dirname | sort -u | sed 's|^|./|')
+        if [ -n "$pkgs" ]; then
+          CGO_ENABLED=0 go vet $pkgs
+        fi
+    studio-typecheck:
+      root: "studio/frontend/"
+      glob: "*.{ts,tsx}"
+      run: |
+        if command -v bunx >/dev/null 2>&1; then
+          bunx tsc --noEmit
+        fi
+
+commit-msg:
+  commands:
+    risk-line:
+      run: |
+        COMMIT_MSG_FILE="{1}"
+        COMMIT_MSG="$(cat "$COMMIT_MSG_FILE")"
+        GIT_DIR_PATH="$(git rev-parse --git-dir 2>/dev/null)"
+        if [ -n "$GIT_DIR_PATH" ] && [ -f "$GIT_DIR_PATH/MERGE_HEAD" ]; then
+          exit 0
+        fi
+        case "$COMMIT_MSG" in
+          Merge\ *|Revert\ *|fixup!\ *|squash!\ *)
+            exit 0
+            ;;
+        esac
+        if ! echo "$COMMIT_MSG" | grep -qi '^Risk:'; then
+          echo "ERROR: Commit message must contain a 'Risk:' line."
+          echo "Example: Risk: low (adds lefthook config)"
+          exit 1
+        fi
+
+pre-push:
+  piped: true
+  commands:
+    protected-branch:
+      priority: 1
+      run: |
+        BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null)"
+        if [ "$BRANCH" = "main" ] || [ "$BRANCH" = "develop" ]; then
+          echo "ERROR: Direct push to '$BRANCH' is not allowed."
+          echo "Create a feature branch from 'develop' and push from there."
+          exit 1
+        fi
+    branch-sync:
+      priority: 2
+      run: |
+        BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null)"
+        REMOTE_BRANCH="origin/$BRANCH"
+        if git rev-parse --verify "$REMOTE_BRANCH" >/dev/null 2>&1; then
+          BEHIND=$(git rev-list --count HEAD.."$REMOTE_BRANCH" 2>/dev/null || echo 0)
+          if [ "$BEHIND" -gt 0 ]; then
+            echo "ERROR: Branch '$BRANCH' is $BEHIND commit(s) behind '$REMOTE_BRANCH'."
+            echo "Pull or rebase before pushing."
+            exit 1
+          fi
+        fi
+    pr-size:
+      priority: 3
+      run: |
+        if [ -n "${PANDORX_PR_BASE:-}" ]; then
+          PANDORX_GIT_ROOT="$(git rev-parse --show-toplevel)" || exit 1
+          (cd "$PANDORX_GIT_ROOT" && pandorx pdd pr-size --base="$PANDORX_PR_BASE" --head=HEAD) || exit 1
+        fi
+    go-vet:
+      priority: 4
+      glob: "*.go"
+      exclude: "^studio/"
+      run: |
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
+        CGO_ENABLED=0 go vet ./...
+    go-test:
+      priority: 5
+      glob: "*.go"
+      exclude: "^studio/"
+      run: |
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
+        CGO_ENABLED=0 go test ./...
