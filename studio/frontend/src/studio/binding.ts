@@ -1,5 +1,6 @@
-import type { SessionServiceBinding } from '../events/adapters/wails/wails-event-console'
+import { createSessionServiceBinding, type SessionServiceBinding } from '../events/adapters/wails/wails-event-console'
 import type { ReviewDecisionRequest, ReviewDecisionResult } from '../review/review-decision'
+import { callByName, hasWailsRuntime } from './wails-runtime'
 
 // Tipos de los contratos A46 tal como viajan por el binding Wails: son
 // proyecciones, nunca structs internos del harness.
@@ -61,12 +62,26 @@ export type WorkspaceServiceBinding = {
 
 // wailsStudioBinding devuelve el servicio Wails si la app corre dentro de Wails.
 export function wailsStudioBinding(): StudioBinding | undefined {
-  const g = globalThis as { go?: { main?: { SessionService?: StudioBinding } } }
-  return g.go?.main?.SessionService
+  const session = createSessionServiceBinding()
+  if (!session) return undefined
+  return {
+    ...session,
+    Tasks: (status) => callByName<TaskListView>('main.SessionService.Tasks', status),
+    Task: (slug) => callByName<TaskView>('main.SessionService.Task', slug),
+    Run: (id) => callByName<RunView>('main.SessionService.Run', id),
+    Conversation: (id) => callByName<ConversationView>('main.SessionService.Conversation', id),
+    AuthorizeRun: (request) => callByName<RunView>('main.SessionService.AuthorizeRun', request),
+    ReviewJob: (request) => callByName<ReviewDecisionResult>('main.SessionService.ReviewJob', request),
+  }
 }
 
 // wailsWorkspaceBinding devuelve el servicio de carpetas si corre dentro de Wails.
 export function wailsWorkspaceBinding(): WorkspaceServiceBinding | undefined {
-  const g = globalThis as { go?: { main?: { WorkspaceService?: WorkspaceServiceBinding } } }
-  return g.go?.main?.WorkspaceService
+  if (!hasWailsRuntime()) return undefined
+  return {
+    Open: () => callByName<WorkspacePaths>('main.WorkspaceService.Open'),
+    Close: () => callByName<void>('main.WorkspaceService.Close'),
+    Tasks: (status) => callByName<TaskListView>('main.WorkspaceService.Tasks', status),
+    Task: (slug) => callByName<TaskView>('main.WorkspaceService.Task', slug),
+  }
 }

@@ -1,5 +1,6 @@
 import type { CheckpointAnswer, DemoJob, DurableJobEvent, EventConsoleSnapshot, JobState, SubscriptionState } from '../../domain/event-console'
 import type { EventConsoleAnswerResult, EventConsoleReader, EventConsoleResult } from '../../ports/event-console-reader'
+import { callByName, hasWailsRuntime } from '../../../studio/wails-runtime'
 
 // Binding generado por Wails a partir de studio/session_service.go. Es la única
 // puerta del frontend al harness: nunca hay acceso a SQLite desde aquí.
@@ -18,10 +19,23 @@ type WailsAnswerAccepted = { type: string; request_id: string; job_id: string; a
 
 export type SessionOptions = { jobID: string; socketPath: string; workspace: string; dbPath: string }
 
+// createSessionServiceBinding devuelve el servicio Wails si la app corre
+// dentro de Wails; fuera de la webview no hay binding nativo.
+export function createSessionServiceBinding(): SessionServiceBinding | undefined {
+  if (!hasWailsRuntime()) return undefined
+  return {
+    Start: (jobID, socketPath, workspace, dbPath) => callByName<void>('main.SessionService.Start', jobID, socketPath, workspace, dbPath),
+    Snapshot: () => callByName<WailsSnapshot>('main.SessionService.Snapshot'),
+    Checkpoint: () => callByName<WailsCheckpoint>('main.SessionService.Checkpoint'),
+    Answer: (answer) => callByName<WailsAnswerAccepted>('main.SessionService.Answer', answer),
+    AnswerSelections: (selections) => callByName<WailsAnswerAccepted>('main.SessionService.AnswerSelections', selections),
+    Stop: () => callByName<void>('main.SessionService.Stop'),
+  }
+}
+
 // wailsBinding devuelve el servicio Wails si la app corre dentro de Wails.
 export function wailsBinding(): SessionServiceBinding | undefined {
-  const g = globalThis as { go?: { main?: { SessionService?: SessionServiceBinding } } }
-  return g.go?.main?.SessionService
+  return createSessionServiceBinding()
 }
 
 // subscriptionState traduce el estado honesto de la sesión (stale mientras
