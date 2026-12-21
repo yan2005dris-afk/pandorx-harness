@@ -15,7 +15,7 @@ export type TaskView = {
   lineage_id?: string
   review_verdict?: string
   plan_markdown?: string
-  subtasks?: { id: string; seq: number; title: string; role: string; status: string }[]
+  subtasks?: { id: string; seq: number; title: string; role: string; status: string; job_id?: string }[]
 }
 export type TaskListView = { schema: string; tasks: TaskView[] }
 export type RunView = {
