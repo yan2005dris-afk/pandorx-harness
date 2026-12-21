@@ -373,3 +373,82 @@ func TestTicketWorktreePathUsesProjectAndOverride(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectDBPathWorktreeSharesRepository(t *testing.T) {
+	restore := tempRoot(t)
+	defer restore()
+
+	root := t.TempDir()
+	gitdir := filepath.Join(root, ".git", "worktrees", "wt")
+	if err := os.MkdirAll(gitdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	worktree := t.TempDir()
+	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: "+gitdir+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mainDB, err := ProjectDBPath(root)
+	if err != nil {
+		t.Fatalf("ProjectDBPath(main): %v", err)
+	}
+	worktreeDB, err := ProjectDBPath(worktree)
+	if err != nil {
+		t.Fatalf("ProjectDBPath(worktree): %v", err)
+	}
+	if worktreeDB != mainDB {
+		t.Errorf("worktree DB = %q, want the repository DB %q", worktreeDB, mainDB)
+	}
+}
+
+func TestProjectDBPathSubmoduleKeepsOwnProject(t *testing.T) {
+	restore := tempRoot(t)
+	defer restore()
+
+	super := t.TempDir()
+	sub := t.TempDir()
+	gitdir := filepath.Join(super, ".git", "modules", "sub")
+	if err := os.MkdirAll(gitdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, ".git"), []byte("gitdir: "+gitdir+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	superDB, err := ProjectDBPath(super)
+	if err != nil {
+		t.Fatalf("ProjectDBPath(super): %v", err)
+	}
+	subDB, err := ProjectDBPath(sub)
+	if err != nil {
+		t.Fatalf("ProjectDBPath(sub): %v", err)
+	}
+	if subDB == superDB {
+		t.Errorf("submodule DB = %q, want its own project", subDB)
+	}
+}
+
+func TestProjectDBPathClonesStayIsolated(t *testing.T) {
+	restore := tempRoot(t)
+	defer restore()
+
+	one := filepath.Join(t.TempDir(), "app")
+	two := filepath.Join(t.TempDir(), "app")
+	for _, dir := range []string{one, two} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	oneDB, err := ProjectDBPath(one)
+	if err != nil {
+		t.Fatalf("ProjectDBPath(one): %v", err)
+	}
+	twoDB, err := ProjectDBPath(two)
+	if err != nil {
+		t.Fatalf("ProjectDBPath(two): %v", err)
+	}
+	if oneDB == twoDB {
+		t.Errorf("clones share the database %q, want isolated projects", oneDB)
+	}
+}
