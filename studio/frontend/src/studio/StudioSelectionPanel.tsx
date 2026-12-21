@@ -42,6 +42,16 @@ function reviewResult(label: string, result: ReviewOutcome): Outcome {
   }
 }
 
+// outcomeTone follows the same honest badges: a pending transition outranks an
+// acceptance, and a failed action (no review) is an error.
+function outcomeTone(outcome: Outcome): 'neutral' | 'ok' | 'pending' | 'error' {
+  if (!outcome.review) return 'error'
+  const tones = reviewBadges(outcome.review).map((badge) => badge.tone)
+  if (tones.includes('pending')) return 'pending'
+  if (tones.includes('ok')) return 'ok'
+  return 'neutral'
+}
+
 export function StudioSelectionPanel({ actions, selection, onSelection }: StudioSelectionPanelProps) {
   const [commandID, setCommandID] = useState('')
   const [expectedRevision, setExpectedRevision] = useState('')
@@ -67,73 +77,88 @@ export function StudioSelectionPanel({ actions, selection, onSelection }: Studio
         <span className="demo-tag">{actions ? 'BROKER IPC' : 'SIN BINDING WAILS'}</span>
       </div>
       {actions === null ? (
-        <p role="status">No hay binding Wails en esta ventana: se conservan los datos de demostración. La ventana real no se ejecuta en esta máquina (falta webkitgtk-6.0).</p>
+        <p role="status">No hay binding Wails en esta ventana: los adapters reales solo actúan con binding Wails y se conservan los datos de demostración.</p>
       ) : (
         <>
-          <div className="studio-grid">
-            {([
-              ['Job', 'jobID'], ['Tarea', 'taskSlug'], ['Run', 'runID'], ['Conversación', 'conversationID'],
-              ['Socket IPC', 'socketPath'], ['Workspace', 'workspace'], ['Base de datos', 'dbPath'],
-            ] as const).map(([label, key]) => (
-              <Field key={key} label={label} value={selection[key]} onChange={(event) => onSelection({ [key]: event.target.value })} />
-            ))}
-            <Field label="Command id" value={commandID} onChange={(event) => setCommandID(event.target.value)} helperText="Idempotencia de la mutación" />
-            <Field label="Revisión esperada" type="number" min={0} value={expectedRevision} onChange={(event) => setExpectedRevision(event.target.value)} helperText="0 omite el chequeo" />
-          </div>
-          <div className="studio-actions">
-            <Button type="button" variant="secondary" disabled={busy || !selection.jobID || !selection.socketPath || !selection.workspace || !selection.dbPath} onClick={() => void perform('Conexión', async () => {
-              await actions.connect(selection)
-              return { label: 'Conexión', detail: `sesión iniciada para ${selection.jobID}` }
-            })}>Conectar</Button>
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform('Conexión', async () => {
-              await actions.stop()
-              return { label: 'Conexión', detail: 'sesión detenida' }
-            })}>Detener</Button>
-            <Button type="button" variant="secondary" disabled={busy || !selection.taskSlug} onClick={() => void perform('Tarea', async () => {
-              const task = await actions.readTask(selection.taskSlug)
-              return { label: `Tarea ${task.slug}`, detail: `${task.status} · revisión ${task.revision}` }
-            })}>Leer tarea</Button>
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform('Tareas', async () => {
-              const list = await actions.readTasks('')
-              return { label: 'Tareas', detail: `${list.tasks.length} tareas en el tablero` }
-            })}>Listar tareas</Button>
-            <Button type="button" variant="secondary" disabled={busy || !selection.runID} onClick={() => void perform('Run', async () => {
-              const run = await actions.readRun(selection.runID)
-              return { label: `Run ${run.id}`, detail: `${run.state} · generación ${run.generation}` }
-            })}>Leer run</Button>
-            <Button type="button" variant="secondary" disabled={busy || !selection.conversationID} onClick={() => void perform('Conversación', async () => {
-              const conversation = await actions.readConversation(selection.conversationID)
-              return { label: `Conversación ${conversation.id}`, detail: `${conversation.message_count} mensajes` }
-            })}>Leer conversación</Button>
-            <Button type="button" variant="secondary" disabled={busy || !selection.taskSlug} onClick={() => void perform('Autorización', async () => {
-              const run = await actions.authorizeRun({ task_slug: selection.taskSlug, command_id: commandID })
-              return { label: `Run ${run.id}`, detail: `${run.task.slug} · ${run.state}` }
-            })}>Autorizar run</Button>
-          </div>
-          <Field label="Feedback de revisión" value={feedback} onChange={(event) => setFeedback(event.target.value)} />
-          <div className="studio-actions">
-            {decisions.map((decision) => (
-              <Button key={decision.id} type="button" variant="secondary" disabled={busy} onClick={() => void perform(decision.label, async () => reviewResult(decision.label, await actions.review({
-                decision: decision.id, feedback, command_id: commandID, expected_review_revision: Number(expectedRevision) || 0,
-              })))}>{decision.label}</Button>
-            ))}
-          </div>
+          <section className="studio-section" aria-labelledby="studio-connection-title">
+            <h3 id="studio-connection-title">Conexión</h3>
+            <div className="studio-grid">
+              {([
+                ['Job', 'jobID'], ['Tarea', 'taskSlug'], ['Run', 'runID'], ['Conversación', 'conversationID'],
+                ['Socket IPC', 'socketPath'], ['Workspace', 'workspace'], ['Base de datos', 'dbPath'],
+              ] as const).map(([label, key]) => (
+                <Field key={key} label={label} value={selection[key]} onChange={(event) => onSelection({ [key]: event.target.value })} />
+              ))}
+            </div>
+            <div className="studio-actions">
+              <Button type="button" variant="secondary" disabled={busy || !selection.jobID || !selection.socketPath || !selection.workspace || !selection.dbPath} onClick={() => void perform('Conexión', async () => {
+                await actions.connect(selection)
+                return { label: 'Conexión', detail: `sesión iniciada para ${selection.jobID}` }
+              })}>Conectar</Button>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform('Conexión', async () => {
+                await actions.stop()
+                return { label: 'Conexión', detail: 'sesión detenida' }
+              })}>Detener</Button>
+            </div>
+          </section>
+          <section className="studio-section" aria-labelledby="studio-reads-title">
+            <h3 id="studio-reads-title">Lecturas</h3>
+            <div className="studio-actions">
+              <Button type="button" variant="secondary" disabled={busy || !selection.taskSlug} onClick={() => void perform('Tarea', async () => {
+                const task = await actions.readTask(selection.taskSlug)
+                return { label: `Tarea ${task.slug}`, detail: `${task.status} · revisión ${task.revision}` }
+              })}>Leer tarea</Button>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform('Tareas', async () => {
+                const list = await actions.readTasks('')
+                return { label: 'Tareas', detail: `${list.tasks.length} tareas en el tablero` }
+              })}>Listar tareas</Button>
+              <Button type="button" variant="secondary" disabled={busy || !selection.runID} onClick={() => void perform('Run', async () => {
+                const run = await actions.readRun(selection.runID)
+                return { label: `Run ${run.id}`, detail: `${run.state} · generación ${run.generation}` }
+              })}>Leer run</Button>
+              <Button type="button" variant="secondary" disabled={busy || !selection.conversationID} onClick={() => void perform('Conversación', async () => {
+                const conversation = await actions.readConversation(selection.conversationID)
+                return { label: `Conversación ${conversation.id}`, detail: `${conversation.message_count} mensajes` }
+              })}>Leer conversación</Button>
+              <Button type="button" variant="secondary" disabled={busy || !selection.taskSlug} onClick={() => void perform('Autorización', async () => {
+                const run = await actions.authorizeRun({ task_slug: selection.taskSlug, command_id: commandID })
+                return { label: `Run ${run.id}`, detail: `${run.task.slug} · ${run.state}` }
+              })}>Autorizar run</Button>
+            </div>
+            <div className="studio-grid">
+              <Field label="Command id" value={commandID} onChange={(event) => setCommandID(event.target.value)} helperText="Idempotencia de la mutación" />
+              <Field label="Revisión esperada" type="number" min={0} value={expectedRevision} onChange={(event) => setExpectedRevision(event.target.value)} helperText="0 omite el chequeo" />
+            </div>
+          </section>
+          <section className="studio-section" aria-labelledby="studio-review-title">
+            <h3 id="studio-review-title">Revisión</h3>
+            <Field label="Feedback de revisión" value={feedback} onChange={(event) => setFeedback(event.target.value)} />
+            <div className="studio-actions">
+              {decisions.map((decision) => (
+                <Button key={decision.id} type="button" variant={decision.id === 'approve' ? 'primary' : 'secondary'} disabled={busy} onClick={() => void perform(decision.label, async () => reviewResult(decision.label, await actions.review({
+                  decision: decision.id, feedback, command_id: commandID, expected_review_revision: Number(expectedRevision) || 0,
+                })))}>{decision.label}</Button>
+              ))}
+            </div>
+          </section>
         </>
       )}
       {outcome && (
-        <div className="studio-outcome" role="status" aria-live="polite">
-          <strong>{outcome.label}</strong>
-          {outcome.review && (
-            <p className="studio-badges">
-              {reviewBadges(outcome.review).map((badge) => (
-                <span key={badge.label} className={`studio-badge studio-badge--${badge.tone}`}>{badge.label}</span>
-              ))}
-            </p>
-          )}
-          <p>{outcome.detail}</p>
+        <div className={`studio-outcome studio-outcome--${outcomeTone(outcome)}`} role="status" aria-live="polite">
+          <div className="studio-outcome-head">
+            <strong>{outcome.label}</strong>
+            {outcome.review && (
+              <p className="studio-badges">
+                {reviewBadges(outcome.review).map((badge) => (
+                  <span key={badge.label} className={`studio-badge studio-badge--${badge.tone}`}>{badge.label}</span>
+                ))}
+              </p>
+            )}
+          </div>
+          <p className="studio-outcome-detail">{outcome.detail}</p>
         </div>
       )}
-      <p className="studio-note">La ventana Wails no se ejecuta en esta máquina (falta webkitgtk-6.0); el build del frontend es la verificación.</p>
+      <p className="studio-note">Los adapters reales solo actúan con binding Wails; sin él se conservan los datos de demostración.</p>
     </Surface>
   )
 }

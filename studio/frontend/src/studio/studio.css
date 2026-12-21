@@ -1,9 +1,21 @@
+/* Panel de selección: tres secciones separadas (conexión, lecturas, revisión). */
 .studio-panel { display: grid; gap: var(--space-4); }
+.studio-section { display: grid; gap: var(--space-3); padding-block-start: var(--space-4); border-top: 1px solid var(--color-border); }
+.studio-section:first-of-type { padding-block-start: 0; border-top: 0; }
+.studio-section h3 { margin: 0; font-size: .95rem; }
 .studio-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-3); }
 .studio-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.studio-outcome { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.studio-actions .button { flex: 0 1 auto; }
+
+/* Resultado: tarjeta con fila de badges y detalle; el tono resume el estado. */
+.studio-outcome { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-left: 3px solid var(--color-border-control); border-radius: 0 var(--radius-control) var(--radius-control) 0; background: var(--color-surface-raised); }
+.studio-outcome--ok { border-left-color: var(--color-success); }
+.studio-outcome--pending { border-left-color: var(--color-warning); }
+.studio-outcome--error { border-left-color: var(--color-error); }
+.studio-outcome-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.studio-outcome-detail { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-small); }
 .studio-badges { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
-.studio-badge { padding: .2rem .55rem; border: 1px solid var(--color-border); border-radius: 999px; font-size: .8rem; }
-.studio-badge--ok { border-color: var(--color-accent); color: var(--color-accent); }
-.studio-badge--pending { border-color: var(--color-warning, #a15c00); color: var(--color-warning, #a15c00); }
-.studio-note { margin: 0; font-size: .85rem; color: var(--color-text-secondary); }
+.studio-badge { padding: .125rem .5rem; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface-muted); color: var(--color-text-secondary); font-size: .75rem; font-weight: var(--font-weight-semibold); }
+.studio-badge--ok { border-color: var(--color-success); color: var(--color-success); }
+.studio-badge--pending { border-color: var(--color-warning); color: var(--color-warning); }
+.studio-note { margin: 0; color: var(--color-text-secondary); font-size: .85rem; }
