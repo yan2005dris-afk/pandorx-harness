@@ -38,6 +38,17 @@ type Provider interface {
 	CountChangedLines(original, corrected string) int
 }
 
+// StreamingProvider is the optional port of a provider that can deliver the
+// answer as it is generated. A provider that does not implement it answers with
+// Complete, and the caller shows the whole answer at once.
+type StreamingProvider interface {
+	// CompleteStream runs a single turn and hands each incremental fragment of
+	// the answer to onDelta as it arrives. The returned response is the same
+	// projection Complete gives (final text, usage, session). When the CLI
+	// cannot stream, the adapter degrades to Complete.
+	CompleteStream(ctx context.Context, req ProviderRequest, onDelta func(string) error) (ProviderResponse, error)
+}
+
 // SessionCloser is an optional port implemented by providers that can close
 // the session they opened on the provider side (ADR 0048 D5). A provider that
 // does not implement it is closed by the harness only, and the report says so:

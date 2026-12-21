@@ -13,6 +13,7 @@ import (
 
 type (
 	Provider                   = provider.Provider
+	StreamingProvider          = provider.StreamingProvider
 	ProviderRequest            = provider.ProviderRequest
 	ProviderResponse           = provider.ProviderResponse
 	ProviderCapabilitySet      = provider.ProviderCapabilitySet
