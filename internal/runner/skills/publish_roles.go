@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
@@ -38,7 +39,7 @@ func (s *Service) roleTargetDir(plan agentPlan) (string, bool) {
 }
 
 // formatRoleFile generates the file content for a role according to the agent's expected format.
-func formatRoleFile(agentID agents.AgentID, role config.AgentProfile, nativeProviderRoleModels map[string]map[string]string, nativeRoleModels map[string]string) (filename string, content []byte) {
+func formatRoleFile(agentID agents.AgentID, role capabilities.AgentProfile, nativeProviderRoleModels map[string]map[string]string, nativeRoleModels map[string]string) (filename string, content []byte) {
 	expl := string(role.EffectiveExplanation())
 	aud := string(role.EffectiveAudience())
 	resolvedModel := config.ResolveProviderNativeModel(string(agentID), role.ID, nativeProviderRoleModels, nativeRoleModels)
@@ -87,7 +88,7 @@ func (s *Service) publishRoles(
 	id agents.AgentID,
 	targetDir string,
 	hasTargetDir bool,
-	allRoles []config.AgentProfile,
+	allRoles []capabilities.AgentProfile,
 	chosenRoleIDs []string,
 	previous *agents.PublishedAgent,
 	undo *undoList,

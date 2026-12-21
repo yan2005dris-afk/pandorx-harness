@@ -2,15 +2,18 @@ package cli
 
 import (
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
-
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // DelegationOptions carries the parameters that differ between callers of
@@ -25,7 +28,7 @@ type DelegationOptions struct {
 	// Workspace is the resolved workspace of the server: the directory it
 	// works in and the layer that declared it. It is optional: when it is
 	// set, it is the authority for the workspace of the composition.
-	Workspace *runner.Workspace
+	Workspace *worktree.Workspace
 
 	// Providers is the list of available providers.
 	Providers []runner.Provider
@@ -47,7 +50,7 @@ type DelegationOptions struct {
 //
 // It returns a ready orchdelegation.Config, the underlying *orchsqlite.BoltSink, and a cleanup
 // close func.
-func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.DelegationConfig, *runner.BoltSink, func(), error) {
+func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (delegation.DelegationConfig, *runner.BoltSink, func(), error) {
 	// The resolution is the authority for the workspace: the directory the
 	// delegated agent works in and the policy of the project are read from
 	// it, and not from the working directory of the process.
@@ -58,11 +61,11 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.D
 
 	dbPath, err := filepath.Abs(opts.DBPath)
 	if err != nil {
-		return runner.DelegationConfig{}, nil, nil, err
+		return delegation.DelegationConfig{}, nil, nil, err
 	}
 	workspaceSink, err := runner.Open(opts.DBPath)
 	if err != nil {
-		return runner.DelegationConfig{}, nil, nil, fmt.Errorf("open the workspace database of %q at %q: %w", workspaceDir, opts.DBPath, err)
+		return delegation.DelegationConfig{}, nil, nil, fmt.Errorf("open the workspace database of %q at %q: %w", workspaceDir, opts.DBPath, err)
 	}
 
 	set := make(map[string]runner.Provider, len(opts.Providers))
@@ -73,7 +76,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.D
 	catalog, err := openLayeredCatalogForDelegation(cmd, workspaceSink, opts.WarnPrefix)
 	if err != nil {
 		_ = workspaceSink.Close()
-		return runner.DelegationConfig{}, nil, nil, err
+		return delegation.DelegationConfig{}, nil, nil, err
 	}
 
 	machinePolicy := (*config.DelegationPolicyStoreFS)(nil)
@@ -122,7 +125,7 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.D
 		resolved, source, err := cfgSvc.GetSchedulingConfig(cmd.Context())
 		if err != nil {
 			_ = workspaceSink.Close()
-			return runner.DelegationConfig{}, nil, nil, fmt.Errorf("resolve the scheduling policy: %w", err)
+			return delegation.DelegationConfig{}, nil, nil, fmt.Errorf("resolve the scheduling policy: %w", err)
 		}
 		scheduling, schedulingSource = resolved, source
 	}
@@ -134,11 +137,11 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.D
 			runner.NewLineageSearchSource(workspaceSink.DB()),
 		),
 	}
-	projectRepo := memory.NewProjectRepositorySQLite(workspaceSink.DB())
-	workRecorder := memory.NewWorkRecorder(projectRepo)
+	projectRepo := project.NewProjectRepositorySQLite(workspaceSink.DB())
+	workRecorder := project.NewWorkRecorder(projectRepo)
 	approvals := pdd.NewApprovalStoreSQLite(workspaceSink.DB())
 
-	cfg := runner.DelegationConfig{
+	cfg := delegation.DelegationConfig{
 		Providers:        set,
 		Catalog:          catalog,
 		WorkspaceCatalog: workspaceSink,
@@ -157,18 +160,18 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.D
 		},
 		Authorization: config.NewDelegationAuthorizerFS(machinePolicy, projectPolicy),
 		ClaimHandoff:  projectRepo.ClaimHandoff,
-		Board:         memory.NewWorkLogService(projectRepo),
+		Board:         project.NewWorkLogService(projectRepo),
 		Jobs:          jobs.NewDelegateJobRepositorySQLite(workspaceSink.DB().DB),
 		MaxQueued:     opts.MaxQueued,
 		// Saturated background work goes to the caller's native subagent
 		// only when the project allowed it (.pandorx/native-overflow.json).
-		NativeOverflow: runner.Overflow{
-			Service: runner.NativeFallbackService{Store: runner.NativeFallbackSQLite{DB: workspaceSink.DB().DB}},
+		NativeOverflow: delegation.Overflow{
+			Service: delegation.NativeFallbackService{Store: delegation.NativeFallbackSQLite{DB: workspaceSink.DB().DB}},
 			Policy: config.NewNativeOverflowPolicyFS(config.NewDelegationPolicyStoreFS(
 				config.ProjectNativeOverflowPolicyPath(workspaceDir))),
 			AgentFor: (&config.Config{NativeAgents: nativeAgents}).NativeAgentFor,
 		},
-		Observer:           runner.WorkspaceObserverFS{},
+		Observer:           worktree.WorkspaceObserverFS{},
 		AllowModelOverride: allowOverride,
 		RoleAssignments:    roleAssignments,
 		ModelProviders:     modelProviders,
@@ -187,12 +190,12 @@ func BuildDelegationConfig(cmd *cobra.Command, opts DelegationOptions) (runner.D
 	return cfg, workspaceSink, closeFn, nil
 }
 
-func openLayeredCatalogForDelegation(cmd *cobra.Command, workspaceSink *runner.BoltSink, warnPrefix string) (config.CatalogReader, error) {
+func openLayeredCatalogForDelegation(cmd *cobra.Command, workspaceSink *runner.BoltSink, warnPrefix string) (capabilities.CatalogReader, error) {
 	probe, err := runner.OpenGlobalCatalog("")
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s: the global catalog is not available: %v\n", warnPrefix, err)
-		return config.NewLayeredCatalog(workspaceSink, workspaceSink)
+		return capabilities.NewLayeredCatalog(workspaceSink, workspaceSink)
 	}
 	_ = probe.Close()
-	return config.NewLayeredCatalog(workspaceSink, runner.NewGlobalCatalogReader(""))
+	return capabilities.NewLayeredCatalog(workspaceSink, runner.NewGlobalCatalogReader(""))
 }

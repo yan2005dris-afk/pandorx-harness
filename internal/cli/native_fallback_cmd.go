@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -49,7 +49,7 @@ func newNativeFallbackStatusCmd() *cobra.Command {
 				return err
 			}
 			defer closeDB()
-			active, err := (runner.NativeFallbackService{Store: store}).Active(cmd.Context())
+			active, err := (delegation.NativeFallbackService{Store: store}).Active(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -70,7 +70,7 @@ func newNativeFallbackReconcileCmd() *cobra.Command {
 				return err
 			}
 			defer closeDB()
-			record, err := (runner.NativeFallbackService{Store: store}).Reconcile(cmd.Context(), id, state, evidence, os.Getenv("USER"))
+			record, err := (delegation.NativeFallbackService{Store: store}).Reconcile(cmd.Context(), id, state, evidence, os.Getenv("USER"))
 			if err != nil {
 				return err
 			}
@@ -83,16 +83,16 @@ func newNativeFallbackReconcileCmd() *cobra.Command {
 	return cmd
 }
 
-func nativeFallbackStore() (runner.NativeFallbackSQLite, func(), error) {
+func nativeFallbackStore() (delegation.NativeFallbackSQLite, func(), error) {
 	workspace, err := os.Getwd()
 	if err != nil {
-		return runner.NativeFallbackSQLite{}, func() {}, err
+		return delegation.NativeFallbackSQLite{}, func() {}, err
 	}
 	db, err := sqlite.Open(workerDBPath(workspace), sqlite.ScopeWorkspace)
 	if err != nil {
-		return runner.NativeFallbackSQLite{}, func() {}, err
+		return delegation.NativeFallbackSQLite{}, func() {}, err
 	}
-	return runner.NativeFallbackSQLite{DB: db.DB}, func() { _ = db.Close() }, nil
+	return delegation.NativeFallbackSQLite{DB: db.DB}, func() { _ = db.Close() }, nil
 }
 
 func runNativeFallback(cmd *cobra.Command, action string) error {
@@ -141,8 +141,8 @@ func runNativeFallback(cmd *cobra.Command, action string) error {
 		return err
 	}
 	defer db.Close()
-	store := runner.NativeFallbackSQLite{DB: db.DB}
-	service := runner.NativeFallbackService{Store: store}
+	store := delegation.NativeFallbackSQLite{DB: db.DB}
+	service := delegation.NativeFallbackService{Store: store}
 	if action == "begin" {
 		record, err := service.Begin(cmd.Context(), in.NativeFallbackRequest, policyAllowed)
 		if err != nil {

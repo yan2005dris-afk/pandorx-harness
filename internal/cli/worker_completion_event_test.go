@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/junie"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
@@ -38,7 +38,7 @@ func TestWorkerEmitsJobCompletionEventOnSuccess(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -93,7 +93,7 @@ func TestWorkerEmitsJobCompletionEventOnFailure(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -159,7 +159,7 @@ func TestWorkerReportsJunieAuthFailureFromItsWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	for role, provider := range map[string]string{"implementer": "junie", "reviewer": "mock"} {
-		if err := sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: role, Version: "1.0.0", Provider: provider, Model: "a-model", Description: "test fixture"}); err != nil {
+		if err := sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: role, Version: "1.0.0", Provider: provider, Model: "a-model", Description: "test fixture"}); err != nil {
 			t.Fatal(err)
 		}
 	}

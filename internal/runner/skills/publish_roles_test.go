@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
@@ -19,7 +20,7 @@ func TestTheApplyPublishesRolesIntoChosenAgentHomes(t *testing.T) {
 		nil,
 	)
 
-	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, capabilities.BuiltinRoles())
 
 	report, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -87,7 +88,7 @@ func TestTheApplyRejectsAntigravityRolesWithoutProjectRoot(t *testing.T) {
 	workingDir := t.TempDir()
 	t.Chdir(workingDir)
 	manifest := testManifest([]agents.AgentID{agents.AgentAntigravity}, []string{"implementer"}, nil)
-	service := newTestService(t, t.TempDir(), nil, manifest, nil, config.BuiltinRoles())
+	service := newTestService(t, t.TempDir(), nil, manifest, nil, capabilities.BuiltinRoles())
 
 	_, err := service.Apply(context.Background(), Request{Scopes: []Scope{ScopeProject}})
 	if err == nil || !strings.Contains(err.Error(), "project root is required") {
@@ -106,7 +107,7 @@ func TestTheApplyRolesIsReversible(t *testing.T) {
 		nil,
 	)
 
-	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, capabilities.BuiltinRoles())
 
 	_, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -153,7 +154,7 @@ func TestTheApplyRolesDoesNotDuplicateOnMultipleRuns(t *testing.T) {
 		nil,
 	)
 
-	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, capabilities.BuiltinRoles())
 
 	report1, err := service.Apply(context.Background(), Request{})
 	if err != nil {
@@ -233,7 +234,7 @@ func TestPublishRolesInjectsResolvedModelFrontmatter(t *testing.T) {
 			home := t.TempDir()
 			projectDir := t.TempDir()
 			manifest := testManifest([]agents.AgentID{tt.agentID}, []string{tt.roleID}, nil)
-			service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
+			service := newTestService(t, home, nil, manifest, nil, capabilities.BuiltinRoles())
 
 			_, err := service.Apply(context.Background(), Request{
 				ProjectDir:       projectDir,
@@ -272,7 +273,7 @@ func TestPublishRolesPrefersNativeProviderRoleModels(t *testing.T) {
 	home := t.TempDir()
 	projectDir := t.TempDir()
 	manifest := testManifest([]agents.AgentID{agents.AgentClaude, agents.AgentAntigravity}, []string{"implementer"}, nil)
-	service := newTestService(t, home, nil, manifest, nil, config.BuiltinRoles())
+	service := newTestService(t, home, nil, manifest, nil, capabilities.BuiltinRoles())
 
 	_, err := service.Apply(context.Background(), Request{
 		ProjectDir:       projectDir,

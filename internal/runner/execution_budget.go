@@ -5,6 +5,7 @@ import (
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 )
 
 // executionBudgetOf projects the declared limits of a flow.
@@ -31,7 +32,7 @@ func (s *RunFlowService) checkExecutionBudget(req RunFlowRequest, lineage *orche
 		steps = lineage.StepsList()
 	}
 	estimate := state.NewHeuristicCounter().CountTokens(prompt)
-	return EvaluateExecutionBudget(steps, req.executionSeed, budget, estimate)
+	return verifier.EvaluateExecutionBudget(steps, req.executionSeed, budget, estimate)
 }
 
 // isBudgetExceeded reports the typed exhaustion in an error chain.

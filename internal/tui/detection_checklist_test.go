@@ -8,7 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 // TestTheDetectionScreenShowsMiniMaxCodeAsAnAgentToInstallInto pins that the
@@ -123,7 +123,7 @@ func TestTheSetupRecordsTheChoiceOfThePerson(t *testing.T) {
 		IDs:      []string{"rtk", "impeccable"},
 		Selected: map[string]bool{"rtk": true, "impeccable": false},
 	}}
-	m.Configurations = Configurations{Roles: []config.AgentProfile{
+	m.Configurations = Configurations{Roles: []capabilities.AgentProfile{
 		{ID: "implementer", Version: "1.0.0"},
 	}}
 

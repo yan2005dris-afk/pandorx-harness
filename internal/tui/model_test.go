@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
@@ -140,12 +141,12 @@ func (a *stubAuth) InForce(_ context.Context) (bool, string, bool, error) {
 
 // stubCatalog reports the roles of the catalog.
 type stubCatalog struct {
-	roles   []config.AgentProfile
+	roles   []capabilities.AgentProfile
 	seeded  []string
-	updated []config.AgentProfile
+	updated []capabilities.AgentProfile
 }
 
-func (c *stubCatalog) List(_ context.Context) ([]config.AgentProfile, error) {
+func (c *stubCatalog) List(_ context.Context) ([]capabilities.AgentProfile, error) {
 	return c.roles, nil
 }
 
@@ -153,7 +154,7 @@ func (c *stubCatalog) Seed(_ context.Context) ([]string, error) {
 	return c.seeded, nil
 }
 
-func (c *stubCatalog) UpdateRole(_ context.Context, profile config.AgentProfile) error {
+func (c *stubCatalog) UpdateRole(_ context.Context, profile capabilities.AgentProfile) error {
 	c.updated = append(c.updated, profile)
 	return nil
 }

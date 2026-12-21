@@ -7,7 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
 
@@ -57,8 +57,8 @@ type Applying struct {
 
 	// Servers and Skills preserve the catalog context during batch install
 	// so the apply step can run immediately afterwards.
-	Servers []config.MCPServer
-	Skills  []config.Skill
+	Servers []capabilities.MCPServer
+	Skills  []capabilities.Skill
 }
 
 // applyingSteps lists what the setup wrote.
@@ -95,7 +95,7 @@ type batchInstallProgressMsg struct {
 
 // batchInstallSequentialCmd installs items one by one, returning a command
 // that processes the next item after the current one completes.
-func batchInstallSequentialCmd(items []BatchItem, index int, servers []config.MCPServer, skills []config.Skill) tea.Cmd {
+func batchInstallSequentialCmd(items []BatchItem, index int, servers []capabilities.MCPServer, skills []capabilities.Skill) tea.Cmd {
 	if index >= len(items) {
 		return func() tea.Msg {
 			return batchInstallProgressMsg{items: items, done: true}
@@ -108,12 +108,12 @@ func batchInstallSequentialCmd(items []BatchItem, index int, servers []config.MC
 	}
 	return func() tea.Msg {
 		runner := &capturingCommandRunner{}
-		svc := config.NewProvisionerService(runner)
+		svc := capabilities.NewProvisionerService(runner)
 		// Check if already installed or remote
 		allStatuses := svc.CheckStatus(context.Background(), servers, skills)
 		for _, ts := range allStatuses {
 			if ts.ID == item.ID {
-				if ts.Status == config.StatusInstalled || ts.Status == config.StatusRemote {
+				if ts.Status == capabilities.StatusInstalled || ts.Status == capabilities.StatusRemote {
 					items[index].Status = BatchSkipped
 					nextCmd := batchInstallSequentialCmd(items, index+1, servers, skills)
 					return batchInstallSequentialStepMsg{items: items, nextIndex: index + 1, nextCmd: nextCmd}

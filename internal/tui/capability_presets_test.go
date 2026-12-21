@@ -5,14 +5,14 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 func TestCapabilityPresetAppliesAcrossChecklistsAndKeepsManualEdits(t *testing.T) {
 	m := New(nil)
 	m.Screen = ScreenMCPServers
-	servers := []config.MCPServer{{ID: "dbhub"}, {ID: "engram"}, {ID: "docs-server"}}
-	skills := []config.Skill{{ID: "rtk"}, {ID: "impeccable"}}
+	servers := []capabilities.MCPServer{{ID: "dbhub"}, {ID: "engram"}, {ID: "docs-server"}}
+	skills := []capabilities.Skill{{ID: "rtk"}, {ID: "impeccable"}}
 	next, _ := m.Update(mcpServersMsg{servers: servers})
 	m = next.(Model)
 	m = capKey(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})

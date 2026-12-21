@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mcode"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
@@ -198,9 +198,9 @@ func TestMCodeProviderMaterializesCapabilityRecords(t *testing.T) {
 		Prompt:       "hola",
 		WorkspaceDir: workspace,
 		CapabilityRecords: &provider.CapabilityRecords{
-			MCPServers: []config.MCPServer{{
+			MCPServers: []capabilities.MCPServer{{
 				ID:        "pandorx",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"pandorx", "mcp", "stdio"},
 			}},
 		},

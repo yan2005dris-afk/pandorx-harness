@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
@@ -54,7 +55,7 @@ func newSkillLearnCmd() *cobra.Command {
 			if err := decoder.Decode(&in); err != nil {
 				return err
 			}
-			skill := config.Skill{ID: in.ID, Version: in.Version, Description: in.Description, Source: in.SourceURL}
+			skill := capabilities.Skill{ID: in.ID, Version: in.Version, Description: in.Description, Source: in.SourceURL}
 			if err := skill.Validate(); err != nil {
 				return err
 			}
@@ -100,7 +101,7 @@ func newSkillLearnCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var existing *config.Skill
+			var existing *capabilities.Skill
 			for i := range skills {
 				entry := &skills[i]
 				if entry.ID == skill.ID {
@@ -124,7 +125,7 @@ func newSkillLearnCmd() *cobra.Command {
 			if existing == nil {
 				err = catalog.RegisterSkill(cmd.Context(), skill)
 			} else if existing.Version != skill.Version || existing.Path != skill.Path {
-				err = config.NewCapabilityRepositorySQLite(sink.DB()).ReplaceSkillVersion(cmd.Context(), skill, existing.Version)
+				err = capabilities.NewCapabilityRepositorySQLite(sink.DB()).ReplaceSkillVersion(cmd.Context(), skill, existing.Version)
 			}
 			if err != nil {
 				return err

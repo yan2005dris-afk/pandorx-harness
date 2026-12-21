@@ -3,7 +3,7 @@ package runner_test
 import (
 	"context"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"sync"
@@ -16,20 +16,20 @@ type profileResolver struct {
 	err   error
 }
 
-func (r *profileResolver) ResolveProfile(_ context.Context, id string) (config.ResolvedCapabilities, error) {
+func (r *profileResolver) ResolveProfile(_ context.Context, id string) (capabilities.ResolvedCapabilities, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, id)
 	if r.err != nil {
-		return config.ResolvedCapabilities{}, r.err
+		return capabilities.ResolvedCapabilities{}, r.err
 	}
-	return config.ResolvedCapabilities{ProfileID: id, ProfileVersion: "1"}, nil
+	return capabilities.ResolvedCapabilities{ProfileID: id, ProfileVersion: "1"}, nil
 }
 
 type capabilityProvider struct {
 	name  string
 	mu    sync.Mutex
-	seen  []config.ResolvedCapabilities
+	seen  []capabilities.ResolvedCapabilities
 	calls int
 }
 

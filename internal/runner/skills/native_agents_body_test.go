@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 func TestNativeBodyCarriesTheConfiguredNativeAgents(t *testing.T) {
@@ -23,7 +23,7 @@ func TestNativeBodyCarriesTheConfiguredNativeAgents(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			skill := config.Skill{ID: tt.skillID, Source: "builtin:" + tt.skillID}
+			skill := capabilities.Skill{ID: tt.skillID, Source: "builtin:" + tt.skillID}
 			body, _, err := s.readBodyForMode(t.TempDir(), skill, tt.multi, agents)
 			if err != nil {
 				t.Fatal(err)

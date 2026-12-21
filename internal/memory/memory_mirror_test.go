@@ -4,18 +4,20 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
 type memoryMirrorSourceFake struct {
-	decisions []Decision
+	decisions []project.Decision
 }
 
-func (s memoryMirrorSourceFake) ListDecisions(context.Context) ([]Decision, error) {
-	return append([]Decision(nil), s.decisions...), nil
+func (s memoryMirrorSourceFake) ListDecisions(context.Context) ([]project.Decision, error) {
+	return append([]project.Decision(nil), s.decisions...), nil
 }
 
-func (s memoryMirrorSourceFake) ListStages(context.Context) ([]Decision, error) {
-	var stages []Decision
+func (s memoryMirrorSourceFake) ListStages(context.Context) ([]project.Decision, error) {
+	var stages []project.Decision
 	for _, decision := range s.decisions {
 		if decision.Stage != "" {
 			stages = append(stages, decision)
@@ -24,7 +26,7 @@ func (s memoryMirrorSourceFake) ListStages(context.Context) ([]Decision, error) 
 	return stages, nil
 }
 
-func (memoryMirrorSourceFake) GetState(context.Context) (*ProjectState, error) {
+func (memoryMirrorSourceFake) GetState(context.Context) (*project.ProjectState, error) {
 	return nil, nil
 }
 
@@ -45,13 +47,13 @@ func (w *memoryMirrorWriterFake) WriteAgentsBlock(_, content string) (bool, erro
 
 func TestMemoryMirrorRegenerateIncludesOnlyApprovedReviewedMemoriesInStableOrder(t *testing.T) {
 	writer := &memoryMirrorWriterFake{}
-	service := NewMemoryMirrorService(memoryMirrorSourceFake{decisions: []Decision{
-		{ID: "z-rule", Category: CategoryConvention, Title: "Z rule", Content: "second", State: MemoryStateApproved},
-		{ID: "pending", Category: CategoryDecision, Title: "Pending", Content: "hidden proposal", State: MemoryStateProposed},
-		{ID: "deprecated", Category: CategoryGotcha, Title: "Deprecated", Content: "hidden old rule", State: MemoryStateDeprecated},
-		{ID: "rejected", Category: CategoryDecision, Title: "Rejected", Content: "hidden rejected", State: MemoryStateRejected},
-		{ID: "needs-review", Category: CategoryConvention, Title: "Needs review", Content: "hidden migrated rule", State: MemoryStateApproved, NeedsReview: true},
-		{ID: "a-rule", Category: CategoryConvention, Title: "A rule", Content: "first", State: MemoryStateApproved},
+	service := NewMemoryMirrorService(memoryMirrorSourceFake{decisions: []project.Decision{
+		{ID: "z-rule", Category: project.CategoryConvention, Title: "Z rule", Content: "second", State: project.MemoryStateApproved},
+		{ID: "pending", Category: project.CategoryDecision, Title: "Pending", Content: "hidden proposal", State: project.MemoryStateProposed},
+		{ID: "deprecated", Category: project.CategoryGotcha, Title: "Deprecated", Content: "hidden old rule", State: project.MemoryStateDeprecated},
+		{ID: "rejected", Category: project.CategoryDecision, Title: "Rejected", Content: "hidden rejected", State: project.MemoryStateRejected},
+		{ID: "needs-review", Category: project.CategoryConvention, Title: "Needs review", Content: "hidden migrated rule", State: project.MemoryStateApproved, NeedsReview: true},
+		{ID: "a-rule", Category: project.CategoryConvention, Title: "A rule", Content: "first", State: project.MemoryStateApproved},
 	}}, writer)
 
 	if _, err := service.Regenerate(context.Background(), t.TempDir()); err != nil {
@@ -74,8 +76,8 @@ func TestMemoryMirrorRegenerateIncludesOnlyApprovedReviewedMemoriesInStableOrder
 
 func TestMemoryMirrorRegenerateTreatsLegacyEmptyStateAsApproved(t *testing.T) {
 	writer := &memoryMirrorWriterFake{}
-	service := NewMemoryMirrorService(memoryMirrorSourceFake{decisions: []Decision{
-		{ID: "legacy", Category: CategoryDecision, Title: "Legacy decision", Content: "legacy content"},
+	service := NewMemoryMirrorService(memoryMirrorSourceFake{decisions: []project.Decision{
+		{ID: "legacy", Category: project.CategoryDecision, Title: "Legacy decision", Content: "legacy content"},
 	}}, writer)
 
 	if _, err := service.Regenerate(context.Background(), t.TempDir()); err != nil {
@@ -88,9 +90,9 @@ func TestMemoryMirrorRegenerateTreatsLegacyEmptyStateAsApproved(t *testing.T) {
 
 func TestMemoryMirrorPreservesApprovedWizardProfileInAgentsView(t *testing.T) {
 	writer := &memoryMirrorWriterFake{}
-	service := NewMemoryMirrorService(memoryMirrorSourceFake{decisions: []Decision{
-		{ID: "stage", Stage: StageSystemNature, Category: CategoryDecision, Title: "Go", Content: "Go profile", State: MemoryStateApproved, Source: ProvenanceUser},
-		{ID: "memory", Category: CategoryConvention, Title: "Formatting", Content: "Keep formatting stable", State: MemoryStateApproved},
+	service := NewMemoryMirrorService(memoryMirrorSourceFake{decisions: []project.Decision{
+		{ID: "stage", Stage: project.StageSystemNature, Category: project.CategoryDecision, Title: "Go", Content: "Go profile", State: project.MemoryStateApproved, Source: project.ProvenanceUser},
+		{ID: "memory", Category: project.CategoryConvention, Title: "Formatting", Content: "Keep formatting stable", State: project.MemoryStateApproved},
 	}}, writer)
 
 	if _, err := service.Regenerate(context.Background(), t.TempDir()); err != nil {

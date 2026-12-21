@@ -16,7 +16,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
@@ -635,7 +636,7 @@ func (p *leaseCheckpointProvider) writeError() error {
 	return p.writeErr
 }
 
-func newWorkerLeaseFixture(t *testing.T, provider runner.Provider) (runner.DelegationConfig, *cobra.Command, *jobs.Service, *jobs.DelegateJobRepositorySQLite, *workerLeaseEventSink) {
+func newWorkerLeaseFixture(t *testing.T, provider runner.Provider) (delegation.DelegationConfig, *cobra.Command, *jobs.Service, *jobs.DelegateJobRepositorySQLite, *workerLeaseEventSink) {
 	t.Helper()
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -647,7 +648,7 @@ func newWorkerLeaseFixture(t *testing.T, provider runner.Provider) (runner.Deleg
 		t.Fatalf("open profiles database: %v", err)
 	}
 	for _, id := range []string{"implementer", "reviewer"} {
-		if err := profiles.RegisterAgentProfile(ctx, config.AgentProfile{
+		if err := profiles.RegisterAgentProfile(ctx, capabilities.AgentProfile{
 			ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "lease integration fixture",
 		}); err != nil {
 			_ = profiles.Close()

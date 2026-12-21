@@ -6,14 +6,16 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
 // MemoryLifecycleStore is the project-memory persistence surface used by
 // lifecycle commands.
 type MemoryLifecycleStore interface {
-	GetDecision(context.Context, string) (*Decision, error)
-	ListDecisions(context.Context) ([]Decision, error)
-	PutDecision(context.Context, *Decision) error
+	GetDecision(context.Context, string) (*project.Decision, error)
+	ListDecisions(context.Context) ([]project.Decision, error)
+	PutDecision(context.Context, *project.Decision) error
 }
 
 // LifecycleService validates and applies human-directed memory transitions.
@@ -28,7 +30,7 @@ func NewLifecycleService(store MemoryLifecycleStore) *LifecycleService {
 
 // Transition changes the lifecycle state of one record. confirm approves a
 // proposal; discard rejects it; deprecate removes it from default recall.
-func (s *LifecycleService) Transition(ctx context.Context, id, action, reason string) (*Decision, error) {
+func (s *LifecycleService) Transition(ctx context.Context, id, action, reason string) (*project.Decision, error) {
 	if s == nil || s.store == nil {
 		return nil, fmt.Errorf("memory lifecycle: store is not initialized")
 	}
@@ -50,26 +52,26 @@ func (s *LifecycleService) Transition(ctx context.Context, id, action, reason st
 		return nil, fmt.Errorf("memory lifecycle: memory %q not found", id)
 	}
 	if d.State == "" {
-		d.State = MemoryStateApproved
+		d.State = project.MemoryStateApproved
 	}
 	switch action {
 	case "confirm":
-		if d.State != MemoryStateProposed {
+		if d.State != project.MemoryStateProposed {
 			return nil, fmt.Errorf("memory lifecycle: confirm requires proposed state, got %q", d.State)
 		}
-		d.State = MemoryStateApproved
-		d.Provenance = MemoryProvenanceHumanConfirmed
-		d.Source = ProvenanceConfirmed
+		d.State = project.MemoryStateApproved
+		d.Provenance = project.MemoryProvenanceHumanConfirmed
+		d.Source = project.ProvenanceConfirmed
 	case "discard":
-		if d.State == MemoryStateRejected || d.State == MemoryStateDeprecated || d.State == MemoryStateSuperseded {
+		if d.State == project.MemoryStateRejected || d.State == project.MemoryStateDeprecated || d.State == project.MemoryStateSuperseded {
 			return nil, fmt.Errorf("memory lifecycle: cannot discard %q memory", d.State)
 		}
-		d.State = MemoryStateRejected
+		d.State = project.MemoryStateRejected
 	case "deprecate":
-		if d.State == MemoryStateRejected || d.State == MemoryStateDeprecated || d.State == MemoryStateSuperseded {
+		if d.State == project.MemoryStateRejected || d.State == project.MemoryStateDeprecated || d.State == project.MemoryStateSuperseded {
 			return nil, fmt.Errorf("memory lifecycle: cannot deprecate %q memory", d.State)
 		}
-		d.State = MemoryStateDeprecated
+		d.State = project.MemoryStateDeprecated
 	}
 	if reason != "" {
 		d.Justification = appendReason(d.Justification, reason)
@@ -83,7 +85,7 @@ func (s *LifecycleService) Transition(ctx context.Context, id, action, reason st
 
 // Reclassify changes a category and resolves migration review metadata. When
 // confirm is true, the record is explicitly made eligible for automatic recall.
-func (s *LifecycleService) Reclassify(ctx context.Context, id string, category Category, reason, reviewedBy string, confirm bool) (*Decision, Category, error) {
+func (s *LifecycleService) Reclassify(ctx context.Context, id string, category project.Category, reason, reviewedBy string, confirm bool) (*project.Decision, project.Category, error) {
 	if s == nil || s.store == nil {
 		return nil, "", fmt.Errorf("memory lifecycle: store is not initialized")
 	}
@@ -102,7 +104,7 @@ func (s *LifecycleService) Reclassify(ctx context.Context, id string, category C
 	if d == nil {
 		return nil, "", fmt.Errorf("memory lifecycle: memory %q not found", id)
 	}
-	if d.State == MemoryStateRejected || d.State == MemoryStateSuperseded {
+	if d.State == project.MemoryStateRejected || d.State == project.MemoryStateSuperseded {
 		return nil, "", fmt.Errorf("memory lifecycle: cannot reclassify %q memory", d.State)
 	}
 	previous := d.Category
@@ -116,9 +118,9 @@ func (s *LifecycleService) Reclassify(ctx context.Context, id string, category C
 	d.ReviewedAt = &now
 	d.ReviewReason = reason
 	if confirm {
-		d.State = MemoryStateApproved
-		d.Provenance = MemoryProvenanceHumanConfirmed
-		d.Source = ProvenanceConfirmed
+		d.State = project.MemoryStateApproved
+		d.Provenance = project.MemoryProvenanceHumanConfirmed
+		d.Source = project.ProvenanceConfirmed
 	}
 	d.UpdatedAt = now
 	if err := s.store.PutDecision(ctx, d); err != nil {
@@ -129,22 +131,22 @@ func (s *LifecycleService) Reclassify(ctx context.Context, id string, category C
 
 // MigratedReview is the stable CLI projection of a row awaiting classification.
 type MigratedReview struct {
-	ID                  string   `json:"id"`
-	Title               string   `json:"title"`
-	OriginalCategory    Category `json:"original_category"`
-	ProvisionalCategory Category `json:"provisional_category"`
-	MigrationVersion    int      `json:"migration_version"`
+	ID                  string           `json:"id"`
+	Title               string           `json:"title"`
+	OriginalCategory    project.Category `json:"original_category"`
+	ProvisionalCategory project.Category `json:"provisional_category"`
+	MigrationVersion    int              `json:"migration_version"`
 }
 
 // ReviewPending returns proposed records in stable ID order.
-func (s *LifecycleService) ReviewPending(ctx context.Context) ([]Decision, error) {
+func (s *LifecycleService) ReviewPending(ctx context.Context) ([]project.Decision, error) {
 	decisions, err := s.list(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Decision, 0)
+	out := make([]project.Decision, 0)
 	for _, d := range decisions {
-		if d.State == MemoryStateProposed {
+		if d.State == project.MemoryStateProposed {
 			out = append(out, d)
 		}
 	}
@@ -173,7 +175,7 @@ func (s *LifecycleService) ReviewMigrated(ctx context.Context, version int) ([]M
 	return out, nil
 }
 
-func (s *LifecycleService) list(ctx context.Context) ([]Decision, error) {
+func (s *LifecycleService) list(ctx context.Context) ([]project.Decision, error) {
 	if s == nil || s.store == nil {
 		return nil, fmt.Errorf("memory lifecycle: store is not initialized")
 	}
@@ -184,9 +186,9 @@ func (s *LifecycleService) list(ctx context.Context) ([]Decision, error) {
 	return decisions, nil
 }
 
-func validReclassifyCategory(category Category) bool {
+func validReclassifyCategory(category project.Category) bool {
 	switch category {
-	case CategoryDecision, CategoryConvention, CategoryProposal, CategoryGotcha, CategoryConstraint, CategoryHistory, CategoryProcedure, CategoryOther, CategoryGitProfile:
+	case project.CategoryDecision, project.CategoryConvention, project.CategoryProposal, project.CategoryGotcha, project.CategoryConstraint, project.CategoryHistory, project.CategoryProcedure, project.CategoryOther, project.CategoryGitProfile:
 		return true
 	default:
 		return false

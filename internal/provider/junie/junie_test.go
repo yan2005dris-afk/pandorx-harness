@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
@@ -70,13 +70,13 @@ func TestCompleteParsesBannerAndJSONEnvelope(t *testing.T) {
 		Prompt:       "implement feature X",
 		WorkspaceDir: workspace,
 		CapabilityRecords: &provider.CapabilityRecords{
-			Profile:       config.AgentProfile{ID: "implementer", Version: "1.0.0"},
+			Profile:       capabilities.AgentProfile{ID: "implementer", Version: "1.0.0"},
 			ToolAllowlist: []string{"search_memory"},
-			Skills: []config.Skill{
+			Skills: []capabilities.Skill{
 				{ID: "go-testing", Description: "Go tests", Source: "builtin"},
 			},
-			MCPServers: []config.MCPServer{
-				{ID: "pandorx", Transport: config.MCPTransportStdio, Command: []string{"pandorx", "mcp", "stdio"}},
+			MCPServers: []capabilities.MCPServer{
+				{ID: "pandorx", Transport: capabilities.MCPTransportStdio, Command: []string{"pandorx", "mcp", "stdio"}},
 			},
 		},
 	})

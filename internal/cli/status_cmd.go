@@ -11,8 +11,8 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
 // newStatusCmd returns `pandorx status [<id>]`: the project overview without an
@@ -47,7 +47,7 @@ func newStatusCmd() *cobra.Command {
 			if watch && len(args) == 0 {
 				return fmt.Errorf("status: --watch needs a job or lineage id")
 			}
-			if followCheckpoints && runner.StatusSourceOf(args[0]) != "job" {
+			if followCheckpoints && delegation.StatusSourceOf(args[0]) != "job" {
 				return fmt.Errorf("status: --follow-checkpoints requires a job id (job-…)")
 			}
 			if len(args) == 0 {
@@ -103,22 +103,22 @@ func newStatusCmd() *cobra.Command {
 
 // loadTaskStatus reads one job or lineage through the projection the MCP
 // task_status tool uses.
-func loadTaskStatus(cmd *cobra.Command, workspaceFlag, id string) (runner.TaskStatusOutput, error) {
+func loadTaskStatus(cmd *cobra.Command, workspaceFlag, id string) (delegation.TaskStatusOutput, error) {
 	workspace, err := resolveJobWorkspace(workspaceFlag)
 	if err != nil {
-		return runner.TaskStatusOutput{}, err
+		return delegation.TaskStatusOutput{}, err
 	}
 	cfg, closeSink, err := commandDelegationConfig(cmd, workspace, "pandorx status")
 	if err != nil {
-		return runner.TaskStatusOutput{}, err
+		return delegation.TaskStatusOutput{}, err
 	}
 	defer closeSink()
 	id = strings.TrimSpace(id)
-	return runner.TaskStatus(cmd.Context(), cfg, runner.StatusSourceOf(id), id)
+	return delegation.TaskStatus(cmd.Context(), cfg, delegation.StatusSourceOf(id), id)
 }
 
 // renderTaskStatus is the human view of one job or lineage.
-func renderTaskStatus(s runner.TaskStatusOutput, now time.Time) string {
+func renderTaskStatus(s delegation.TaskStatusOutput, now time.Time) string {
 	var b strings.Builder
 	id := s.JobID
 	if id == "" {
@@ -211,7 +211,7 @@ func runStatusWatch(cmd *cobra.Command, workspaceFlag, id string, jsonOut bool) 
 	}
 	defer closeSink()
 	id = strings.TrimSpace(id)
-	source := runner.StatusSourceOf(id)
+	source := delegation.StatusSourceOf(id)
 
 	logDir := cfg.JobLogDir
 	if logDir == "" {
@@ -242,8 +242,8 @@ func runStatusWatch(cmd *cobra.Command, workspaceFlag, id string, jsonOut bool) 
 		}
 		_, _ = fmt.Fprintln(out, line)
 	}
-	load := func(ctx context.Context) (runner.TaskStatusOutput, error) {
-		return runner.TaskStatus(ctx, cfg, source, id)
+	load := func(ctx context.Context) (delegation.TaskStatusOutput, error) {
+		return delegation.TaskStatus(ctx, cfg, source, id)
 	}
 	_, err = watchTaskStatus(ctx, load, wake, 30*time.Second, emit)
 	return err
@@ -267,8 +267,8 @@ func runStatusFollowCheckpoints(cmd *cobra.Command, workspaceFlag, id string, js
 	}
 	wake, closeWatcher := statusWatchWakeups(ctx, workspace, logDir)
 	defer closeWatcher()
-	load := func(ctx context.Context) (runner.TaskStatusOutput, error) {
-		return runner.TaskStatus(ctx, cfg, "job", id)
+	load := func(ctx context.Context) (delegation.TaskStatusOutput, error) {
+		return delegation.TaskStatus(ctx, cfg, "job", id)
 	}
 	list := func(ctx context.Context, jobID string, after int64, limit int) ([]jobs.DelegateJobEvent, error) {
 		return listDurableJobEvents(ctx, workspace, jobID, after, limit)

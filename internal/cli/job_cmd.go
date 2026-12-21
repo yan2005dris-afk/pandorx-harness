@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/mattn/go-isatty"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"io"
 	"os"
@@ -17,8 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // newJobCmd returns the `pandorx job` command group.
@@ -36,7 +37,7 @@ func newJobCmd() *cobra.Command {
 }
 
 func resolveJobWorkspace(workspaceFlag string) (string, error) {
-	resolved, err := runner.ResolveWorkspace(workspaceFlag, os.Getenv(runner.WorkspaceEnvVar))
+	resolved, err := worktree.ResolveWorkspace(workspaceFlag, os.Getenv(worktree.WorkspaceEnvVar))
 	if err != nil {
 		return "", fmt.Errorf("the workspace: %w", err)
 	}
@@ -63,7 +64,7 @@ func newJobStatusCmd() *cobra.Command {
 			}
 			defer closeSink()
 
-			status, err := runner.TaskStatus(cmd.Context(), cfg, args[0], args[1])
+			status, err := delegation.TaskStatus(cmd.Context(), cfg, args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -232,7 +233,7 @@ func newJobWatchCmd() *cobra.Command {
 				}, jobs.OSAccount()); err != nil && !errors.Is(err, jobs.ErrAlreadyAnswered) {
 					return err
 				}
-				_, err = runner.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
+				_, err = delegation.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
 				return err
 			}
 			summaryLine := fmt.Sprintf("job=%s state=%s lineage=%s", terminalJob.ID, jobState, terminalJob.LineageID)
@@ -470,7 +471,7 @@ func newJobWaitCmd() *cobra.Command {
 			}
 
 			// Output result
-			waited := runner.JobWaitResult(job)
+			waited := delegation.JobWaitResult(job)
 			if jsonOutput {
 				if err := writeJSON(cmd, waited); err != nil {
 					return err

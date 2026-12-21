@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
 )
 
@@ -17,7 +18,7 @@ const MaxApplyLearningsSize = memory.MaxContentSize
 
 // LearningsSink is the interface required to persist extracted learnings into the knowledge base.
 type LearningsSink interface {
-	PutFinding(ctx context.Context, finding memory.CommunityFinding) (bool, error)
+	PutFinding(ctx context.Context, finding knowledge.CommunityFinding) (bool, error)
 }
 
 // ExtractApplyLearnings extracts the text under the optional "## Aprendizajes" heading from apply.md.
@@ -79,7 +80,7 @@ func PersistApplyLearnings(ctx context.Context, sink LearningsSink, taskSlug, ou
 
 	sourceURL := fmt.Sprintf("pdd/active/%s/apply.md", slug)
 
-	finding := memory.CommunityFinding{
+	finding := knowledge.CommunityFinding{
 		Query:     fmt.Sprintf("aprendizajes %s", slug),
 		Title:     fmt.Sprintf("Aprendizajes de %s", slug),
 		Problem:   fmt.Sprintf("Lecciones aprendidas en la tarea %s", slug),

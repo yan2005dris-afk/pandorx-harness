@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
@@ -14,10 +15,10 @@ import (
 	ipcclient "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 )
 
-// DelegationConfigBuilder composes a runner.DelegationConfig for the broker
+// DelegationConfigBuilder composes a delegation.DelegationConfig for the broker
 // over a pinned database path. Wired by internal/cli so internal/ipc never
 // imports CLI or Cobra packages.
-var DelegationConfigBuilder func(ctx context.Context, workspace, dbPath string, diagnostics io.Writer) (runner.DelegationConfig, func(), error)
+var DelegationConfigBuilder func(ctx context.Context, workspace, dbPath string, diagnostics io.Writer) (delegation.DelegationConfig, func(), error)
 
 // studioRunDecision is what a board column means for a run: the role that
 // executes the task, or the stop that says no run corresponds to it.
@@ -115,9 +116,9 @@ func (s *jobStdioSession) handleStudioAuthorize(ctx context.Context, params jobP
 		return nil, rpcError(-32004, "task not found", "task_not_found")
 	case errors.Is(err, pdd.ErrTaskAmbiguous), errors.Is(err, pdd.ErrTaskDivergent), errors.Is(err, pdd.ErrTaskDrift):
 		return nil, rpcError(-32002, "task document is not usable", "invalid_state")
-	case errors.Is(err, runner.ErrRunDelegatedRole), errors.Is(err, runner.ErrRunNotAuthorized), errors.Is(err, runner.ErrNotAuthorized):
+	case errors.Is(err, delegation.ErrRunDelegatedRole), errors.Is(err, delegation.ErrRunNotAuthorized), errors.Is(err, runner.ErrNotAuthorized):
 		return nil, rpcError(-32003, "delegation not authorized", "unauthorized")
-	case errors.Is(err, runner.ErrRunNotApproved), errors.Is(err, runner.ErrRunApprovalRevision):
+	case errors.Is(err, delegation.ErrRunNotApproved), errors.Is(err, delegation.ErrRunApprovalRevision):
 		return nil, rpcError(-32002, "task revision is not approved", "invalid_state")
 	case errors.Is(err, jobs.ErrRunNotFound):
 		return nil, rpcError(-32004, "run not found", "run_not_found")
@@ -160,7 +161,7 @@ func (s *jobStdioSession) authorizeRun(ctx context.Context, request ipcclient.Ru
 		task = "Implement work item " + request.TaskSlug
 	}
 	reviewApproval := true
-	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
+	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{
 		Role: role, Task: task, Ticket: request.TaskSlug, Background: true,
 		IdempotencyKey: request.CommandID, RequireReviewApproval: &reviewApproval,
 	})
@@ -171,7 +172,7 @@ func (s *jobStdioSession) authorizeRun(ctx context.Context, request ipcclient.Ru
 	if runID == "" && out.JobID != "" {
 		// A repeated authorization returns the Job; its key still names the run.
 		if job, err := cfg.Jobs.Get(ctx, out.JobID); err == nil {
-			runID = runner.ExecutionRunIDForJob(ctx, cfg.Runs, job)
+			runID = delegation.ExecutionRunIDForJob(ctx, cfg.Runs, job)
 		}
 	}
 	if runID == "" {
@@ -187,7 +188,7 @@ func (s *jobStdioSession) authorizeRun(ctx context.Context, request ipcclient.Ru
 	ensureRunner := s.ensureRunner
 	if ensureRunner == nil {
 		ensureRunner = func(ctx context.Context, workspace, dbPath string) error {
-			_, err := runner.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
+			_, err := delegation.NewWorkerSpawnerExec(workspace, dbPath).EnsureRunner(ctx, 1)
 			return err
 		}
 	}

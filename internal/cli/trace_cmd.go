@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/telemetry"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 func traceCommand() *cobra.Command {
@@ -41,12 +42,12 @@ func traceSpanCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(traceID) == "" {
-				traceID = os.Getenv(runner.EnvTraceID)
+				traceID = os.Getenv(telemetry.EnvTraceID)
 			}
 			if strings.TrimSpace(parentSpanID) == "" {
-				parentSpanID = os.Getenv(runner.EnvParentSpanID)
+				parentSpanID = os.Getenv(telemetry.EnvParentSpanID)
 			}
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -56,13 +57,13 @@ func traceSpanCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			recorded, err := runner.NewSpanStoreSQLite(db).RecordSpan(cmd.Context(), runner.AgentSpan{
+			recorded, err := telemetry.NewSpanStoreSQLite(db).RecordSpan(cmd.Context(), telemetry.AgentSpan{
 				TraceID:        traceID,
 				SpanID:         spanID,
 				ParentSpanID:   parentSpanID,
-				SpanKind:       runner.SpanKind(strings.ToUpper(strings.TrimSpace(kind))),
+				SpanKind:       telemetry.SpanKind(strings.ToUpper(strings.TrimSpace(kind))),
 				Name:           name,
-				Status:         runner.SpanStatus(strings.ToUpper(strings.TrimSpace(status))),
+				Status:         telemetry.SpanStatus(strings.ToUpper(strings.TrimSpace(status))),
 				Summary:        summary,
 				InputText:      inputText,
 				OutputText:     outputText,
@@ -83,9 +84,9 @@ func traceSpanCommand() *cobra.Command {
 	cmd.Flags().StringVar(&traceID, "trace-id", "", "trace identifier (defaults to $PANDORX_TRACE_ID)")
 	cmd.Flags().StringVar(&spanID, "span-id", "", "optional span identifier (auto-generated if empty)")
 	cmd.Flags().StringVar(&parentSpanID, "parent-span-id", "", "parent span identifier (defaults to $PANDORX_PARENT_SPAN_ID)")
-	cmd.Flags().StringVar(&kind, "kind", string(runner.SpanKindTool), "span kind: CHAIN, AGENT, LLM, or TOOL")
+	cmd.Flags().StringVar(&kind, "kind", string(telemetry.SpanKindTool), "span kind: CHAIN, AGENT, LLM, or TOOL")
 	cmd.Flags().StringVar(&name, "name", "", "span name (e.g. tool:bash, implementer:subtask-1)")
-	cmd.Flags().StringVar(&status, "status", string(runner.SpanStatusOK), "span status: OK, ERROR, or UNSET")
+	cmd.Flags().StringVar(&status, "status", string(telemetry.SpanStatusOK), "span status: OK, ERROR, or UNSET")
 	cmd.Flags().StringVar(&summary, "summary", "", "short human-readable summary")
 	cmd.Flags().StringVar(&inputText, "input", "", "optional input payload (sanitized and truncated)")
 	cmd.Flags().StringVar(&outputText, "output", "", "optional output payload (sanitized and truncated)")
@@ -105,7 +106,7 @@ func traceShowCommand() *cobra.Command {
 		Short: "Display the execution span tree for a trace",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -115,7 +116,7 @@ func traceShowCommand() *cobra.Command {
 			}
 			defer db.Close()
 
-			spans, err := runner.NewSpanStoreSQLite(db).ListSpansByTrace(cmd.Context(), args[0])
+			spans, err := telemetry.NewSpanStoreSQLite(db).ListSpansByTrace(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
@@ -156,7 +157,7 @@ func tracePruneCommand() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("trace prune: --before must be an RFC3339 time: %w", err)
 			}
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -165,7 +166,7 @@ func tracePruneCommand() *cobra.Command {
 				return err
 			}
 			defer db.Close()
-			report, err := runner.NewSpanStoreSQLite(db).PruneSpans(cmd.Context(), cutoff, apply)
+			report, err := telemetry.NewSpanStoreSQLite(db).PruneSpans(cmd.Context(), cutoff, apply)
 			if err != nil {
 				return err
 			}

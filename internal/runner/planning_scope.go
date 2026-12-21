@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 	"os/exec"
 	"strings"
 )
@@ -26,7 +27,7 @@ func verifyPlanningScope(ctx context.Context, workspace, baseSHA string, declare
 			paths = append(paths, strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")...)
 		}
 	}
-	if err := VerifyFileBoundaries(declared, paths); err != nil {
+	if err := verifier.VerifyFileBoundaries(declared, paths); err != nil {
 		return &ErrScopeViolation{Cause: err}
 	}
 	return nil

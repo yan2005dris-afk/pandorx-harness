@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
@@ -172,7 +172,7 @@ func writeFileAtomic(dir, name string, content []byte, perm os.FileMode) error {
 // materialized config. Skills without a Path, with an unreadable file, or
 // with an ID that would escape the materialized directory are skipped
 // without aborting the execution.
-func materializeSkills(configDir string, skills []config.Skill) error {
+func materializeSkills(configDir string, skills []capabilities.Skill) error {
 	for _, skill := range skills {
 		source := expandHome(strings.TrimSpace(skill.Path))
 		if source == "" {
@@ -247,10 +247,10 @@ func renderConfig(records *provider.CapabilityRecords) (map[string]any, error) {
 	return settings, nil
 }
 
-func mcpServerEntry(server config.MCPServer, allowlist []string) map[string]any {
+func mcpServerEntry(server capabilities.MCPServer, allowlist []string) map[string]any {
 	entry := map[string]any{"enabled": true}
 	switch server.Transport {
-	case config.MCPTransportStdio:
+	case capabilities.MCPTransportStdio:
 		entry["type"] = "local"
 		command := append([]string{}, server.Command...)
 		// The pandorx MCP server enforces the role allowlist from the command

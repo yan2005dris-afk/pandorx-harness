@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 )
 
@@ -89,7 +90,7 @@ func (s *Service) apply(ctx context.Context, req Request) (_ *Report, applyErr e
 	}
 
 	if req.Preset != "" {
-		preset, err := config.ParseCapabilityPreset(string(req.Preset))
+		preset, err := capabilities.ParseCapabilityPreset(string(req.Preset))
 		if err != nil {
 			return nil, err
 		}
@@ -106,7 +107,7 @@ func (s *Service) apply(ctx context.Context, req Request) (_ *Report, applyErr e
 		}
 	}()
 
-	roleIDs := config.SkillsOfRoles(rolesOf(targets.Roles, roles))
+	roleIDs := capabilities.SkillsOfRoles(rolesOf(targets.Roles, roles))
 
 	// The canonical layer: one body per skill, shared by the agents that
 	// read it natively and pointed at by the ones that do not.
@@ -502,8 +503,8 @@ func (s *Service) Revert(ctx context.Context, req Request) (_ *Report, revertErr
 // The skills of the chosen roles and the ones the person chose are common
 // to every targeted agent; the per-agent skills of AgentSkills add to
 // them for the agent they name.
-func skillsToPublish(targets agents.ManifestTargets, roles []config.AgentProfile) []string {
-	roleIDs := config.SkillsOfRoles(rolesOf(targets.Roles, roles))
+func skillsToPublish(targets agents.ManifestTargets, roles []capabilities.AgentProfile) []string {
+	roleIDs := capabilities.SkillsOfRoles(rolesOf(targets.Roles, roles))
 	seen := map[string]bool{}
 	var order []string
 	add := func(id string) {
@@ -523,12 +524,12 @@ func skillsToPublish(targets agents.ManifestTargets, roles []config.AgentProfile
 }
 
 // rolesOf returns the roles of the catalog the person chose.
-func rolesOf(ids []string, roles []config.AgentProfile) []config.AgentProfile {
+func rolesOf(ids []string, roles []capabilities.AgentProfile) []capabilities.AgentProfile {
 	wanted := map[string]bool{}
 	for _, id := range ids {
 		wanted[id] = true
 	}
-	var out []config.AgentProfile
+	var out []capabilities.AgentProfile
 	for _, role := range roles {
 		if wanted[role.ID] {
 			out = append(out, role)
@@ -538,13 +539,13 @@ func rolesOf(ids []string, roles []config.AgentProfile) []config.AgentProfile {
 }
 
 // skillByID returns the skill of the catalog with this identifier.
-func skillByID(skills []config.Skill, id string) (config.Skill, bool) {
+func skillByID(skills []capabilities.Skill, id string) (capabilities.Skill, bool) {
 	for _, skill := range skills {
 		if skill.ID == id {
 			return skill, true
 		}
 	}
-	return config.Skill{}, false
+	return capabilities.Skill{}, false
 }
 
 // orderedSkills returns the identifiers of the published skills, in a
@@ -621,14 +622,14 @@ func (u *undoList) rollback(cause error) error {
 }
 
 // readBody reads the body of a skill and parses its frontmatter.
-func (s *Service) readBody(home string, skill config.Skill) (skillBody, string, error) {
+func (s *Service) readBody(home string, skill capabilities.Skill) (skillBody, string, error) {
 	return s.readBodyForMode(home, skill, true, nil)
 }
 
 // readBodyForMode resolves the body of a skill for the delegation mode. In
 // native mode the pandorx and delegate skills also carry the configured
 // role-to-subagent table, so the orchestrator spawns the right native agent.
-func (s *Service) readBodyForMode(home string, skill config.Skill, multiProvider bool, nativeAgents map[string]map[string]string) (skillBody, string, error) {
+func (s *Service) readBodyForMode(home string, skill capabilities.Skill, multiProvider bool, nativeAgents map[string]map[string]string) (skillBody, string, error) {
 	localFirst := skill.ID == "rtk" && skill.Source == "builtin:rtk"
 	if localFirst && strings.TrimSpace(skill.Path) != "" {
 		body, path, err := readSkillFile(home, skill)
@@ -639,7 +640,7 @@ func (s *Service) readBodyForMode(home string, skill config.Skill, multiProvider
 
 	// A user-defined skill with the rtk ID still resolves from its own path.
 	if skill.ID != "rtk" || localFirst {
-		if content, ok := config.BuiltinSkillBodyForMode(skill.ID, multiProvider); ok {
+		if content, ok := capabilities.BuiltinSkillBodyForMode(skill.ID, multiProvider); ok {
 			if !multiProvider && isNativeDelegationSkill(skill.ID) {
 				if section := config.RenderNativeAgentsSection(nativeAgents); section != "" {
 					content = append(append([]byte{}, content...), section...)
@@ -665,7 +666,7 @@ func isNativeDelegationSkill(id string) bool {
 	return false
 }
 
-func readSkillFile(home string, skill config.Skill) (skillBody, string, error) {
+func readSkillFile(home string, skill capabilities.Skill) (skillBody, string, error) {
 	if strings.TrimSpace(skill.Path) == "" {
 		return skillBody{}, "", fmt.Errorf("the skill %q has no body yet", skill.ID)
 	}

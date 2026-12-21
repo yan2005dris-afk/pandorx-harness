@@ -3,6 +3,7 @@ package runner
 import (
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -88,7 +89,7 @@ func AttachPromptProvenance(sr *orchestration.StepRecord, pkg *ContextPackage, r
 // the catalog. A reference the catalog does not hold yields no record: the
 // profile resolution already refuses a role that references a capability it
 // does not hold, so an absent one here means the catalog changed underneath.
-func SelectCapabilityRecords(profile config.AgentProfile, skills []config.Skill, servers []config.MCPServer) CapabilityRecords {
+func SelectCapabilityRecords(profile capabilities.AgentProfile, skills []capabilities.Skill, servers []capabilities.MCPServer) CapabilityRecords {
 	records := CapabilityRecords{Profile: profile, ToolAllowlist: append([]string{}, profile.ToolAllowlist...)}
 	for _, id := range profile.SkillIDs {
 		for _, skill := range skills {

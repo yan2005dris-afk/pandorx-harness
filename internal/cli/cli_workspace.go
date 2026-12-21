@@ -2,20 +2,20 @@ package cli
 
 import (
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // resolveWorkspace resolves the workspace of the machine.
 //
 // The flag wins over the environment, and the environment wins over the
 // working directory of the process.
-func resolveWorkspace(flagValue string) (runner.Workspace, error) {
-	return runner.ResolveWorkspace(flagValue, os.Getenv(runner.WorkspaceEnvVar))
+func resolveWorkspace(flagValue string) (worktree.Workspace, error) {
+	return worktree.ResolveWorkspace(flagValue, os.Getenv(worktree.WorkspaceEnvVar))
 }
 
 // resolveDBPath returns the path of the project database.

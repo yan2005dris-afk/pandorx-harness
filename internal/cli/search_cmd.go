@@ -2,11 +2,11 @@ package cli
 
 import (
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // newSearchTasksCmd returns `pandorx search tasks [query] [--status=pending|completed|all] [--feature=<slug>]` (S2):
@@ -30,7 +30,7 @@ Filters:
 				query = args[0]
 			}
 
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}

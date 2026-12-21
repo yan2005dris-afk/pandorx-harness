@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -19,23 +20,23 @@ func TestCollectMatchingDecisionsSanitizesQueryAndFiltersLifecycleStates(t *test
 		t.Fatalf("open project db: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	repo := memory.NewProjectRepositorySQLite(db)
+	repo := project.NewProjectRepositorySQLite(db)
 
 	states := []struct {
 		id    string
-		state memory.MemoryState
+		state project.MemoryState
 	}{
-		{id: "approved", state: memory.MemoryStateApproved},
-		{id: "proposed", state: memory.MemoryStateProposed},
-		{id: "deprecated", state: memory.MemoryStateDeprecated},
-		{id: "rejected", state: memory.MemoryStateRejected},
-		{id: "superseded", state: memory.MemoryStateSuperseded},
+		{id: "approved", state: project.MemoryStateApproved},
+		{id: "proposed", state: project.MemoryStateProposed},
+		{id: "deprecated", state: project.MemoryStateDeprecated},
+		{id: "rejected", state: project.MemoryStateRejected},
+		{id: "superseded", state: project.MemoryStateSuperseded},
 	}
 	for _, tc := range states {
-		err := repo.PutDecision(ctx, &memory.Decision{
-			ID: tc.id, Category: memory.CategoryDecision, State: tc.state,
+		err := repo.PutDecision(ctx, &project.Decision{
+			ID: tc.id, Category: project.CategoryDecision, State: tc.state,
 			Title: "SQLite FTS lifecycle " + tc.id, Content: "sanitized query candidate",
-			Source: memory.ProvenanceUser, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+			Source: project.ProvenanceUser, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 		})
 		if err != nil {
 			t.Fatalf("put %s decision: %v", tc.id, err)
@@ -82,8 +83,8 @@ func TestRecordAccessDeduplicatesIDsAndPersistsPayloadAndColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	repo := memory.NewProjectRepositorySQLite(db)
-	if err := repo.PutDecision(ctx, &memory.Decision{ID: "remembered", Category: memory.CategoryDecision, State: memory.MemoryStateApproved, Title: "Batch usage test", Content: "batch usage", Source: memory.ProvenanceUser, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}); err != nil {
+	repo := project.NewProjectRepositorySQLite(db)
+	if err := repo.PutDecision(ctx, &project.Decision{ID: "remembered", Category: project.CategoryDecision, State: project.MemoryStateApproved, Title: "Batch usage test", Content: "batch usage", Source: project.ProvenanceUser, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := memory.NewSearchSource(db).RecordAccess(ctx, []string{"remembered", "remembered", "missing"}); err != nil {
@@ -94,7 +95,7 @@ func TestRecordAccessDeduplicatesIDsAndPersistsPayloadAndColumns(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT access_count, payload FROM project_decisions WHERE id = ?", "remembered").Scan(&count, &raw); err != nil {
 		t.Fatal(err)
 	}
-	var decision memory.Decision
+	var decision project.Decision
 	if err := json.Unmarshal([]byte(raw), &decision); err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +111,11 @@ func TestCollectMatchingDecisionsPreservesNeedsReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	repo := memory.NewProjectRepositorySQLite(db)
-	if err := repo.PutDecision(ctx, &memory.Decision{
-		ID: "pending-review", Category: memory.CategoryConvention, State: memory.MemoryStateApproved,
+	repo := project.NewProjectRepositorySQLite(db)
+	if err := repo.PutDecision(ctx, &project.Decision{
+		ID: "pending-review", Category: project.CategoryConvention, State: project.MemoryStateApproved,
 		NeedsReview: true, Title: "Migration review marker", Content: "must not enter recall",
-		Source: memory.ProvenanceUser, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		Source: project.ProvenanceUser, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,12 +135,12 @@ func TestCollectMatchingDecisionsUsesDefaultCandidateLimit(t *testing.T) {
 		t.Fatalf("open project db: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	repo := memory.NewProjectRepositorySQLite(db)
+	repo := project.NewProjectRepositorySQLite(db)
 	for i := 0; i < 55; i++ {
-		err := repo.PutDecision(ctx, &memory.Decision{
+		err := repo.PutDecision(ctx, &project.Decision{
 			ID:       "limit-" + time.Unix(int64(i), 0).UTC().Format("150405"),
-			Category: memory.CategoryDecision, State: memory.MemoryStateApproved,
-			Title: "bounded candidate search", Content: "limit test", Source: memory.ProvenanceUser,
+			Category: project.CategoryDecision, State: project.MemoryStateApproved,
+			Title: "bounded candidate search", Content: "limit test", Source: project.ProvenanceUser,
 			CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 		})
 		if err != nil {
@@ -162,12 +163,12 @@ func TestCollectSearchCandidatesBoundsWorkLogs(t *testing.T) {
 		t.Fatalf("open project db: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	repo := memory.NewProjectRepositorySQLite(db)
+	repo := project.NewProjectRepositorySQLite(db)
 	for i := 0; i < 60; i++ {
-		entry := &memory.WorkLogEntry{
-			ID: fmt.Sprintf("work-%02d", i), Kind: memory.WorkKindNote,
+		entry := &project.WorkLogEntry{
+			ID: fmt.Sprintf("work-%02d", i), Kind: project.WorkKindNote,
 			Title: fmt.Sprintf("Bounded SQLite note %02d", i), Body: "bounded work log candidate",
-			Status: memory.WorkStatusDone, CreatedAt: time.Unix(int64(i), 0).UTC(),
+			Status: project.WorkStatusDone, CreatedAt: time.Unix(int64(i), 0).UTC(),
 		}
 		if _, err := repo.AppendWorkEntry(ctx, entry); err != nil {
 			t.Fatalf("append work log %d: %v", i, err)

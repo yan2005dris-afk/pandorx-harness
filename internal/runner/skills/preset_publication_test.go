@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 func TestPresetRestoresRemovedSkillOnManifestFailure(t *testing.T) {
@@ -16,7 +16,7 @@ func TestPresetRestoresRemovedSkillOnManifestFailure(t *testing.T) {
 	source := filepath.Join(home, "source", "SKILL.md")
 	writeSkill(t, source, "example", "fixture")
 	manifest := &fakeManifest{manifest: testManifest([]agents.AgentID{agents.AgentClaude}, nil, []string{"example"})}
-	catalog := fakeCatalog{skills: []config.Skill{{ID: "example", Path: source}}}
+	catalog := fakeCatalog{skills: []capabilities.Skill{{ID: "example", Path: source}}}
 	service := NewService(manifest, catalog, fakeEnvironment{home: home}, agents.Registry())
 	if _, err := service.Apply(ctx, Request{}); err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestPresetRestoresRemovedSkillOnManifestFailure(t *testing.T) {
 	}
 
 	service.manifest = failingMCPManifest{manifest}
-	if _, err := service.Apply(ctx, Request{Preset: config.PresetMinimal}); err == nil {
+	if _, err := service.Apply(ctx, Request{Preset: capabilities.PresetMinimal}); err == nil {
 		t.Fatal("expected manifest write failure")
 	}
 	after, err := os.ReadFile(canonical)

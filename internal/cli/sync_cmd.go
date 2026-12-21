@@ -13,6 +13,7 @@ import (
 	"io"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
@@ -40,7 +41,7 @@ var buildSyncService syncServiceBuilder = defaultBuildSyncService
 // when possible so legacy MCP server or skill definitions are updated.
 func defaultBuildSyncService() (syncService, error) {
 	if sink, err := runner.OpenGlobalCatalog(""); err == nil {
-		if svc, err := config.NewCapabilityService(sink); err == nil {
+		if svc, err := capabilities.NewCapabilityService(sink); err == nil {
 			_, _ = svc.RetireMCPServers(context.Background())
 			_, _ = svc.SeedBuiltinSkills(context.Background())
 		}

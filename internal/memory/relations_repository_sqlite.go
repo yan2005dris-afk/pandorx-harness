@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -110,7 +111,7 @@ func (r *RelationRepositorySQLite) Resolve(ctx context.Context, ref Reference) (
 			var payload string
 			err = db.QueryRowContext(ctx, `SELECT payload FROM project_work_log WHERE id = ?`, ref.ID).Scan(&payload)
 			if err == nil {
-				var entry WorkLogEntry
+				var entry project.WorkLogEntry
 				if decodeErr := json.Unmarshal([]byte(payload), &entry); decodeErr != nil {
 					return RecordSummary{}, false, fmt.Errorf("decode work log %q: %w", ref.ID, decodeErr)
 				}

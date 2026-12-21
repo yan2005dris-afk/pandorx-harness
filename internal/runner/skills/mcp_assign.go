@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 // AssignAgentMCP edits the machine-scope MCP configuration of one agent and
@@ -70,14 +70,14 @@ func (s *Service) AssignAgentMCP(ctx context.Context, id agents.AgentID, ids []s
 	return nil
 }
 
-func (s *Service) reconcileAgentMCP(req Request, plan agentPlan, servers []config.MCPServer, ids []string, previous []agents.PublishedMCPServer, report *Report, undo *undoList) ([]agents.PublishedMCPServer, error) {
+func (s *Service) reconcileAgentMCP(req Request, plan agentPlan, servers []capabilities.MCPServer, ids []string, previous []agents.PublishedMCPServer, report *Report, undo *undoList) ([]agents.PublishedMCPServer, error) {
 	targets, skipped := s.mcpTargets(req, plan)
 	if len(targets) == 0 && len(skipped) != 0 {
 		return nil, errors.New(skipped[0].Reason)
 	}
 	report.Skipped = append(report.Skipped, skipped...)
 	for _, id := range ids {
-		if !slices.ContainsFunc(servers, func(server config.MCPServer) bool { return server.ID == id }) {
+		if !slices.ContainsFunc(servers, func(server capabilities.MCPServer) bool { return server.ID == id }) {
 			return nil, fmt.Errorf("servidor MCP %q ausente del catálogo", id)
 		}
 	}
@@ -145,13 +145,13 @@ func (s *Service) reconcileAgentMCP(req Request, plan agentPlan, servers []confi
 	return records, nil
 }
 
-func unavailableRetiredMCPServerIDs(servers []config.MCPServer) map[string]bool {
+func unavailableRetiredMCPServerIDs(servers []capabilities.MCPServer) map[string]bool {
 	active := make(map[string]bool, len(servers))
 	for _, server := range servers {
 		active[server.ID] = true
 	}
 	retired := make(map[string]bool)
-	for _, server := range config.RetiredMCPServers() {
+	for _, server := range capabilities.RetiredMCPServers() {
 		if !active[server.ID] {
 			retired[server.ID] = true
 		}
@@ -180,7 +180,7 @@ func mergeMCPServerRecords(previous, published []agents.PublishedMCPServer) []ag
 func (s *Service) preserveRetiredMCP(
 	req Request,
 	plan agentPlan,
-	servers []config.MCPServer,
+	servers []capabilities.MCPServer,
 	selected []string,
 	previous []agents.PublishedMCPServer,
 	report *Report,

@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 // RequirementStatus reports whether a runtime prerequisite (such as npm or npx)
@@ -216,7 +216,7 @@ func agentLine(d agents.Detection, selected bool) string {
 func detectRequirements() []RequirementStatus {
 	seen := map[string]bool{}
 	var names []string
-	for _, s := range config.BuiltinSkills() {
+	for _, s := range capabilities.BuiltinSkills() {
 		for _, dep := range s.Dependencies {
 			if dep != "" && !seen[dep] {
 				seen[dep] = true

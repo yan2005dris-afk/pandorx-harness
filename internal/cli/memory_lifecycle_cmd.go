@@ -13,8 +13,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 func newMemoryReviewCmd() *cobra.Command {
@@ -47,8 +48,8 @@ func newMemoryReviewCmd() *cobra.Command {
 					return err
 				}
 				return writeJSON(cmd, struct {
-					Memories []memory.Decision `json:"memories"`
-					Count    int               `json:"count"`
+					Memories []project.Decision `json:"memories"`
+					Count    int                `json:"count"`
 				}{result, len(result)})
 			}
 			if !versionSet {
@@ -134,7 +135,7 @@ func newMemoryReclassifyCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra
 			if err := confirmMemoryMutation(cmd, "reclassify", isTTY); err != nil {
 				return err
 			}
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -147,8 +148,8 @@ func newMemoryReclassifyCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra
 			if err != nil {
 				return err
 			}
-			service := memory.NewLifecycleService(memory.NewProjectRepositorySQLite(db))
-			updated, previous, err := service.Reclassify(cmd.Context(), args[0], memory.Category(memory.NormalizeProjectCategory(category)), reason, reviewer, confirm)
+			service := memory.NewLifecycleService(project.NewProjectRepositorySQLite(db))
+			updated, previous, err := service.Reclassify(cmd.Context(), args[0], project.Category(memory.NormalizeProjectCategory(category)), reason, reviewer, confirm)
 			if err != nil {
 				return err
 			}
@@ -156,11 +157,11 @@ func newMemoryReclassifyCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra
 				reportMemoryViewFailure(cmd.ErrOrStderr(), mirrorErr)
 			}
 			return writeJSON(cmd, struct {
-				Decision         *memory.Decision `json:"decision"`
-				PreviousCategory memory.Category  `json:"previous_category"`
-				NewCategory      memory.Category  `json:"new_category"`
-				ReviewedBy       string           `json:"reviewed_by"`
-				ReviewedAt       *time.Time       `json:"reviewed_at"`
+				Decision         *project.Decision `json:"decision"`
+				PreviousCategory project.Category  `json:"previous_category"`
+				NewCategory      project.Category  `json:"new_category"`
+				ReviewedBy       string            `json:"reviewed_by"`
+				ReviewedAt       *time.Time        `json:"reviewed_at"`
 			}{updated, previous, updated.Category, updated.ReviewedBy, updated.ReviewedAt})
 		},
 	}
@@ -192,10 +193,10 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 			if err := json.Unmarshal(data, &replacement); err != nil {
 				return fmt.Errorf("memory supersede: replacement JSON: %w", err)
 			}
-			if replacement.Provenance == memory.MemoryProvenanceHumanConfirmed {
+			if replacement.Provenance == project.MemoryProvenanceHumanConfirmed {
 				return fmt.Errorf("memory supersede: replacement cannot assert human_confirmed; confirm it separately")
 			}
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -204,7 +205,7 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 				return err
 			}
 			defer db.Close()
-			service := memory.NewLifecycleService(memory.NewProjectRepositorySQLite(db))
+			service := memory.NewLifecycleService(project.NewProjectRepositorySQLite(db))
 			result, err := service.Supersede(cmd.Context(), args[0], memory.SupersedeInput{Reason: reason, Replacement: replacement})
 			if err != nil {
 				return err
@@ -222,7 +223,7 @@ func newMemorySupersedeCmdWithTTY(isTTY func(io.Reader, io.Writer) bool) *cobra.
 }
 
 func openMemoryLifecycleService(workspace string) (*sqlite.DB, *memory.LifecycleService, error) {
-	ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+	ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -230,11 +231,11 @@ func openMemoryLifecycleService(workspace string) (*sqlite.DB, *memory.Lifecycle
 	if err != nil {
 		return nil, nil, err
 	}
-	return db, memory.NewLifecycleService(memory.NewProjectRepositorySQLite(db)), nil
+	return db, memory.NewLifecycleService(project.NewProjectRepositorySQLite(db)), nil
 }
 
 func regenerateMemoryViewsForWorkspace(ctx context.Context, workspace string, db *sqlite.DB) (bool, error) {
-	ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+	ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 	if err != nil {
 		return false, err
 	}

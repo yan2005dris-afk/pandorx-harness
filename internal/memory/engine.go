@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
 const (
@@ -195,11 +197,11 @@ func scoreProjectMemory(doc Document, maxFTSRelevance float64, now time.Time) Se
 	if rawRelevance > 0 && maxFTSRelevance > 0 {
 		relevance = math.Min(1, rawRelevance/maxFTSRelevance)
 	}
-	importance := DefaultImportance(Category(doc.Category))
+	importance := project.DefaultImportance(project.Category(doc.Category))
 	if doc.Importance != nil {
 		importance = math.Max(0, math.Min(1, *doc.Importance))
 	}
-	policy := RankingPolicyForCategory(Category(doc.Category))
+	policy := RankingPolicyForCategory(project.Category(doc.Category))
 	accessTime := doc.CreatedAt
 	if doc.LastAccessedAt != nil && !doc.LastAccessedAt.IsZero() {
 		accessTime = *doc.LastAccessedAt
@@ -211,7 +213,7 @@ func scoreProjectMemory(doc Document, maxFTSRelevance float64, now time.Time) Se
 	recency := math.Pow(2, -daysSince/policy.HalfLifeDays)
 	uses := math.Max(0, float64(doc.AccessCount))
 	usage := math.Min(1, math.Log1p(uses)/math.Log(21))
-	stateFactor := RankingStateFactor(MemoryState(doc.State))
+	stateFactor := RankingStateFactor(project.MemoryState(doc.State))
 	score := (MemoryRankingRelevanceWeight*relevance +
 		MemoryRankingImportanceWeight*importance +
 		MemoryRankingRecencyWeight*recency +

@@ -3,7 +3,7 @@ package tui
 import (
 	"slices"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 const capabilityPresetHelp = "Presets  [1] recommended  [2] minimal  [3] frontend-ui\n         [4] backend-db  [5] full"
@@ -11,15 +11,15 @@ const capabilityPresetHelp = "Presets  [1] recommended  [2] minimal  [3] fronten
 func (m *Model) chooseCapabilityPreset(key string) bool {
 	switch key {
 	case "1":
-		m.capabilityPreset = config.PresetRecommended
+		m.capabilityPreset = capabilities.PresetRecommended
 	case "2":
-		m.capabilityPreset = config.PresetMinimal
+		m.capabilityPreset = capabilities.PresetMinimal
 	case "3":
-		m.capabilityPreset = config.PresetFrontendUI
+		m.capabilityPreset = capabilities.PresetFrontendUI
 	case "4":
-		m.capabilityPreset = config.PresetBackendDB
+		m.capabilityPreset = capabilities.PresetBackendDB
 	case "5":
-		m.capabilityPreset = config.PresetFull
+		m.capabilityPreset = capabilities.PresetFull
 	default:
 		return false
 	}

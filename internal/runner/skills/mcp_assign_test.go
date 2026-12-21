@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 func TestAssignAgentMCPOnlyChangesSelectedAgent(t *testing.T) {
@@ -16,8 +16,8 @@ func TestAssignAgentMCPOnlyChangesSelectedAgent(t *testing.T) {
 	home := t.TempDir()
 	manifest := &fakeManifest{manifest: testManifest([]agents.AgentID{agents.AgentClaude, agents.AgentCodex}, nil, nil)}
 	manifest.manifest.Global.Targets.MCPServers = []string{"example"}
-	server := config.MCPServer{ID: "example", Transport: config.MCPTransportStdio, Command: []string{"example"}}
-	svc := NewService(manifest, fakeCatalog{servers: []config.MCPServer{server}}, fakeEnvironment{home: home}, agents.Registry())
+	server := capabilities.MCPServer{ID: "example", Transport: capabilities.MCPTransportStdio, Command: []string{"example"}}
+	svc := NewService(manifest, fakeCatalog{servers: []capabilities.MCPServer{server}}, fakeEnvironment{home: home}, agents.Registry())
 	claude := filepath.Join(home, ".claude.json")
 	unrelated := `{"mcpServers":{"third-party":{"command":"other","extra":{"keep":1}}},"theme":"dark"}`
 	if err := os.WriteFile(claude, []byte(unrelated), 0600); err != nil {
@@ -63,7 +63,7 @@ func TestAssignAgentMCPRollsBackWhenManifestWriteFails(t *testing.T) {
 	home := t.TempDir()
 	memory := &fakeManifest{manifest: testManifest([]agents.AgentID{agents.AgentClaude}, nil, nil)}
 	memory.manifest.Global.Targets.MCPServers = []string{"example"}
-	catalog := fakeCatalog{servers: []config.MCPServer{{ID: "example", Transport: config.MCPTransportStdio, Command: []string{"example"}}}}
+	catalog := fakeCatalog{servers: []capabilities.MCPServer{{ID: "example", Transport: capabilities.MCPTransportStdio, Command: []string{"example"}}}}
 	svc := NewService(memory, catalog, fakeEnvironment{home: home}, agents.Registry())
 	if _, err := svc.Apply(ctx, Request{}); err != nil {
 		t.Fatal(err)

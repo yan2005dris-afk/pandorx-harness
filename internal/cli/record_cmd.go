@@ -11,12 +11,14 @@ import (
 	"strings"
 
 	"github.com/mattn/go-isatty"
-
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // recordCommand reads one JSON request and writes one result. Global knowledge
@@ -34,7 +36,7 @@ func recordCommand[I any](name, short string, projectScoped bool, run func(*cobr
 		}
 		var dir string
 		if projectScoped {
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -85,7 +87,7 @@ func rememberProject(cmd *cobra.Command, dir string, in memory.RememberProjectIn
 		return nil, err
 	}
 	defer db.Close()
-	result, err := memory.NewKnowledgeService(memory.NewKnowledgeStoreSQLite(nil, db)).RememberProject(cmd.Context(), in)
+	result, err := knowledge.NewKnowledgeService(knowledge.NewKnowledgeStoreSQLite(nil, db)).RememberProject(cmd.Context(), in)
 	if err != nil {
 		return nil, err
 	}
@@ -201,14 +203,14 @@ func projectMemoryRecordCommandWithTTY(name, short string, isTTY func(io.Reader,
 				}
 			}
 
-			if in.Provenance == memory.MemoryProvenanceHumanConfirmed && !confirmHuman {
+			if in.Provenance == project.MemoryProvenanceHumanConfirmed && !confirmHuman {
 				return fmt.Errorf("%s: provenance human_confirmed requires --confirm-human and interactive confirmation", name)
 			}
 			if confirmHuman {
 				if !directFlags && input == "-" {
 					return fmt.Errorf("%s: --confirm-human requires --from-json to read from a file so stdin remains interactive", name)
 				}
-				if in.Provenance != "" && in.Provenance != memory.MemoryProvenanceHumanConfirmed {
+				if in.Provenance != "" && in.Provenance != project.MemoryProvenanceHumanConfirmed {
 					return fmt.Errorf("%s: --confirm-human conflicts with provenance %q", name, in.Provenance)
 				}
 				if !isTTY(cmd.InOrStdin(), cmd.ErrOrStderr()) {
@@ -224,21 +226,21 @@ func projectMemoryRecordCommandWithTTY(name, short string, isTTY func(io.Reader,
 				if strings.TrimSpace(answer) != "CONFIRMAR" {
 					return fmt.Errorf("%s: human confirmation was not provided", name)
 				}
-				in.Provenance = memory.MemoryProvenanceHumanConfirmed
+				in.Provenance = project.MemoryProvenanceHumanConfirmed
 			}
 			in.AllowOther = allowOther
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
 			result, err := rememberProject(cmd, ws.Dir, in)
 			if err != nil {
-				var required *memory.ProjectCategoryApprovalRequired
+				var required *knowledge.ProjectCategoryApprovalRequired
 				if errors.As(err, &required) {
 					response := struct {
 						Code   string `json:"result_code"`
 						Stored bool   `json:"stored"`
-						*memory.ProjectCategoryApprovalRequired
+						*knowledge.ProjectCategoryApprovalRequired
 					}{"category_approval_required", false, required}
 					if writeErr := writeJSON(cmd, response); writeErr != nil {
 						return writeErr
@@ -275,14 +277,14 @@ func terminalStreamsConnected(input io.Reader, output io.Writer) bool {
 		(isatty.IsTerminal(outFile.Fd()) || isatty.IsCygwinTerminal(outFile.Fd()))
 }
 
-func rememberKnowledge(cmd *cobra.Command, _ string, in memory.RememberKnowledgeInput) (any, error) {
+func rememberKnowledge(cmd *cobra.Command, _ string, in knowledge.RememberKnowledgeInput) (any, error) {
 	path := storage.KnowledgeDBPath()
 	db, err := sqlite.Open(path, sqlite.ScopeKnowledge)
 	if err != nil {
 		return nil, wrapStorageAccessError(path, err)
 	}
 	defer db.Close()
-	return memory.NewKnowledgeService(memory.NewKnowledgeStoreSQLite(db, nil)).RememberKnowledge(cmd.Context(), in)
+	return knowledge.NewKnowledgeService(knowledge.NewKnowledgeStoreSQLite(db, nil)).RememberKnowledge(cmd.Context(), in)
 }
 
 func relationCommand[I any](name, short string, run func(*cobra.Command, *memory.RelationsService, I) (any, error)) *cobra.Command {
@@ -325,11 +327,11 @@ func relatedRecords(cmd *cobra.Command, svc *memory.RelationsService, in related
 	return map[string]any{"records": records, "count": len(records)}, err
 }
 
-func catalogReportCommand[T any](name, short string, report func(context.Context, *runner.DelegationConfig) (T, error)) *cobra.Command {
+func catalogReportCommand[T any](name, short string, report func(context.Context, *delegation.DelegationConfig) (T, error)) *cobra.Command {
 	var workspace string
 	cmd := &cobra.Command{Use: name, Short: short, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}

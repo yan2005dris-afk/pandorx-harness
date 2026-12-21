@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -39,18 +39,18 @@ func delegateTestCatalog(t *testing.T) {
 		t.Fatalf("open the global catalog: %v", err)
 	}
 	defer sink.Close()
-	service, err := config.NewCapabilityService(sink)
+	service, err := capabilities.NewCapabilityService(sink)
 	if err != nil {
 		t.Fatalf("open the global catalog: %v", err)
 	}
 	skillPath := writeDelegateTestSkill(t)
-	if err := service.RegisterSkill(context.Background(), config.Skill{
+	if err := service.RegisterSkill(context.Background(), capabilities.Skill{
 		ID: "go-testing", Version: "1.0.0", Source: "local:" + filepath.Dir(skillPath), Path: skillPath,
 	}); err != nil {
 		t.Fatalf("register the skill: %v", err)
 	}
 	for _, id := range []string{"orchestrator", "implementer", "reviewer"} {
-		if err := service.RegisterAgentProfile(context.Background(), config.AgentProfile{
+		if err := service.RegisterAgentProfile(context.Background(), capabilities.AgentProfile{
 			ID: id, Version: "1.0.0", Description: id + " work.", Provider: "mock", Model: "a-model",
 		}); err != nil {
 			t.Fatalf("register the role %q: %v", id, err)
@@ -304,11 +304,11 @@ func TestDelegateCommandWithEventsFlag(t *testing.T) {
 		t.Fatalf("open global catalog: %v", err)
 	}
 	defer sink.Close()
-	service, err := config.NewCapabilityService(sink)
+	service, err := capabilities.NewCapabilityService(sink)
 	if err != nil {
 		t.Fatalf("manage capabilities: %v", err)
 	}
-	if err := service.RegisterAgentProfile(context.Background(), config.AgentProfile{
+	if err := service.RegisterAgentProfile(context.Background(), capabilities.AgentProfile{
 		ID: "failing-worker", Version: "1.0.0", Description: "fails", Provider: "invalid-provider-ref", Model: "a-model",
 	}); err == nil {
 		// If provider is missing from server's registered providers, Delegate checks cfg.Providers before RunDelegated

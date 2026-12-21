@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
@@ -52,20 +52,20 @@ func persistAllStages(t *testing.T, ws string) {
 		t.Fatalf("open db: %v", err)
 	}
 	defer db.Close()
-	repo := memory.NewProjectRepositorySQLite(db)
-	for _, stage := range memory.Stages {
-		key, err := memory.StageKey(stage)
+	repo := project.NewProjectRepositorySQLite(db)
+	for _, stage := range project.Stages {
+		key, err := project.StageKey(stage)
 		if err != nil {
 			t.Fatalf("stage key: %v", err)
 		}
-		if err := repo.PutDecision(context.Background(), &memory.Decision{
+		if err := repo.PutDecision(context.Background(), &project.Decision{
 			ID:       key,
-			Category: memory.CategoryDecision,
+			Category: project.CategoryDecision,
 			Stage:    stage,
 			Option:   "A",
 			Title:    "test decision",
 			Content:  "test content",
-			Source:   memory.ProvenanceUser,
+			Source:   project.ProvenanceUser,
 		}); err != nil {
 			t.Fatalf("put decision: %v", err)
 		}
@@ -102,13 +102,13 @@ func TestInitStageNextEmptyWorkspaceReturnsFirstStageWithProposal(t *testing.T) 
 	if got.Completed {
 		t.Fatal("expected not completed, got completed")
 	}
-	if got.TotalStages != len(memory.Stages) {
-		t.Fatalf("total_stages = %d, want %d", got.TotalStages, len(memory.Stages))
+	if got.TotalStages != len(project.Stages) {
+		t.Fatalf("total_stages = %d, want %d", got.TotalStages, len(project.Stages))
 	}
 	if got.ResolvedStages != 0 {
 		t.Fatalf("resolved_stages = %d, want 0", got.ResolvedStages)
 	}
-	if got.Stage != string(memory.StageSystemNature) {
+	if got.Stage != string(project.StageSystemNature) {
 		t.Fatalf("stage = %q, want system_nature", got.Stage)
 	}
 	if got.Question == nil {
@@ -146,8 +146,8 @@ func TestInitStageNextFullyResolvedReportsCompleted(t *testing.T) {
 	if got.Question != nil {
 		t.Fatal("expected no question, got one")
 	}
-	if got.ResolvedStages != len(memory.Stages) {
-		t.Fatalf("resolved_stages = %d, want %d", got.ResolvedStages, len(memory.Stages))
+	if got.ResolvedStages != len(project.Stages) {
+		t.Fatalf("resolved_stages = %d, want %d", got.ResolvedStages, len(project.Stages))
 	}
 }
 
@@ -174,8 +174,8 @@ func TestInitStageAnswerRecordsDecisionCorrectly(t *testing.T) {
 	if got.Stage != "system_nature" {
 		t.Fatalf("stage = %q, want system_nature", got.Stage)
 	}
-	if got.RemainingStages != len(memory.Stages)-1 {
-		t.Fatalf("remaining_stages = %d, want %d", got.RemainingStages, len(memory.Stages)-1)
+	if got.RemainingStages != len(project.Stages)-1 {
+		t.Fatalf("remaining_stages = %d, want %d", got.RemainingStages, len(project.Stages)-1)
 	}
 	if got.Completed {
 		t.Fatal("expected not completed, got completed")
@@ -191,8 +191,8 @@ func TestInitStageAnswerRecordsDecisionCorrectly(t *testing.T) {
 		t.Fatalf("open db: %v", err)
 	}
 	defer db.Close()
-	repo := memory.NewProjectRepositorySQLite(db)
-	key, err := memory.StageKey(memory.StageSystemNature)
+	repo := project.NewProjectRepositorySQLite(db)
+	key, err := project.StageKey(project.StageSystemNature)
 	if err != nil {
 		t.Fatalf("stage key: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestInitStageAnswerRecordsDecisionCorrectly(t *testing.T) {
 	if decision.Option != "D" {
 		t.Fatalf("decision option = %q, want D", decision.Option)
 	}
-	if decision.Source != memory.ProvenanceUser {
+	if decision.Source != project.ProvenanceUser {
 		t.Fatalf("decision source = %q, want user", decision.Source)
 	}
 }
@@ -250,31 +250,31 @@ func TestInitStageAnswerFinalStageTriggersKDDAndMirror(t *testing.T) {
 		t.Fatalf("open db: %v", err)
 	}
 	defer db.Close()
-	repo := memory.NewProjectRepositorySQLite(db)
+	repo := project.NewProjectRepositorySQLite(db)
 
 	// Persist the first 7 stages; the last (observability) remains.
-	stages := []memory.Stage{
-		memory.StageSystemNature,
-		memory.StageScopeMVP,
-		memory.StageConcurrencyLoad,
-		memory.StageDataArchitecture,
-		memory.StageAuthSecurity,
-		memory.StageTestingStrategy,
-		memory.StageInfrastructureDeployment,
+	stages := []project.Stage{
+		project.StageSystemNature,
+		project.StageScopeMVP,
+		project.StageConcurrencyLoad,
+		project.StageDataArchitecture,
+		project.StageAuthSecurity,
+		project.StageTestingStrategy,
+		project.StageInfrastructureDeployment,
 	}
 	for i, stage := range stages[:7] {
-		key, err := memory.StageKey(stage)
+		key, err := project.StageKey(stage)
 		if err != nil {
 			t.Fatalf("stage key: %v", err)
 		}
-		if err := repo.PutDecision(context.Background(), &memory.Decision{
+		if err := repo.PutDecision(context.Background(), &project.Decision{
 			ID:       key,
-			Category: memory.CategoryDecision,
+			Category: project.CategoryDecision,
 			Stage:    stage,
 			Option:   "A",
 			Title:    fmt.Sprintf("decision %d", i),
 			Content:  "test content",
-			Source:   memory.ProvenanceUser,
+			Source:   project.ProvenanceUser,
 		}); err != nil {
 			t.Fatalf("put decision: %v", err)
 		}
@@ -412,7 +412,7 @@ func TestInitStageList_S2_ListLettersAcceptedByAnswer(t *testing.T) {
 	}
 
 	for _, st := range got.Stages {
-		q, ok := memory.QuestionFor(memory.Stage(st.Stage))
+		q, ok := project.QuestionFor(project.Stage(st.Stage))
 		if !ok {
 			t.Fatalf("QuestionFor(%q) failed", st.Stage)
 		}
@@ -464,21 +464,21 @@ func TestInitStageList_S3_ReportsResolvedState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	repo := memory.NewProjectRepositorySQLite(db)
-	resolvedMap := map[memory.Stage]bool{
-		memory.StageSystemNature: true,
-		memory.StageScopeMVP:     true,
+	repo := project.NewProjectRepositorySQLite(db)
+	resolvedMap := map[project.Stage]bool{
+		project.StageSystemNature: true,
+		project.StageScopeMVP:     true,
 	}
 	for stg := range resolvedMap {
-		k, _ := memory.StageKey(stg)
-		_ = repo.PutDecision(context.Background(), &memory.Decision{
+		k, _ := project.StageKey(stg)
+		_ = repo.PutDecision(context.Background(), &project.Decision{
 			ID:       k,
-			Category: memory.CategoryDecision,
+			Category: project.CategoryDecision,
 			Stage:    stg,
 			Option:   "A",
 			Title:    "test",
 			Content:  "content",
-			Source:   memory.ProvenanceUser,
+			Source:   project.ProvenanceUser,
 		})
 	}
 	db.Close()
@@ -491,7 +491,7 @@ func TestInitStageList_S3_ReportsResolvedState(t *testing.T) {
 		t.Fatalf("expected 2 resolved stages, got %d", gotAfter.ResolvedStages)
 	}
 	for _, st := range gotAfter.Stages {
-		want := resolvedMap[memory.Stage(st.Stage)]
+		want := resolvedMap[project.Stage(st.Stage)]
 		if st.Resolved != want {
 			t.Errorf("stage %q resolved=%v, want %v", st.Stage, st.Resolved, want)
 		}
@@ -624,8 +624,8 @@ func TestInitStageAnswerGuardrailFlagPreservesCommasAndIsRepeatable(t *testing.T
 			}
 			defer db.Close()
 
-			repo := memory.NewProjectRepositorySQLite(db)
-			key, err := memory.StageKey(memory.StageScopeMVP)
+			repo := project.NewProjectRepositorySQLite(db)
+			key, err := project.StageKey(project.StageScopeMVP)
 			if err != nil {
 				t.Fatalf("stage key: %v", err)
 			}

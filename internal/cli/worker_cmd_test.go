@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -12,12 +11,14 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
+	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 func TestWorkerConfigFlagDefaults(t *testing.T) {
@@ -132,7 +133,7 @@ func TestWorkerExecuteJobUnauthorizedFails(t *testing.T) {
 			t.Fatalf("open: %v", err)
 		}
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -185,7 +186,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -205,7 +206,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	cfg.WorkspaceDir = work
 
 	// Enqueue in background.
-	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: true})
+	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: true})
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
@@ -237,7 +238,7 @@ func TestWorkerBackgroundThenExecuteMatchesSync(t *testing.T) {
 	// Compare with sync execution of same task: the mock is deterministic,
 	// so the background-executed job must seal the same output the sync
 	// path produces for the same input (S5).
-	syncOut, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: false})
+	syncOut, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "same task", RequireReviewApproval: new(bool), Model: "alternate/vendor/model", Background: false})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -274,7 +275,7 @@ func TestWorkerExecuteEmitsProgressEvents(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -292,7 +293,7 @@ func TestWorkerExecuteEmitsProgressEvents(t *testing.T) {
 	rec := &recordingEvents{}
 	cfg.Events = rec
 
-	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "emit events", Background: true})
+	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "emit events", Background: true})
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
@@ -338,7 +339,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 			{
 				sink, _ := runner.Open(dbPath)
 				for _, id := range []string{"implementer", "reviewer"} {
-					_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+					_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 				}
 				_ = sink.Close()
 			}
@@ -354,7 +355,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 			cfg.Authorization = allowAuth{}
 			cfg.WorkspaceDir = work
 
-			first, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "first", Background: true})
+			first, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "first", Background: true})
 			if err != nil {
 				t.Fatalf("first background: %v", err)
 			}
@@ -366,7 +367,7 @@ func TestDelegateBackgroundNoticeTracksRunner(t *testing.T) {
 				if _, err := jobSvc.Claim(ctx, "w", time.Minute); err != nil {
 					t.Fatalf("claim first to simulate a live runner: %v", err)
 				}
-				second, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "second", Background: true})
+				second, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "second", Background: true})
 				if err != nil {
 					t.Fatalf("second background: %v", err)
 				}
@@ -388,7 +389,7 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -404,14 +405,14 @@ func TestWorkerBackgroundInheritsTicketBudget(t *testing.T) {
 	cfg.Authorization = allowAuth{}
 	cfg.WorkspaceDir = work
 
-	if _, err := cfg.Board.Record(ctx, &memory.WorkLogEntry{
-		ID: "wl-budget", Kind: memory.WorkKindTask, Title: "budgeted work",
-		Status: memory.WorkStatusOpen, Role: "implementer",
+	if _, err := cfg.Board.Record(ctx, &project.WorkLogEntry{
+		ID: "wl-budget", Kind: project.WorkKindTask, Title: "budgeted work",
+		Status: project.WorkStatusOpen, Role: "implementer",
 		CorrectionBudgetLines: 42,
 	}); err != nil {
 		t.Fatalf("record ticket: %v", err)
 	}
-	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{Role: "implementer", Task: "budgeted task", Ticket: "wl-budget", Background: true})
+	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{Role: "implementer", Task: "budgeted task", Ticket: "wl-budget", Background: true})
 	if err != nil {
 		t.Fatalf("background: %v", err)
 	}
@@ -482,7 +483,7 @@ func (b *blockingProvider) concurrency() (active, max int) {
 	return b.active, b.max
 }
 
-func newWorkerTestHarness(t *testing.T, provider runner.Provider) (*cobra.Command, runner.DelegationConfig, *jobs.Service) {
+func newWorkerTestHarness(t *testing.T, provider runner.Provider) (*cobra.Command, delegation.DelegationConfig, *jobs.Service) {
 	t.Helper()
 	unsetGitEnv(t)
 	ctx := context.Background()
@@ -495,7 +496,7 @@ func newWorkerTestHarness(t *testing.T, provider runner.Provider) (*cobra.Comman
 		t.Fatalf("open profile database: %v", err)
 	}
 	for _, id := range []string{"implementer", "reviewer"} {
-		if err := sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"}); err != nil {
+		if err := sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"}); err != nil {
 			t.Fatalf("register %s profile: %v", id, err)
 		}
 	}
@@ -760,7 +761,7 @@ func TestWorkerRunOnceContinuousDrain(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -936,14 +937,14 @@ func TestRunContinuouslySecondSignalForcesActiveJob(t *testing.T) {
 }
 
 type staticBoard struct {
-	tickets []memory.BoardTicket
+	tickets []project.BoardTicket
 }
 
-func (s staticBoard) Board(context.Context) (memory.Board, error) {
-	return memory.Board{Tickets: s.tickets}, nil
+func (s staticBoard) Board(context.Context) (project.Board, error) {
+	return project.Board{Tickets: s.tickets}, nil
 }
 
-func (s staticBoard) Record(_ context.Context, entry *memory.WorkLogEntry) (*memory.WorkLogEntry, error) {
+func (s staticBoard) Record(_ context.Context, entry *project.WorkLogEntry) (*project.WorkLogEntry, error) {
 	return entry, nil
 }
 
@@ -973,7 +974,7 @@ func TestWorkerPreFlightSkipsCompletedTicketWithZeroTokens(t *testing.T) {
 	{
 		sink, _ := runner.Open(dbPath)
 		for _, id := range []string{"implementer", "reviewer"} {
-			_ = sink.RegisterAgentProfile(ctx, config.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
+			_ = sink.RegisterAgentProfile(ctx, capabilities.AgentProfile{ID: id, Version: "1.0.0", Provider: "mock", Model: "a-model", Description: "test fixture"})
 		}
 		_ = sink.Close()
 	}
@@ -991,13 +992,13 @@ func TestWorkerPreFlightSkipsCompletedTicketWithZeroTokens(t *testing.T) {
 	cfg.Authorization = allowAuth{}
 	cfg.WorkspaceDir = work
 	cfg.Board = staticBoard{
-		tickets: []memory.BoardTicket{
+		tickets: []project.BoardTicket{
 			{
-				Entry: memory.WorkLogEntry{
+				Entry: project.WorkLogEntry{
 					ID:     "wl_done_1",
 					Title:  "Already finished ticket",
 					Role:   "implementer",
-					Status: memory.WorkStatusDone,
+					Status: project.WorkStatusDone,
 				},
 			},
 		},
@@ -1049,7 +1050,7 @@ func TestTheWorkerResolvesTheDeclaredWorkspaceOverItsWorkingDirectory(t *testing
 	// the person that launched the server.
 	elsewhere := t.TempDir()
 	t.Chdir(elsewhere)
-	t.Setenv(runner.WorkspaceEnvVar, declared)
+	t.Setenv(worktree.WorkspaceEnvVar, declared)
 
 	got, err := workerWorkspace()
 	if err != nil {
@@ -1065,7 +1066,7 @@ func TestTheWorkerResolvesTheDeclaredWorkspaceOverItsWorkingDirectory(t *testing
 func TestTheWorkerFallsBackToItsWorkingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	t.Setenv(runner.WorkspaceEnvVar, "")
+	t.Setenv(worktree.WorkspaceEnvVar, "")
 
 	got, err := workerWorkspace()
 	if err != nil {
@@ -1083,7 +1084,7 @@ func TestTheWorkerFallsBackToItsWorkingDirectory(t *testing.T) {
 func TestTheWorkerRefusesADeclaredWorkspaceThatIsNotThere(t *testing.T) {
 	t.Chdir(t.TempDir())
 	missing := filepath.Join(t.TempDir(), "missing")
-	t.Setenv(runner.WorkspaceEnvVar, missing)
+	t.Setenv(worktree.WorkspaceEnvVar, missing)
 
 	if _, err := workerWorkspace(); err == nil {
 		t.Fatal("expected an error for a workspace that is not there")

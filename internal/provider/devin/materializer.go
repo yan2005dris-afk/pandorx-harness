@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
@@ -69,7 +69,7 @@ func materializeCapabilities(workspace string, records *provider.CapabilityRecor
 
 // writeSkills writes each skill as skills/<id>/SKILL.md and returns the ids it
 // materialized. A skill whose id could escape the bundle is skipped.
-func writeSkills(root string, skills []config.Skill) ([]string, error) {
+func writeSkills(root string, skills []capabilities.Skill) ([]string, error) {
 	written := make([]string, 0, len(skills))
 	for _, skill := range skills {
 		if !safeSkillID(skill.ID) {
@@ -90,7 +90,7 @@ func writeSkills(root string, skills []config.Skill) ([]string, error) {
 // skillContent returns the real SKILL.md of the skill when its catalog path is
 // readable, and a minimal document otherwise. A skill that comes from a
 // package the person has not installed still materializes as a description.
-func skillContent(skill config.Skill) string {
+func skillContent(skill capabilities.Skill) string {
 	if path := expandHome(strings.TrimSpace(skill.Path)); path != "" {
 		if data, err := os.ReadFile(path); err == nil {
 			return string(data)
@@ -108,7 +108,7 @@ func writeMCPConfig(root string, records *provider.CapabilityRecords) error {
 	}{MCPServers: make(map[string]any, len(records.MCPServers))}
 	for _, server := range records.MCPServers {
 		entry := map[string]any{}
-		if server.Transport == config.MCPTransportStdio {
+		if server.Transport == capabilities.MCPTransportStdio {
 			if len(server.Command) > 0 {
 				entry["command"] = server.Command[0]
 				args := append([]string{}, server.Command[1:]...)

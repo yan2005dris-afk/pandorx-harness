@@ -11,6 +11,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/telemetry"
 )
 
 func TestTelemetryCmd(t *testing.T) {
@@ -63,7 +64,7 @@ func TestTelemetryCmd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("telemetry cmd --json: %v", err)
 	}
-	var rep runner.TelemetryReport
+	var rep telemetry.TelemetryReport
 	if err := json.Unmarshal([]byte(outJSON), &rep); err != nil {
 		t.Fatalf("unmarshal telemetry report JSON: %v (raw: %s)", err, outJSON)
 	}

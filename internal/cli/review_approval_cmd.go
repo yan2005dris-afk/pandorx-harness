@@ -2,12 +2,12 @@ package cli
 
 import (
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -114,7 +114,7 @@ func resumeDelegatedReviewDecision(cmd *cobra.Command, lineageID, decision, feed
 	if delegatedRole, ok := strings.CutPrefix(lineage.FlowName, "delegate:"); ok && delegatedRole != "" {
 		role = delegatedRole
 	}
-	out, err := runner.DelegationService(cfg).Execute(ctx, runner.DelegateRequest{
+	out, err := delegation.DelegationService(cfg).Execute(ctx, delegation.DelegateRequest{
 		Role:           role,
 		Task:           lineage.Task,
 		TargetID:       lineageID,

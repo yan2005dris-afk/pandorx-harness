@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 )
 
@@ -59,7 +59,7 @@ func materializeCapabilities(workspace string, records *provider.CapabilityRecor
 	}{MCPServers: make(map[string]any, len(records.MCPServers))}
 	for _, server := range records.MCPServers {
 		entry := map[string]any{}
-		if server.Transport == config.MCPTransportStdio {
+		if server.Transport == capabilities.MCPTransportStdio {
 			if len(server.Command) > 0 {
 				entry["command"] = server.Command[0]
 				args := append([]string{}, server.Command[1:]...)

@@ -7,9 +7,10 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
 
-func (s *lifecycleStoreFake) SupersedeDecisions(_ context.Context, previous, replacement *memory.Decision) error {
+func (s *lifecycleStoreFake) SupersedeDecisions(_ context.Context, previous, replacement *project.Decision) error {
 	if s.putErr != nil {
 		return s.putErr
 	}
@@ -20,27 +21,27 @@ func (s *lifecycleStoreFake) SupersedeDecisions(_ context.Context, previous, rep
 }
 
 func TestLifecycleSupersedeCreatesLinkedVersionsAtomically(t *testing.T) {
-	old := memoryDecision("deployment-rule", memory.MemoryStateApproved)
+	old := memoryDecision("deployment-rule", project.MemoryStateApproved)
 	store := newLifecycleStoreFake(old)
 	service := memory.NewLifecycleService(store)
 	input := memory.SupersedeInput{
 		Reason: "new deployment contract supersedes the old one",
 		Replacement: memory.RememberProjectInput{
 			Category: "decision", Title: "New deployment rule", Content: "Use phased deploys.",
-			SourceURL: "docs/deployment.md", Provenance: memory.MemoryProvenanceRepositoryEvidence,
+			SourceURL: "docs/deployment.md", Provenance: project.MemoryProvenanceRepositoryEvidence,
 		},
 	}
 	got, err := service.Supersede(context.Background(), old.ID, input)
 	if err != nil {
 		t.Fatalf("Supersede: %v", err)
 	}
-	if got.Previous.State != memory.MemoryStateSuperseded || got.Previous.SupersededBy != "deployment-rule-v2" {
+	if got.Previous.State != project.MemoryStateSuperseded || got.Previous.SupersededBy != "deployment-rule-v2" {
 		t.Fatalf("previous version = %#v", got.Previous)
 	}
-	if got.Replacement.ID != "deployment-rule-v2" || got.Replacement.Version != 2 || got.Replacement.State != memory.MemoryStateProposed {
+	if got.Replacement.ID != "deployment-rule-v2" || got.Replacement.Version != 2 || got.Replacement.State != project.MemoryStateProposed {
 		t.Fatalf("replacement version = %#v", got.Replacement)
 	}
-	if !strings.Contains(got.Replacement.Justification, input.Reason) || got.Replacement.Provenance != memory.MemoryProvenanceRepositoryEvidence {
+	if !strings.Contains(got.Replacement.Justification, input.Reason) || got.Replacement.Provenance != project.MemoryProvenanceRepositoryEvidence {
 		t.Fatalf("replacement did not retain reason/provenance: %#v", got.Replacement)
 	}
 	if store.supersedeCalls != 1 {
@@ -53,7 +54,7 @@ func TestLifecycleSupersedeCreatesLinkedVersionsAtomically(t *testing.T) {
 }
 
 func TestLifecycleSupersedeRejectsInvalidReplacementAndStoreFailure(t *testing.T) {
-	old := memoryDecision("old", memory.MemoryStateApproved)
+	old := memoryDecision("old", project.MemoryStateApproved)
 	store := newLifecycleStoreFake(old)
 	service := memory.NewLifecycleService(store)
 	if _, err := service.Supersede(context.Background(), old.ID, memory.SupersedeInput{Reason: "replace"}); err == nil {
@@ -66,7 +67,7 @@ func TestLifecycleSupersedeRejectsInvalidReplacementAndStoreFailure(t *testing.T
 	if err == nil || !strings.Contains(err.Error(), "transaction failed") {
 		t.Fatalf("Supersede error = %v", err)
 	}
-	if store.decisions[old.ID].State != memory.MemoryStateApproved || len(store.decisions) != 1 {
+	if store.decisions[old.ID].State != project.MemoryStateApproved || len(store.decisions) != 1 {
 		t.Fatalf("failed supersede changed rows: %#v", store.decisions)
 	}
 }

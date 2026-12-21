@@ -13,6 +13,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // TestWorkspaceResolutionUsesFlagEnvCwdPriority covers S1: the flag wins over
@@ -39,7 +40,7 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 		envValue   string
 		cwd        string
 		wantDir    string
-		wantSource runner.WorkspaceSource
+		wantSource worktree.WorkspaceSource
 	}{
 		{
 			name:       "the flag wins over the environment and the working directory",
@@ -47,7 +48,7 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 			envValue:   envDir,
 			cwd:        cwdDir,
 			wantDir:    flagDir,
-			wantSource: runner.WorkspaceSourceFlag,
+			wantSource: worktree.WorkspaceSourceFlag,
 		},
 		{
 			name:       "the environment wins over the working directory",
@@ -55,7 +56,7 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 			envValue:   envDir,
 			cwd:        cwdDir,
 			wantDir:    envDir,
-			wantSource: runner.WorkspaceSourceEnv,
+			wantSource: worktree.WorkspaceSourceEnv,
 		},
 		{
 			name:       "the working directory is the last resort",
@@ -63,13 +64,13 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 			envValue:   "",
 			cwd:        cwdDir,
 			wantDir:    cwdDir,
-			wantSource: runner.WorkspaceSourceCwd,
+			wantSource: worktree.WorkspaceSourceCwd,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(runner.WorkspaceEnvVar, tc.envValue)
+			t.Setenv(worktree.WorkspaceEnvVar, tc.envValue)
 			t.Chdir(tc.cwd)
 
 			got, err := resolveWorkspace(tc.flagValue)
@@ -91,7 +92,7 @@ func TestWorkspaceResolutionUsesFlagEnvCwdPriority(t *testing.T) {
 // degrading to the working directory.
 func TestWorkspaceResolutionRejectsMissingDirectory(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
-	t.Setenv(runner.WorkspaceEnvVar, "")
+	t.Setenv(worktree.WorkspaceEnvVar, "")
 
 	_, err := resolveWorkspace(missing)
 	if err == nil {
@@ -194,7 +195,7 @@ func TestDelegationPolicyFollowsWorkspace(t *testing.T) {
 	cfg, _, closeFn, err := BuildDelegationConfig(cmd, DelegationOptions{
 		DBPath:       filepath.Join(workspace, ".pandorx", "pandorx.db"),
 		WorkspaceDir: workspace,
-		Workspace:    &runner.Workspace{Dir: workspace, Source: runner.WorkspaceSourceFlag},
+		Workspace:    &worktree.Workspace{Dir: workspace, Source: worktree.WorkspaceSourceFlag},
 		Providers:    []runner.Provider{mock.New()},
 		WarnPrefix:   "pandorx delegate",
 	})
@@ -230,7 +231,7 @@ func TestDelegationCompositionUsesResolvedWorkspace(t *testing.T) {
 	cfg, _, closeFn, err := BuildDelegationConfig(cmd, DelegationOptions{
 		DBPath:       filepath.Join(workspace, ".pandorx", "pandorx.db"),
 		WorkspaceDir: ".",
-		Workspace:    &runner.Workspace{Dir: workspace, Source: runner.WorkspaceSourceEnv},
+		Workspace:    &worktree.Workspace{Dir: workspace, Source: worktree.WorkspaceSourceEnv},
 		Providers:    []runner.Provider{mock.New()},
 		WarnPrefix:   "pandorx delegate",
 	})
@@ -245,8 +246,8 @@ func TestDelegationCompositionUsesResolvedWorkspace(t *testing.T) {
 	if cfg.Workspace == nil {
 		t.Fatal("the configuration does not carry the resolution of the workspace")
 	}
-	if cfg.Workspace.Dir != workspace || cfg.Workspace.Source != runner.WorkspaceSourceEnv {
-		t.Errorf("workspace = %+v, want %q from %q", cfg.Workspace, workspace, runner.WorkspaceSourceEnv)
+	if cfg.Workspace.Dir != workspace || cfg.Workspace.Source != worktree.WorkspaceSourceEnv {
+		t.Errorf("workspace = %+v, want %q from %q", cfg.Workspace, workspace, worktree.WorkspaceSourceEnv)
 	}
 	if cfg.DBPath != filepath.Join(workspace, ".pandorx", "pandorx.db") {
 		t.Errorf("db path = %q, want the one of the workspace", cfg.DBPath)
@@ -275,7 +276,7 @@ func TestDelegationConfigErrorNamesWorkspace(t *testing.T) {
 	_, _, _, err := BuildDelegationConfig(cmd, DelegationOptions{
 		DBPath:       dbPath,
 		WorkspaceDir: workspace,
-		Workspace:    &runner.Workspace{Dir: workspace, Source: runner.WorkspaceSourceFlag},
+		Workspace:    &worktree.Workspace{Dir: workspace, Source: worktree.WorkspaceSourceFlag},
 		Providers:    []runner.Provider{mock.New()},
 		WarnPrefix:   "pandorx delegate",
 	})

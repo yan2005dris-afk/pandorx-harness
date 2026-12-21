@@ -7,17 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/pdd"
-	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
-	"github.com/yan2005dris-afk/pandorx/internal/state"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
+	"github.com/yan2005dris-afk/pandorx/internal/pdd"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
+	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
+	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 )
 
 // RunFlowService is the facade. It is stateless; safe for concurrent use as long
@@ -107,7 +109,7 @@ func (s *RunFlowService) verifyScopeGate(ctx context.Context, req RunFlowRequest
 	if strings.TrimSpace(planContent) == "" {
 		return nil
 	}
-	declared := ExtractDeclaredFiles(planContent)
+	declared := verifier.ExtractDeclaredFiles(planContent)
 	if len(declared) == 0 {
 		return nil
 	}
@@ -122,7 +124,7 @@ func verifyWorkspaceScopeGate(ctx context.Context, workspaceDir string, declared
 	if err != nil {
 		return err
 	}
-	if err := VerifyFileBoundaries(declared, modified); err != nil {
+	if err := verifier.VerifyFileBoundaries(declared, modified); err != nil {
 		return &ErrScopeViolation{Cause: err}
 	}
 	return nil
@@ -145,7 +147,7 @@ func (s *RunFlowService) verifyDiffBudgetGate(ctx context.Context, req RunFlowRe
 	planContent := latestPlanOutput(lineage)
 	hasStacked := false
 	if strings.TrimSpace(planContent) != "" {
-		hasStacked = StackedStrategyFromPlan(planContent)
+		hasStacked = verifier.StackedStrategyFromPlan(planContent)
 	}
 	return verifyWorkspaceDiffBudgetGate(ctx, req.WorkspaceDir, hasStacked)
 }
@@ -154,12 +156,12 @@ func verifyWorkspaceDiffBudgetGate(ctx context.Context, workspaceDir string, has
 	if strings.TrimSpace(workspaceDir) == "" {
 		return nil
 	}
-	maxBudget := DefaultMaxDiffBudget
-	authored, err := AuthoredChangedLines(ctx, workspaceDir)
+	maxBudget := verifier.DefaultMaxDiffBudget
+	authored, err := verifier.AuthoredChangedLines(ctx, workspaceDir)
 	if err != nil {
 		return err
 	}
-	if err := VerifyDiffBudget(authored, maxBudget, hasStacked); err != nil {
+	if err := verifier.VerifyDiffBudget(authored, maxBudget, hasStacked); err != nil {
 		return &ErrDiffBudgetExceeded{Cause: err}
 	}
 	return nil
@@ -311,7 +313,7 @@ func (s *RunFlowService) recordWork(ctx context.Context, req RunFlowRequest, sta
 	if last := req.Task; last != "" {
 		body = last
 	}
-	if err := s.workLog.RecordWork(ctx, string(memory.WorkKindTask), req.Task, body, string(workLogStatus(state)), nil); err != nil {
+	if err := s.workLog.RecordWork(ctx, string(project.WorkKindTask), req.Task, body, string(workLogStatus(state)), nil); err != nil {
 		warnWorkLogEntry("task", err)
 	}
 
@@ -322,7 +324,7 @@ func (s *RunFlowService) recordWork(ctx context.Context, req RunFlowRequest, sta
 			"orchestrator_tokens_in=%d orchestrator_tokens_out=%d orchestrator_cost_usd=%.6f",
 			counters.OrchestratorTokensIn, counters.OrchestratorTokensOut, counters.OrchestratorCostUSD,
 		)
-		if err := s.workLog.RecordWork(ctx, string(memory.WorkKindNote), "Orchestrator cost summary", costBody, string(memory.WorkStatusDone), nil); err != nil {
+		if err := s.workLog.RecordWork(ctx, string(project.WorkKindNote), "Orchestrator cost summary", costBody, string(project.WorkStatusDone), nil); err != nil {
 			warnWorkLogEntry("orchestrator cost", err)
 		}
 	}
@@ -337,17 +339,17 @@ func (s *RunFlowService) recordWork(ctx context.Context, req RunFlowRequest, sta
 // invalidated are blocked because the v1 vocabulary has no failed status and
 // claiming success would be worse. A checkpoint waiting for a human is
 // blocked too; only a run that has not started is open.
-func workLogStatus(ls state.State) memory.WorkStatus {
+func workLogStatus(ls state.State) project.WorkStatus {
 	switch ls {
 	case state.StateApproved:
-		return memory.WorkStatusDone
+		return project.WorkStatusDone
 	case state.StatePlanning:
-		return memory.WorkStatusOpen
+		return project.WorkStatusOpen
 	case state.StateAwaitingPlanApproval, state.StateAwaitingReviewApproval,
 		state.StateNeedsInput, state.StateEscalated, state.StateInvalidated:
-		return memory.WorkStatusBlocked
+		return project.WorkStatusBlocked
 	default:
-		return memory.WorkStatusInProgress
+		return project.WorkStatusInProgress
 	}
 }
 
@@ -678,7 +680,7 @@ func (s *RunFlowService) captureDecisionBestEffort(ctx context.Context, req RunF
 		return
 	}
 	if s.workLog != nil {
-		if err := s.workLog.RecordWork(ctx, string(memory.WorkKindDecision), title, body, string(memory.WorkStatusDone), nil); err != nil {
+		if err := s.workLog.RecordWork(ctx, string(project.WorkKindDecision), title, body, string(project.WorkStatusDone), nil); err != nil {
 			warnWorkLogEntry("decision", err)
 		}
 	}
@@ -1284,7 +1286,7 @@ func (s *RunFlowService) failClosed(
 // runOrchestrator executes the single orchestrator step while the lineage
 // is still in StatePlanning. The orchestrator's output becomes the
 // implementer's input.
-func capabilityRecords(records map[string]CapabilityRecords, resolved config.ResolvedCapabilities) *CapabilityRecords {
+func capabilityRecords(records map[string]CapabilityRecords, resolved capabilities.ResolvedCapabilities) *CapabilityRecords {
 	if resolved.ProfileID == "" {
 		return nil
 	}
@@ -1330,7 +1332,7 @@ func (s *RunFlowService) runOrchestrator(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -1418,7 +1420,7 @@ func (s *RunFlowService) runPlanner(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -1612,7 +1614,7 @@ func (s *RunFlowService) awaitPlanApproval(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	stepsExecuted int,
 ) (*RunFlowResult, error) {
 	plan := lineage.Last()
@@ -1661,7 +1663,7 @@ func (s *RunFlowService) runPlanReview(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	planOutput string,
 	parentStepID string,
 	stepsExecuted *int,
@@ -1912,7 +1914,7 @@ func (s *RunFlowService) runImplementer(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -2039,7 +2041,7 @@ func (s *RunFlowService) runReviewer(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -2102,7 +2104,7 @@ func (s *RunFlowService) runCorrection(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	implStep orchestration.StepSpec,
 	rc renderContext,
 	previousOutput, parentStepID string,
@@ -2355,8 +2357,8 @@ func implementerIndex(spec *orchestration.FlowSpec, reviewerName string) int {
 }
 
 type resolvedProfiles struct {
-	byRef   map[string]config.ResolvedCapabilities
-	ordered []config.ResolvedCapabilities
+	byRef   map[string]capabilities.ResolvedCapabilities
+	ordered []capabilities.ResolvedCapabilities
 	records map[string]CapabilityRecords
 }
 
@@ -2364,14 +2366,14 @@ type resolvedProfiles struct {
 // lineage creation or any provider invocation. A profile is resolved once even
 // when multiple provider references select it.
 func resolveProfiles(ctx context.Context, req RunFlowRequest) (resolvedProfiles, error) {
-	out := resolvedProfiles{byRef: make(map[string]config.ResolvedCapabilities), records: make(map[string]CapabilityRecords)}
+	out := resolvedProfiles{byRef: make(map[string]capabilities.ResolvedCapabilities), records: make(map[string]CapabilityRecords)}
 	used := make(map[string]bool)
 	for _, step := range req.FlowSpec.Steps {
 		if ref := lookupProviderRef(req.FlowSpec, step.ProviderRef); ref != nil && ref.ProfileID != "" {
 			used[ref.Name] = true
 		}
 	}
-	cache := make(map[string]config.ResolvedCapabilities)
+	cache := make(map[string]capabilities.ResolvedCapabilities)
 	for _, ref := range req.FlowSpec.Providers {
 		if ref.ProfileID == "" || !used[ref.Name] {
 			continue

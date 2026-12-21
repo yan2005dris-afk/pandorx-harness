@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 func TestApplyPublishesMCPServersToAntigravity(t *testing.T) {
@@ -25,15 +25,15 @@ func TestApplyPublishesMCPServersToAntigravity(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []config.MCPServer{
+		servers: []capabilities.MCPServer{
 			{
 				ID:        "docs-server",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"docs-server", "mcp", "serve"},
 			},
 			{
 				ID:        "context7",
-				Transport: config.MCPTransportHTTP,
+				Transport: capabilities.MCPTransportHTTP,
 				URL:       "https://mcp.context7.com/mcp",
 			},
 		},
@@ -120,15 +120,15 @@ func TestApplyPublishesMCPServersToClaudePreservingExistingConfig(t *testing.T) 
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []config.MCPServer{
+		servers: []capabilities.MCPServer{
 			{
 				ID:        "docs-server",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"docs-server", "mcp", "serve"},
 			},
 			{
 				ID:        "context7",
-				Transport: config.MCPTransportHTTP,
+				Transport: capabilities.MCPTransportHTTP,
 				URL:       "https://mcp.context7.com/mcp",
 			},
 		},
@@ -229,15 +229,15 @@ func TestApplyPublishesMCPServersToCodex(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []config.MCPServer{
+		servers: []capabilities.MCPServer{
 			{
 				ID:        "docs-server",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"docs-server", "mcp", "serve"},
 			},
 			{
 				ID:        "context7",
-				Transport: config.MCPTransportHTTP,
+				Transport: capabilities.MCPTransportHTTP,
 				URL:       "https://mcp.context7.com/mcp",
 			},
 		},
@@ -311,10 +311,10 @@ func TestApplyPublishesMCPServersToMCode(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []config.MCPServer{
+		servers: []capabilities.MCPServer{
 			{
 				ID:        "docs-server",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"docs-server", "mcp", "stdio"},
 			},
 		},
@@ -399,10 +399,10 @@ func TestApplyPublishesMCPServersToOpenCode(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []config.MCPServer{
+		servers: []capabilities.MCPServer{
 			{
 				ID:        "docs-server",
-				Transport: config.MCPTransportStdio,
+				Transport: capabilities.MCPTransportStdio,
 				Command:   []string{"docs-server", "mcp", "stdio"},
 			},
 		},
@@ -489,7 +489,7 @@ func TestApplySkillsSkipsMCPWhenMultiProviderDelegationDisabled(t *testing.T) {
 		},
 	}
 	catalog := fakeCatalog{
-		servers: []config.MCPServer{{ID: "docs-server", Command: []string{"docs-server"}}},
+		servers: []capabilities.MCPServer{{ID: "docs-server", Command: []string{"docs-server"}}},
 	}
 	env := fakeEnvironment{home: home}
 	descriptors := agents.Registry()

@@ -12,6 +12,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/telemetry"
 )
 
 type telemetryOptions struct {
@@ -76,7 +77,7 @@ by provider, role/step kind, and review lens.`,
 				if lin == nil {
 					return fmt.Errorf("telemetry: lineage %q not found", opts.lineageID)
 				}
-				raw, err := runner.ExportLineageOTLPJSON(lin)
+				raw, err := telemetry.ExportLineageOTLPJSON(lin)
 				if err != nil {
 					return err
 				}
@@ -87,7 +88,7 @@ by provider, role/step kind, and review lens.`,
 				return fmt.Errorf("telemetry: unsupported format %q (valid: plain, json, otlp)", opts.format)
 			}
 
-			svc := runner.NewTelemetryService(db)
+			svc := telemetry.NewTelemetryService(db)
 			report, err := svc.QueryReport(context.Background(), opts.lineageID)
 			if err != nil {
 				return err
@@ -99,7 +100,7 @@ by provider, role/step kind, and review lens.`,
 				return enc.Encode(report)
 			}
 
-			fmt.Fprint(cmd.OutOrStdout(), runner.FormatPlainText(report))
+			fmt.Fprint(cmd.OutOrStdout(), telemetry.FormatPlainText(report))
 			return nil
 		},
 	}

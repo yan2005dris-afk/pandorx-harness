@@ -2,7 +2,7 @@ package tui
 
 import (
 	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -58,7 +58,7 @@ type WizardState struct {
 	Active    bool
 	Stage     int // 0 to 7
 	Cursor    int
-	Questions []memory.Question
+	Questions []project.Question
 	Answers   map[string]string
 }
 
@@ -153,7 +153,7 @@ func newChatState() ChatState {
 		},
 		StatusMsg: "Listo para recibir instrucciones.",
 		Wizard: WizardState{
-			Questions: memory.StageQuestions(),
+			Questions: project.StageQuestions(),
 			Answers:   make(map[string]string),
 		},
 	}

@@ -12,17 +12,17 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
-const projectStatusSchema = memory.Schema
+const projectStatusSchema = project.Schema
 
 type projectStatus struct {
 	Schema    string                 `json:"schema"`
-	WorkItems []memory.WorkItem      `json:"work_items"`
+	WorkItems []project.WorkItem     `json:"work_items"`
 	Jobs      []projectStatusJob     `json:"jobs"`
 	Roles     projectStatusRoles     `json:"roles"`
 	Workspace projectStatusWorkspace `json:"workspace"`
@@ -157,8 +157,8 @@ func collectProjectStatus(ctx context.Context, workspace string, now time.Time) 
 	if err != nil {
 		return projectStatus{}, fmt.Errorf("resolve project database: %w", err)
 	}
-	ws := memory.Workspace{Path: workspace, DatabasePath: dbPath, DelegationAllowed: decision.Allowed, DelegationScope: string(decision.Scope), DelegationReason: decision.Reason, DelegationSource: decision.Source}
-	var jobReader memory.JobReader
+	ws := project.Workspace{Path: workspace, DatabasePath: dbPath, DelegationAllowed: decision.Allowed, DelegationScope: string(decision.Scope), DelegationReason: decision.Reason, DelegationSource: decision.Source}
+	var jobReader project.JobReader
 	var db *sqlite.DB
 	if _, err := os.Stat(dbPath); err == nil {
 		ws.Initialized = true
@@ -174,10 +174,10 @@ func collectProjectStatus(ctx context.Context, workspace string, now time.Time) 
 	store := runner.NewStore(runner.DefaultRoot(workspace))
 	var recentBoard statusBoardReader = statusEmptyBoard{}
 	if ws.Initialized {
-		worklogRepo := memory.NewProjectRepositorySQLite(db)
-		recentBoard = statusWorklogBoard{service: memory.NewWorkLogService(worklogRepo)}
+		worklogRepo := project.NewProjectRepositorySQLite(db)
+		recentBoard = statusWorklogBoard{service: project.NewWorkLogService(worklogRepo)}
 	}
-	service := memory.NewStatusService(
+	service := project.NewStatusService(
 		statusWorkItems{store: store, board: recentBoard}, jobReader,
 		statusRoles{assignments: assignments}, statusWorkspace{workspace: ws}, statusJobLogs{},
 	).WithClock(func() time.Time { return now })
@@ -201,17 +201,17 @@ func collectProjectStatus(ctx context.Context, workspace string, now time.Time) 
 }
 
 type statusBoardReader interface {
-	RecentBoard(context.Context, int) ([]memory.BoardTicket, error)
+	RecentBoard(context.Context, int) ([]project.BoardTicket, error)
 }
 type statusEmptyBoard struct{}
 
-func (statusEmptyBoard) RecentBoard(context.Context, int) ([]memory.BoardTicket, error) {
+func (statusEmptyBoard) RecentBoard(context.Context, int) ([]project.BoardTicket, error) {
 	return nil, nil
 }
 
-type statusWorklogBoard struct{ service *memory.WorkLogService }
+type statusWorklogBoard struct{ service *project.WorkLogService }
 
-func (b statusWorklogBoard) RecentBoard(ctx context.Context, limit int) ([]memory.BoardTicket, error) {
+func (b statusWorklogBoard) RecentBoard(ctx context.Context, limit int) ([]project.BoardTicket, error) {
 	board, err := b.service.Board(ctx)
 	if err != nil {
 		return nil, err
@@ -227,14 +227,14 @@ type statusWorkItems struct {
 	board statusBoardReader
 }
 
-func (s statusWorkItems) ListWorkItems(ctx context.Context) ([]memory.WorkItemRef, error) {
+func (s statusWorkItems) ListWorkItems(ctx context.Context) ([]project.WorkItemRef, error) {
 	items, err := s.store.ListWorkItems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	refs := make([]memory.WorkItemRef, 0, len(items))
+	refs := make([]project.WorkItemRef, 0, len(items))
 	for _, item := range items {
-		refs = append(refs, memory.WorkItemRef{
+		refs = append(refs, project.WorkItemRef{
 			Slug:   item.Slug,
 			Title:  item.Title,
 			Stage:  item.Stage,
@@ -243,7 +243,7 @@ func (s statusWorkItems) ListWorkItems(ctx context.Context) ([]memory.WorkItemRe
 	}
 	return refs, nil
 }
-func (s statusWorkItems) RecentBoard(ctx context.Context, limit int) ([]memory.BoardTicket, error) {
+func (s statusWorkItems) RecentBoard(ctx context.Context, limit int) ([]project.BoardTicket, error) {
 	return s.board.RecentBoard(ctx, limit)
 }
 
@@ -253,9 +253,9 @@ func (r statusRoles) RoleAssignments(context.Context) (config.RoleAssignments, e
 	return r.assignments, nil
 }
 
-type statusWorkspace struct{ workspace memory.Workspace }
+type statusWorkspace struct{ workspace project.Workspace }
 
-func (w statusWorkspace) Workspace(context.Context) (memory.Workspace, error) {
+func (w statusWorkspace) Workspace(context.Context) (project.Workspace, error) {
 	return w.workspace, nil
 }
 

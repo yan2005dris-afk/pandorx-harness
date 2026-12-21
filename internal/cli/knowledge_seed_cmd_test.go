@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
@@ -18,11 +18,11 @@ type stubSeedProvider struct {
 	failOn map[string]error
 }
 
-func (p *stubSeedProvider) ResolveAndFetch(_ context.Context, techName string) (*memory.TechDoc, error) {
+func (p *stubSeedProvider) ResolveAndFetch(_ context.Context, techName string) (*knowledge.TechDoc, error) {
 	if err, ok := p.failOn[techName]; ok {
 		return nil, err
 	}
-	return &memory.TechDoc{
+	return &knowledge.TechDoc{
 		LibraryID:  "/context7/" + techName,
 		Technology: techName,
 		Content:    "# " + techName + " docs",
@@ -41,16 +41,16 @@ func TestKnowledgeSeedCmd(t *testing.T) {
 		},
 	}
 
-	buildKnowledgeSeeder = func(path string) (*memory.Seeder, func() error, error) {
+	buildKnowledgeSeeder = func(path string) (*knowledge.Seeder, func() error, error) {
 		db, err := sqlite.Open(path, sqlite.ScopeKnowledge)
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := memory.SeedKnowledge(context.Background(), db.DB); err != nil {
+		if err := knowledge.SeedKnowledge(context.Background(), db.DB); err != nil {
 			_ = db.Close()
 			return nil, nil, err
 		}
-		return memory.NewSeeder(memory.NewDocStoreSQLite(db), provider), db.Close, nil
+		return knowledge.NewSeeder(knowledge.NewDocStoreSQLite(db), provider), db.Close, nil
 	}
 
 	t.Run("human output with partial failure", func(t *testing.T) {
@@ -81,7 +81,7 @@ func TestKnowledgeSeedCmd(t *testing.T) {
 		if err := cmd.Execute(); err != nil {
 			t.Fatalf("Execute() error: %v", err)
 		}
-		var res memory.SeedResult
+		var res knowledge.SeedResult
 		if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 			t.Fatalf("unmarshal json: %v (raw: %q)", err, out.String())
 		}
@@ -103,7 +103,7 @@ func TestKnowledgeSeedCmd(t *testing.T) {
 		if err := cmd.Execute(); err != nil {
 			t.Fatalf("Execute() error: %v", err)
 		}
-		var res memory.SeedResult
+		var res knowledge.SeedResult
 		if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 			t.Fatalf("unmarshal json: %v", err)
 		}

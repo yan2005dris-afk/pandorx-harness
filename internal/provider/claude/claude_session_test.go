@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
@@ -275,7 +275,7 @@ func TestCompleteMaterializesCapabilitiesInSessionMode(t *testing.T) {
 		Provider: "claude", Model: "opus-4", Prompt: "say hi",
 		WorkspaceDir: workspace,
 		CapabilityRecords: &provider.CapabilityRecords{
-			Skills: []config.Skill{{ID: "review", Description: "Review carefully", Source: "catalog"}},
+			Skills: []capabilities.Skill{{ID: "review", Description: "Review carefully", Source: "catalog"}},
 		},
 	})
 	if err != nil {

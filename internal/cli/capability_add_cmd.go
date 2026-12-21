@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yan2005dris-afk/pandorx/internal/agents"
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 func newCapabilitySkillAddCmd() *cobra.Command {
@@ -31,7 +31,7 @@ func newCapabilitySkillAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			skill, err := service.ImportSkill(cmd.Context(), args[0], home, config.SkillFetcherGit{})
+			skill, err := service.ImportSkill(cmd.Context(), args[0], home, capabilities.SkillFetcherGit{})
 			closeErr := sink.Close()
 			if err != nil {
 				return err

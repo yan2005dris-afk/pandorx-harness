@@ -8,19 +8,19 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/memory/lsp"
+	"github.com/yan2005dris-afk/pandorx/internal/codeindex"
+	"github.com/yan2005dris-afk/pandorx/internal/codeindex/lsp"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 )
 
 func NewCodeCmd() *cobra.Command {
-	return newCodeCmd(func(dir string) (memory.Navigator, func()) {
+	return newCodeCmd(func(dir string) (codeindex.Navigator, func()) {
 		adapter := &lsp.NavigationLSP{WorkspaceRoot: dir, Settings: configService(dir).NavigationSettings, IdleAfter: lsp.IdleTimeout}
 		return adapter, adapter.Close
 	})
 }
 
-func newCodeCmd(openNavigator func(string) (memory.Navigator, func())) *cobra.Command {
+func newCodeCmd(openNavigator func(string) (codeindex.Navigator, func())) *cobra.Command {
 	var workspace, kind string
 	group := &cobra.Command{Use: "code", Short: "Inspect symbols and navigate workspace code"}
 	group.PersistentFlags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then cwd)")
@@ -37,7 +37,7 @@ func newCodeCmd(openNavigator func(string) (memory.Navigator, func())) *cobra.Co
 			if err != nil {
 				return err
 			}
-			out := memory.LookupResult{Results: []memory.SymbolEntry{}}
+			out := codeindex.LookupResult{Results: []codeindex.SymbolEntry{}}
 			db, err := sqlite.OpenReadOnly(path)
 			if err == nil {
 				defer db.Close()
@@ -46,7 +46,7 @@ func newCodeCmd(openNavigator func(string) (memory.Navigator, func())) *cobra.Co
 					return err
 				}
 				if indexed {
-					out, err = memory.Lookup(cmd.Context(), memory.NewSymbolsRepositorySQLite(db), args[0], kind)
+					out, err = codeindex.Lookup(cmd.Context(), codeindex.NewSymbolsRepositorySQLite(db), args[0], kind)
 					if err != nil {
 						return err
 					}
@@ -64,7 +64,7 @@ func newCodeCmd(openNavigator func(string) (memory.Navigator, func())) *cobra.Co
 			if err != nil {
 				return err
 			}
-			out, err := memory.Outline(ws.Dir, args[0], maxSymbols, maxBytes)
+			out, err := codeindex.Outline(ws.Dir, args[0], maxSymbols, maxBytes)
 			if err != nil {
 				return err
 			}
@@ -72,7 +72,7 @@ func newCodeCmd(openNavigator func(string) (memory.Navigator, func())) *cobra.Co
 		}}
 	outline.Flags().IntVar(&maxSymbols, "max-results", 20, "symbol count limit (maximum 100)")
 	outline.Flags().IntVar(&maxBytes, "max-bytes", 8192, "JSON byte limit (maximum 32768)")
-	var req memory.NavigateRequest
+	var req codeindex.NavigateRequest
 	navigate := &cobra.Command{Use: "navigate OPERATION FILE", Short: "Resolve definition, references or implementation via LSP", Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ws, err := resolveWorkspace(workspace)
@@ -82,7 +82,7 @@ func newCodeCmd(openNavigator func(string) (memory.Navigator, func())) *cobra.Co
 			req.Operation, req.FilePath = args[0], args[1]
 			navigator, closeNav := openNavigator(ws.Dir)
 			defer closeNav()
-			out := memory.NewNavigationService(navigator).Navigate(cmd.Context(), req)
+			out := codeindex.NewNavigationService(navigator).Navigate(cmd.Context(), req)
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(out)
 		}}
 	navigate.Flags().IntVar(&req.Line, "line", 0, "1-based line")

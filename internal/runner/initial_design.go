@@ -8,6 +8,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 func (s *RunFlowService) runInitialDesign(ctx context.Context, req RunFlowRequest, lineage *orchestration.Lineage, reason string, providers map[string]Provider, resolved resolvedProfiles) (*RunFlowResult, error) {
@@ -22,8 +23,8 @@ func (s *RunFlowService) runInitialDesign(ctx context.Context, req RunFlowReques
 		return nil, fmt.Errorf("initial design requires an orchestrator step")
 	}
 
-	manager := NewWorktreeManager(req.WorkspaceDir)
-	var worktree *JobWorktree
+	manager := worktree.NewWorktreeManager(req.WorkspaceDir)
+	var wt *worktree.JobWorktree
 	var err error
 	if lineage == nil {
 		id, err := orchestration.NewLineageID()
@@ -35,12 +36,12 @@ func (s *RunFlowService) runInitialDesign(ctx context.Context, req RunFlowReques
 			return nil, fmt.Errorf("run_flow: pin flow template: %w", err)
 		}
 		lineage.ChatSessionID = req.ChatSessionID
-		worktree, err = manager.CreateWithOptions(ctx, WorktreeOptions{JobID: id, Task: "plan initial design"})
+		wt, err = manager.CreateWithOptions(ctx, worktree.WorktreeOptions{JobID: id, Task: "plan initial design"})
 		if err != nil {
 			return nil, fmt.Errorf("create isolated design worktree: %w", err)
 		}
 		lineage.PDDGatePolicy = &orchestration.PDDGatePolicy{DeclaredFiles: []string{"docs/plan/**.md"}, PlanningOnly: true}
-		lineage.InputBranch, lineage.InputBaseSHA, lineage.ReviewWorktree = worktree.Branch, worktree.BaseSHA(), worktree.Dir
+		lineage.InputBranch, lineage.InputBaseSHA, lineage.ReviewWorktree = wt.Branch, wt.BaseSHA(), wt.Dir
 		lineage.RegisterResolvedCapabilities(resolved.ordered)
 	} else {
 		if req.PlanDecision == "" {
@@ -54,15 +55,15 @@ func (s *RunFlowService) runInitialDesign(ctx context.Context, req RunFlowReques
 			}
 			return nil, fmt.Errorf("initial design requires a decision on its pending revision")
 		}
-		worktree, err = manager.ReopenInput(ctx, lineage.ID, lineage.ReviewWorktree, lineage.InputBranch, lineage.InputBaseSHA)
+		wt, err = manager.ReopenInput(ctx, lineage.ID, lineage.ReviewWorktree, lineage.InputBranch, lineage.InputBaseSHA)
 		if err != nil {
 			return nil, err
 		}
-		head, err := manager.revParse(ctx, worktree.Dir, "HEAD")
+		head, err := manager.RevParse(ctx, wt.Dir, "HEAD")
 		if err != nil || head != lineage.DesignHeadSHA {
 			return nil, fmt.Errorf("the design checkpoint commit changed since it was submitted")
 		}
-		status, err := manager.run(ctx, worktree.Dir, append([]string{"status", "--porcelain", "--untracked-files=normal"}, statusPaths()...)...)
+		status, err := manager.Run(ctx, wt.Dir, append([]string{"status", "--porcelain", "--untracked-files=normal"}, worktree.StatusPaths()...)...)
 		if err != nil || strings.TrimSpace(string(status)) != "" {
 			return nil, fmt.Errorf("the design checkpoint has unreviewed changes")
 		}
@@ -112,7 +113,7 @@ func (s *RunFlowService) runInitialDesign(ctx context.Context, req RunFlowReques
 	// its resume report the same limits the gate enforced (ADR 0046 D1).
 	lineage.ExecutionBudget = lineage.ExecutionBudget.MostRestrictive(executionBudgetOf(req.FlowSpec))
 
-	req.WorkspaceDir = worktree.Dir
+	req.WorkspaceDir = wt.Dir
 	req.DirectFulfillment = true
 	step.PromptTemplate = "Fase de planificación: " + reason + ".\n" + PlanningScopeInstructions +
 		" Report the reason, document paths, and what needs approval.\n\n" + step.PromptTemplate
@@ -129,13 +130,13 @@ func (s *RunFlowService) runInitialDesign(ctx context.Context, req RunFlowReques
 	if err := s.runOrchestrator(withDelegatedRole(ctx, "orchestrator"), req, lineage, providers, resolved.byRef, step, rc, parent, &steps); err != nil {
 		return s.failClosed(ctx, req, lineage, steps, err)
 	}
-	if err := verifyPlanningScope(ctx, worktree.Dir, worktree.BaseSHA(), lineage.PDDGatePolicy.DeclaredFiles); err != nil {
+	if err := verifyPlanningScope(ctx, wt.Dir, wt.BaseSHA(), lineage.PDDGatePolicy.DeclaredFiles); err != nil {
 		return s.failClosed(ctx, req, lineage, steps, err)
 	}
-	if err := worktree.Checkpoint(ctx, "pandorx: document initial design"); err != nil {
+	if err := wt.Checkpoint(ctx, "pandorx: document initial design"); err != nil {
 		return s.failClosed(ctx, req, lineage, steps, err)
 	}
-	lineage.DesignHeadSHA, err = manager.revParse(ctx, worktree.Dir, "HEAD")
+	lineage.DesignHeadSHA, err = manager.RevParse(ctx, wt.Dir, "HEAD")
 	if err != nil {
 		return s.failClosed(ctx, req, lineage, steps, err)
 	}

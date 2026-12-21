@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
+	"github.com/yan2005dris-afk/pandorx/internal/verifier"
 )
 
 // PddDirName is the name of the directory that holds the artifacts of a
@@ -57,7 +58,7 @@ type ArtifactStore struct {
 }
 
 // The store is the disk implementation of the port of the use case.
-var _ ReportStore = (*ArtifactStore)(nil)
+var _ verifier.ReportStore = (*ArtifactStore)(nil)
 
 // NewStore returns a Store rooted at root. The root is created when it
 // does not exist.
@@ -116,7 +117,7 @@ func (s *ArtifactStore) SaveArtifact(ctx context.Context, a orchestration.Artifa
 		return "", fmt.Errorf("artifacts: create %s: %w", dir, err)
 	}
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte(Render(a)), fileMode); err != nil {
+	if err := os.WriteFile(path, []byte(verifier.Render(a)), fileMode); err != nil {
 		return "", fmt.Errorf("artifacts: write %s: %w", path, err)
 	}
 	// WriteFile only applies the mode when it creates the file: an
@@ -229,7 +230,7 @@ func workItemOf(path, slug string) string {
 	if err != nil {
 		return slug
 	}
-	if item := WorkItemOf(string(data)); item != "" {
+	if item := verifier.WorkItemOf(string(data)); item != "" {
 		return item
 	}
 	return slug

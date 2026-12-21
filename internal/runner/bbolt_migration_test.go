@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 )
 
@@ -22,7 +22,7 @@ func TestOpenPreservesMinimalOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	profile := config.AgentProfile{
+	profile := capabilities.AgentProfile{
 		ID:       "implementer",
 		Version:  "1.0.0",
 		Provider: "claude",
@@ -65,10 +65,10 @@ func TestMigrationKeepsProfileWithSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if err := s1.RegisterSkill(ctx, config.Skill{ID: "skill-find", Version: "1.0.0"}); err != nil {
+	if err := s1.RegisterSkill(ctx, capabilities.Skill{ID: "skill-find", Version: "1.0.0"}); err != nil {
 		t.Fatalf("RegisterSkill: %v", err)
 	}
-	profile := config.AgentProfile{
+	profile := capabilities.AgentProfile{
 		ID:       "implementer",
 		Version:  "1.0.0",
 		Provider: "claude",
@@ -110,10 +110,10 @@ func TestMigrationKeepsProfileWithMCPServers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if err := s1.RegisterMCPServer(ctx, config.MCPServer{ID: "mcp-codegraph", Version: "1.0.0", Transport: config.MCPTransportStdio, Command: []string{"codegraph", "mcp"}}); err != nil {
+	if err := s1.RegisterMCPServer(ctx, capabilities.MCPServer{ID: "mcp-codegraph", Version: "1.0.0", Transport: capabilities.MCPTransportStdio, Command: []string{"codegraph", "mcp"}}); err != nil {
 		t.Fatalf("RegisterMCPServer: %v", err)
 	}
-	profile := config.AgentProfile{
+	profile := capabilities.AgentProfile{
 		ID:           "implementer",
 		Version:      "1.0.0",
 		Provider:     "claude",
@@ -151,7 +151,7 @@ func TestMigrationKeepsProfileWithToolAllowlist(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	profile := config.AgentProfile{
+	profile := capabilities.AgentProfile{
 		ID:            "implementer",
 		Version:       "1.0.0",
 		Provider:      "claude",
@@ -189,7 +189,7 @@ func TestMigrationKeepsProfileWithDescription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	profile := config.AgentProfile{
+	profile := capabilities.AgentProfile{
 		ID:          "implementer",
 		Version:     "1.0.0",
 		Provider:    "claude",
@@ -228,7 +228,7 @@ func TestOpenPreservesAllProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	minimal := config.AgentProfile{
+	minimal := capabilities.AgentProfile{
 		ID:       "orchestrator",
 		Version:  "1.0.0",
 		Provider: "claude",
@@ -237,10 +237,10 @@ func TestOpenPreservesAllProfiles(t *testing.T) {
 	if err := s1.RegisterAgentProfile(ctx, minimal); err != nil {
 		t.Fatalf("RegisterAgentProfile (minimal): %v", err)
 	}
-	if err := s1.RegisterSkill(ctx, config.Skill{ID: "skill-find", Version: "1.0.0"}); err != nil {
+	if err := s1.RegisterSkill(ctx, capabilities.Skill{ID: "skill-find", Version: "1.0.0"}); err != nil {
 		t.Fatalf("RegisterSkill: %v", err)
 	}
-	withSkills := config.AgentProfile{
+	withSkills := capabilities.AgentProfile{
 		ID:       "implementer",
 		Version:  "1.0.0",
 		Provider: "claude",
@@ -301,7 +301,7 @@ func TestMigrationProfileWithoutProviderIsNotDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	profile := config.AgentProfile{
+	profile := capabilities.AgentProfile{
 		ID:      "implementer",
 		Version: "1.0.0",
 		// No Provider, no Model — this is NOT a minimal override.
@@ -338,7 +338,7 @@ func TestOpenCapabilityCatalogPreservesMinimalOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	profile := config.AgentProfile{
+	profile := capabilities.AgentProfile{
 		ID:       "implementer",
 		Version:  "1.0.0",
 		Provider: "claude",

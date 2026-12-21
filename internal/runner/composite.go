@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/memory"
+	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
 )
 
@@ -15,8 +15,8 @@ import (
 // it adds value.
 type CompositeContextRetriever struct {
 	rag    ContextRetriever
-	docs   *memory.DocCacheService
-	tiered *memory.TieredService
+	docs   *knowledge.DocCacheService
+	tiered *knowledge.TieredService
 	// knowledgeBudget is the knowledge.total cap; zero means the default.
 	knowledgeBudget int
 	counter         *state.HeuristicCounter
@@ -27,14 +27,14 @@ var _ ContextRetriever = (*CompositeContextRetriever)(nil)
 
 // NewCompositeContextRetriever wires the composite retriever. Either dependency may be nil; a nil
 // docs service only returns rag results.
-func NewCompositeContextRetriever(rag ContextRetriever, docs *memory.DocCacheService) *CompositeContextRetriever {
+func NewCompositeContextRetriever(rag ContextRetriever, docs *knowledge.DocCacheService) *CompositeContextRetriever {
 	return &CompositeContextRetriever{rag: rag, docs: docs, counter: state.NewHeuristicCounter()}
 }
 
 // WithTiered attaches the three-level cascade (S5). When set, the cascade
 // owns the knowledge block — it already serves cached official docs at its
 // local level — and the plain docs path is only its fallback.
-func (c *CompositeContextRetriever) WithTiered(tiered *memory.TieredService) *CompositeContextRetriever {
+func (c *CompositeContextRetriever) WithTiered(tiered *knowledge.TieredService) *CompositeContextRetriever {
 	c.tiered = tiered
 	return c
 }

@@ -5,7 +5,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/yan2005dris-afk/pandorx/internal/project"
 )
+
+// MaxContentSize sets an upper limit on the content size (64KB) to prevent unbounded DB bloating.
+const MaxContentSize = 64 * 1024
+
+// RememberProjectInput specifies the parameters for storing project memories.
+type RememberProjectInput struct {
+	Category  string `json:"category"`
+	Title     string `json:"title"`
+	Content   string `json:"content"`
+	SourceURL string `json:"source_url"`
+	// Provenance describes the origin of the declaration. Empty defaults to agent.
+	Provenance    project.MemoryProvenance `json:"provenance,omitempty"`
+	Tags          []string                 `json:"tags,omitempty"`
+	AllowOther    bool                     `json:"-"`
+	GotchaContent *project.GotchaContent   `json:"-"`
+}
 
 // UnmarshalJSON accepts plain text or a structured gotcha in content.
 func (in *RememberProjectInput) UnmarshalJSON(data []byte) error {
@@ -28,7 +46,7 @@ func (in *RememberProjectInput) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(content, &fields); err != nil {
 			return fmt.Errorf("content: %w", err)
 		}
-		var gotcha GotchaContent
+		var gotcha project.GotchaContent
 		destinations := map[string]*string{
 			"symptom": &gotcha.Symptom, "root_cause": &gotcha.RootCause,
 			"fix": &gotcha.Fix, "verification": &gotcha.Verification,
@@ -56,7 +74,7 @@ func (in *RememberProjectInput) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func renderGotchaContent(content GotchaContent) (string, error) {
+func RenderGotchaContent(content project.GotchaContent) (string, error) {
 	sections := []struct {
 		field, label, value string
 		required            bool

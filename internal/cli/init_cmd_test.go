@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/yan2005dris-afk/pandorx/internal/jobs"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/memory/terminal"
+	"github.com/yan2005dris-afk/pandorx/internal/project"
+	"github.com/yan2005dris-afk/pandorx/internal/project/terminal"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 )
@@ -21,17 +22,17 @@ type scriptedPrompter struct {
 	asked []string
 }
 
-func (p *scriptedPrompter) Ask(_ context.Context, question memory.Question) (jobs.Answer, error) {
+func (p *scriptedPrompter) Ask(_ context.Context, question project.Question) (jobs.Answer, error) {
 	p.asked = append(p.asked, question.ID)
 	return firstPlainAnswer(question), nil
 }
 
-func (p *scriptedPrompter) Confirm(_ context.Context, _ memory.StageProposal, question memory.Question) (jobs.Answer, error) {
+func (p *scriptedPrompter) Confirm(_ context.Context, _ project.StageProposal, question project.Question) (jobs.Answer, error) {
 	p.asked = append(p.asked, question.ID)
 	return firstPlainAnswer(question), nil
 }
 
-func firstPlainAnswer(question memory.Question) jobs.Answer {
+func firstPlainAnswer(question project.Question) jobs.Answer {
 	for _, option := range question.Options {
 		if !option.FreeText {
 			return jobs.Answer{Option: option.Letter}
@@ -50,7 +51,7 @@ func wizardWorkspace(t *testing.T) string {
 	return dir
 }
 
-func storedDecisions(t *testing.T, dir string) []memory.Decision {
+func storedDecisions(t *testing.T, dir string) []project.Decision {
 	t.Helper()
 	dbPath, err := storage.ProjectDBPath(dir)
 	if err != nil {
@@ -61,14 +62,14 @@ func storedDecisions(t *testing.T, dir string) []memory.Decision {
 		t.Fatalf("open the memory: %v", err)
 	}
 	defer sink.Close()
-	decisions, err := memory.NewProjectRepositorySQLite(sink.DB()).ListDecisions(context.Background())
+	decisions, err := project.NewProjectRepositorySQLite(sink.DB()).ListDecisions(context.Background())
 	if err != nil {
 		t.Fatalf("list the decisions: %v", err)
 	}
 	return decisions
 }
 
-func storedInspection(t *testing.T, dir string) *memory.Inspection {
+func storedInspection(t *testing.T, dir string) *project.Inspection {
 	t.Helper()
 	dbPath, err := storage.ProjectDBPath(dir)
 	if err != nil {
@@ -79,7 +80,7 @@ func storedInspection(t *testing.T, dir string) *memory.Inspection {
 		t.Fatalf("open the project database: %v", err)
 	}
 	defer sink.Close()
-	inspection, err := memory.NewProjectRepositorySQLite(sink.DB()).GetInspection(context.Background())
+	inspection, err := project.NewProjectRepositorySQLite(sink.DB()).GetInspection(context.Background())
 	if err != nil {
 		t.Fatalf("get stored workspace inspection: %v", err)
 	}
@@ -657,17 +658,17 @@ func TestShouldSyncDocsPromptsOnlyForInteractiveMode(t *testing.T) {
 
 type syncDocsPromptStub struct {
 	answer    jobs.Answer
-	questions []memory.Question
+	questions []project.Question
 }
 
-func (p *syncDocsPromptStub) Ask(_ context.Context, question memory.Question) (jobs.Answer, error) {
+func (p *syncDocsPromptStub) Ask(_ context.Context, question project.Question) (jobs.Answer, error) {
 	p.questions = append(p.questions, question)
 	return p.answer, nil
 }
 
-func (p *syncDocsPromptStub) Confirm(_ context.Context, _ memory.StageProposal, question memory.Question) (jobs.Answer, error) {
+func (p *syncDocsPromptStub) Confirm(_ context.Context, _ project.StageProposal, question project.Question) (jobs.Answer, error) {
 	p.questions = append(p.questions, question)
 	return p.answer, nil
 }
 
-var _ memory.Prompter = (*syncDocsPromptStub)(nil)
+var _ project.Prompter = (*syncDocsPromptStub)(nil)

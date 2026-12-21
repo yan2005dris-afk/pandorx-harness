@@ -6,6 +6,8 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/yan2005dris-afk/pandorx/internal/delegation"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 func addPDDItemCommands(parent *cobra.Command) {
@@ -19,7 +21,7 @@ func addPDDItemCommands(parent *cobra.Command) {
 		var workspace string
 		cmd.Flags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then cwd)")
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			ws, err := runner.ResolveWorkspace(workspace, os.Getenv(runner.WorkspaceEnvVar))
+			ws, err := worktree.ResolveWorkspace(workspace, os.Getenv(worktree.WorkspaceEnvVar))
 			if err != nil {
 				return err
 			}
@@ -60,7 +62,7 @@ func claimPDDTicket(cmd *cobra.Command, workspace, role string) error {
 	if !allowed {
 		return fmt.Errorf("delegation is not authorized for %s", workspace)
 	}
-	result, err := runner.NextTask(cmd.Context(), cfg, role)
+	result, err := delegation.NextTask(cmd.Context(), cfg, role)
 	if err != nil {
 		return err
 	}

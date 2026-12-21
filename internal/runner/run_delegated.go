@@ -14,10 +14,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/pdd"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/worktree"
 )
 
 // The delegated run is the second shape of the same engine: one role does a
@@ -37,7 +39,7 @@ import (
 // DelegatedRole is one of the two roles of a delegated run.
 type DelegatedRole struct {
 	// Profile is the role: its runtime, its model and its capabilities.
-	Profile config.AgentProfile
+	Profile capabilities.AgentProfile
 
 	// Ref is the name the role is known by inside the run. It is the name
 	// of the provider reference in the flow spec the run synthesizes.
@@ -124,7 +126,7 @@ type DelegatedRunRequest struct {
 
 	// Capabilities resolves the capabilities of each role, by the ref of the
 	// role.
-	Capabilities map[string]config.ResolvedCapabilities
+	Capabilities map[string]capabilities.ResolvedCapabilities
 
 	// CapabilityRecords holds the catalog records of each role, by the
 	// identifier of its profile.
@@ -133,7 +135,7 @@ type DelegatedRunRequest struct {
 	// Observer, when set together with WorkspaceDir, enables the
 	// empty-change guard: a work that left the workspace as it found it is
 	// never approved. Nil keeps the verdict of the review alone.
-	Observer WorkspaceObserver
+	Observer worktree.WorkspaceObserver
 
 	// LearningsSink receives the ## Aprendizajes section of the worker
 	// output, when one is present. Nil keeps the old behavior: no
@@ -600,7 +602,7 @@ func (s *RunFlowService) RunDelegated(ctx context.Context, req DelegatedRunReque
 						return s.failDelegated(ctx, runReq, lineage, stepsExecuted, oerr, req.Events)
 					}
 					if now == baseline {
-						next, reason = state.StateEscalated, EscalationEmptyChange
+						next, reason = state.StateEscalated, worktree.EscalationEmptyChange
 					}
 				}
 				if err := lineage.Transition(next); err != nil {
@@ -813,7 +815,7 @@ func (s *RunFlowService) sealDelegated(
 	}, nil
 }
 
-func observeReviewWorkspace(observer WorkspaceObserver, dir, baseline string) (*orchestration.ReviewWorkspace, error) {
+func observeReviewWorkspace(observer worktree.WorkspaceObserver, dir, baseline string) (*orchestration.ReviewWorkspace, error) {
 	if observer == nil || dir == "" {
 		return nil, nil
 	}
@@ -893,7 +895,7 @@ func (s *RunFlowService) runDelegatedReviewer(
 	req RunFlowRequest,
 	lineage *orchestration.Lineage,
 	providers map[string]Provider,
-	capabilities map[string]config.ResolvedCapabilities,
+	capabilities map[string]capabilities.ResolvedCapabilities,
 	step orchestration.StepSpec,
 	rc renderContext,
 	parentStepID string,
@@ -920,18 +922,6 @@ func (s *RunFlowService) runDelegatedReviewer(
 
 	return s.runReviewerLenses(ctx, req, lineage, providers, capabilities, step, rc,
 		parentStepID, stepsExecuted, invoker, emitter)
-}
-
-func emitEvent(sink EventSink, lineageID, step, state string, phase EventPhase) {
-	if sink == nil {
-		return
-	}
-	sink.Emit(Event{
-		LineageID: lineageID,
-		Step:      step,
-		State:     state,
-		Phase:     phase,
-	})
 }
 
 func lineageIDOf(lineage *orchestration.Lineage) string {
@@ -1045,7 +1035,7 @@ func validateDelegatedRequest(req DelegatedRunRequest) error {
 // step. The owner is the lineage, and the provider/model pair is the worker
 // role: a changed model is a typed error, never a resume by resemblance
 // (ADR 0048 D4).
-func delegatedWorkerSession(lineage *orchestration.Lineage, worker config.AgentProfile) (*orchestration.ProviderSession, error) {
+func delegatedWorkerSession(lineage *orchestration.Lineage, worker capabilities.AgentProfile) (*orchestration.ProviderSession, error) {
 	steps := lineage.StepsList()
 	for i := len(steps) - 1; i >= 0; i-- {
 		step := steps[i]
@@ -1082,15 +1072,15 @@ func lensNames(lenses []orchestration.Lens) []string {
 
 // orderedCapabilities lists the capabilities of the roles in a stable order,
 // so the lineage records them the same way every time.
-func orderedCapabilities(capabilities map[string]config.ResolvedCapabilities) []config.ResolvedCapabilities {
-	refs := make([]string, 0, len(capabilities))
-	for ref := range capabilities {
+func orderedCapabilities(resolved map[string]capabilities.ResolvedCapabilities) []capabilities.ResolvedCapabilities {
+	refs := make([]string, 0, len(resolved))
+	for ref := range resolved {
 		refs = append(refs, ref)
 	}
 	sort.Strings(refs)
-	ordered := make([]config.ResolvedCapabilities, 0, len(refs))
+	ordered := make([]capabilities.ResolvedCapabilities, 0, len(refs))
 	for _, ref := range refs {
-		ordered = append(ordered, capabilities[ref])
+		ordered = append(ordered, resolved[ref])
 	}
 	return ordered
 }
@@ -1104,7 +1094,7 @@ func (s *RunFlowService) materializeChange(req DelegatedRunRequest, baseline str
 		if err != nil {
 			return err
 		}
-		change := DescribeChange(baseline, now)
+		change := worktree.DescribeChange(baseline, now)
 		if change != "" {
 			listing = change
 		}

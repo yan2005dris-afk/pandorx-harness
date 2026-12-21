@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 )
 
 const claudeProviderName = "claude"
@@ -69,7 +69,7 @@ func (m *ClaudeMaterializer) Materialize(_ context.Context, req MaterializeReque
 	}{MCPServers: make(map[string]any, len(req.Records.MCPServers))}
 	for _, server := range req.Records.MCPServers {
 		entry := map[string]any{}
-		if server.Transport == config.MCPTransportStdio {
+		if server.Transport == capabilities.MCPTransportStdio {
 			if len(server.Command) > 0 {
 				entry["command"] = server.Command[0]
 				srvArgs := append([]string{}, server.Command[1:]...)

@@ -13,6 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/runner/skills"
 )
@@ -43,14 +44,14 @@ func (d *pDetector) Detect(_ context.Context, _ []agents.AgentID) ([]agents.Dete
 
 // pCatalog is the catalog of the roles.
 type pCatalog struct {
-	roles   []config.AgentProfile
+	roles   []capabilities.AgentProfile
 	seeded  []string
 	seeds   int
 	lists   int
-	updated []config.AgentProfile
+	updated []capabilities.AgentProfile
 }
 
-func (c *pCatalog) List(_ context.Context) ([]config.AgentProfile, error) {
+func (c *pCatalog) List(_ context.Context) ([]capabilities.AgentProfile, error) {
 	c.lists++
 	return c.roles, nil
 }
@@ -60,7 +61,7 @@ func (c *pCatalog) Seed(_ context.Context) ([]string, error) {
 	return c.seeded, nil
 }
 
-func (c *pCatalog) UpdateRole(_ context.Context, profile config.AgentProfile) error {
+func (c *pCatalog) UpdateRole(_ context.Context, profile capabilities.AgentProfile) error {
 	c.updated = append(c.updated, profile)
 	return nil
 }
@@ -84,16 +85,16 @@ func (s *pSyncer) Sync(_ context.Context) (*skills.SyncReport, error) {
 
 // pCapabilities is the catalog of the MCP servers and the skills.
 type pCapabilities struct {
-	servers []config.MCPServer
-	skills  []config.Skill
+	servers []capabilities.MCPServer
+	skills  []capabilities.Skill
 	seeds   int
 }
 
-func (c *pCapabilities) ListMCPServers(_ context.Context) ([]config.MCPServer, error) {
+func (c *pCapabilities) ListMCPServers(_ context.Context) ([]capabilities.MCPServer, error) {
 	return c.servers, nil
 }
 func (c *pCapabilities) SeedMCPServers(_ context.Context) error { c.seeds++; return nil }
-func (c *pCapabilities) ListSkills(_ context.Context) ([]config.Skill, error) {
+func (c *pCapabilities) ListSkills(_ context.Context) ([]capabilities.Skill, error) {
 	return c.skills, nil
 }
 func (c *pCapabilities) SeedSkills(_ context.Context) error { c.seeds++; return nil }

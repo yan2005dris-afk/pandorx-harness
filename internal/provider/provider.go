@@ -17,7 +17,7 @@ import (
 	"context"
 	"io"
 
-	"github.com/yan2005dris-afk/pandorx/internal/config"
+	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 )
 
@@ -135,7 +135,7 @@ type ProviderRequest struct {
 	WorkspaceDir string
 	// Capabilities contains the resolved profile selected by the flow ref.
 	// It is empty when no profile was configured.
-	Capabilities config.ResolvedCapabilities
+	Capabilities capabilities.ResolvedCapabilities
 	// Lens is the lens tag attached to the request when the step is a
 	// reviewer step. Empty for orchestrator/implementer/correction steps.
 	Lens orchestration.Lens
@@ -222,9 +222,9 @@ type ProviderResponse struct {
 // It is deliberately outside the domain so catalog storage and provenance
 // remain provider-neutral and unchanged.
 type CapabilityRecords struct {
-	Profile    config.AgentProfile
-	Skills     []config.Skill
-	MCPServers []config.MCPServer
+	Profile    capabilities.AgentProfile
+	Skills     []capabilities.Skill
+	MCPServers []capabilities.MCPServer
 	// ToolAllowlist mirrors the profile allowlist so materializers can
 	// hand it to the MCP servers of the role. Empty means unrestricted.
 	ToolAllowlist []string
