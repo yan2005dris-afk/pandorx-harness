@@ -12,7 +12,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/memory"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 type learnedSkillInput struct {

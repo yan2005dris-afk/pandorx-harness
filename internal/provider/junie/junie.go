@@ -15,7 +15,6 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/textutil"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/executable"
 )
 
 const (
@@ -90,7 +89,7 @@ func (p *Provider) resolveBinary() (string, error) {
 			filepath.Join(home, ".local", "bin"),
 			filepath.Join(home, ".local", "share", "junie", "current"),
 		} {
-			for _, candidate := range executable.Candidates(dir, "junie") {
+			for _, candidate := range cliexec.ExecutableCandidates(dir, "junie") {
 				if _, statErr := os.Stat(candidate); statErr == nil {
 					return candidate, nil
 				}

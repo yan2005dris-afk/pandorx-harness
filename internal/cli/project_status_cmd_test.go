@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 func TestProjectStatusJSONForUninitializedWorkspace(t *testing.T) {

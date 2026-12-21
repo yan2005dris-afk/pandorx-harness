@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/config"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
+	"github.com/yan2005dris-afk/pandorx/internal/testutil/testfake"
 )
 
 // writeFakeBinary creates a fake executable named name inside dir, creating

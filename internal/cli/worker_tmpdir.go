@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // staleJobTempAge is how old a job temp dir must be before the worker sweeps

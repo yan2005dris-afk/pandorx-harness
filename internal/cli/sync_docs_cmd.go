@@ -10,8 +10,8 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/knowledge"
 	"github.com/yan2005dris-afk/pandorx/internal/knowledge/context7"
 	"github.com/yan2005dris-afk/pandorx/internal/project"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // newSyncDocsCmd returns `pandorx sync-docs [techs...]`: it syncs the cached

@@ -144,13 +144,13 @@ var archRules = []archRule{
 		baseline: knownAppAdapterLeaks,
 	},
 	{
-		// Shared packages are leaves: they never point back at a context,
-		// which would invert the dependency (shared/platform/pbt did). The
-		// state leaf is allowed because it carries no context dependency.
-		name:    "shared only imports shared",
-		applies: func(path string) bool { return strings.HasPrefix(path, "internal/shared/") },
+		// Storage is a filesystem/artifact persistence leaf: it only depends
+		// on shared state value objects and never reaches back into a business
+		// context or surface.
+		name:    "storage only imports state",
+		applies: func(path string) bool { return path == "internal/storage" },
 		forbids: func(_, imported string) bool {
-			return !strings.HasPrefix(imported, "internal/shared/") && imported != "internal/state"
+			return imported != "internal/state"
 		},
 	},
 	{

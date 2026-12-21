@@ -7,7 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/executable"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
 )
 
 func TestPackagingArtifactsExistAndAreValid(t *testing.T) {
@@ -133,7 +133,7 @@ func TestTheBinaryNameFollowsTheOperatingSystem(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.goos, func(t *testing.T) {
-			got := executable.NamesFor(tc.goos, "pandorx")
+			got := cliexec.ExecutableNamesFor(tc.goos, "pandorx")
 			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
 				t.Errorf("the names of the binary in %s are %v, want %v", tc.goos, got, tc.want)
 			}

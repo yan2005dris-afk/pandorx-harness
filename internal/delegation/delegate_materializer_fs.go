@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // DelegateMaterializerFactoryFS creates filesystem materializers for a workspace.

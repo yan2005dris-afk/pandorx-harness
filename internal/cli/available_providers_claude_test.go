@@ -7,7 +7,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/config"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/claude"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
+	"github.com/yan2005dris-afk/pandorx/internal/testutil/testfake"
 )
 
 // withFakeClaudeBinary puts an executable named claude on the PATH, and only

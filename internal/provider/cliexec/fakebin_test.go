@@ -1,6 +1,6 @@
 package cliexec_test
 
-import "github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
+import "github.com/yan2005dris-afk/pandorx/internal/testutil/testfake"
 
 // The fakes of this package are copies of this test binary: the copy finds
 // its specification next to itself and impersonates the fake.

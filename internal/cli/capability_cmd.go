@@ -13,7 +13,7 @@ import (
 
 	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // newCapabilityCmd exposes the persistent capability catalog through the CLI.

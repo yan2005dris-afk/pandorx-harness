@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/yan2005dris-afk/pandorx/internal/provider"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/testfake"
+	"github.com/yan2005dris-afk/pandorx/internal/testutil/testfake"
 )
 
 func TestProviderCLIExecution(t *testing.T) {

@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 func runArtifactCommand(t *testing.T, args ...string) (string, error) {

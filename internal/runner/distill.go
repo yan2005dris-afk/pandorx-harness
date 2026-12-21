@@ -1,12 +1,12 @@
-// Package distill provides deterministic context distillation for test outputs and git diffs.
-package distill
+package runner
 
 import (
 	"fmt"
 	"strings"
 )
 
-func TestOutput(raw string, exitCode int) string {
+// DistillTestOutput condenses raw test output for context efficiency.
+func DistillTestOutput(raw string, exitCode int) string {
 	if exitCode == 0 {
 		count := 0
 		if strings.TrimSpace(raw) != "" {
@@ -46,7 +46,8 @@ func TestOutput(raw string, exitCode int) string {
 	return strings.Join(keptLines, "\n")
 }
 
-func DiffOutput(rawDiff string, maxLinesPerFile int) string {
+// DistillDiffOutput prunes lockfiles and truncates per-file sections in a raw git diff.
+func DistillDiffOutput(rawDiff string, maxLinesPerFile int) string {
 	if strings.TrimSpace(rawDiff) == "" {
 		return ""
 	}
@@ -76,8 +77,8 @@ func DiffOutput(rawDiff string, maxLinesPerFile int) string {
 			}
 		}
 
-		if isLockfile(filePath) {
-			added, removed := countLines(lines)
+		if isDistillLockfile(filePath) {
+			added, removed := countDistillDiffLines(lines)
 			processedSections = append(processedSections, fmt.Sprintf("[%s]: Lockfile updated (+%d/-%d lines). Diff omitted for context efficiency.", filePath, added, removed))
 		} else if len(lines) > maxLinesPerFile {
 			truncated := len(lines) - maxLinesPerFile
@@ -92,7 +93,7 @@ func DiffOutput(rawDiff string, maxLinesPerFile int) string {
 	return strings.Join(processedSections, "\n")
 }
 
-func isLockfile(filePath string) bool {
+func isDistillLockfile(filePath string) bool {
 	lockfiles := []string{"pnpm-lock.yaml", "package-lock.json", "yarn.lock", "go.sum", "Cargo.lock", ".lock", ".map", ".min.js"}
 	for _, lockfile := range lockfiles {
 		if strings.HasSuffix(filePath, lockfile) {
@@ -102,7 +103,7 @@ func isLockfile(filePath string) bool {
 	return false
 }
 
-func countLines(lines []string) (added, removed int) {
+func countDistillDiffLines(lines []string) (added, removed int) {
 	for _, line := range lines {
 		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
 			added++
@@ -111,18 +112,4 @@ func countLines(lines []string) (added, removed int) {
 		}
 	}
 	return
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

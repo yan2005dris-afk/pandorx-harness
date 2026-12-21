@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // newChatDoctorWorkspace creates a clean git workspace with its SQLite

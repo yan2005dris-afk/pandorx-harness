@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/yan2005dris-afk/pandorx/internal/jobs"
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // leaseOf builds the lease a worker holds after claiming job.

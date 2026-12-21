@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yan2005dris-afk/pandorx/internal/shared/platform/storage"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 // DefaultRecentOutputLines is the number of trailing log lines that
