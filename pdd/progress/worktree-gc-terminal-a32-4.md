@@ -1,6 +1,7 @@
 # Plan: [A32.4] GC de worktrees preservados de Jobs terminales
 
-Status: plan
+Status: progress
+Revision: 1
 Fecha: 2026-12-20
 Issue: [#66](https://github.com/yan2005dris-afk/pandorx-harness/issues/66) (épica A32)
 Auditoría: [`docs/architecture/recovery-a32.md`](../../docs/architecture/recovery-a32.md) (riesgo R5, unidad propuesta A32.4 en §7)
