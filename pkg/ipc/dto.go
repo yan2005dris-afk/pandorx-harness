@@ -159,3 +159,27 @@ type Conversation struct {
 	MessageCount int       `json:"message_count"`
 	Messages     []Message `json:"messages"`
 }
+
+// ChatSendRequest is one message a Studio client sends to a conversation. The
+// broker resolves it from ConversationID or from the task scope of TaskID.
+type ChatSendRequest struct {
+	ConversationID string `json:"conversation_id,omitempty"`
+	TaskID         string `json:"task_id,omitempty"`
+	LineageID      string `json:"lineage_id,omitempty"`
+	Agent          string `json:"agent,omitempty"`
+	Message        string `json:"message"`
+}
+
+// ChatSendResult is the whole answer of one chat turn with its provenance.
+// SessionID is empty when the provider keeps no session.
+type ChatSendResult struct {
+	ConversationID string  `json:"conversation_id"`
+	Message        string  `json:"message"`
+	Provider       string  `json:"provider,omitempty"`
+	Model          string  `json:"model,omitempty"`
+	TokensIn       int     `json:"tokens_in,omitempty"`
+	TokensOut      int     `json:"tokens_out,omitempty"`
+	CostUSD        float64 `json:"cost_usd,omitempty"`
+	DurationMS     int64   `json:"duration_ms,omitempty"`
+	SessionID      string  `json:"session_id,omitempty"`
+}

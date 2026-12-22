@@ -11,9 +11,9 @@ import (
 	"time"
 )
 
-// StudioClient is a read-only JSON-RPC client for the Studio reads of the
-// local broker. It dials the socket, sends one request at a time and never
-// subscribes to a Job or opens the workspace database.
+// StudioClient is a JSON-RPC client for the Studio calls of the local broker.
+// It dials the socket, sends one request at a time and never subscribes to a
+// Job or opens the workspace database.
 type StudioClient struct {
 	conn    net.Conn
 	scanner *bufio.Scanner
@@ -165,4 +165,24 @@ func (c *StudioClient) ReadConversation(ctx context.Context, id string) (Convers
 		return Conversation{}, fmt.Errorf("ipc: unexpected conversation schema %q", conversation.Schema)
 	}
 	return conversation, nil
+}
+
+// ChatSend sends one message to a conversation and waits for the whole answer.
+// The caller's context bounds it; without a deadline, one is set for the turn.
+func (c *StudioClient) ChatSend(ctx context.Context, request ChatSendRequest) (ChatSendResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	raw, err := c.request(ctx, "chat/send", "chat_send", ProtocolParams{
+		ConversationID: request.ConversationID, TaskID: request.TaskID, LineageID: request.LineageID,
+		Agent: request.Agent, Message: request.Message,
+	})
+	if err != nil {
+		return ChatSendResult{}, err
+	}
+	var result ChatSendResult
+	err = decodeResult(raw, &result)
+	return result, err
 }

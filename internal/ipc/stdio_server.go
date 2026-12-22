@@ -65,6 +65,8 @@ type jobStdioSession struct {
 	closeDatabase func(close func() error) error
 	ensureRunner  func(context.Context, string, string) error
 	surface       jobs.AnswerSurface
+	// chat is the conversational runtime, composed on the first chat/send.
+	chat *chatRuntime
 }
 
 type jobStdioWriter struct {
@@ -209,6 +211,8 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 	switch request.Method {
 	case "tasks/list", "tasks/show", "runs/show", "conversation/show":
 		return s.handleStudioRead(ctx, request.Method, params)
+	case "chat/send":
+		return s.handleStudioChat(ctx, params)
 	case "runs/authorize":
 		return s.handleStudioAuthorize(ctx, params)
 	case "jobs/subscribe":
