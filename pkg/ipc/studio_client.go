@@ -304,7 +304,10 @@ func (c *StudioClient) ChatSend(ctx context.Context, request ChatSendRequest, on
 		}
 	}
 	c.nextID++
-	requestID := "chat_send-" + strconv.FormatUint(c.nextID, 10)
+	// The request id is persisted with the messages for idempotency, so it
+	// must be unique across processes: the per-process counter alone would
+	// repeat after a restart and look like a resent frame.
+	requestID := "chat_send-" + strconv.FormatInt(time.Now().UnixNano(), 10) + "-" + strconv.FormatUint(c.nextID, 10)
 	if err := c.writeFrameReconnecting(ctx, requestID, "chat/send", ProtocolParams{
 		Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "chat_send", RequestID: requestID,
 		ConversationID: request.ConversationID, TaskID: request.TaskID, LineageID: request.LineageID,

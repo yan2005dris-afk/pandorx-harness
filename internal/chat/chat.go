@@ -120,6 +120,10 @@ type ChatMessage struct {
 	// them: the store never invents identity.
 	TaskID    string `json:"task_id,omitempty"`
 	LineageID string `json:"lineage_id,omitempty"`
+	// RequestID identifies the frame that produced the message, so the same
+	// turn is never executed twice when a client resends it after a lost
+	// answer. It is optional: payloads written before it stay readable.
+	RequestID string `json:"request_id,omitempty"`
 	// Formal marks a turn written by the formal flow (requirement, plan,
 	// decision, result, error). Compaction never replaces it (ADR 0045 D4).
 	// It is optional so payloads written before the marker stay readable.

@@ -14,6 +14,7 @@ const keys: Record<string, MessageKey> = {
   session_expired: 'chat.error.sessionExpired',
   session_closed: 'chat.error.sessionExpired',
   session_unavailable: 'chat.error.sessionUnavailable',
+  duplicate_request: 'chat.error.duplicate',
 }
 
 // chatErrorKey maps a broker code to the explanation shown in the chat.
