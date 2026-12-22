@@ -11,9 +11,11 @@ import (
 
 // Studio schemas of the read DTOs.
 const (
-	TaskListSchema    = "pandorx.studio.task_list/v1"
-	TaskSummarySchema = "pandorx.studio.task_summary/v1"
-	TaskDetailSchema  = "pandorx.studio.task/v1"
+	TaskListSchema            = "pandorx.studio.task_list/v1"
+	TaskSummarySchema         = "pandorx.studio.task_summary/v1"
+	TaskDetailSchema          = "pandorx.studio.task/v1"
+	ConversationListSchema    = "pandorx.studio.conversation_list/v1"
+	ConversationSummarySchema = "pandorx.studio.conversation_summary/v1"
 )
 
 // TaskFields is the task identity shared by the summary and the detail.
@@ -161,6 +163,24 @@ type Conversation struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 	MessageCount int       `json:"message_count"`
 	Messages     []Message `json:"messages"`
+}
+
+// ConversationSummary is one stored conversation without its messages:
+// identity, scope, last update and size. No provider handle or workspace path
+// crosses the contract.
+type ConversationSummary struct {
+	Schema       string    `json:"schema"`
+	ID           string    `json:"id"`
+	TaskID       string    `json:"task_id,omitempty"`
+	LineageID    string    `json:"lineage_id,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	MessageCount int       `json:"message_count"`
+}
+
+// ConversationList is the envelope of the stored conversations, newest first.
+type ConversationList struct {
+	Schema        string                `json:"schema"`
+	Conversations []ConversationSummary `json:"conversations"`
 }
 
 // ChatSendRequest is one message a Studio client sends to a conversation. The

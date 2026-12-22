@@ -98,6 +98,21 @@ func TestStudioReadsOverIPC(t *testing.T) {
 	if _, leaked := conversation["workspace_dir"]; leaked {
 		t.Fatalf("conversation/show leaked the workspace path: %v", conversation)
 	}
+	conversationsResponse := call("read-conversations", "conversations/list", "conversations_list", nil)
+	conversations, ok := conversationsResponse["result"].(map[string]any)
+	if !ok || conversations["schema"] != "pandorx.studio.conversation_list/v1" {
+		t.Fatalf("conversations/list = %v, want the versioned envelope", conversationsResponse)
+	}
+	entries, _ := conversations["conversations"].([]any)
+	if len(entries) != 1 {
+		t.Fatalf("conversations = %v, want one", entries)
+	}
+	if entry := entries[0].(map[string]any); entry["id"] != "cs_read" || entry["schema"] != "pandorx.studio.conversation_summary/v1" || entry["message_count"] != float64(1) {
+		t.Fatalf("conversation summary = %v", entry)
+	}
+	if _, leaked := entries[0].(map[string]any)["workspace_dir"]; leaked {
+		t.Fatalf("conversations/list leaked the workspace path: %v", entries[0])
+	}
 
 	for _, tc := range []struct{ id, method, kind, key, want string }{
 		{"read-missing", "tasks/show", "tasks_show", "task_slug", "task_not_found"},
