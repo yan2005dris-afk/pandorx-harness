@@ -108,3 +108,5 @@ Decisiones del humano: `!` ejecuta de verdad en el workspace (con confirmación,
 | 7.3 | Paleta `/`: `/resume` (selector de sesiones existentes), `/nueva`, `/limpiar`, `/cancelar`, `/agente`, `/modelo` y `/ayuda`. |
 
 Límites: `!` solo con proyecto abierto y nunca en navegador; 60 s y 64 KiB de salida; la confirmación muestra el comando exacto. La paleta `/` es UI: no crea ni escribe nada hasta que se envía.
+
+Los comandos (`!` y los nombres tras `/`) son identificadores estables en inglés (`/resume`, `/new`, `/clear`, `/cancel`, `/agent`, `/model`, `/help`); solo se traduce el texto que los rodea mediante el catálogo i18n.
