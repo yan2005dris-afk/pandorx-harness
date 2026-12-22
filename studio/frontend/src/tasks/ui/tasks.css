@@ -127,6 +127,8 @@
 .task-form-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); padding-block-start: var(--space-4); border-top: 1px solid var(--color-border); }
 .task-save-error { margin: 0; color: var(--color-error); }
 
+.task-mutation-error { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-error); border-radius: var(--radius-control); background: var(--color-surface-muted); color: var(--color-error); font-size: var(--font-size-small); font-weight: var(--font-weight-semibold); }
+
 .task-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 760px) {

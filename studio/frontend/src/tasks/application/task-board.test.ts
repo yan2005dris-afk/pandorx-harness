@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Task, TaskDraft } from '../domain/task'
+import type { Task, TaskDraft, TaskStatus } from '../domain/task'
 import type { TaskListResult, TaskRepository } from '../ports/task-repository'
 import { createTaskBoard } from './task-board'
 
@@ -14,11 +14,13 @@ const baseTask: Task = {
   description: 'Listar los cambios visibles para que el equipo los revise.',
   status: 'plan',
   criteria: ['Incluir cambios visibles', 'Mantener el texto breve'],
+  revision: 3,
 }
 
 function createMemoryRepository(initial: Task[]) {
   const tasks = initial.map(copy)
   const updates: { id: string; draft: TaskDraft }[] = []
+  const moves: { id: string; status: TaskStatus; expectedRevision?: number }[] = []
 
   const repository: TaskRepository = {
     async list(): Promise<TaskListResult> {
@@ -40,48 +42,59 @@ function createMemoryRepository(initial: Task[]) {
       tasks[index] = { ...draft, id, criteria: [...draft.criteria] }
       return copy(tasks[index])
     },
+    async move(id, status, expectedRevision) {
+      moves.push({ id, status, expectedRevision })
+      const index = tasks.findIndex((task) => task.id === id)
+      if (index < 0) return null
+      tasks[index] = { ...tasks[index], status }
+      return copy(tasks[index])
+    },
   }
 
-  return { repository, tasks, updates }
+  return { repository, tasks, updates, moves }
 }
 
 describe('createTaskBoard', () => {
-  it('moves a task to another status keeping the rest of its fields', async () => {
-    const { repository, tasks, updates } = createMemoryRepository([baseTask])
+  it('enables every capability by default', () => {
+    const { repository } = createMemoryRepository([baseTask])
+
+    expect(createTaskBoard(repository).capabilities).toEqual({ create: true, move: true, edit: true })
+  })
+
+  it('merges a partial capability override', () => {
+    const { repository } = createMemoryRepository([baseTask])
+
+    expect(createTaskBoard(repository, { capabilities: { edit: false } }).capabilities).toEqual({ create: true, move: true, edit: false })
+  })
+
+  it('moves a task through the repository with the revision it read', async () => {
+    const { repository, tasks, updates, moves } = createMemoryRepository([baseTask])
     const board = createTaskBoard(repository)
 
-    expect(board.readOnly).toBe(false)
     const moved = await board.move('task-1', 'done')
 
     expect(moved).toEqual({ ...baseTask, status: 'done' })
-    expect(updates).toHaveLength(1)
-    expect(updates[0]?.id).toBe('task-1')
-    expect(updates[0]?.draft).toMatchObject({
-      status: 'done',
-      title: baseTask.title,
-      summary: baseTask.summary,
-      description: baseTask.description,
-      criteria: baseTask.criteria,
-    })
+    expect(updates).toHaveLength(0)
+    expect(moves).toEqual([{ id: 'task-1', status: 'done', expectedRevision: 3 }])
     expect(tasks[0]).toEqual({ ...baseTask, status: 'done' })
   })
 
   it('returns null for an unknown task id', async () => {
-    const { repository, updates } = createMemoryRepository([baseTask])
+    const { repository, moves } = createMemoryRepository([baseTask])
     const board = createTaskBoard(repository)
 
     await expect(board.move('missing', 'done')).resolves.toBeNull()
-    expect(updates).toHaveLength(0)
+    expect(moves).toHaveLength(0)
   })
 
-  it('does not update a task that already has the requested status', async () => {
-    const { repository, updates } = createMemoryRepository([baseTask])
+  it('does not move a task that already has the requested status', async () => {
+    const { repository, moves } = createMemoryRepository([baseTask])
     const board = createTaskBoard(repository)
 
     const unchanged = await board.move('task-1', 'plan')
 
     expect(unchanged).toEqual(baseTask)
-    expect(updates).toHaveLength(0)
+    expect(moves).toHaveLength(0)
   })
 
   it('keeps list() working after a move', async () => {
@@ -98,12 +111,23 @@ describe('createTaskBoard', () => {
     expect(listed.tasks.find((task) => task.id === 'task-2')?.status).toBe('plan')
   })
 
-  it('never writes on a read-only board', async () => {
-    const { repository, updates } = createMemoryRepository([baseTask])
-    const board = createTaskBoard(repository, { readOnly: true })
+  it('never moves without the move capability', async () => {
+    const { repository, moves } = createMemoryRepository([baseTask])
+    const board = createTaskBoard(repository, { capabilities: { move: false } })
 
-    expect(board.readOnly).toBe(true)
     await expect(board.move('task-1', 'done')).resolves.toBeNull()
-    expect(updates).toHaveLength(0)
+    expect(moves).toHaveLength(0)
+  })
+
+  it('creates tasks in the real board mode', async () => {
+    const { repository, tasks } = createMemoryRepository([])
+    const board = createTaskBoard(repository, { capabilities: { create: true, move: true, edit: false } })
+    const draft: TaskDraft = { slug: 'nueva-tarea', title: 'Nueva tarea', summary: 'Resumen', description: '', status: 'plan', criteria: [] }
+
+    const created = await board.create(draft)
+
+    expect(created.title).toBe('Nueva tarea')
+    expect(tasks).toHaveLength(1)
+    expect(board.capabilities.edit).toBe(false)
   })
 })

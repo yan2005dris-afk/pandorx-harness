@@ -24,6 +24,9 @@ export type Task = {
   description: string
   status: TaskStatus
   criteria: string[]
+  // revision is the version the broker returned with the task: a move sends
+  // it back as the expected revision so a concurrent change is a conflict.
+  revision?: number
 }
 
-export type TaskDraft = Omit<Task, 'id'>
+export type TaskDraft = Omit<Task, 'id'> & { slug?: string }

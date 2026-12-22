@@ -24,12 +24,16 @@ type TaskBoardProps = {
 
 export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps) {
   const { t } = useI18n()
-  const readOnly = board.readOnly
+  const { capabilities } = board
+  // The project board has no full edit: that is the only current board with
+  // create/move but without edit, so it also selects the project copy.
+  const projectBoard = !capabilities.edit
   const [result, setResult] = useState<TaskListResult>({ kind: 'loading' })
   const [selectedTask, setSelectedTask] = useState<Task | null>(null)
   const [editor, setEditor] = useState<'create' | 'edit' | null>(null)
   const [revision, setRevision] = useState(0)
   const [saveError, setSaveError] = useState(false)
+  const [mutationError, setMutationError] = useState('')
   const [announcement, setAnnouncement] = useState('')
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
   const [dropStatus, setDropStatus] = useState<TaskStatus | null>(null)
@@ -70,8 +74,16 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
     taskButtons.current.get(taskId)?.focus()
   }, [result])
 
+  // mutationMessage keeps the broker message, and explains the stale revision
+  // conflict in the terms of the board.
+  function mutationMessage(error: unknown): string {
+    const message = error instanceof Error ? error.message : String(error)
+    return /stale_version|task revision moved/.test(message) ? t('tasks.error.stale') : message
+  }
+
   async function saveTask(draft: TaskDraft) {
     setSaveError(false)
+    setMutationError('')
     try {
       const saved = editor === 'edit' && selectedTask
         ? await board.update(selectedTask.id, draft)
@@ -80,22 +92,30 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
       setSelectedTask(saved)
       setEditor(null)
       setRevision((value) => value + 1)
-      setAnnouncement(t('tasks.announce.saved'))
-    } catch {
+      setAnnouncement(editor === 'edit' || !projectBoard
+        ? t('tasks.announce.saved')
+        : t('tasks.announce.created').replace('{title}', saved.title))
+    } catch (error) {
       setSaveError(true)
+      setMutationError(mutationMessage(error))
     }
   }
 
   async function moveTask(task: Task, status: TaskStatus) {
-    if (readOnly || task.status === status) return
-    const moved = await board.move(task.id, status)
-    if (!moved) return
-    pendingFocusTaskId.current = moved.id
-    setSelectedTask((current) => (current && current.id === moved.id ? moved : current))
-    setAnnouncement(t('tasks.announce.moved')
-      .replace('{title}', moved.title)
-      .replace('{status}', t(taskStatusLabelKeys[moved.status])))
-    setRevision((value) => value + 1)
+    if (!capabilities.move || task.status === status) return
+    setMutationError('')
+    try {
+      const moved = await board.move(task.id, status)
+      if (!moved) return
+      pendingFocusTaskId.current = moved.id
+      setSelectedTask((current) => (current && current.id === moved.id ? moved : current))
+      setAnnouncement(t('tasks.announce.moved')
+        .replace('{title}', moved.title)
+        .replace('{status}', t(taskStatusLabelKeys[moved.status])))
+      setRevision((value) => value + 1)
+    } catch (error) {
+      setMutationError(mutationMessage(error))
+    }
   }
 
   function startDrag(event: DragEvent<HTMLElement>, task: Task) {
@@ -110,24 +130,27 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
   }
 
   const statusMessage = result.kind === 'loading'
-    ? readOnly ? t('tasks.board.loadingProject') : t('tasks.board.loadingSample')
+    ? projectBoard ? t('tasks.board.loadingProject') : t('tasks.board.loadingSample')
     : result.kind === 'empty'
-      ? readOnly ? t('tasks.board.projectEmpty') : t('tasks.board.sampleEmpty')
+      ? projectBoard ? t('tasks.board.projectEmpty') : t('tasks.board.sampleEmpty')
       : result.kind === 'error'
         ? ''
         : announcement
 
   return (
     <div className="tasks-view">
-      {editor && !readOnly ? (
+      {mutationError && <p className="task-mutation-error" role="alert">{mutationError}</p>}
+      {editor && (editor === 'create' ? capabilities.create : capabilities.edit) ? (
         <TaskEditor
           task={editor === 'edit' ? selectedTask ?? undefined : undefined}
           headingRef={headingRef}
           saveError={saveError}
+          requireSlug={editor === 'create' && projectBoard}
           onCancel={() => {
             if (!selectedTask) returnTaskId.current = 'create'
             setEditor(null)
             setSaveError(false)
+            setMutationError('')
           }}
           onSave={saveTask}
         />
@@ -140,25 +163,26 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                   {result.kind === 'ready' ? t('tasks.board.title') : result.kind === 'error' ? t('tasks.board.errorTitle') : result.kind === 'empty' ? t('tasks.board.emptyTitle') : t('tasks.board.loadingTitle')}
                 </h2>
                 <p>
-                  {readOnly && <span className="task-readonly-tag">{t('tasks.board.readOnlyTag')}</span>}
-                  {readOnly
-                    ? t('tasks.board.readOnlyDescription')
+                  {projectBoard && <span className="task-readonly-tag">{t('tasks.board.projectTag')}</span>}
+                  {projectBoard
+                    ? t('tasks.board.projectDescription')
                     : result.kind === 'ready'
                       ? t('tasks.board.sampleDescription')
                       : t('tasks.board.scenarioDescription')}
                 </p>
               </div>
-              {!readOnly && result.kind === 'ready' && (
-                <Button id="create-task-button" type="button" onClick={() => { setSaveError(false); setEditor('create') }}>
+              {capabilities.create && result.kind === 'ready' && (
+                <Button id="create-task-button" type="button" onClick={() => { setSaveError(false); setMutationError(''); setEditor('create') }}>
                   {t('tasks.board.create')}
                 </Button>
               )}
             </div>
-            {!readOnly && (
+            {capabilities.edit && (
               <label className="task-scenario">
                 <span>{t('tasks.board.scenarioLabel')}</span>
                 <select value={scenario} onChange={(event) => {
                   setAnnouncement('')
+                  setMutationError('')
                   onScenarioChange(event.target.value as TaskScenario)
                 }}>
                   {scenarios.map((option) => <option key={option.id} value={option.id}>{t(option.label)}</option>)}
@@ -176,19 +200,19 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                       key={status}
                       aria-labelledby={headingId}
                       onDragOver={(event) => {
-                        if (readOnly) return
+                        if (!capabilities.move) return
                         event.preventDefault()
                         event.dataTransfer.dropEffect = 'move'
                         setDropStatus((current) => (current === status ? current : status))
                       }}
                       onDragLeave={(event) => {
-                        if (readOnly) return
+                        if (!capabilities.move) return
                         const next = event.relatedTarget
                         if (next instanceof Node && event.currentTarget.contains(next)) return
                         setDropStatus((current) => (current === status ? null : current))
                       }}
                       onDrop={(event) => {
-                        if (readOnly) return
+                        if (!capabilities.move) return
                         event.preventDefault()
                         setDropStatus(null)
                         const id = event.dataTransfer.getData('text/plain')
@@ -203,9 +227,9 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                             <li
                               key={task.id}
                               className={`task-card${draggingTaskId === task.id ? ' task-card--dragging' : ''}`}
-                              draggable={!readOnly}
-                              onDragStart={readOnly ? undefined : (event) => startDrag(event, task)}
-                              onDragEnd={readOnly ? undefined : endDrag}
+                              draggable={capabilities.move}
+                              onDragStart={capabilities.move ? (event) => startDrag(event, task) : undefined}
+                              onDragEnd={capabilities.move ? endDrag : undefined}
                             >
                               <button
                                 ref={(button) => {
@@ -225,7 +249,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                                 <span className="task-card-summary">{task.summary}</span>
                                 <span className="task-card-action" aria-hidden="true">{t('tasks.board.openDetail')}</span>
                               </button>
-                              {!readOnly && (
+                              {capabilities.move && (
                                 <div className="task-card-move">
                                   <span className="task-card-move-label" aria-hidden="true">{t('tasks.board.moveTo')}</span>
                                   <select
@@ -250,10 +274,10 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
               <div className={`task-state task-state--${result.kind}`}>
                 <p>
                   {result.kind === 'error'
-                    ? readOnly ? t('tasks.board.errorProject') : t('tasks.board.errorIntentional')
+                    ? projectBoard ? t('tasks.board.errorProject') : t('tasks.board.errorIntentional')
                     : result.kind === 'empty'
-                      ? readOnly ? t('tasks.board.projectEmpty') : t('tasks.board.emptyIntentional')
-                      : readOnly ? t('tasks.board.loadingProjectBoard') : t('tasks.board.loadingIntentional')}
+                      ? projectBoard ? t('tasks.board.projectEmpty') : t('tasks.board.emptyIntentional')
+                      : projectBoard ? t('tasks.board.loadingProjectBoard') : t('tasks.board.loadingIntentional')}
                 </p>
               </div>
             )}
@@ -262,7 +286,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
             <TaskDetail
               task={selectedTask}
               headingRef={detailHeadingRef}
-              readOnly={readOnly}
+              readOnly={!capabilities.edit}
               onBack={() => {
                 returnTaskId.current = selectedTask.id
                 setSelectedTask(null)
@@ -274,7 +298,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
       )}
       <p className="task-announcement" role="status">{statusMessage}</p>
       <p className="task-announcement" role="alert">
-        {result.kind === 'error' ? (readOnly ? t('tasks.board.alertProject') : t('tasks.board.alertSample')) : ''}
+        {result.kind === 'error' ? (projectBoard ? t('tasks.board.alertProject') : t('tasks.board.alertSample')) : ''}
       </p>
     </div>
   )
