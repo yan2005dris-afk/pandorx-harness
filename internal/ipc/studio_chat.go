@@ -109,17 +109,16 @@ func (s *jobStdioSession) handleStudioChatCancel(_ context.Context, params jobPr
 func (s *jobStdioSession) runStudioChat(ctx context.Context, active *activeChatTurn, runtime *chatRuntime, params jobProtocolParams, taskID, lineageID string) {
 	defer func() {
 		active.cancel()
-		s.chatMu.Lock()
-		if s.chatTurn == active {
-			s.chatTurn = nil
-		}
-		s.chatMu.Unlock()
+		s.releaseChatTurn(active)
 	}()
 	// The broker's idle read timeout would end the connection while the turn
 	// runs: keep extending it until the turn ends.
 	stopKeepAlive := s.keepReadAlive()
 	defer stopKeepAlive()
 	result, err := s.completeStudioChat(ctx, active, runtime, params, taskID, lineageID)
+	// The turn is over before its outcome is reported: a cancel that arrives
+	// after the notification must find no active turn.
+	s.releaseChatTurn(active)
 	if err != nil {
 		code, message := chatErrorCode(err, ctx.Err())
 		if notifyErr := s.notifyChat("chat/error", ipcclient.ChatError{
@@ -132,6 +131,16 @@ func (s *jobStdioSession) runStudioChat(ctx context.Context, active *activeChatT
 	if notifyErr := s.notifyChat("chat/done", ipcclient.ChatDone{RequestID: active.requestID, ChatSendResult: *result}); notifyErr != nil {
 		s.chatWarning("report the chat answer", notifyErr)
 	}
+}
+
+// releaseChatTurn clears the active turn if it is still the given one. It
+// does not cancel it: the turn has already finished.
+func (s *jobStdioSession) releaseChatTurn(active *activeChatTurn) {
+	s.chatMu.Lock()
+	if s.chatTurn == active {
+		s.chatTurn = nil
+	}
+	s.chatMu.Unlock()
 }
 
 // completeStudioChat runs one turn over the conversation, persisting both

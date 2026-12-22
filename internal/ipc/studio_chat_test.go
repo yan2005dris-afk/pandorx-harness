@@ -404,7 +404,10 @@ func TestStudioChatCancelStopsTheTurn(t *testing.T) {
 		t.Fatalf("chat/error after cancel = %#v, want cancelled", params)
 	}
 	_, rpcErr = session.handle(context.Background(), chatTestCancelRequest(t, "chat-1"))
-	if data, _ := rpcErr.Data.(map[string]string); rpcErr == nil || data["code"] != "not_running" {
+	if rpcErr == nil {
+		t.Fatal("second cancel was accepted, want not_running")
+	}
+	if data, _ := rpcErr.Data.(map[string]string); data["code"] != "not_running" {
 		t.Fatalf("second cancel = %#v, want not_running", rpcErr)
 	}
 }
