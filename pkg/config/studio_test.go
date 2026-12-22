@@ -60,7 +60,6 @@ func TestReadNeverProjectsCredentials(t *testing.T) {
 	}
 	want := map[string]string{
 		"orchestrator": config.DefaultOrchestratorModel,
-		"planner":      config.DefaultPlannerModel,
 		"implementer":  config.DefaultImplementerModel,
 		"reviewer":     config.DefaultReviewerModel,
 	}
@@ -69,6 +68,10 @@ func TestReadNeverProjectsCredentials(t *testing.T) {
 		if role.Model != model || role.Provider == "" || !role.Available {
 			t.Errorf("role %q = %+v, want model %q with a runnable provider", id, role, model)
 		}
+	}
+	// The planner is no longer an agent: its legacy assignment is not projected.
+	if len(catalog.Roles) != len(want) {
+		t.Errorf("roles = %+v, want only the %d catalog roles", catalog.Roles, len(want))
 	}
 	if got := roleByID(t, catalog, "orchestrator").Provider; got != config.ProviderClaude {
 		t.Errorf("orchestrator provider = %q, want %q", got, config.ProviderClaude)
