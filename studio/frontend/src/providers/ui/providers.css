@@ -9,18 +9,22 @@
 
 .provider-card,
 .provider-role {
-  display: grid;
   min-width: 0;
-  align-content: start;
-  gap: var(--space-3);
-  padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface-canvas);
 }
-.provider-card > header,
+/* El proveedor es un desplegable: nombre e info breve, y al abrir sus modelos. */
+.provider-card { padding: 0; }
+.provider-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); cursor: pointer; list-style: none; }
+.provider-summary::-webkit-details-marker { display: none; }
+.provider-summary::before { content: '▸'; flex: 0 0 auto; color: var(--color-text-secondary); }
+.provider-card[open] .provider-summary::before { content: '▾'; }
+.provider-card[open] .provider-summary { border-bottom: 1px solid var(--color-border); }
+.provider-name { font-weight: var(--font-weight-semibold); }
+.provider-meta { margin-inline-start: auto; color: var(--color-text-secondary); font-size: .75rem; }
+.provider-role { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-3); }
 .provider-role > header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
-.provider-card h3,
 .provider-role h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .provider-card code,
 .provider-role code { color: var(--color-text-secondary); font-family: var(--font-family-mono); font-size: .75rem; overflow-wrap: anywhere; }
@@ -41,7 +45,7 @@
 .providers-badge--ok { border-color: var(--color-success); color: var(--color-success); }
 .providers-badge--off { color: var(--color-text-secondary); }
 
-.providers-models { width: 100%; border-collapse: collapse; font-size: .8125rem; }
+.providers-models { width: 100%; padding: 0 var(--space-3) var(--space-3); border-collapse: collapse; font-size: .8125rem; }
 .providers-models th,
 .providers-models td { padding: .35rem var(--space-2); border-bottom: 1px solid var(--color-border); text-align: start; vertical-align: top; }
 .providers-models thead th { color: var(--color-text-secondary); font-size: .75rem; font-weight: var(--font-weight-semibold); }

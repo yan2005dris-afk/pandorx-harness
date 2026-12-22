@@ -1,6 +1,6 @@
-import { useEffect, useId, useState, type SelectHTMLAttributes } from 'react'
+import { useEffect, useState } from 'react'
 import { reviewBadges, type ReviewDecision, type ReviewOutcome } from '../review/review-decision'
-import { Button, Field, Surface } from '../shared/ui/components'
+import { Button, Field, SelectField, Surface } from '../shared/ui/components'
 import { useI18n } from '../shared/i18n/I18nProvider'
 import type { MessageKey } from '../shared/i18n/messages'
 import type { TaskView, WorkspacePaths } from './binding'
@@ -48,23 +48,6 @@ const advancedFields = [
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string; helperText?: string }
-
-// SelectField mirrors Field for native selects: visible label, same control
-// styles and an optional helper message wired with aria-describedby.
-function SelectField({ id, label, helperText, children, ...selectProps }: SelectFieldProps) {
-  const generatedId = useId()
-  const selectId = id ?? `select-${generatedId}`
-  const messageId = helperText ? `${selectId}-message` : undefined
-  return (
-    <div className="field">
-      <label htmlFor={selectId}>{label}</label>
-      <select {...selectProps} id={selectId} aria-describedby={messageId}>{children}</select>
-      {helperText && <p id={messageId} className="field-message">{helperText}</p>}
-    </div>
-  )
 }
 
 // reviewResult projects the outcome without ever reading `confirmed` from an
