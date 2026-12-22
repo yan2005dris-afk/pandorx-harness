@@ -16,9 +16,10 @@ import { createEventConsole } from '../events/application/event-console'
 import type { EventConsoleScenario } from '../events/ports/event-console-reader'
 import { EventConsole } from '../events/ui/EventConsole'
 import { ChatPanel } from '../chat/ui/ChatPanel'
+import { ProvidersPanel } from '../providers/ui/ProvidersPanel'
 import { StudioSelectionPanel, type StudioSelection } from '../studio/StudioSelectionPanel'
-import { wailsStudioBinding, wailsWorkspaceBinding, type WorkspacePaths } from '../studio/binding'
-import { createWailsStudioActions, createWailsWorkspaceActions } from '../studio/wails-studio'
+import { wailsProviderBinding, wailsStudioBinding, wailsWorkspaceBinding, type WorkspacePaths } from '../studio/binding'
+import { createWailsProviderActions, createWailsStudioActions, createWailsWorkspaceActions } from '../studio/wails-studio'
 import { hasWailsRuntime } from '../studio/wails-runtime'
 import { StudioShell, type SectionId } from './StudioShell'
 import { applyTheme, loadTheme, saveTheme } from '../theme/application/theme-service'
@@ -46,8 +47,10 @@ export default function App() {
   )
   const binding = useMemo(() => wailsStudioBinding(), [])
   const workspaceBinding = useMemo(() => wailsWorkspaceBinding(), [])
+  const providerBinding = useMemo(() => wailsProviderBinding(), [])
   const studioActions = useMemo(() => (binding ? createWailsStudioActions(binding) : null), [binding])
   const workspaceActions = useMemo(() => (workspaceBinding ? createWailsWorkspaceActions(workspaceBinding) : null), [workspaceBinding])
+  const providerActions = useMemo(() => (providerBinding ? createWailsProviderActions(providerBinding) : null), [providerBinding])
   const reader = useMemo(() => createMockOverviewReader(scenario), [scenario])
   // Con una carpeta abierta el tablero lee el proyecto real por IPC y es de solo
   // lectura; sin ella se conserva el tablero de demostración con escenarios.
@@ -142,6 +145,8 @@ export default function App() {
           <EventConsole actions={eventConsole} scenario={eventScenario} onScenarioChange={setEventScenario} />
         ) : activeSection === 'chat' ? (
           <ChatPanel workspace={workspaceActions} workspaceOpened={openedWorkspace !== null} />
+        ) : activeSection === 'providers' ? (
+          <ProvidersPanel key={openedWorkspace?.workspace ?? ''} actions={providerActions} />
         ) : undefined}
       </StudioShell>
       {settingsOpen && <SettingsModal theme={theme} onChange={setTheme} onClose={() => setSettingsOpen(false)} />}

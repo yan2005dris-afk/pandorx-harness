@@ -92,6 +92,13 @@ func (s *WorkspaceService) Open() (WorkspacePaths, error) {
 	return paths, nil
 }
 
+// Workspace returns the opened workspace directory, or "" when none is open.
+func (s *WorkspaceService) Workspace() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.workspace
+}
+
 // errNoWorkspace is the error of a read before any project is opened.
 var errNoWorkspace = errors.New("workspace: no project is open")
 

@@ -104,6 +104,19 @@ export type WorkspaceServiceBinding = {
   RunShell(command: string): Promise<ShellResult>
 }
 
+// CatalogView es la proyección de pkg/config: proveedores con sus modelos y el
+// mapeo rol → modelo. Nunca transporta claves ni credenciales.
+export type ModelView = { id: string; displayName: string; recommendedRoles: string[]; inputPerMTok: number; outputPerMTok: number; available: boolean }
+export type ProviderView = { id: string; label: string; hasAdapter: boolean; models: ModelView[] }
+export type RoleView = { id: string; label: string; model: string; provider: string; available: boolean }
+export type CatalogView = { providers: ProviderView[]; roles: RoleView[] }
+
+// ProviderServiceBinding lee el catálogo de proveedores y el modelo efectivo de
+// cada rol. Es independiente de que haya un proyecto abierto.
+export type ProviderServiceBinding = {
+  Providers(): Promise<CatalogView>
+}
+
 // wailsStudioBinding devuelve el servicio Wails si la app corre dentro de Wails.
 export function wailsStudioBinding(): StudioBinding | undefined {
   const session = createSessionServiceBinding()
@@ -132,5 +145,13 @@ export function wailsWorkspaceBinding(): WorkspaceServiceBinding | undefined {
     ChatSend: (request) => callByName<ChatSendResult>('main.WorkspaceService.ChatSend', request),
     ChatCancel: () => callByName<void>('main.WorkspaceService.ChatCancel'),
     RunShell: (command) => callByName<ShellResult>('main.WorkspaceService.RunShell', command),
+  }
+}
+
+// wailsProviderBinding devuelve el servicio de proveedores si corre dentro de Wails.
+export function wailsProviderBinding(): ProviderServiceBinding | undefined {
+  if (!hasWailsRuntime()) return undefined
+  return {
+    Providers: () => callByName<CatalogView>('main.ProviderService.Providers'),
   }
 }
