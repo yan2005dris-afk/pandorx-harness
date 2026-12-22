@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Events } from '@wailsio/runtime'
 import { useI18n } from '../../shared/i18n/I18nProvider'
 import { Surface } from '../../shared/ui/components'
-import type { ChatSendRequest, ConversationView, ShellResult, TaskView } from '../../studio/binding'
+import type { ChatSendRequest, ChatSendResult, ConversationSummaryView, ConversationView, ShellResult, TaskView } from '../../studio/binding'
 import { hasWailsRuntime } from '../../studio/wails-runtime'
 import type { WorkspaceActions } from '../../studio/wails-studio'
 import { appendDelta, mergeMessages } from './chat-stream'
 import { chatErrorCode, chatErrorKey } from './chat-errors'
+import { chatCommands, commandArgument, commandByID, filterCommands, palettePrefix, type ChatCommandID } from './commands'
 import './chat.css'
 
 // ChatPanel converses with the opened project over IPC: agent selector, task
@@ -50,6 +51,12 @@ function shortID(id: string): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+// shortDate keeps the updated timestamp readable in the resume selector.
+function shortDate(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
 // messageBytes counts the UTF-8 bytes the broker validates, not UTF-16 units.
@@ -128,6 +135,14 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
   const [pendingCommand, setPendingCommand] = useState<string | null>(null)
   const [runningShell, setRunningShell] = useState(false)
   const [shellError, setShellError] = useState('')
+  const [commandLines, setCommandLines] = useState<string[] | null>(null)
+  const [paletteIndex, setPaletteIndex] = useState(0)
+  const [paletteClosed, setPaletteClosed] = useState(false)
+  const [resumeOpen, setResumeOpen] = useState(false)
+  const [resumePhase, setResumePhase] = useState<Phase>('idle')
+  const [resumeError, setResumeError] = useState('')
+  const [resumeList, setResumeList] = useState<ConversationSummaryView[]>([])
+  const [lastTurn, setLastTurn] = useState<ChatSendResult | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   const sendingRef = useRef(false)
   const streamTarget = useRef('')
@@ -146,6 +161,14 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     setShellContext(null)
     setPendingCommand(null)
     setShellError('')
+    setCommandLines(null)
+    setPaletteIndex(0)
+    setPaletteClosed(false)
+    setResumeOpen(false)
+    setResumeList([])
+    setResumePhase('idle')
+    setResumeError('')
+    setLastTurn(null)
   }, [workspace, workspaceOpened])
 
   // The task list is read from the opened project and refreshed after a turn,
@@ -254,6 +277,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     try {
       const result = await workspace.chatSend(request)
       setDraft('')
+      setLastTurn(result)
       // The created conversation is shown even before the task list lists it.
       setSelectedID(result.conversation_id)
       setTasksReload((count) => count + 1)
@@ -283,10 +307,120 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     }
   }
 
+  // resetLocalView drops everything the panel shows but the broker stored.
+  function resetLocalView() {
+    setStream('')
+    setTurnError('')
+    setCancelled(false)
+    setShellBlocks([])
+    setShellContext(null)
+    setPendingCommand(null)
+    setShellError('')
+    setCommandLines(null)
+  }
+
+  // startNewConversation detaches the panel so the next send creates one.
+  function startNewConversation() {
+    setSelectedID('')
+    setConversation(null)
+    setConversationPhase('idle')
+    setConversationError('')
+    setLastTurn(null)
+    resetLocalView()
+  }
+
+  // openResume lists the stored sessions: it never creates or writes one.
+  async function openResume() {
+    if (!workspace) return
+    setResumeOpen(true)
+    setResumePhase('loading')
+    setResumeError('')
+    try {
+      const list = await workspace.conversations()
+      setResumeList(list.conversations)
+      setResumePhase('ready')
+    } catch (error) {
+      setResumeList([])
+      setResumeError(errorMessage(error))
+      setResumePhase('error')
+    }
+  }
+
+  // resumeConversation enters a stored thread: it only reads its messages.
+  function resumeConversation(summary: ConversationSummaryView) {
+    setSelectedID(summary.id)
+    setConversationReload((count) => count + 1)
+    setTaskSlug(tasks.find((task) => task.id === summary.task_id)?.slug ?? '')
+    setStream('')
+    setTurnError('')
+    setResumeOpen(false)
+  }
+
+  // commandAvailable is the table entry plus the live state: /cancel only
+  // makes sense while a turn is running.
+  function commandAvailable(id: ChatCommandID): boolean {
+    return Boolean(commandByID(id)?.enabled) && (id !== 'cancel' || sending)
+  }
+
+  // runCommand executes one slash command locally; only /resume reads the
+  // broker and /cancel cancels the running turn.
+  function runCommand(id: ChatCommandID, argument: string) {
+    switch (id) {
+      case 'help':
+        setCommandLines(chatCommands.map((command) => `/${command.id} · ${t(command.descriptionKey)}`))
+        setDraft('')
+        return
+      case 'resume':
+        setDraft('')
+        void openResume()
+        return
+      case 'new':
+        setDraft('')
+        startNewConversation()
+        return
+      case 'clear':
+        setDraft('')
+        resetLocalView()
+        return
+      case 'cancel':
+        setDraft('')
+        void cancel()
+        return
+      case 'agent': {
+        if (argument === '') {
+          setCommandLines([
+            `${t('chat.agent')}: ${agent}`,
+            `${t('chat.commands.available')}: ${agents.map((option) => `${option.id}${option.available ? '' : ` (${t('chat.agentSoon')})`}`).join(', ')}`,
+          ])
+          // The line stays ready for the optional role argument.
+          setDraft('/agent ')
+          return
+        }
+        const next = agents.find((option) => option.id === argument.toLowerCase())
+        if (next?.available) setAgent(next.id)
+        setCommandLines([next
+          ? `${t('chat.agent')}: ${next.id}${next.available ? '' : ` · ${t('chat.agentSoon')}`}`
+          : `${t('chat.commands.agentUnknown')} ${argument}`])
+        setDraft('')
+        return
+      }
+      case 'model':
+        setCommandLines([lastTurn ? `${lastTurn.provider ?? '—'} / ${lastTurn.model ?? '—'}` : t('chat.commands.noTurn')])
+        setDraft('')
+        return
+    }
+  }
+
   // A draft starting with "!" is a local command: it is confirmed and run in
   // the workspace instead of being sent to the agent.
   function submitDraft() {
     if (sending || runningShell) return
+    const parsed = commandArgument(draft)
+    const slashCommand = parsed ? commandByID(parsed.id) : undefined
+    if (slashCommand && parsed) {
+      runCommand(slashCommand.id, parsed.argument)
+      return
+    }
     const command = commandFromDraft(draft)
     if (command === null) {
       void send()
@@ -333,6 +467,10 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
   const overLimit = bytes > chatMessageLimit
   const shellCommand = commandFromDraft(draft)
   const canSend = !sending && !runningShell && draft.trim() !== '' && !overLimit
+  const prefix = palettePrefix(draft)
+  const palette = prefix === null ? [] : filterCommands(prefix)
+  const paletteVisible = palette.length > 0 && !paletteClosed
+  const paletteCursor = palette.length === 0 ? 0 : paletteIndex % palette.length
 
   return (
     <Surface className="chat-panel" aria-labelledby="chat-title">
@@ -441,10 +579,44 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                 </footer>
               </article>
             ))}
+            {commandLines && (
+              <article className="chat-command-block" aria-label={t('chat.commands.title')}>
+                <ul>
+                  {commandLines.map((line, index) => <li key={index}>{line}</li>)}
+                </ul>
+              </article>
+            )}
             <p className="chat-announcement" aria-live="polite" aria-atomic="false">
               {sending ? stream : ''}
             </p>
             {sending && !stream && <p className="chat-state" role="status">{t('chat.sending')}</p>}
+            {resumeOpen && (
+              <section
+                className="chat-resume"
+                aria-label={t('chat.commands.resume')}
+                onKeyDown={(event) => { if (event.key === 'Escape') setResumeOpen(false) }}
+              >
+                <header className="chat-resume-heading">
+                  <h3>{t('chat.commands.resume')}</h3>
+                  <button type="button" className="chat-resume-close" aria-label={t('chat.commands.close')} onClick={() => setResumeOpen(false)}>×</button>
+                </header>
+                {resumePhase === 'loading' && <p className="chat-state" role="status">{t('chat.loading')}</p>}
+                {resumePhase === 'error' && <p className="chat-state chat-state--error" role="alert">{t('chat.error')} {resumeError}</p>}
+                {resumePhase === 'ready' && resumeList.length === 0 && <p className="chat-state" role="status">{t('chat.empty')}</p>}
+                {resumePhase === 'ready' && resumeList.length > 0 && (
+                  <ul className="chat-conversations">
+                    {resumeList.map((summary) => (
+                      <li key={summary.id}>
+                        <button type="button" className="chat-conversation" aria-pressed={selectedID === summary.id} onClick={() => resumeConversation(summary)}>
+                          <strong>{shortID(summary.id)}</strong>
+                          <span>{summary.task_id ?? t('chat.commands.general')} · {shortDate(summary.updated_at)} · {summary.message_count} {t('chat.commands.messages')}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
             <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); submitDraft() }}>
               <label htmlFor="chat-message">{t('chat.composerLabel')}</label>
               {pendingCommand !== null && (
@@ -462,24 +634,75 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                   </div>
                 </div>
               )}
-              <textarea
-                id="chat-message"
-                ref={composer}
-                rows={4}
-                value={draft}
-                placeholder={t('chat.composerPlaceholder')}
-                aria-describedby="chat-message-limit"
-                onChange={(event) => {
-                  setDraft(event.target.value)
-                  // Editing the draft invalidates the confirmed command.
-                  if (pendingCommand !== null) setPendingCommand(null)
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.shiftKey || sending || event.nativeEvent.isComposing) return
-                  event.preventDefault()
-                  submitDraft()
-                }}
-              />
+              <div className="chat-composer-input">
+                {paletteVisible && (
+                  <ul id="chat-palette" className="chat-palette" aria-label={t('chat.commands.title')}>
+                    {palette.map((command, index) => (
+                      <li key={command.id}>
+                        <button
+                          type="button"
+                          className={index === paletteCursor ? 'chat-palette-item chat-palette-item--active' : 'chat-palette-item'}
+                          disabled={!commandAvailable(command.id)}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => runCommand(command.id, '')}
+                        >
+                          <code>/{command.id}</code>
+                          <span>{t(command.descriptionKey)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <textarea
+                  id="chat-message"
+                  ref={composer}
+                  rows={4}
+                  value={draft}
+                  placeholder={t('chat.composerPlaceholder')}
+                  aria-describedby="chat-message-limit"
+                  aria-expanded={paletteVisible}
+                  aria-controls={paletteVisible ? 'chat-palette' : undefined}
+                  onChange={(event) => {
+                    setDraft(event.target.value)
+                    setPaletteIndex(0)
+                    setPaletteClosed(false)
+                    // Editing the draft invalidates the confirmed command.
+                    if (pendingCommand !== null) setPendingCommand(null)
+                  }}
+                  onKeyDown={(event) => {
+                    // IME composition owns the keys until it commits.
+                    if (event.nativeEvent.isComposing) return
+                    if (paletteVisible) {
+                      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.preventDefault()
+                        const step = event.key === 'ArrowDown' ? 1 : -1
+                        setPaletteIndex((index) => (index + step + palette.length) % palette.length)
+                        return
+                      }
+                      if (event.key === 'Escape') {
+                        event.preventDefault()
+                        setPaletteClosed(true)
+                        return
+                      }
+                      // Shift+Enter keeps its newline; Enter runs the highlight.
+                      if (event.key === 'Enter' && !event.shiftKey) {
+                        event.preventDefault()
+                        const command = palette[paletteCursor]
+                        if (command && commandAvailable(command.id)) runCommand(command.id, '')
+                        return
+                      }
+                    }
+                    if (event.key === 'Escape' && resumeOpen) {
+                      event.preventDefault()
+                      setResumeOpen(false)
+                      return
+                    }
+                    if (event.key !== 'Enter' || event.shiftKey || sending) return
+                    event.preventDefault()
+                    submitDraft()
+                  }}
+                />
+              </div>
               {shellContext && (
                 <div className="chat-shell-context">
                   <span>{t('chat.shellContext')} <code>{shellContext.command}</code></span>
