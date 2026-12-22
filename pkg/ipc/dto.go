@@ -123,6 +123,16 @@ type RunAuthorizationRequest struct {
 	CommandID string `json:"command_id,omitempty"`
 }
 
+// TaskMutationRequest is one board write: create a task or move it to another
+// column. ExpectedRevision is the revision the client read before writing; 0
+// means no explicit precondition.
+type TaskMutationRequest struct {
+	Slug             string `json:"slug"`
+	Title            string `json:"title,omitempty"`
+	Status           string `json:"status,omitempty"`
+	ExpectedRevision int64  `json:"expected_revision,omitempty"`
+}
+
 // MessageCompaction is the artifact that replaces a range of turns.
 type MessageCompaction struct {
 	Replaces     []string `json:"replaces"`

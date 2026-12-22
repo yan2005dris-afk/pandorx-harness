@@ -50,11 +50,15 @@ type ProtocolParams struct {
 	AfterCursor json.RawMessage `json:"after_cursor"`
 	Answer      string          `json:"answer"`
 	Selections  []string        `json:"selections"`
-	// TaskSlug, Status, RunID and ConversationID scope the Studio reads.
-	TaskSlug       string `json:"task_slug,omitempty"`
-	Status         string `json:"status,omitempty"`
-	RunID          string `json:"run_id,omitempty"`
-	ConversationID string `json:"conversation_id,omitempty"`
+	// TaskSlug, Status, Title and ExpectedRevision scope the Studio board
+	// mutations: the task identity, its column, its title and the revision the
+	// client read before writing (0 means no precondition).
+	TaskSlug         string `json:"task_slug,omitempty"`
+	Status           string `json:"status,omitempty"`
+	Title            string `json:"title,omitempty"`
+	ExpectedRevision int64  `json:"expected_revision,omitempty"`
+	RunID            string `json:"run_id,omitempty"`
+	ConversationID   string `json:"conversation_id,omitempty"`
 	// TaskID, LineageID, Agent and Message scope one chat turn: the task
 	// conversation it belongs to (or the general thread), the role that
 	// answers and what the person wrote.

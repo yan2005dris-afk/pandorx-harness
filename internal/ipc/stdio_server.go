@@ -226,6 +226,8 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 	switch request.Method {
 	case "tasks/list", "tasks/show", "runs/show", "conversation/show", "conversations/list":
 		return s.handleStudioRead(ctx, request.Method, params)
+	case "tasks/create", "tasks/move":
+		return s.handleStudioBoardMutation(ctx, request.Method, params)
 	case "chat/send":
 		return s.handleStudioChat(ctx, params)
 	case "chat/cancel":
