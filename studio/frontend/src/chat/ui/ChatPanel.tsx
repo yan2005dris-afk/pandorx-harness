@@ -6,6 +6,7 @@ import type { ChatSendRequest, ConversationView, TaskView } from '../../studio/b
 import { hasWailsRuntime } from '../../studio/wails-runtime'
 import type { WorkspaceActions } from '../../studio/wails-studio'
 import { appendDelta, mergeMessages } from './chat-stream'
+import { chatErrorCode, chatErrorKey } from './chat-errors'
 import './chat.css'
 
 // ChatPanel converses with the opened project over IPC: agent selector, task
@@ -196,7 +197,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     } catch (error) {
       const detail = errorMessage(error)
       if (/cancell?ed/i.test(detail)) setCancelled(true)
-      else setTurnError(detail)
+      else setTurnError(t(chatErrorKey(chatErrorCode(detail))))
     } finally {
       sendingRef.current = false
       setSending(false)
@@ -213,7 +214,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     try {
       await workspace.chatCancel()
     } catch (error) {
-      setTurnError(errorMessage(error))
+      setTurnError(t(chatErrorKey(chatErrorCode(errorMessage(error)))))
     } finally {
       setCancelling(false)
     }
