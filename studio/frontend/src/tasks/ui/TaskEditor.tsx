@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useI18n } from '../../shared/i18n/I18nProvider'
 import { Button, Field, Surface } from '../../shared/ui/components'
-import { taskStatuses, taskStatusLabels, type Task, type TaskDraft, type TaskStatus } from '../domain/task'
+import { taskStatuses, taskStatusLabelKeys, type Task, type TaskDraft, type TaskStatus } from '../domain/task'
 
 type TaskEditorProps = {
   task?: Task
@@ -11,6 +12,7 @@ type TaskEditorProps = {
 }
 
 export function TaskEditor({ task, headingRef, saveError, onCancel, onSave }: TaskEditorProps) {
+  const { t } = useI18n()
   const [title, setTitle] = useState(task?.title ?? '')
   const [summary, setSummary] = useState(task?.summary ?? '')
   const [description, setDescription] = useState(task?.description ?? '')
@@ -33,26 +35,26 @@ export function TaskEditor({ task, headingRef, saveError, onCancel, onSave }: Ta
 
   return (
     <Surface className="task-editor">
-      <h2 ref={headingRef} tabIndex={-1}>{task ? 'Editar tarea de ejemplo' : 'Crear tarea de ejemplo'}</h2>
-      <p>Los cambios se guardan solo en memoria para esta demostración.</p>
+      <h2 ref={headingRef} tabIndex={-1}>{task ? t('tasks.editor.editTitle') : t('tasks.editor.createTitle')}</h2>
+      <p>{t('tasks.editor.intro')}</p>
       <form ref={formRef} noValidate onSubmit={submit}>
-        <Field name="title" label="Título" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={80} error={attempted && !title.trim() ? 'Escribe un título.' : undefined} />
-        <Field name="summary" label="Resumen" value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={120} error={attempted && !summary.trim() ? 'Escribe un resumen.' : undefined} />
+        <Field name="title" label={t('tasks.field.title')} value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={80} error={attempted && !title.trim() ? t('tasks.editor.titleRequired') : undefined} />
+        <Field name="summary" label={t('tasks.field.summary')} value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={120} error={attempted && !summary.trim() ? t('tasks.editor.summaryRequired') : undefined} />
         <div className="task-field">
-          <label htmlFor={descriptionId}>Descripción</label>
+          <label htmlFor={descriptionId}>{t('tasks.field.description')}</label>
           <textarea id={descriptionId} name="description" value={description} onChange={(event) => setDescription(event.target.value)} rows={4} />
         </div>
         <div className="task-field">
-          <label htmlFor={statusId}>Estado de tarea</label>
+          <label htmlFor={statusId}>{t('tasks.field.status')}</label>
           <select id={statusId} name="status" value={status} onChange={(event) => setStatus(event.target.value as TaskStatus)}>
-            {taskStatuses.map((value) => <option key={value} value={value}>{taskStatusLabels[value]}</option>)}
+            {taskStatuses.map((value) => <option key={value} value={value}>{t(taskStatusLabelKeys[value])}</option>)}
           </select>
         </div>
-        <p className="task-note">Este formulario no crea Jobs ni solicita aprobaciones.</p>
-        {saveError && <p className="task-save-error" role="alert">No se pudo guardar la tarea de demostración. Vuelve a intentarlo.</p>}
+        <p className="task-note">{t('tasks.editor.noJobsNote')}</p>
+        {saveError && <p className="task-save-error" role="alert">{t('tasks.editor.saveError')}</p>}
         <div className="task-form-actions">
-          <Button type="submit">Guardar en la demostración</Button>
-          <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>
+          <Button type="submit">{t('tasks.editor.save')}</Button>
+          <Button type="button" variant="secondary" onClick={onCancel}>{t('tasks.editor.cancel')}</Button>
         </div>
       </form>
     </Surface>

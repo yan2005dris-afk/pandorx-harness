@@ -1,12 +1,14 @@
+import type { MessageKey } from '../../shared/i18n/messages'
+
 export const taskStatuses = ['plan', 'progress', 'review', 'done'] as const
 
 export type TaskStatus = (typeof taskStatuses)[number]
 
-export const taskStatusLabels: Record<TaskStatus, string> = {
-  plan: 'Plan',
-  progress: 'En curso',
-  review: 'Revisión',
-  done: 'Hecho',
+export const taskStatusLabelKeys: Record<TaskStatus, MessageKey> = {
+  plan: 'tasks.status.plan',
+  progress: 'tasks.status.progress',
+  review: 'tasks.status.review',
+  done: 'tasks.status.done',
 }
 
 // toTaskStatus validates an external status against the four board states;
