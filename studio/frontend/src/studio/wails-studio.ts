@@ -31,9 +31,10 @@ export type WorkspaceActions = {
 }
 
 // ProviderActions reads the provider catalog and the effective model of each
-// role; it needs no opened project.
+// role, and assigns the model of a role; it needs no opened project.
 export type ProviderActions = {
   providers(): Promise<CatalogView>
+  assignRole(role: string, model: string): Promise<CatalogView>
 }
 
 export function createWailsWorkspaceActions(binding: WorkspaceServiceBinding): WorkspaceActions {
@@ -53,7 +54,10 @@ export function createWailsWorkspaceActions(binding: WorkspaceServiceBinding): W
 }
 
 export function createWailsProviderActions(binding: ProviderServiceBinding): ProviderActions {
-  return { providers: () => binding.Providers() }
+  return {
+    providers: () => binding.Providers(),
+    assignRole: (role, model) => binding.AssignRole(role, model),
+  }
 }
 
 export function createWailsStudioActions(binding: StudioBinding): StudioActions {
