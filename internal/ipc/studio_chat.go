@@ -2,6 +2,7 @@ package ipc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -21,10 +22,19 @@ const (
 	studioChatTurnTimeout  = 2 * time.Minute
 )
 
-// handleStudioChat serves chat/send: one synchronous turn of the orchestrator
-// over a conversation, with both messages persisted. The conversation is the
-// given one, or the one of the task scope; the empty scope is the general
-// thread (ADR 0041 D1).
+// activeChatTurn is the one chat turn running on a connection: its request id
+// correlates the notifications and its cancel stops it.
+type activeChatTurn struct {
+	requestID      string
+	conversationID string
+	cancel         context.CancelFunc
+}
+
+// handleStudioChat accepts chat/send: one turn of the orchestrator over a
+// conversation, run in the background so the answer streams. The conversation
+// is the given one, or the one of the task scope; the empty scope is the
+// general thread (ADR 0041 D1). The reply is the acceptance, not the answer:
+// the turn reports itself as chat/delta, chat/done or chat/error.
 func (s *jobStdioSession) handleStudioChat(ctx context.Context, params jobProtocolParams) (any, *jobRPCError) {
 	if params.Type != "chat_send" {
 		return nil, rpcError(-32602, "invalid params", "invalid_params")
@@ -44,7 +54,8 @@ func (s *jobStdioSession) handleStudioChat(ctx context.Context, params jobProtoc
 	if runtime == nil {
 		built, err := newChatRuntime(s.workspace, s.dbPath)
 		if err != nil {
-			return nil, s.chatFailure("the chat runtime", err)
+			s.chatWarning("the chat runtime", err)
+			return nil, rpcError(-32000, "chat failed", "chat_failed")
 		}
 		runtime, s.chat = built, built
 	}
@@ -54,9 +65,77 @@ func (s *jobStdioSession) handleStudioChat(ctx context.Context, params jobProtoc
 	if conversationID == "" {
 		conversationID = runtime.conversationID(taskID)
 	}
+	// The turn derives from the server context: closing the server cancels it.
 	ctx, cancel := context.WithTimeout(ctx, studioChatTurnTimeout)
-	defer cancel()
+	active := &activeChatTurn{requestID: params.RequestID, conversationID: conversationID, cancel: cancel}
+	s.chatMu.Lock()
+	if s.chatTurn != nil {
+		s.chatMu.Unlock()
+		cancel()
+		return nil, rpcError(-32001, "a chat turn is already running", "chat_busy")
+	}
+	s.chatTurn = active
+	s.chatMu.Unlock()
+	go s.runStudioChat(ctx, active, runtime, params, taskID, lineageID)
+	return ipcclient.ChatAccepted{RequestID: params.RequestID, ConversationID: conversationID}, nil
+}
 
+// handleStudioChatCancel stops the active turn of the connection when the given
+// request id names it, or any active turn when none is given.
+func (s *jobStdioSession) handleStudioChatCancel(_ context.Context, params jobProtocolParams) (any, *jobRPCError) {
+	if params.Type != "chat_cancel" {
+		return nil, rpcError(-32602, "invalid params", "invalid_params")
+	}
+	s.chatMu.Lock()
+	active := s.chatTurn
+	matched := active != nil && (params.RequestID == "" || active.requestID == params.RequestID)
+	if matched {
+		active.cancel()
+	}
+	s.chatMu.Unlock()
+	if !matched {
+		return nil, rpcError(-32001, "no chat turn is running", "not_running")
+	}
+	return ipcclient.ChatCancelResult{Cancelled: true}, nil
+}
+
+// runStudioChat executes an accepted turn and reports it: deltas while it
+// streams, then done or error. The active turn is cleared when it ends,
+// whatever the outcome.
+func (s *jobStdioSession) runStudioChat(ctx context.Context, active *activeChatTurn, runtime *chatRuntime, params jobProtocolParams, taskID, lineageID string) {
+	defer func() {
+		active.cancel()
+		s.chatMu.Lock()
+		if s.chatTurn == active {
+			s.chatTurn = nil
+		}
+		s.chatMu.Unlock()
+	}()
+	result, err := s.completeStudioChat(ctx, active, runtime, params, taskID, lineageID)
+	if err != nil {
+		code, message := "chat_failed", "chat failed"
+		// A cancelled context is a cancellation, from chat/cancel or from
+		// the server closing; the turn timeout stays a failure.
+		if errors.Is(ctx.Err(), context.Canceled) {
+			code, message = "cancelled", "cancelled"
+		}
+		if notifyErr := s.notifyChat("chat/error", ipcclient.ChatError{
+			RequestID: active.requestID, ConversationID: active.conversationID, Code: code, Message: message,
+		}); notifyErr != nil {
+			s.chatWarning("report the chat error", notifyErr)
+		}
+		return
+	}
+	if notifyErr := s.notifyChat("chat/done", ipcclient.ChatDone{RequestID: active.requestID, ChatSendResult: *result}); notifyErr != nil {
+		s.chatWarning("report the chat answer", notifyErr)
+	}
+}
+
+// completeStudioChat runs one turn over the conversation, persisting both
+// messages and the provider session, and returns the answer with its
+// provenance.
+func (s *jobStdioSession) completeStudioChat(ctx context.Context, active *activeChatTurn, runtime *chatRuntime, params jobProtocolParams, taskID, lineageID string) (*ipcclient.ChatSendResult, error) {
+	conversationID, message := active.conversationID, params.Message
 	if err := runtime.ensureConversation(ctx, conversationID, taskID, lineageID); err != nil {
 		return nil, s.chatFailure("the conversation", err)
 	}
@@ -84,6 +163,15 @@ func (s *jobStdioSession) handleStudioChat(ctx context.Context, params jobProtoc
 	answer, err := runtime.turn.Complete(ctx, turn.Request{
 		Prompt: studioChatPrompt(message), History: chatHistory(history),
 		SessionID: sessionID, StoredSession: stored, SessionOwner: owner,
+		OnDelta: func(delta string) {
+			if notifyErr := s.notifyChat("chat/delta", ipcclient.ChatDelta{
+				RequestID: active.requestID, ConversationID: conversationID, Delta: delta,
+			}); notifyErr != nil {
+				// A delta that cannot be delivered ends the turn: the
+				// consumer must not take a partial answer as whole.
+				active.cancel()
+			}
+		},
 	})
 	if err != nil {
 		return nil, s.chatFailure("the chat turn", err)
@@ -127,13 +215,22 @@ func (s *jobStdioSession) handleStudioChat(ctx context.Context, params jobProtoc
 		}
 	}
 
-	return ipcclient.ChatSendResult{
+	return &ipcclient.ChatSendResult{
 		ConversationID: conversationID, Message: answer.Response.Output,
 		Provider: answer.Provider, Model: answer.Model,
 		TokensIn: answer.Response.TokensIn, TokensOut: answer.Response.TokensOut,
 		CostUSD: answer.Response.CostUSD, DurationMS: answer.Response.DurationMs,
 		SessionID: answeredID,
 	}, nil
+}
+
+// notifyChat writes one chat notification; the writer serializes it with the
+// responses and the job events of the connection.
+func (s *jobStdioSession) notifyChat(method string, params any) error {
+	if s.writer == nil {
+		return nil
+	}
+	return s.writer.write(jobRPCNotification{JSONRPC: "2.0", Method: method, Params: params})
 }
 
 // studioChatPrompt is the instruction the orchestrator reads in every turn: the
@@ -167,10 +264,10 @@ func chatHistory(messages []chat.ChatMessage) []runner.Turn {
 	return turns
 }
 
-// chatFailure reports a chat error without secrets.
-func (s *jobStdioSession) chatFailure(operation string, err error) *jobRPCError {
+// chatFailure records a chat error without secrets and returns the cause.
+func (s *jobStdioSession) chatFailure(operation string, err error) error {
 	s.chatWarning(operation, err)
-	return rpcError(-32000, "chat failed", "chat_failed")
+	return err
 }
 
 func (s *jobStdioSession) chatWarning(operation string, err error) {

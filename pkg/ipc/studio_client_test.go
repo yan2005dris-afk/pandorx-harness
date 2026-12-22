@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -111,5 +112,79 @@ func TestStudioClientReportsClosedConnection(t *testing.T) {
 	client := newStudioClient(clientConn)
 	if _, err := client.Tasks(context.Background(), ""); err == nil {
 		t.Fatal("Tasks succeeded on a closed connection")
+	}
+}
+
+func TestStudioClientChatSendStreamsDeltasAndReturnsTheAnswer(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	go respondOnce(t, serverConn, func(request RPCRequest) []any {
+		var params ProtocolParams
+		if err := json.Unmarshal(request.Params, &params); err != nil {
+			t.Errorf("decode params: %v", err)
+		}
+		if params.Type != "chat_send" || params.Message != "hola" {
+			t.Errorf("params = %+v, want a chat_send with the message", params)
+		}
+		notification := func(method string, payload any) RPCNotification {
+			return RPCNotification{JSONRPC: "2.0", Method: method, Params: payload}
+		}
+		delta := func(requestID, text string) RPCNotification {
+			return notification("chat/delta", ChatDelta{RequestID: requestID, ConversationID: "conv-1", Delta: text})
+		}
+		return []any{
+			// A delta and a job event may arrive before the acceptance.
+			delta(params.RequestID, "ho"),
+			notification("jobs/event", map[string]any{"type": "job_event"}),
+			RPCResponse{JSONRPC: "2.0", ID: request.ID, Result: ChatAccepted{RequestID: params.RequestID, ConversationID: "conv-1"}},
+			// Another request is ignored, whatever it says.
+			delta("other", "ajena"),
+			notification("chat/done", ChatDone{RequestID: "other", ChatSendResult: ChatSendResult{Message: "ajena"}}),
+			delta(params.RequestID, "la"),
+			notification("chat/done", ChatDone{RequestID: params.RequestID, ChatSendResult: ChatSendResult{
+				ConversationID: "conv-1", Message: "hola", Provider: "claude", SessionID: "sess-1",
+			}}),
+		}
+	})
+
+	var deltas []string
+	result, err := newStudioClient(clientConn).ChatSend(context.Background(), ChatSendRequest{Message: "hola"}, func(delta string) {
+		deltas = append(deltas, delta)
+	})
+	if err != nil {
+		t.Fatalf("ChatSend: %v", err)
+	}
+	if strings.Join(deltas, "") != "hola" {
+		t.Errorf("deltas = %q, want only the streamed answer of this request", deltas)
+	}
+	if result.Message != "hola" || result.Provider != "claude" || result.SessionID != "sess-1" {
+		t.Errorf("result = %+v, want the done payload", result)
+	}
+}
+
+func TestStudioClientChatSendReturnsTheTypedFailure(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	go respondOnce(t, serverConn, func(request RPCRequest) []any {
+		var params ProtocolParams
+		if err := json.Unmarshal(request.Params, &params); err != nil {
+			t.Errorf("decode params: %v", err)
+		}
+		return []any{
+			RPCResponse{JSONRPC: "2.0", ID: request.ID, Result: ChatAccepted{RequestID: params.RequestID, ConversationID: "conv-1"}},
+			RPCNotification{JSONRPC: "2.0", Method: "chat/error", Params: ChatError{
+				RequestID: params.RequestID, ConversationID: "conv-1", Code: "cancelled", Message: "cancelled",
+			}},
+		}
+	})
+
+	_, err := newStudioClient(clientConn).ChatSend(context.Background(), ChatSendRequest{Message: "hola"}, nil)
+	var failure *ChatFailure
+	if !errors.As(err, &failure) || failure.Code != "cancelled" {
+		t.Fatalf("err = %v, want a cancelled *ChatFailure", err)
 	}
 }

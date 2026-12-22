@@ -67,6 +67,9 @@ type jobStdioSession struct {
 	surface       jobs.AnswerSurface
 	// chat is the conversational runtime, composed on the first chat/send.
 	chat *chatRuntime
+	// chatMu guards chatTurn, the one turn running on the connection.
+	chatMu   sync.Mutex
+	chatTurn *activeChatTurn
 }
 
 type jobStdioWriter struct {
@@ -87,6 +90,10 @@ func ServeStdioWithDB(ctx context.Context, input io.Reader, output, diagnostics 
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// Chat turns derive from this context: when serving stops, a running turn
+	// is cancelled instead of outliving the connection.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if _, err := fmt.Fprintln(diagnostics, "pandorx job stdio: protocol ready"); err != nil {
 		return err
 	}
@@ -205,7 +212,9 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 	if params.Protocol != "pandorx.job-subscription" || params.Version != 1 {
 		return nil, rpcError(-32602, "unsupported protocol version", "unsupported_version")
 	}
-	if params.RequestID != request.IDText {
+	// chat/cancel may omit its request id: it then cancels whichever turn is
+	// running, and its own frame id is the correlation id.
+	if params.RequestID != request.IDText && !(request.Method == "chat/cancel" && params.RequestID == "") {
 		return nil, rpcError(-32602, "invalid params", "invalid_params")
 	}
 	switch request.Method {
@@ -213,6 +222,8 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 		return s.handleStudioRead(ctx, request.Method, params)
 	case "chat/send":
 		return s.handleStudioChat(ctx, params)
+	case "chat/cancel":
+		return s.handleStudioChatCancel(ctx, params)
 	case "runs/authorize":
 		return s.handleStudioAuthorize(ctx, params)
 	case "jobs/subscribe":

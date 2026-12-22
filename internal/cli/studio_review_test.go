@@ -163,11 +163,19 @@ func reviewBrokerConn(t *testing.T, workspace, dbPath, jobID string) func(id, me
 			t.Fatalf("write request %s: %v", id, err)
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		var msg map[string]any
-		if err := reader.Decode(&msg); err != nil {
-			t.Fatalf("read response %s: %v (diag: %s)", id, err, diag.String())
+		for {
+			var msg map[string]any
+			if err := reader.Decode(&msg); err != nil {
+				t.Fatalf("read response %s: %v (diag: %s)", id, err, diag.String())
+			}
+			// The event poll of the subscription can deliver jobs/event
+			// notifications between requests: skip them until the response
+			// of this request arrives.
+			if msg["id"] != id {
+				continue
+			}
+			return msg
 		}
-		return msg
 	}
 	if accepted := send("sub-"+jobID, "jobs/subscribe", "subscribe", map[string]any{"job_id": jobID, "after_cursor": 0}); accepted["result"] == nil {
 		t.Fatalf("subscribe to %s = %v", jobID, accepted)
