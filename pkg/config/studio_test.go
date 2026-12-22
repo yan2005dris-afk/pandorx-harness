@@ -113,6 +113,67 @@ func TestReadGroupsModelsByProvider(t *testing.T) {
 	t.Error("the ollama provider group is missing")
 }
 
+// TestAssignRoleModelPersistsOnlyTheChosenRole checks that the assignment is
+// written to the machine configuration, that the API key survives on disk but
+// never in the projection, and that the defaults nobody chose are not saved.
+func TestAssignRoleModelPersistsOnlyTheChosenRole(t *testing.T) {
+	const secret = "sk-ant-ficticia-no-debe-salir"
+	machineConfig(t, `{"schema_version":1,"api_keys":{"claude":"`+secret+`"}}`)
+	workspace := t.TempDir()
+
+	catalog, err := AssignRoleModel(workspace, "reviewer", config.DefaultReviewerModel)
+	if err != nil {
+		t.Fatalf("AssignRoleModel: %v", err)
+	}
+	if role := roleByID(t, catalog, "reviewer"); role.Model != config.DefaultReviewerModel {
+		t.Errorf("reviewer model = %q, want %q", role.Model, config.DefaultReviewerModel)
+	}
+
+	data, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".pandorx", "config.json"))
+	if err != nil {
+		t.Fatalf("read saved config: %v", err)
+	}
+	var saved struct {
+		APIKeys         map[string]string `json:"api_keys"`
+		RoleAssignments map[string]any    `json:"role_assignments"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatalf("unmarshal saved config: %v", err)
+	}
+	if saved.APIKeys["claude"] != secret {
+		t.Errorf("the API key was lost: %q", saved.APIKeys["claude"])
+	}
+	if got := saved.RoleAssignments["reviewer_model"]; got != config.DefaultReviewerModel {
+		t.Errorf("persisted reviewer model = %v, want %q", got, config.DefaultReviewerModel)
+	}
+	// A role nobody configured is not persisted with its default.
+	if got := saved.RoleAssignments["orchestrator_model"]; got != "" {
+		t.Errorf("persisted orchestrator model = %v, want empty", got)
+	}
+
+	projected, err := json.Marshal(catalog)
+	if err != nil {
+		t.Fatalf("marshal catalog: %v", err)
+	}
+	if strings.Contains(string(projected), secret) {
+		t.Errorf("the projection leaked the API key %q", secret)
+	}
+}
+
+// TestAssignRoleModelRejectsUnknownRoleAndModel checks the two validations
+// before anything is written.
+func TestAssignRoleModelRejectsUnknownRoleAndModel(t *testing.T) {
+	machineConfig(t, "")
+	workspace := t.TempDir()
+
+	if _, err := AssignRoleModel(workspace, "planner", config.DefaultReviewerModel); err == nil || !strings.Contains(err.Error(), "unknown role") {
+		t.Errorf("unknown role error = %v, want an unknown role rejection", err)
+	}
+	if _, err := AssignRoleModel(workspace, "reviewer", "no/existe"); err == nil || !strings.Contains(err.Error(), "not in the catalog") {
+		t.Errorf("unknown model error = %v, want a catalog rejection", err)
+	}
+}
+
 // TestGroupByProviderNeverReturnsNullLists checks that clients can iterate
 // every list: a model without recommended roles projects as [], never null.
 func TestGroupByProviderNeverReturnsNullLists(t *testing.T) {

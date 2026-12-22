@@ -1,10 +1,10 @@
 // Package config projects the configuration of the machine and the workspace
 // for clients that cannot import internal packages, such as Studio.
 //
-// It is a read-only bridge over the configuration service: it returns ids,
-// labels, prices and availability, never credentials. The machine
-// configuration lives in ~/.pandorx/config.json and the workspace
-// configuration in <workspace>/.pandorx/config.json.
+// It bridges the configuration service: it reads ids, labels, prices and
+// availability, and assigns the model of a role, but it never returns
+// credentials. The machine configuration lives in ~/.pandorx/config.json and
+// the workspace configuration in <workspace>/.pandorx/config.json.
 package config
 
 import (
@@ -49,17 +49,25 @@ type Catalog struct {
 	Roles     []Role     `json:"roles"`
 }
 
-// Read projects the catalog and the role assignments. An empty workspace
-// reads the configuration of the current directory.
-func Read(workspace string) (Catalog, error) {
+// openService composes the configuration of the machine and of the workspace.
+// An empty workspace reads the configuration of the current directory.
+func openService(workspace string) (*config.ConfigService, error) {
 	if workspace == "" {
 		workspace = "."
 	}
 	machine, err := config.NewMachineConfigStoreFS("")
 	if err != nil {
-		return Catalog{}, fmt.Errorf("providers: the configuration of the machine: %w", err)
+		return nil, fmt.Errorf("providers: the configuration of the machine: %w", err)
 	}
-	service := config.NewConfigService(machine, config.NewConfigStoreFS(workspace))
+	return config.NewConfigService(machine, config.NewConfigStoreFS(workspace)), nil
+}
+
+// Read projects the catalog and the role assignments.
+func Read(workspace string) (Catalog, error) {
+	service, err := openService(workspace)
+	if err != nil {
+		return Catalog{}, err
+	}
 	ctx := context.Background()
 	models, err := service.GetCombinedCatalog(ctx)
 	if err != nil {
@@ -70,6 +78,53 @@ func Read(workspace string) (Catalog, error) {
 		return Catalog{}, fmt.Errorf("providers: read the role assignments: %w", err)
 	}
 	return Catalog{Providers: groupByProvider(models), Roles: projectRoles(models, assignments)}, nil
+}
+
+// AssignRoleModel persists the model of one role in the machine configuration
+// and returns the updated projection.
+//
+// Only the configured assignments are read, never the effective ones: a role
+// nobody chose is not written with its default. The assignment is validated
+// against the combined catalog before it is saved.
+func AssignRoleModel(workspace, role, modelID string) (Catalog, error) {
+	service, err := openService(workspace)
+	if err != nil {
+		return Catalog{}, err
+	}
+	ctx := context.Background()
+	models, err := service.GetCombinedCatalog(ctx)
+	if err != nil {
+		return Catalog{}, fmt.Errorf("providers: read the model catalog: %w", err)
+	}
+	knownModel := false
+	for _, entry := range models {
+		if entry.ID == modelID {
+			knownModel = true
+			break
+		}
+	}
+	if !knownModel {
+		return Catalog{}, fmt.Errorf("providers: the model %q is not in the catalog", modelID)
+	}
+	assignments, err := service.GetConfiguredRoleAssignments(ctx)
+	if err != nil {
+		return Catalog{}, fmt.Errorf("providers: read the role assignments: %w", err)
+	}
+	assigned := false
+	for _, candidate := range roleOrder {
+		if candidate.id == role {
+			candidate.set(&assignments, modelID)
+			assigned = true
+			break
+		}
+	}
+	if !assigned {
+		return Catalog{}, fmt.Errorf("providers: unknown role %q", role)
+	}
+	if err := service.SetRoleAssignments(ctx, assignments); err != nil {
+		return Catalog{}, fmt.Errorf("providers: assign the model: %w", err)
+	}
+	return Read(workspace)
 }
 
 // groupByProvider keeps the order of the catalog and groups its models by the
@@ -108,10 +163,11 @@ var roleOrder = []struct {
 	id    string
 	label string
 	model func(config.RoleAssignments) string
+	set   func(*config.RoleAssignments, string)
 }{
-	{"orchestrator", "Orchestrator", func(r config.RoleAssignments) string { return r.OrchestratorModel }},
-	{"implementer", "Implementer", func(r config.RoleAssignments) string { return r.ImplementerModel }},
-	{"reviewer", "Reviewer", func(r config.RoleAssignments) string { return r.ReviewerModel }},
+	{"orchestrator", "Orchestrator", func(r config.RoleAssignments) string { return r.OrchestratorModel }, func(r *config.RoleAssignments, m string) { r.OrchestratorModel = m }},
+	{"implementer", "Implementer", func(r config.RoleAssignments) string { return r.ImplementerModel }, func(r *config.RoleAssignments, m string) { r.ImplementerModel = m }},
+	{"reviewer", "Reviewer", func(r config.RoleAssignments) string { return r.ReviewerModel }, func(r *config.RoleAssignments, m string) { r.ReviewerModel = m }},
 }
 
 // projectRoles joins each effective assignment with the provider of its model,

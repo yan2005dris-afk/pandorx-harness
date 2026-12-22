@@ -117,10 +117,12 @@ export type ProviderView = { id: string; label: string; hasAdapter: boolean; mod
 export type RoleView = { id: string; label: string; model: string; provider: string; available: boolean }
 export type CatalogView = { providers: ProviderView[]; roles: RoleView[] }
 
-// ProviderServiceBinding lee el catálogo de proveedores y el modelo efectivo de
-// cada rol. Es independiente de que haya un proyecto abierto.
+// ProviderServiceBinding lee el catálogo de proveedores, el modelo efectivo de
+// cada rol y permite asignar el modelo de un rol. Es independiente de que haya
+// un proyecto abierto.
 export type ProviderServiceBinding = {
   Providers(): Promise<CatalogView>
+  AssignRole(role: string, model: string): Promise<CatalogView>
 }
 
 // wailsStudioBinding devuelve el servicio Wails si la app corre dentro de Wails.
@@ -161,5 +163,6 @@ export function wailsProviderBinding(): ProviderServiceBinding | undefined {
   if (!hasWailsRuntime()) return undefined
   return {
     Providers: () => callByName<CatalogView>('main.ProviderService.Providers'),
+    AssignRole: (role, model) => callByName<CatalogView>('main.ProviderService.AssignRole', role, model),
   }
 }
