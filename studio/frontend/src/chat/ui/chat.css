@@ -105,6 +105,59 @@
 .chat-shell-context-remove:hover { border-color: var(--color-border-control); }
 .chat-shell-context-remove:focus-visible { outline: var(--focus-ring-width) solid var(--color-focus); outline-offset: var(--focus-ring-offset); }
 
+/* Paleta `/`: desplegable sobre el composer con los comandos filtrados. */
+.chat-composer-input { position: relative; }
+.chat-palette {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: 20;
+  display: grid;
+  max-height: 14rem;
+  margin: 0;
+  padding: var(--space-2);
+  overflow-y: auto;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  list-style: none;
+}
+.chat-palette-item {
+  display: flex;
+  width: 100%;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.chat-palette-item code { flex: none; font-family: var(--font-family-mono); }
+.chat-palette-item span { min-width: 0; color: var(--color-text-secondary); font-size: .8125rem; overflow-wrap: anywhere; }
+.chat-palette-item:hover,
+.chat-palette-item--active { background: var(--color-surface-canvas); }
+.chat-palette-item:disabled { color: var(--color-disabled-text); cursor: not-allowed; }
+.chat-palette-item:focus-visible { outline: var(--focus-ring-width) solid var(--color-focus); outline-offset: var(--focus-ring-offset); }
+
+/* Bloque local de /help, /agent y /model: nunca se persiste. */
+.chat-command-block { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-left: 3px solid var(--color-accent); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.chat-command-block ul { display: grid; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.chat-command-block li { font-size: .8125rem; overflow-wrap: anywhere; }
+
+/* Selector de /resume: lee sesiones guardadas y entra en una sin escribir. */
+.chat-resume { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border-control); border-radius: var(--radius-card); background: var(--color-surface-canvas); }
+.chat-resume-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.chat-resume-heading h3 { margin: 0; font-size: 1rem; }
+.chat-resume-close { flex: none; width: 1.75rem; height: 1.75rem; padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; line-height: 1; cursor: pointer; }
+.chat-resume-close:hover { border-color: var(--color-border-control); }
+.chat-resume-close:focus-visible { outline: var(--focus-ring-width) solid var(--color-focus); outline-offset: var(--focus-ring-offset); }
+.chat-resume .chat-conversations { max-height: 18rem; overflow-y: auto; }
+
 /* Anuncio del stream para lectores de pantalla: presente sin ocupar espacio. */
 .chat-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
