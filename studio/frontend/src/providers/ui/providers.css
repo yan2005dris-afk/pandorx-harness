@@ -63,3 +63,9 @@
 
 .providers-state { margin: 0; color: var(--color-text-secondary); }
 .providers-state--error { color: var(--color-error); }
+
+/* Pestañas de la sección: Modelos y Roles comparten el mismo espacio. */
+.providers-tabs { display: flex; gap: .25rem; width: fit-content; padding: .25rem; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-muted); }
+.providers-tabs button { padding: .35rem .8rem; border: 0; border-radius: calc(var(--radius-control) - 2px); background: transparent; color: var(--color-text-secondary); font: inherit; font-size: var(--font-size-small); font-weight: var(--font-weight-semibold); cursor: pointer; }
+.providers-tabs button[aria-selected='true'] { background: var(--color-surface-raised); color: var(--color-text-primary); box-shadow: 0 1px 2px rgb(29 28 26 / .08); }
+.providers-roles { padding: 0; }

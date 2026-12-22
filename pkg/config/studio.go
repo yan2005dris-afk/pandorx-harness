@@ -100,15 +100,16 @@ func groupByProvider(models []config.ModelCatalogEntry) []Provider {
 	return out
 }
 
-// roleOrder is the roles the projection reports, in the order the setup shows
-// them.
+// roleOrder is the roles the agent catalog ships, in the order the setup shows
+// them. The planner was folded into the orchestrator: its assignment survives
+// in the configuration for compatibility but it is not an agent and is not
+// projected.
 var roleOrder = []struct {
 	id    string
 	label string
 	model func(config.RoleAssignments) string
 }{
 	{"orchestrator", "Orchestrator", func(r config.RoleAssignments) string { return r.OrchestratorModel }},
-	{"planner", "Planner", func(r config.RoleAssignments) string { return r.PlannerModel }},
 	{"implementer", "Implementer", func(r config.RoleAssignments) string { return r.ImplementerModel }},
 	{"reviewer", "Reviewer", func(r config.RoleAssignments) string { return r.ReviewerModel }},
 }
