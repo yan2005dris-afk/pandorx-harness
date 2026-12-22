@@ -55,6 +55,7 @@ describe('createWailsTaskRepository', () => {
     conversations: async () => ({ schema: 'pandorx.studio.conversation_list/v1', conversations: [] }),
     chatSend: async () => ({ conversation_id: '', message: '' }),
     chatCancel: async () => {},
+    runShell: async () => ({ exitCode: 0, output: '', truncated: false, durationMs: 0 }),
   }
 
   it('lists and reads tasks over the workspace actions', async () => {

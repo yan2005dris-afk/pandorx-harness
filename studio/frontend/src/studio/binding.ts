@@ -75,6 +75,10 @@ export type StudioBinding = SessionServiceBinding & {
 // WorkspacePaths son las rutas resueltas de una carpeta de proyecto.
 export type WorkspacePaths = { workspace: string; dbPath: string; socketPath: string; broker: string; initialized: boolean }
 
+// ShellResult es el resultado acotado de un comando local en el workspace:
+// salida combinada, código de salida, aviso de truncado y duración.
+export type ShellResult = { exitCode: number; output: string; truncated: boolean; durationMs: number }
+
 // ConversationListView es la lista de conversaciones guardadas del proyecto.
 export type ConversationSummaryView = {
   schema: string
@@ -97,6 +101,7 @@ export type WorkspaceServiceBinding = {
   Conversations(): Promise<ConversationListView>
   ChatSend(request: ChatSendRequest): Promise<ChatSendResult>
   ChatCancel(): Promise<void>
+  RunShell(command: string): Promise<ShellResult>
 }
 
 // wailsStudioBinding devuelve el servicio Wails si la app corre dentro de Wails.
@@ -126,5 +131,6 @@ export function wailsWorkspaceBinding(): WorkspaceServiceBinding | undefined {
     Conversations: () => callByName<ConversationListView>('main.WorkspaceService.Conversations'),
     ChatSend: (request) => callByName<ChatSendResult>('main.WorkspaceService.ChatSend', request),
     ChatCancel: () => callByName<void>('main.WorkspaceService.ChatCancel'),
+    RunShell: (command) => callByName<ShellResult>('main.WorkspaceService.RunShell', command),
   }
 }

@@ -1,10 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	ipc "github.com/yan2005dris-afk/pandorx/pkg/ipc"
@@ -28,8 +34,9 @@ type WorkspacePaths struct {
 type WorkspaceService struct {
 	broker *brokerRuntime
 
-	mu     sync.Mutex
-	client *ipc.StudioClient
+	mu        sync.Mutex
+	client    *ipc.StudioClient
+	workspace string
 }
 
 // NewWorkspaceService returns the service bound by main.
@@ -55,6 +62,11 @@ func (s *WorkspaceService) Open() (WorkspacePaths, error) {
 	if err != nil || paths.Workspace == "" {
 		return paths, err
 	}
+	// The workspace directory is kept for the local commands of the chat, also
+	// when the project is not initialized yet and no broker starts.
+	s.mu.Lock()
+	s.workspace = paths.Workspace
+	s.mu.Unlock()
 	// A folder without an initialized project only reports its paths: starting
 	// a broker there would serve an empty database.
 	if !fileExists(paths.DBPath) {
@@ -158,11 +170,119 @@ func (s *WorkspaceService) ChatCancel() error {
 	return client.ChatCancel(context.Background(), "")
 }
 
+// ShellResult is the bounded outcome of one local command: the combined
+// output, its exit code and how long it took.
+type ShellResult struct {
+	ExitCode   int    `json:"exitCode"`
+	Output     string `json:"output"`
+	Truncated  bool   `json:"truncated"`
+	DurationMs int64  `json:"durationMs"`
+}
+
+const (
+	// shellCommandLimit bounds one command line (4 KiB).
+	shellCommandLimit = 4 << 10
+	// shellOutputLimit bounds the combined output kept from one command (64 KiB).
+	shellOutputLimit = 64 << 10
+	// shellTimeout bounds one command run (60 s).
+	shellTimeout = 60 * time.Second
+)
+
+// RunShell runs one command in the directory of the opened workspace and
+// returns its bounded combined output. A non-zero exit code is a result, not
+// an error; only a command that cannot start or finish (timeout) reports one.
+func (s *WorkspaceService) RunShell(command string) (ShellResult, error) {
+	s.mu.Lock()
+	dir := s.workspace
+	s.mu.Unlock()
+	if dir == "" {
+		return ShellResult{}, errNoWorkspace
+	}
+	if strings.TrimSpace(command) == "" {
+		return ShellResult{}, errors.New("shell: empty command")
+	}
+	if len(command) > shellCommandLimit {
+		return ShellResult{}, fmt.Errorf("shell: command exceeds %d bytes", shellCommandLimit)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), shellTimeout)
+	defer cancel()
+	name, args := "sh", []string{"-lc", command}
+	if runtime.GOOS == "windows" {
+		name, args = "cmd", []string{"/C", command}
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	// The workspace tools resolve from the user's environment (PATH, HOME…);
+	// only the working directory changes.
+	cmd.Env = os.Environ()
+	output := &limitedBuffer{limit: shellOutputLimit}
+	// One shared writer keeps stdout and stderr interleaved in arrival order.
+	cmd.Stdout = output
+	cmd.Stderr = output
+	started := time.Now()
+	err := cmd.Run()
+	result := ShellResult{
+		Output:     output.String(),
+		Truncated:  output.Truncated(),
+		DurationMs: time.Since(started).Milliseconds(),
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		return result, fmt.Errorf("shell: command timed out after %s", shellTimeout)
+	}
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			result.ExitCode = exit.ExitCode()
+			return result, nil
+		}
+		return result, err
+	}
+	return result, nil
+}
+
+// limitedBuffer keeps the first limit bytes written to it and drains the rest,
+// so a command never blocks on a full pipe after the cap is reached.
+type limitedBuffer struct {
+	mu        sync.Mutex
+	buf       bytes.Buffer
+	limit     int
+	truncated bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if room := b.limit - b.buf.Len(); room > 0 {
+		if len(p) <= room {
+			b.buf.Write(p)
+		} else {
+			b.buf.Write(p[:room])
+			b.truncated = true
+		}
+	} else if len(p) > 0 {
+		b.truncated = true
+	}
+	return len(p), nil
+}
+
+func (b *limitedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *limitedBuffer) Truncated() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.truncated
+}
+
 // Close ends the IPC client and the broker started here.
 func (s *WorkspaceService) Close() {
 	s.mu.Lock()
 	client := s.client
 	s.client = nil
+	s.workspace = ""
 	s.mu.Unlock()
 	if client != nil {
 		_ = client.Close()

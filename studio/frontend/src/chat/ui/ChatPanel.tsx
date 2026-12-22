@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Events } from '@wailsio/runtime'
 import { useI18n } from '../../shared/i18n/I18nProvider'
 import { Surface } from '../../shared/ui/components'
-import type { ChatSendRequest, ConversationView, TaskView } from '../../studio/binding'
+import type { ChatSendRequest, ConversationView, ShellResult, TaskView } from '../../studio/binding'
 import { hasWailsRuntime } from '../../studio/wails-runtime'
 import type { WorkspaceActions } from '../../studio/wails-studio'
 import { appendDelta, mergeMessages } from './chat-stream'
@@ -22,6 +22,10 @@ type Phase = 'idle' | 'loading' | 'ready' | 'error'
 type ConversationEntry = { task: TaskView; conversationID: string }
 
 type ChatDeltaEvent = { conversation_id?: string; delta?: string }
+
+// ShellEntry is one local `!` command shown in the thread: it is never
+// persisted as a chat message.
+type ShellEntry = { id: number; command: string } & ShellResult
 
 // The broker only answers the orchestrator in this version.
 const agents = [
@@ -53,6 +57,53 @@ function messageBytes(text: string): number {
   return new TextEncoder().encode(text).length
 }
 
+// commandFromDraft reads the local command of a "!command" draft; null means
+// the draft is a normal message. The prefix is a stable identifier, not text
+// to translate.
+function commandFromDraft(draft: string): string | null {
+  const trimmed = draft.trim()
+  if (!trimmed.startsWith('!')) return null
+  return trimmed.slice(1).trim()
+}
+
+// truncateBytes cuts text to whole code points so it never splits a UTF-8
+// sequence.
+function truncateBytes(text: string, limit: number): string {
+  const encoder = new TextEncoder()
+  if (limit <= 0) return ''
+  if (encoder.encode(text).length <= limit) return text
+  let used = 0
+  let kept = ''
+  for (const char of text) {
+    const size = encoder.encode(char).length
+    if (used + size > limit) break
+    kept += char
+    used += size
+  }
+  return kept
+}
+
+// localCommandBlock wraps one shell result as the context prepended to the
+// next message, bounded to the given size.
+function localCommandBlock(entry: ShellEntry, limit: number): string {
+  const header = `<local-command>\n$ ${entry.command}\n`
+  const footer = '\n</local-command>'
+  const room = limit - messageBytes(header) - messageBytes(footer)
+  return header + truncateBytes(entry.output, room) + footer
+}
+
+// messageWithContext prepends the last shell result to a draft, leaving room
+// for the draft inside the broker message limit.
+function messageWithContext(draft: string, entry: ShellEntry | null): string {
+  if (!entry) return draft
+  const separator = '\n\n'
+  const room = chatMessageLimit - messageBytes(draft) - messageBytes(separator)
+  if (room <= 0) return draft
+  const message = `${localCommandBlock(entry, room)}${separator}${draft}`
+  // A header longer than the remaining room would overflow: send the draft.
+  return messageBytes(message) > chatMessageLimit ? draft : message
+}
+
 export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
   const { t } = useI18n()
   const [tasks, setTasks] = useState<TaskView[]>([])
@@ -72,9 +123,15 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
   const [stream, setStream] = useState('')
   const [turnError, setTurnError] = useState('')
   const [cancelled, setCancelled] = useState(false)
+  const [shellBlocks, setShellBlocks] = useState<ShellEntry[]>([])
+  const [shellContext, setShellContext] = useState<ShellEntry | null>(null)
+  const [pendingCommand, setPendingCommand] = useState<string | null>(null)
+  const [runningShell, setRunningShell] = useState(false)
+  const [shellError, setShellError] = useState('')
   const composer = useRef<HTMLTextAreaElement>(null)
   const sendingRef = useRef(false)
   const streamTarget = useRef('')
+  const shellSeq = useRef(0)
 
   // The project owns the list and the turn: opening or closing it resets the
   // selection and the live state of the previous project.
@@ -85,6 +142,10 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     setStream('')
     setTurnError('')
     setCancelled(false)
+    setShellBlocks([])
+    setShellContext(null)
+    setPendingCommand(null)
+    setShellError('')
   }, [workspace, workspaceOpened])
 
   // The task list is read from the opened project and refreshed after a turn,
@@ -179,8 +240,10 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
       conversation_id: selectedID || undefined,
       task_id: task?.id,
       agent,
-      message: draft,
+      message: messageWithContext(draft, shellContext),
     }
+    // The context travels inside this message: the next one starts clean.
+    setShellContext(null)
     setSending(true)
     setCancelling(false)
     setStream('')
@@ -220,6 +283,47 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     }
   }
 
+  // A draft starting with "!" is a local command: it is confirmed and run in
+  // the workspace instead of being sent to the agent.
+  function submitDraft() {
+    if (sending || runningShell) return
+    const command = commandFromDraft(draft)
+    if (command === null) {
+      void send()
+      return
+    }
+    setShellError('')
+    if (command === '') {
+      setShellError(t('chat.shellEmpty'))
+      return
+    }
+    if (!workspace || !workspaceOpened) {
+      setShellError(t('chat.shellNeedsProject'))
+      return
+    }
+    setPendingCommand(command)
+  }
+
+  async function runPendingCommand() {
+    if (!workspace || pendingCommand === null || runningShell) return
+    setRunningShell(true)
+    setShellError('')
+    try {
+      const result = await workspace.runShell(pendingCommand)
+      const entry: ShellEntry = { id: ++shellSeq.current, command: pendingCommand, ...result }
+      setShellBlocks((blocks) => [...blocks, entry])
+      // The output of the last command is offered as context for the next
+      // message until it is sent or removed.
+      setShellContext(entry)
+      setPendingCommand(null)
+      setDraft('')
+    } catch (error) {
+      setShellError(`${t('chat.shellError')} ${errorMessage(error)}`)
+    } finally {
+      setRunningShell(false)
+    }
+  }
+
   const entries = conversationEntries(tasks)
   const selectedTask = tasks.find((task) => task.slug === taskSlug)
   const selectedEntry = entries.find((entry) => entry.conversationID === selectedID)
@@ -227,7 +331,8 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
   const messages = mergeMessages(shownConversation?.messages ?? [], stream)
   const bytes = messageBytes(draft)
   const overLimit = bytes > chatMessageLimit
-  const canSend = !sending && draft.trim() !== '' && !overLimit
+  const shellCommand = commandFromDraft(draft)
+  const canSend = !sending && !runningShell && draft.trim() !== '' && !overLimit
 
   return (
     <Surface className="chat-panel" aria-labelledby="chat-title">
@@ -238,7 +343,10 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
         </div>
       </div>
       {!workspace || !workspaceOpened ? (
-        <p className="chat-state" role="status">{t('chat.noProject')}</p>
+        <>
+          <p className="chat-state" role="status">{t('chat.noProject')}</p>
+          <p className="chat-state">{t('chat.shellNeedsProject')}</p>
+        </>
       ) : (
         <div className="chat-layout">
           <section className="chat-list" aria-label={t('chat.conversations')}>
@@ -322,12 +430,38 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                 )}
               </>
             )}
+            {shellBlocks.map((entry) => (
+              <article key={entry.id} className="chat-shell-block" aria-label={t('chat.shellLocal')}>
+                <header className="chat-shell-heading"><code>$ {entry.command}</code></header>
+                {entry.output !== '' && <pre className="chat-shell-output">{entry.output}</pre>}
+                <footer className="chat-shell-meta">
+                  <span>{t('chat.shellExit')}: {entry.exitCode}</span>
+                  <span>{t('chat.shellDuration')}: {entry.durationMs} ms</span>
+                  {entry.truncated && <span className="chat-shell-truncated">{t('chat.shellTruncated')}</span>}
+                </footer>
+              </article>
+            ))}
             <p className="chat-announcement" aria-live="polite" aria-atomic="false">
               {sending ? stream : ''}
             </p>
             {sending && !stream && <p className="chat-state" role="status">{t('chat.sending')}</p>}
-            <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); void send() }}>
+            <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); submitDraft() }}>
               <label htmlFor="chat-message">{t('chat.composerLabel')}</label>
+              {pendingCommand !== null && (
+                <div className="chat-shell-confirm" role="group" aria-label={t('chat.shellConfirm')}>
+                  <p className="chat-shell-confirm-text">
+                    {t('chat.shellConfirm')}: <code>{pendingCommand}</code>
+                  </p>
+                  <div className="chat-shell-confirm-actions">
+                    <button type="button" className="button button--primary" disabled={runningShell || !workspace} onClick={() => void runPendingCommand()}>
+                      {runningShell ? t('chat.shellRunning') : t('chat.shellExecute')}
+                    </button>
+                    <button type="button" className="button button--secondary" disabled={runningShell} onClick={() => setPendingCommand(null)}>
+                      {t('chat.cancel')}
+                    </button>
+                  </div>
+                </div>
+              )}
               <textarea
                 id="chat-message"
                 ref={composer}
@@ -335,13 +469,30 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                 value={draft}
                 placeholder={t('chat.composerPlaceholder')}
                 aria-describedby="chat-message-limit"
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={(event) => {
+                  setDraft(event.target.value)
+                  // Editing the draft invalidates the confirmed command.
+                  if (pendingCommand !== null) setPendingCommand(null)
+                }}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter' || event.shiftKey || sending || event.nativeEvent.isComposing) return
                   event.preventDefault()
-                  void send()
+                  submitDraft()
                 }}
               />
+              {shellContext && (
+                <div className="chat-shell-context">
+                  <span>{t('chat.shellContext')} <code>{shellContext.command}</code></span>
+                  <button
+                    type="button"
+                    className="chat-shell-context-remove"
+                    aria-label={t('chat.shellContextRemove')}
+                    onClick={() => setShellContext(null)}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
               <div className="chat-composer-meta">
                 <span id="chat-message-limit" className={overLimit ? 'chat-limit chat-limit--error' : 'chat-limit'}>
                   {t('chat.limitLabel')} · {bytes} / {chatMessageLimit}
@@ -353,10 +504,13 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                       {cancelling ? t('chat.cancelling') : t('chat.cancel')}
                     </button>
                   ) : (
-                    <button type="submit" className="button button--primary" disabled={!canSend}>{t('chat.send')}</button>
+                    <button type="submit" className="button button--primary" disabled={!canSend || pendingCommand !== null}>
+                      {shellCommand !== null ? t('chat.shellExecute') : t('chat.send')}
+                    </button>
                   )}
                 </div>
               </div>
+              {shellError && <p className="chat-state chat-state--error" role="alert">{shellError}</p>}
               {cancelled && <p className="chat-state" role="status">{t('chat.cancelled')}</p>}
               {turnError && <p className="chat-state chat-state--error" role="alert">{t('chat.sendError')} {turnError}</p>}
             </form>
