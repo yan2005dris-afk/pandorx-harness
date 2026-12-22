@@ -52,6 +52,8 @@ describe('createWailsTaskRepository', () => {
     tasks: async () => ({ schema: 'pandorx.studio.task_list/v1', tasks: [baseView] }),
     task: async (slug: string) => (slug === baseView.slug ? baseView : undefined as unknown as TaskView),
     conversation: async (id: string) => ({ schema: 'pandorx.studio.conversation/v1', id, message_count: 0, messages: [] }),
+    chatSend: async () => ({ conversation_id: '', message: '' }),
+    chatCancel: async () => {},
   }
 
   it('lists and reads tasks over the workspace actions', async () => {

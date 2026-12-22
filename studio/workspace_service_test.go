@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	ipc "github.com/yan2005dris-afk/pandorx/pkg/ipc"
 )
 
 func TestFileExists(t *testing.T) {
@@ -36,6 +38,12 @@ func TestReadsWithoutWorkspaceFailCleanly(t *testing.T) {
 	}
 	if _, err := service.Conversation("cs_example"); !errors.Is(err, errNoWorkspace) {
 		t.Errorf("Conversation error = %v, want %v", err, errNoWorkspace)
+	}
+	if _, err := service.ChatSend(ipc.ChatSendRequest{Message: "hola"}); !errors.Is(err, errNoWorkspace) {
+		t.Errorf("ChatSend error = %v, want %v", err, errNoWorkspace)
+	}
+	if err := service.ChatCancel(); !errors.Is(err, errNoWorkspace) {
+		t.Errorf("ChatCancel error = %v, want %v", err, errNoWorkspace)
 	}
 }
 

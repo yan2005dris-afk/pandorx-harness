@@ -22,6 +22,7 @@
   cursor: pointer;
 }
 .chat-conversation:hover { border-color: var(--color-border-control); }
+.chat-conversation:disabled { border-color: var(--color-border); background: var(--color-disabled-surface); color: var(--color-disabled-text); cursor: not-allowed; }
 .chat-conversation[aria-pressed='true'] { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
 .chat-conversation strong { line-height: 1.35; overflow-wrap: anywhere; }
 .chat-conversation span { color: var(--color-text-secondary); font-family: var(--font-family-mono); font-size: .75rem; }
@@ -49,7 +50,46 @@
 
 .chat-state { margin: 0; color: var(--color-text-secondary); }
 .chat-state--error { color: var(--color-error); }
-.chat-compose-note { margin: 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--color-border); border-radius: var(--radius-control); color: var(--color-text-secondary); font-size: var(--font-size-small); }
+
+/* Selector de agente y de tarea: mismo control nativo que los campos de Studio. */
+.chat-scope { display: grid; gap: var(--space-2); }
+.chat-scope label { font-size: var(--font-size-small); font-weight: var(--font-weight-semibold); }
+.chat-scope select {
+  width: 100%;
+  min-height: var(--size-control-min);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+.chat-scope select:disabled { border-color: var(--color-border); background: var(--color-disabled-surface); color: var(--color-disabled-text); cursor: not-allowed; }
+
+/* Composer: textarea acotada y acciones junto al límite visible. */
+.chat-composer { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--color-border); }
+.chat-composer label { font-size: var(--font-size-small); font-weight: var(--font-weight-semibold); }
+.chat-composer textarea {
+  width: 100%;
+  min-height: 6rem;
+  max-height: 16rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+.chat-composer textarea:focus-visible { outline: var(--focus-ring-width) solid var(--color-focus); outline-offset: var(--focus-ring-offset); }
+.chat-composer-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.chat-composer-actions { display: flex; gap: var(--space-2); margin-inline-start: auto; }
+.chat-limit { color: var(--color-text-secondary); font-family: var(--font-family-mono); font-size: .75rem; }
+.chat-limit--error { color: var(--color-error); }
+
+/* Anuncio del stream para lectores de pantalla: presente sin ocupar espacio. */
+.chat-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (min-width: 900px) {
   .chat-layout { grid-template-columns: minmax(220px, 18rem) minmax(0, 1fr); align-items: start; }

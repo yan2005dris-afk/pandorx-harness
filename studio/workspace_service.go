@@ -120,6 +120,35 @@ func (s *WorkspaceService) Conversation(id string) (ipc.Conversation, error) {
 	return client.ReadConversation(context.Background(), id)
 }
 
+// ChatSend runs one chat turn over the opened workspace and forwards its
+// streamed fragments to the frontend as "chat:delta" events. The broker owns
+// the turn: Studio only relays the deltas and returns the final answer.
+func (s *WorkspaceService) ChatSend(request ipc.ChatSendRequest) (ipc.ChatSendResult, error) {
+	client, err := s.studio()
+	if err != nil {
+		return ipc.ChatSendResult{}, err
+	}
+	return client.ChatSend(context.Background(), request, func(delta string) {
+		if app := application.Get(); app != nil {
+			app.Event.Emit("chat:delta", map[string]string{
+				"conversation_id": request.ConversationID,
+				"delta":           delta,
+			})
+		}
+	})
+}
+
+// ChatCancel stops the chat turn running on the opened workspace. The broker
+// cancels the active turn when no request id is given; the streaming ChatSend
+// reports the outcome.
+func (s *WorkspaceService) ChatCancel() error {
+	client, err := s.studio()
+	if err != nil {
+		return err
+	}
+	return client.ChatCancel(context.Background(), "")
+}
+
 // Close ends the IPC client and the broker started here.
 func (s *WorkspaceService) Close() {
 	s.mu.Lock()

@@ -1,5 +1,5 @@
 import { createWailsReviewDecider, type ReviewDecisionRequest, type ReviewOutcome } from '../review/review-decision'
-import type { ConversationView, RunAuthorizationRequest, RunView, StudioBinding, TaskListView, TaskView, WorkspacePaths, WorkspaceServiceBinding } from './binding'
+import type { ChatSendRequest, ChatSendResult, ConversationView, RunAuthorizationRequest, RunView, StudioBinding, TaskListView, TaskView, WorkspacePaths, WorkspaceServiceBinding } from './binding'
 
 // StudioActions is the real surface App composes: the A46 reads and the
 // governed mutations, all over the broker. It never opens the database.
@@ -22,6 +22,8 @@ export type WorkspaceActions = {
   tasks(status: string): Promise<TaskListView>
   task(slug: string): Promise<TaskView>
   conversation(id: string): Promise<ConversationView>
+  chatSend(request: ChatSendRequest): Promise<ChatSendResult>
+  chatCancel(): Promise<void>
 }
 
 export function createWailsWorkspaceActions(binding: WorkspaceServiceBinding): WorkspaceActions {
@@ -31,6 +33,8 @@ export function createWailsWorkspaceActions(binding: WorkspaceServiceBinding): W
     tasks: (status) => binding.Tasks(status),
     task: (slug) => binding.Task(slug),
     conversation: (id) => binding.Conversation(id),
+    chatSend: (request) => binding.ChatSend(request),
+    chatCancel: () => binding.ChatCancel(),
   }
 }
 
