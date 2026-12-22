@@ -3,17 +3,13 @@ import type { MessageKey } from '../shared/i18n/messages'
 import { Surface } from '../shared/ui/components'
 import type { SectionId } from './StudioShell'
 
-export type ReservedSectionId = 'providers' | 'capabilities'
+export type ReservedSectionId = 'capabilities'
 
 export function isReservedSection(section: SectionId): section is ReservedSectionId {
-  return section === 'providers' || section === 'capabilities'
+  return section === 'capabilities'
 }
 
 const reservedContent: Record<ReservedSectionId, { title: MessageKey; body: MessageKey }> = {
-  providers: {
-    title: 'reserved.providers.title',
-    body: 'reserved.providers.body',
-  },
   capabilities: {
     title: 'reserved.capabilities.title',
     body: 'reserved.capabilities.body',

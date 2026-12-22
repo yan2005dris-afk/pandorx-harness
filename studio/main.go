@@ -21,6 +21,7 @@ func main() {
 		Services: []application.Service{
 			application.NewService(NewSessionService()),
 			application.NewService(workspace),
+			application.NewService(NewProviderService(workspace)),
 		},
 	})
 
