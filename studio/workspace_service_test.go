@@ -39,6 +39,9 @@ func TestReadsWithoutWorkspaceFailCleanly(t *testing.T) {
 	if _, err := service.Conversation("cs_example"); !errors.Is(err, errNoWorkspace) {
 		t.Errorf("Conversation error = %v, want %v", err, errNoWorkspace)
 	}
+	if _, err := service.Conversations(); !errors.Is(err, errNoWorkspace) {
+		t.Errorf("Conversations error = %v, want %v", err, errNoWorkspace)
+	}
 	if _, err := service.ChatSend(ipc.ChatSendRequest{Message: "hola"}); !errors.Is(err, errNoWorkspace) {
 		t.Errorf("ChatSend error = %v, want %v", err, errNoWorkspace)
 	}

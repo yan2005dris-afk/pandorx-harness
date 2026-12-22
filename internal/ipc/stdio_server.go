@@ -224,7 +224,7 @@ func (s *jobStdioSession) handle(ctx context.Context, request jobRPCRequest) (an
 		return nil, rpcError(-32602, "invalid params", "invalid_params")
 	}
 	switch request.Method {
-	case "tasks/list", "tasks/show", "runs/show", "conversation/show":
+	case "tasks/list", "tasks/show", "runs/show", "conversation/show", "conversations/list":
 		return s.handleStudioRead(ctx, request.Method, params)
 	case "chat/send":
 		return s.handleStudioChat(ctx, params)

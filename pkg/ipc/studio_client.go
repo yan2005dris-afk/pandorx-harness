@@ -208,6 +208,22 @@ func (c *StudioClient) ReadConversation(ctx context.Context, id string) (Convers
 	return conversation, nil
 }
 
+// Conversations lists the stored conversations of the workspace, newest first.
+func (c *StudioClient) Conversations(ctx context.Context) (ConversationList, error) {
+	raw, err := c.request(ctx, "conversations/list", "conversations_list", ProtocolParams{})
+	if err != nil {
+		return ConversationList{}, err
+	}
+	var list ConversationList
+	if err := decodeResult(raw, &list); err != nil {
+		return ConversationList{}, err
+	}
+	if list.Schema != ConversationListSchema {
+		return ConversationList{}, fmt.Errorf("ipc: unexpected conversation list schema %q", list.Schema)
+	}
+	return list, nil
+}
+
 // writeFrame writes one request frame. Frames are serialized because a chat
 // cancellation is written while a turn holds the client.
 func (c *StudioClient) writeFrame(frameID, method string, params ProtocolParams) error {

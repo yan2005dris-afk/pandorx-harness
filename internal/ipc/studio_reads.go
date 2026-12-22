@@ -45,12 +45,27 @@ func studioTaskDetail(task pdd.Task) ipcclient.TaskDetail {
 	return detail
 }
 
+// studioConversationList projects the stored conversations into the A46 list:
+// identity and scope only, in the order the repository returns them.
+func studioConversationList(sessions []chat.ChatSession) ipcclient.ConversationList {
+	list := ipcclient.ConversationList{Schema: ipcclient.ConversationListSchema, Conversations: make([]ipcclient.ConversationSummary, 0, len(sessions))}
+	for _, session := range sessions {
+		list.Conversations = append(list.Conversations, ipcclient.ConversationSummary{
+			Schema: ipcclient.ConversationSummarySchema,
+			ID:     session.ID, TaskID: session.TaskID, LineageID: session.LineageID,
+			UpdatedAt: session.UpdatedAt, MessageCount: session.MessageCount,
+		})
+	}
+	return list
+}
+
 // handleStudioRead serves the Studio task, run and conversation reads over IPC:
 // the broker owns the database and Studio only receives the A46 projection.
 func (s *jobStdioSession) handleStudioRead(ctx context.Context, method string, params jobProtocolParams) (any, *jobRPCError) {
 	expected := map[string]string{
 		"tasks/list": "tasks_list", "tasks/show": "tasks_show",
 		"runs/show": "runs_show", "conversation/show": "conversation_show",
+		"conversations/list": "conversations_list",
 	}[method]
 	if params.Type != expected {
 		return nil, rpcError(-32602, "invalid params", "invalid_params")
@@ -73,6 +88,15 @@ func (s *jobStdioSession) handleStudioRead(ctx context.Context, method string, p
 			return nil, rpcError(-32000, "run unavailable", "internal_error")
 		}
 		return studioRun(run), nil
+	}
+	if method == "conversations/list" {
+		repo := chat.NewChatRepositorySQLite(db)
+		sessions, err := repo.ListSessions(ctx)
+		if err != nil {
+			_, _ = fmt.Fprintf(s.diagnostics, "pandorx job stdio: list conversations failed: %v\n", err)
+			return nil, rpcError(-32000, "conversations unavailable", "internal_error")
+		}
+		return studioConversationList(sessions), nil
 	}
 	if method == "conversation/show" {
 		if strings.TrimSpace(params.ConversationID) == "" {

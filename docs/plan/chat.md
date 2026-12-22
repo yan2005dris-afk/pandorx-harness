@@ -96,3 +96,15 @@ Cada PR debe medir ≤600 líneas contadas; si una fase se excede, se divide.
 - Matriz inicial de proveedores con streaming real (se propone en 6.2).
 - ¿El coste se muestra por turno o acumulado por conversación?
 - ¿Límite de turnos concurrentes por proyecto (uno como la TUI, o varios)?
+
+## Fase 7: prefijos tipo IDE en el chat
+
+Decisiones del humano: `!` ejecuta de verdad en el workspace (con confirmación, timeout y salida acotada) y su salida se adjunta como contexto del siguiente mensaje; `/` incluye reutilizar sesiones existentes (`/resume` o `/session`) para entrar en una conversación ya iniciada sin crear otra hasta escribir.
+
+| PR | Alcance |
+|---|---|
+| 7.1 | Lectura `conversations/list` del broker: resumen de sesiones guardadas (identidad, ámbito, fecha y nº de mensajes), cliente y binding de Studio. |
+| 7.2 | Ejecución local `!`: método Go de Studio con timeout y salida acotada, modo `!` en el composer con confirmación, bloque de salida y adjunto al siguiente mensaje. |
+| 7.3 | Paleta `/`: `/resume` (selector de sesiones existentes), `/nueva`, `/limpiar`, `/cancelar`, `/agente`, `/modelo` y `/ayuda`. |
+
+Límites: `!` solo con proyecto abierto y nunca en navegador; 60 s y 64 KiB de salida; la confirmación muestra el comando exacto. La paleta `/` es UI: no crea ni escribe nada hasta que se envía.

@@ -120,6 +120,15 @@ func (s *WorkspaceService) Conversation(id string) (ipc.Conversation, error) {
 	return client.ReadConversation(context.Background(), id)
 }
 
+// Conversations lists the stored conversations of the opened workspace.
+func (s *WorkspaceService) Conversations() (ipc.ConversationList, error) {
+	client, err := s.studio()
+	if err != nil {
+		return ipc.ConversationList{}, err
+	}
+	return client.Conversations(context.Background())
+}
+
 // ChatSend runs one chat turn over the opened workspace and forwards its
 // streamed fragments to the frontend as "chat:delta" events. The broker owns
 // the turn: Studio only relays the deltas and returns the final answer.

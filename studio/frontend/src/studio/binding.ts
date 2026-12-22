@@ -75,6 +75,17 @@ export type StudioBinding = SessionServiceBinding & {
 // WorkspacePaths son las rutas resueltas de una carpeta de proyecto.
 export type WorkspacePaths = { workspace: string; dbPath: string; socketPath: string; broker: string; initialized: boolean }
 
+// ConversationListView es la lista de conversaciones guardadas del proyecto.
+export type ConversationSummaryView = {
+  schema: string
+  id: string
+  task_id?: string
+  lineage_id?: string
+  updated_at: string
+  message_count: number
+}
+export type ConversationListView = { schema: string; conversations: ConversationSummaryView[] }
+
 // WorkspaceServiceBinding abre el selector nativo de carpeta, resuelve sus
 // rutas y expone las lecturas del tablero del proyecto abierto por IPC.
 export type WorkspaceServiceBinding = {
@@ -83,6 +94,7 @@ export type WorkspaceServiceBinding = {
   Tasks(status: string): Promise<TaskListView>
   Task(slug: string): Promise<TaskView>
   Conversation(id: string): Promise<ConversationView>
+  Conversations(): Promise<ConversationListView>
   ChatSend(request: ChatSendRequest): Promise<ChatSendResult>
   ChatCancel(): Promise<void>
 }
@@ -111,6 +123,7 @@ export function wailsWorkspaceBinding(): WorkspaceServiceBinding | undefined {
     Tasks: (status) => callByName<TaskListView>('main.WorkspaceService.Tasks', status),
     Task: (slug) => callByName<TaskView>('main.WorkspaceService.Task', slug),
     Conversation: (id) => callByName<ConversationView>('main.WorkspaceService.Conversation', id),
+    Conversations: () => callByName<ConversationListView>('main.WorkspaceService.Conversations'),
     ChatSend: (request) => callByName<ChatSendResult>('main.WorkspaceService.ChatSend', request),
     ChatCancel: () => callByName<void>('main.WorkspaceService.ChatCancel'),
   }
