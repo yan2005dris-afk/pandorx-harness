@@ -58,16 +58,15 @@ export function ProvidersPanel({ actions }: { actions: ProviderActions | null })
         ) : (
           <div className="providers-grid">
             {providers.map((provider) => (
-              <article key={provider.id} className="provider-card">
-                <header>
-                  <div>
-                    <h3>{provider.label}</h3>
-                    <code>{provider.id}</code>
-                  </div>
+              <details key={provider.id} className="provider-card">
+                <summary className="provider-summary">
+                  <span className="provider-name">{provider.label}</span>
+                  <code>{provider.id}</code>
+                  <span className="provider-meta">{t('providers.modelCount').replace('{count}', String(provider.models?.length ?? 0))}</span>
                   <span className={`providers-badge ${provider.hasAdapter ? 'providers-badge--ok' : 'providers-badge--off'}`}>
                     {provider.hasAdapter ? t('providers.adapterAvailable') : t('providers.adapterMissing')}
                   </span>
-                </header>
+                </summary>
                 <table className="providers-models" aria-label={t('providers.models')}>
                   <thead>
                     <tr>
@@ -88,7 +87,7 @@ export function ProvidersPanel({ actions }: { actions: ProviderActions | null })
                     ))}
                   </tbody>
                 </table>
-              </article>
+              </details>
             ))}
           </div>
         )}
