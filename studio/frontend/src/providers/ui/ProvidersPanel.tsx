@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react'
 import { useI18n } from '../../shared/i18n/I18nProvider'
 import { Surface } from '../../shared/ui/components'
+import type { MessageKey } from '../../shared/i18n/messages'
 import type { CatalogView } from '../../studio/binding'
 import type { ProviderActions } from '../../studio/wails-studio'
 import './providers.css'
 
 type Phase = 'loading' | 'ready' | 'error'
 type Tab = 'models' | 'roles'
+
+// roleDescriptionKeys explains what each role does, next to its assignment.
+const roleDescriptionKeys: Record<string, MessageKey> = {
+  orchestrator: 'providers.role.orchestrator',
+  implementer: 'providers.role.implementer',
+  reviewer: 'providers.role.reviewer',
+}
 type SaveState = { phase: 'saving' | 'saved' | 'error'; message?: string }
 
 // ProvidersPanel shows the projection of the harness: the model catalog by
@@ -56,6 +64,7 @@ export function ProvidersPanel({ actions }: { actions: ProviderActions | null })
   // The first provider is selected by default; an id that disappears with a
   // new catalog falls back to the first one.
   const selectedProvider = providers.find((provider) => provider.id === selectedProviderId) ?? providers[0]
+  const allModels = providers.flatMap((provider) => provider.models ?? [])
 
   async function assignRole(role: string, model: string) {
     if (!actions) return
@@ -167,65 +176,70 @@ export function ProvidersPanel({ actions }: { actions: ProviderActions | null })
           {roles.length === 0 ? (
             <p className="providers-state" role="status">{t('providers.noRoles')}</p>
           ) : (
-            <table className="providers-models providers-roles">
-              <thead>
-                <tr>
-                  <th scope="col">{t('providers.role')}</th>
-                  <th scope="col">{t('providers.assignedModel')}</th>
-                  <th scope="col">{t('providers.provider')}</th>
-                  <th scope="col">{t('providers.availability')}</th>
-                  <th scope="col">{t('providers.assignModel')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {roles.map((role) => {
-                  const save = saves[role.id]
-                  const saving = save?.phase === 'saving'
-                  const known = providers.some((provider) => (provider.models ?? []).some((model) => model.id === role.model))
-                  return (
-                    <tr key={role.id}>
-                      <th scope="row"><span>{role.label}</span><code>{role.id}</code></th>
-                      <td><code>{role.model}</code></td>
-                      <td>{role.provider || t('providers.noProvider')}</td>
-                      <td>
-                        <span className={`providers-badge ${role.available ? 'providers-badge--ok' : 'providers-badge--off'}`}>
-                          {role.available ? t('providers.roleAvailable') : t('providers.roleUnavailable')}
-                        </span>
-                      </td>
-                      <td className="providers-assign">
-                        <select
-                          aria-label={`${t('providers.assignModel')}: ${role.label}`}
-                          value={role.model}
-                          disabled={saving}
-                          onChange={(event) => { void assignRole(role.id, event.target.value) }}
+            <div className="roles-grid">
+              {roles.map((role) => {
+                const save = saves[role.id]
+                const saving = save?.phase === 'saving'
+                const assigned = allModels.find((model) => model.id === role.model)
+                const recommended = assigned?.recommendedRoles?.includes(role.id) ?? false
+                const description = roleDescriptionKeys[role.id]
+                return (
+                  <article key={role.id} className="role-card">
+                    <header className="role-card-head">
+                      <div>
+                        <h3>{role.label}</h3>
+                        <code>{role.id}</code>
+                      </div>
+                      <span className={`providers-badge ${role.available ? 'providers-badge--ok' : 'providers-badge--off'}`}>
+                        {role.available ? t('providers.roleAvailable') : t('providers.roleUnavailable')}
+                      </span>
+                    </header>
+                    {description ? <p className="role-description">{t(description)}</p> : null}
+                    <dl className="role-model">
+                      <div><dt>{t('providers.assignedModel')}</dt><dd><code>{role.model}</code></dd></div>
+                      <div><dt>{t('providers.provider')}</dt><dd>{role.provider || t('providers.noProvider')}</dd></div>
+                      {assigned ? (
+                        <div>
+                          <dt>{t('providers.costLabel')}</dt>
+                          <dd className="providers-cost">{assigned.inputPerMTok.toFixed(2)} / {assigned.outputPerMTok.toFixed(2)}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                    {!recommended ? <p className="role-warning">{t('providers.notRecommended')}</p> : null}
+                    <div className="role-assign">
+                      <label htmlFor={`role-model-${role.id}`}>{t('providers.assignModel')}</label>
+                      <select
+                        id={`role-model-${role.id}`}
+                        value={role.model}
+                        disabled={saving}
+                        onChange={(event) => { void assignRole(role.id, event.target.value) }}
+                      >
+                        {!assigned && role.model ? <option value={role.model}>{role.model}</option> : null}
+                        {providers.map((provider) => (
+                          <optgroup key={provider.id} label={provider.label}>
+                            {(provider.models ?? []).map((model) => (
+                              <option key={model.id} value={model.id}>{model.displayName} · {model.id}</option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                      {save ? (
+                        <span
+                          className={`providers-save providers-save--${save.phase}`}
+                          role={save.phase === 'error' ? 'alert' : 'status'}
                         >
-                          {!known && role.model ? <option value={role.model}>{role.model}</option> : null}
-                          {providers.map((provider) => (
-                            <optgroup key={provider.id} label={provider.label}>
-                              {(provider.models ?? []).map((model) => (
-                                <option key={model.id} value={model.id}>{model.displayName} · {model.id}</option>
-                              ))}
-                            </optgroup>
-                          ))}
-                        </select>
-                        {save ? (
-                          <span
-                            className={`providers-save providers-save--${save.phase}`}
-                            role={save.phase === 'error' ? 'alert' : 'status'}
-                          >
-                            {save.phase === 'saving'
-                              ? t('providers.saving')
-                              : save.phase === 'saved'
-                                ? t('providers.saved')
-                                : `${t('providers.saveError')} ${save.message ?? ''}`}
-                          </span>
-                        ) : null}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                          {save.phase === 'saving'
+                            ? t('providers.saving')
+                            : save.phase === 'saved'
+                              ? t('providers.saved')
+                              : `${t('providers.saveError')} ${save.message ?? ''}`}
+                        </span>
+                      ) : null}
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
           )}
         </Surface>
       )}

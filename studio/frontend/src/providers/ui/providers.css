@@ -107,3 +107,19 @@
 .providers-tabs button { padding: .35rem .8rem; border: 0; border-radius: calc(var(--radius-control) - 2px); background: transparent; color: var(--color-text-secondary); font: inherit; font-size: var(--font-size-small); font-weight: var(--font-weight-semibold); cursor: pointer; }
 .providers-tabs button[aria-selected='true'] { background: var(--color-surface-raised); color: var(--color-text-primary); box-shadow: 0 1px 2px rgb(29 28 26 / .08); }
 .providers-roles { padding: 0; }
+
+/* Roles como tarjetas: modelo, proveedor, coste y asignación en una vista. */
+.roles-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); }
+.role-card { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface-canvas); }
+.role-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.role-card h3 { margin: 0; font-size: 1rem; }
+.role-card code { color: var(--color-text-secondary); font-family: var(--font-family-mono); font-size: .75rem; overflow-wrap: anywhere; }
+.role-description { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-small); }
+.role-model { display: grid; gap: .35rem; margin: 0; }
+.role-model > div { display: flex; justify-content: space-between; gap: var(--space-2); }
+.role-model dt { color: var(--color-text-secondary); font-size: .75rem; font-weight: var(--font-weight-semibold); }
+.role-model dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.role-warning { margin: 0; color: var(--color-warning); font-size: var(--font-size-small); }
+.role-assign { display: grid; gap: .35rem; }
+.role-assign label { color: var(--color-text-secondary); font-size: .75rem; font-weight: var(--font-weight-semibold); }
+.role-assign select { width: 100%; min-height: 2.25rem; padding: .25rem .4rem; border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; font-size: var(--font-size-small); }
