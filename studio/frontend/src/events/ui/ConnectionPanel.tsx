@@ -1,31 +1,42 @@
-import { subscriptionErrorOriginLabels, subscriptionStateLabels, type JobConnection } from '../domain/event-console'
+import { useI18n } from '../../shared/i18n/I18nProvider'
+import {
+  subscriptionErrorOriginLabelKeys,
+  subscriptionStateLabelKeys,
+  type JobConnection,
+} from '../domain/event-console'
 
 type ConnectionPanelProps = { connections: JobConnection[]; checkpoint: number }
 
 export function ConnectionPanel({ connections, checkpoint }: ConnectionPanelProps) {
+  const { t } = useI18n()
   return (
     <section className="events-card" aria-labelledby="events-connection-title">
-      <h3 id="events-connection-title">Conexión de suscripción</h3>
-      <p className="events-card-note">Envelope v1 <code>pandorx.job-subscription</code>; la sesión más reciente aparece primero.</p>
+      <h3 id="events-connection-title">{t('events.connection.title')}</h3>
+      <p className="events-card-note">
+        {t('events.connection.noteBefore')} <code>pandorx.job-subscription</code>{t('events.connection.noteAfter')}
+      </p>
       <ul className="events-connections">
         {connections.map((connection) => (
           <li key={connection.request_id} className={`events-connection events-connection--${connection.state}`}>
             <div className="events-connection-head">
-              <span className={`events-badge events-badge--${connection.state}`}>{subscriptionStateLabels[connection.state]}</span>
+              <span className={`events-badge events-badge--${connection.state}`}>{t(subscriptionStateLabelKeys[connection.state])}</span>
               <code className="events-request-id">{connection.request_id}</code>
             </div>
             <dl>
-              <div><dt>Job</dt><dd>{connection.job_id}</dd></div>
-              <div><dt>Suscripción</dt><dd>{connection.subscription_id ?? 'sin asignar'}</dd></div>
+              <div><dt>{t('events.connection.job')}</dt><dd>{connection.job_id}</dd></div>
+              <div><dt>{t('events.connection.subscription')}</dt><dd>{connection.subscription_id ?? t('events.connection.unassigned')}</dd></div>
               <div><dt>after_cursor</dt><dd>{connection.after_cursor}</dd></div>
               {connection.error && (
-                <div><dt>Error</dt><dd><code>{connection.error.code}</code> · {subscriptionErrorOriginLabels[connection.error.origin]}</dd></div>
+                <div><dt>{t('events.connection.error')}</dt><dd><code>{connection.error.code}</code> · {t(subscriptionErrorOriginLabelKeys[connection.error.origin])}</dd></div>
               )}
             </dl>
           </li>
         ))}
       </ul>
-      <p className="events-checkpoint"><strong>Cursor de reanudación: {checkpoint}</strong> (exclusivo: se reanudaría con <code>after_cursor = {checkpoint}</code>, el último evento realmente recibido).</p>
+      <p className="events-checkpoint">
+        <strong>{t('events.connection.checkpoint').replace('{checkpoint}', String(checkpoint))}</strong>{' '}
+        {t('events.connection.checkpointNoteBefore')} <code>after_cursor = {checkpoint}</code>{t('events.connection.checkpointNoteAfter')}
+      </p>
     </section>
   )
 }

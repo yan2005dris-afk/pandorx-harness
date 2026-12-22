@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
+import { useI18n } from '../../shared/i18n/I18nProvider'
+import type { MessageKey } from '../../shared/i18n/messages'
 import { Button, Surface } from '../../shared/ui/components'
 import type { EventConsoleActions } from '../application/event-console'
-import { checkpointEvent, cursorCheckpoint, jobStateLabels } from '../domain/event-console'
+import { checkpointEvent, cursorCheckpoint, jobStateLabelKeys } from '../domain/event-console'
 import type { EventConsoleResult, EventConsoleScenario } from '../ports/event-console-reader'
 import { ConnectionPanel } from './ConnectionPanel'
 import { EventFeed } from './EventFeed'
 import { QuestionPanel } from './QuestionPanel'
 import './events.css'
 
-const scenarios: { id: EventConsoleScenario; label: string }[] = [
-  { id: 'sample', label: 'Datos' },
-  { id: 'loading', label: 'Carga' },
-  { id: 'empty', label: 'Vacío' },
-  { id: 'error', label: 'Error' },
+const scenarios: { id: EventConsoleScenario; label: MessageKey }[] = [
+  { id: 'sample', label: 'events.scenario.sample' },
+  { id: 'loading', label: 'events.scenario.loading' },
+  { id: 'empty', label: 'events.scenario.empty' },
+  { id: 'error', label: 'events.scenario.error' },
 ]
 
 type EventConsoleProps = {
@@ -22,6 +24,7 @@ type EventConsoleProps = {
 }
 
 export function EventConsole({ actions, scenario, onScenarioChange }: EventConsoleProps) {
+  const { t } = useI18n()
   const [result, setResult] = useState<EventConsoleResult>({ kind: 'loading' })
   const [selectedJobId, setSelectedJobId] = useState<string>()
   const [announcement, setAnnouncement] = useState('')
@@ -48,21 +51,21 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
       const outcome = await actions.answer(jobId, selections)
       if (outcome.kind === 'answered') {
         setAnnouncement(outcome.answer.status === 'accepted'
-          ? 'Respuesta aceptada: el Job queda en cola y sin runner; no se reanuda en la demostración.'
-          : `Respuesta rechazada con el error ${outcome.answer.error}; el Job conserva su estado.`)
+          ? t('events.answer.accepted')
+          : t('events.answer.rejected').replace('{code}', String(outcome.answer.error)))
       }
       // Se relee del mock: la respuesta se registra fuera de la UI y el feed no cambia.
       setResult(await actions.read(jobId))
     } catch {
-      setAnnouncement('No se pudo registrar la respuesta de demostración.')
+      setAnnouncement(t('events.answer.registerError'))
     }
   }
 
   const currentJobId = result.kind === 'ready' ? result.snapshot.job.id : selectedJobId
   const statusMessage = result.kind === 'loading'
-    ? 'Cargando eventos ficticios…'
+    ? t('events.status.loading')
     : result.kind === 'empty'
-      ? 'No hay Jobs con eventos en este escenario.'
+      ? t('events.status.empty')
       : result.kind === 'error' ? '' : announcement
 
   return (
@@ -70,14 +73,14 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
       <Surface className="events-surface" aria-labelledby="events-title">
         <div className="events-heading">
           <div>
-            <p className="eyebrow">Suscripciones de Jobs</p>
-            <h2 id="events-title" ref={headingRef} tabIndex={-1}>Eventos durables</h2>
-            <p>Datos ficticios en memoria; recargar restaura el escenario.</p>
+            <p className="eyebrow">{t('events.eyebrow')}</p>
+            <h2 id="events-title" ref={headingRef} tabIndex={-1}>{t('events.title')}</h2>
+            <p>{t('events.description')}</p>
           </div>
-          <span className="demo-tag">DATOS DE DEMOSTRACIÓN</span>
+          <span className="demo-tag">{t('events.demoTag')}</span>
         </div>
         <div className="scenario-picker">
-          <p id="events-scenario-label">Elige un estado de ejemplo</p>
+          <p id="events-scenario-label">{t('events.scenario.label')}</p>
           <div className="scenario-options" role="group" aria-labelledby="events-scenario-label">
             {scenarios.map((option) => (
               <Button
@@ -88,7 +91,7 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
                 aria-pressed={scenario === option.id}
                 onClick={() => { setResult({ kind: 'loading' }); setAnnouncement(''); onScenarioChange(option.id) }}
               >
-                {option.label}
+                {t(option.label)}
               </Button>
             ))}
           </div>
@@ -96,8 +99,8 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
         {result.kind === 'ready' ? (
           <div className="events-workspace">
             <aside className="events-side">
-              <nav className="events-jobs events-card" aria-label="Jobs de demostración">
-                <h3>Jobs</h3>
+              <nav className="events-jobs events-card" aria-label={t('events.jobsNav')}>
+                <h3>{t('events.jobsTitle')}</h3>
                 <ul>
                   {result.jobs.map((job) => (
                     <li key={job.id}>
@@ -105,10 +108,10 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
                         type="button"
                         className="events-job"
                         aria-pressed={currentJobId === job.id}
-                        onClick={() => { setSelectedJobId(job.id); setAnnouncement(`Job seleccionado: ${job.title}.`) }}
+                        onClick={() => { setSelectedJobId(job.id); setAnnouncement(t('events.jobSelected').replace('{title}', job.title)) }}
                       >
                         <span className="events-job-title">{job.title}</span>
-                        <span className={`events-badge events-badge--${job.state}`}>{jobStateLabels[job.state]}</span>
+                        <span className={`events-badge events-badge--${job.state}`}>{t(jobStateLabelKeys[job.state])}</span>
                       </button>
                     </li>
                   ))}
@@ -126,17 +129,17 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
                 answers={result.snapshot.answers}
                 onAnswer={(selections) => { void answer(selections) }}
               />
-              <p className="events-note">El evento durable no transporta la pregunta del checkpoint: la pregunta es estado actual del Job y se consulta aparte.</p>
+              <p className="events-note">{t('events.checkpointNote')}</p>
             </div>
           </div>
         ) : (
           <div className={`events-state events-state--${result.kind}`} aria-live="polite" aria-busy={result.kind === 'loading'}>
-            <p>{result.kind === 'error' ? 'Este error es intencional; no se ha consultado ningún servicio.' : result.kind === 'empty' ? 'No hay eventos en este escenario. Puedes cambiar el estado de demostración.' : 'La carga queda detenida de forma intencional en este escenario.'}</p>
+            <p>{result.kind === 'error' ? t('events.state.error') : result.kind === 'empty' ? t('events.state.empty') : t('events.state.loading')}</p>
           </div>
         )}
       </Surface>
       <p className="events-announcement" role="status">{statusMessage}</p>
-      <p className="events-announcement" role="alert">{result.kind === 'error' ? 'No se pudieron cargar los eventos de demostración.' : ''}</p>
+      <p className="events-announcement" role="alert">{result.kind === 'error' ? t('events.loadError') : ''}</p>
     </div>
   )
 }
