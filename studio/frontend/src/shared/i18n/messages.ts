@@ -87,6 +87,7 @@ const es = {
   'chat.error.sessionConflict': 'La conversación estaba ligada a otro proveedor o modelo. Cambia el modelo del rol o cierra esa sesión e inténtalo de nuevo.',
   'chat.error.sessionExpired': 'La sesión del proveedor ya no es válida; el próximo turno abrirá una nueva.',
   'chat.error.sessionUnavailable': 'La sesión del proveedor no está disponible ahora mismo; reinténtalo.',
+  'chat.error.duplicate': 'Este mensaje ya se procesó; revisa el hilo.',
   'chat.error.generic': 'No se pudo completar el turno.',
 } as const
 
@@ -173,6 +174,7 @@ const en: Record<MessageKey, string> = {
   'chat.error.sessionConflict': 'The conversation was bound to another provider or model. Change the role model or close that session and try again.',
   'chat.error.sessionExpired': 'The provider session is no longer valid; the next turn will open a new one.',
   'chat.error.sessionUnavailable': 'The provider session is unavailable right now; try again.',
+  'chat.error.duplicate': 'This message was already processed; check the thread.',
   'chat.error.generic': 'The turn could not be completed.',
 }
 

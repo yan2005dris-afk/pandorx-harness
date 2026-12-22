@@ -25,16 +25,19 @@ type chatTestProvider struct {
 	response runner.ProviderResponse
 	err      error
 	deltas   []string
+	calls    int
 }
 
 func (p *chatTestProvider) Name() string { return "fake" }
 
 func (p *chatTestProvider) Complete(_ context.Context, req runner.ProviderRequest) (runner.ProviderResponse, error) {
+	p.calls++
 	p.received = req
 	return p.response, p.err
 }
 
 func (p *chatTestProvider) CompleteStream(_ context.Context, req runner.ProviderRequest, onDelta func(string) error) (runner.ProviderResponse, error) {
+	p.calls++
 	p.received = req
 	for _, delta := range p.deltas {
 		if err := onDelta(delta); err != nil {
@@ -238,6 +241,77 @@ func TestStudioChatSendRunsTheTurnAndPersistsBothMessages(t *testing.T) {
 	}
 }
 
+// TestStudioChatResentRequestRunsTheTurnOnce proves the idempotency: the same
+// frame resent after a lost answer is refused and stored once, while another
+// request id runs its own turn.
+func TestStudioChatResentRequestRunsTheTurnOnce(t *testing.T) {
+	answer := &chatTestProvider{response: runner.ProviderResponse{Output: "hola de vuelta"}}
+	runtime := newChatTestRuntime(t, answer)
+	session, sink := chatTestSession(runtime)
+	// The notification is written before the turn clears: wait for the idle
+	// session so the next send is not refused as busy.
+	waitIdle := func() {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			session.chatMu.Lock()
+			idle := session.chatTurn == nil
+			session.chatMu.Unlock()
+			if idle {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the chat turn did not finish")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	if _, rpcErr := session.handle(context.Background(), chatTestRequest(t, "chat-1", map[string]any{"message": "hola"})); rpcErr != nil {
+		t.Fatalf("chat/send: %#v", rpcErr)
+	}
+	sink.wait(t, "chat/done")
+	waitIdle()
+
+	// The client resends the very same frame after losing the answer.
+	if _, rpcErr := session.handle(context.Background(), chatTestRequest(t, "chat-1", map[string]any{"message": "hola"})); rpcErr != nil {
+		t.Fatalf("resent chat/send was not accepted: %#v", rpcErr)
+	}
+	duplicate := sink.wait(t, "chat/error")
+	if duplicate["code"] != "duplicate_request" || duplicate["message"] != "a turn for this request was already processed" {
+		t.Fatalf("chat/error = %#v, want duplicate_request", duplicate)
+	}
+	waitIdle()
+	if answer.calls != 1 {
+		t.Fatalf("provider calls = %d, want the turn to run once", answer.calls)
+	}
+	conversationID := runtime.conversationID("")
+	messages, _ := chatTestStored(t, runtime, conversationID)
+	if len(messages) != 2 || messages[0].Role != chat.ChatRoleUser || messages[0].RequestID != "chat-1" || messages[1].RequestID != "chat-1" {
+		t.Fatalf("stored messages = %+v, want one user turn and its answer", messages)
+	}
+
+	// A new request id is a new turn.
+	if _, rpcErr := session.handle(context.Background(), chatTestRequest(t, "chat-2", map[string]any{"message": "sigue"})); rpcErr != nil {
+		t.Fatalf("second chat/send: %#v", rpcErr)
+	}
+	sink.wait(t, "chat/done")
+	waitIdle()
+	if answer.calls != 2 {
+		t.Fatalf("provider calls = %d, want the second turn to run", answer.calls)
+	}
+	messages, _ = chatTestStored(t, runtime, conversationID)
+	users := 0
+	for _, message := range messages {
+		if message.Role == chat.ChatRoleUser {
+			users++
+		}
+	}
+	if len(messages) != 4 || users != 2 {
+		t.Fatalf("stored messages = %+v, want two user turns", messages)
+	}
+}
+
 // TestStudioChatSendRejectsInvalidParams pins the validation of the request.
 func TestStudioChatSendRejectsInvalidParams(t *testing.T) {
 	session, _ := chatTestSession(newChatTestRuntime(t, &chatTestProvider{}))
@@ -344,6 +418,7 @@ func TestChatErrorCodeClassifiesFailures(t *testing.T) {
 	}{
 		{"cancelled", context.Canceled, context.Canceled, "cancelled"},
 		{"timeout", context.DeadlineExceeded, nil, "timeout"},
+		{"duplicate request", errDuplicateRequest, nil, "duplicate_request"},
 		{"foreign session", &orchestration.SessionError{Kind: orchestration.ErrSessionForeign, ID: "ses_x", Provider: "codex", Model: "gpt"}, nil, "session_conflict"},
 		{"expired session", orchestration.ErrSessionExpired, nil, "session_expired"},
 		{"closed session", orchestration.ErrSessionClosed, nil, "session_closed"},

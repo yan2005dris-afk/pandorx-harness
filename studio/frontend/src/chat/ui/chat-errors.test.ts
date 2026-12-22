@@ -14,6 +14,7 @@ describe('chat errors', () => {
   it('maps known codes to explanations and unknown ones to the generic message', () => {
     expect(chatErrorKey('session_conflict')).toBe('chat.error.sessionConflict')
     expect(chatErrorKey('session_closed')).toBe('chat.error.sessionExpired')
+    expect(chatErrorKey('duplicate_request')).toBe('chat.error.duplicate')
     expect(chatErrorKey('something_new')).toBe('chat.error.generic')
   })
 })

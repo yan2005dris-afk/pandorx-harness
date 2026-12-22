@@ -22,6 +22,10 @@ const (
 	studioChatTurnTimeout  = 2 * time.Minute
 )
 
+// errDuplicateRequest marks a resent frame whose turn already ran: the
+// conversation already holds a message with its request id.
+var errDuplicateRequest = errors.New("chat: the request was already processed")
+
 // activeChatTurn is the one chat turn running on a connection: its request id
 // correlates the notifications and its cancel stops it.
 type activeChatTurn struct {
@@ -146,7 +150,16 @@ func (s *jobStdioSession) completeStudioChat(ctx context.Context, active *active
 	if err != nil {
 		return nil, s.chatFailure("the history", err)
 	}
-	userMessage, err := chatMessage(conversationID, chat.ChatRoleUser, message, taskID, lineageID)
+	// A resent frame must not run its turn again nor store its message twice:
+	// the request id already identifies a turn of this conversation.
+	if params.RequestID != "" {
+		for _, prior := range history {
+			if prior.RequestID == params.RequestID {
+				return nil, errDuplicateRequest
+			}
+		}
+	}
+	userMessage, err := chatMessage(conversationID, chat.ChatRoleUser, message, taskID, lineageID, params.RequestID)
 	if err != nil {
 		return nil, s.chatFailure("the user message", err)
 	}
@@ -176,7 +189,7 @@ func (s *jobStdioSession) completeStudioChat(ctx context.Context, active *active
 		return nil, s.chatFailure("the chat turn", err)
 	}
 
-	assistant, err := chatMessage(conversationID, chat.ChatRoleAssistant, answer.Response.Output, taskID, lineageID)
+	assistant, err := chatMessage(conversationID, chat.ChatRoleAssistant, answer.Response.Output, taskID, lineageID, params.RequestID)
 	if err != nil {
 		return nil, s.chatFailure("the assistant message", err)
 	}
@@ -238,14 +251,14 @@ func studioChatPrompt(input string) string {
 	return fmt.Sprintf("Eres el Orquestador de pandorx. Conversas con la persona y coordinas; el Planner prepara el plan, el Implementer ejecuta solo tras aprobación explícita y el Reviewer revisa. El Verifier de sandbox es una evaluación externa, no un rol del producto. Si el usuario plantea una idea, ayúdalo a madurarla y, cuando esté lista, pídele que la formalice como 'REQ-XX: <pedido>'.\n\nMensaje del usuario: %s", input)
 }
 
-func chatMessage(sessionID string, role chat.ChatRole, content, taskID, lineageID string) (*chat.ChatMessage, error) {
+func chatMessage(sessionID string, role chat.ChatRole, content, taskID, lineageID, requestID string) (*chat.ChatMessage, error) {
 	id, err := chat.NewChatMessageID()
 	if err != nil {
 		return nil, fmt.Errorf("the id of the message: %w", err)
 	}
 	return &chat.ChatMessage{
 		ID: id, SessionID: sessionID, Role: role, Content: content,
-		TaskID: taskID, LineageID: lineageID, CreatedAt: time.Now().UTC(),
+		TaskID: taskID, LineageID: lineageID, RequestID: requestID, CreatedAt: time.Now().UTC(),
 	}, nil
 }
 
@@ -303,6 +316,9 @@ func chatErrorCode(err, ctxErr error) (string, string) {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timeout", "the turn exceeded its time limit"
+	}
+	if errors.Is(err, errDuplicateRequest) {
+		return "duplicate_request", "a turn for this request was already processed"
 	}
 	switch {
 	case errors.Is(err, orchestration.ErrSessionForeign):
