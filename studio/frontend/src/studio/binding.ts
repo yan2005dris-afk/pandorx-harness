@@ -37,6 +37,30 @@ export type ConversationView = {
 }
 export type RunAuthorizationRequest = { task_slug: string; task?: string; command_id?: string }
 
+// ChatSendRequest is one message to a conversation: the broker resolves it
+// from the conversation id or from the task scope, and creates the
+// conversation of the scope when it does not exist yet.
+export type ChatSendRequest = {
+  conversation_id?: string
+  task_id?: string
+  lineage_id?: string
+  agent?: string
+  message: string
+}
+
+// ChatSendResult is the whole answer of one chat turn with its provenance.
+export type ChatSendResult = {
+  conversation_id: string
+  message: string
+  provider?: string
+  model?: string
+  tokens_in?: number
+  tokens_out?: number
+  cost_usd?: number
+  duration_ms?: number
+  session_id?: string
+}
+
 // StudioBinding es la superficie que Wails genera del SessionService: el
 // frontend habla IPC y nunca abre la base del workspace.
 export type StudioBinding = SessionServiceBinding & {
@@ -59,6 +83,8 @@ export type WorkspaceServiceBinding = {
   Tasks(status: string): Promise<TaskListView>
   Task(slug: string): Promise<TaskView>
   Conversation(id: string): Promise<ConversationView>
+  ChatSend(request: ChatSendRequest): Promise<ChatSendResult>
+  ChatCancel(): Promise<void>
 }
 
 // wailsStudioBinding devuelve el servicio Wails si la app corre dentro de Wails.
@@ -85,5 +111,7 @@ export function wailsWorkspaceBinding(): WorkspaceServiceBinding | undefined {
     Tasks: (status) => callByName<TaskListView>('main.WorkspaceService.Tasks', status),
     Task: (slug) => callByName<TaskView>('main.WorkspaceService.Task', slug),
     Conversation: (id) => callByName<ConversationView>('main.WorkspaceService.Conversation', id),
+    ChatSend: (request) => callByName<ChatSendResult>('main.WorkspaceService.ChatSend', request),
+    ChatCancel: () => callByName<void>('main.WorkspaceService.ChatCancel'),
   }
 }
