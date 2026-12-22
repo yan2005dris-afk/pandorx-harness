@@ -1,29 +1,38 @@
 // Eventos durables de Jobs y sesiones de suscripción (protocolo A24 v1).
 // Agnóstico a React: la UI es un adaptador de entrada sobre estos tipos.
 
+import type { MessageKey } from '../../shared/i18n/messages'
+
 export const jobStates = ['queued', 'running', 'cancelling', 'cancelled', 'needs_input', 'awaiting_review_approval', 'done', 'failed', 'expired', 'skipped'] as const
 export type JobState = (typeof jobStates)[number]
 
-export const jobStateLabels: Record<JobState, string> = {
-  queued: 'En cola',
-  running: 'En ejecución',
-  cancelling: 'Cancelando',
-  cancelled: 'Cancelado',
-  needs_input: 'Espera respuesta',
-  awaiting_review_approval: 'Espera revisión',
-  done: 'Terminado',
-  failed: 'Fallido',
-  expired: 'Expirado',
-  skipped: 'Omitido',
+export const jobStateLabelKeys: Record<JobState, MessageKey> = {
+  queued: 'events.jobState.queued',
+  running: 'events.jobState.running',
+  cancelling: 'events.jobState.cancelling',
+  cancelled: 'events.jobState.cancelled',
+  needs_input: 'events.jobState.needs_input',
+  awaiting_review_approval: 'events.jobState.awaiting_review_approval',
+  done: 'events.jobState.done',
+  failed: 'events.jobState.failed',
+  expired: 'events.jobState.expired',
+  skipped: 'events.jobState.skipped',
 }
 
 export const jobEventKinds = ['job_state', 'pr_published'] as const
 export type JobEventKind = (typeof jobEventKinds)[number]
-export const jobEventKindLabels: Record<JobEventKind, string> = { job_state: 'Estado del Job', pr_published: 'PR publicada' }
+export const jobEventKindLabelKeys: Record<JobEventKind, MessageKey> = { job_state: 'events.eventKind.job_state', pr_published: 'events.eventKind.pr_published' }
 
 export const jobEventActors = ['system', 'worker', 'human', 'child_checkpoint', 'admin', 'legacy'] as const
 export type JobEventActor = (typeof jobEventActors)[number]
-export const jobEventActorLabels: Record<JobEventActor, string> = { system: 'Sistema', worker: 'Worker', human: 'Persona', child_checkpoint: 'Checkpoint hijo', admin: 'Admin', legacy: 'Legado' }
+export const jobEventActorLabelKeys: Record<JobEventActor, MessageKey> = {
+  system: 'events.actor.system',
+  worker: 'events.actor.worker',
+  human: 'events.actor.human',
+  child_checkpoint: 'events.actor.child_checkpoint',
+  admin: 'events.actor.admin',
+  legacy: 'events.actor.legacy',
+}
 
 // DelegateJobEvent: 16 campos JSON. Nunca pregunta, heartbeat, actividad, logs, output, task ni spans.
 export type DurableJobEvent = {
@@ -47,13 +56,18 @@ export type DurableJobEvent = {
 
 export const subscriptionStates = ['pending', 'accepted', 'error', 'closed'] as const
 export type SubscriptionState = (typeof subscriptionStates)[number]
-export const subscriptionStateLabels: Record<SubscriptionState, string> = { pending: 'Pendiente', accepted: 'Aceptada', error: 'Error', closed: 'Cerrada' }
+export const subscriptionStateLabelKeys: Record<SubscriptionState, MessageKey> = {
+  pending: 'events.subscriptionState.pending',
+  accepted: 'events.subscriptionState.accepted',
+  error: 'events.subscriptionState.error',
+  closed: 'events.subscriptionState.closed',
+}
 
 export const subscriptionErrorOrigins = ['v1-contract', 'job-stdio-observed'] as const
 export type SubscriptionErrorOrigin = (typeof subscriptionErrorOrigins)[number]
-export const subscriptionErrorOriginLabels: Record<SubscriptionErrorOrigin, string> = {
-  'v1-contract': 'Documentado en el contrato v1',
-  'job-stdio-observed': 'Observado en job stdio',
+export const subscriptionErrorOriginLabelKeys: Record<SubscriptionErrorOrigin, MessageKey> = {
+  'v1-contract': 'events.subscriptionOrigin.v1Contract',
+  'job-stdio-observed': 'events.subscriptionOrigin.jobStdioObserved',
 }
 
 // v1 documenta unsupported_version e invalid_cursor; job stdio añade los demás. No existe cursor_expired.
@@ -90,14 +104,18 @@ export type CheckpointQuestion = {
 
 export const answerStatuses = ['pending', 'accepted', 'error'] as const
 export type AnswerStatus = (typeof answerStatuses)[number]
-export const answerStatusLabels: Record<AnswerStatus, string> = { pending: 'Pendiente', accepted: 'Aceptada', error: 'Error' }
+export const answerStatusLabelKeys: Record<AnswerStatus, MessageKey> = {
+  pending: 'events.answerStatus.pending',
+  accepted: 'events.answerStatus.accepted',
+  error: 'events.answerStatus.error',
+}
 
 // Códigos reales de jobs/answer en job stdio; no se inventan.
 export const answerErrorCodes = ['not_respondable', 'invalid_answer'] as const
 export type AnswerErrorCode = (typeof answerErrorCodes)[number]
-export const answerErrorLabels: Record<AnswerErrorCode, string> = {
-  not_respondable: 'La pregunta ya no admite respuesta',
-  invalid_answer: 'La respuesta no es válida',
+export const answerErrorLabelKeys: Record<AnswerErrorCode, MessageKey> = {
+  not_respondable: 'events.answerError.not_respondable',
+  invalid_answer: 'events.answerError.invalid_answer',
 }
 
 // answer_accepted cuando no hay runner: el Job queda en cola y no se ejecuta.
