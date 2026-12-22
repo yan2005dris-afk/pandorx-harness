@@ -37,5 +37,11 @@ export function createMockTaskRepository(scenario: TaskScenario = 'sample'): Tas
       tasks[index] = { ...draft, id, criteria: [...draft.criteria] }
       return copyTask(tasks[index])
     },
+    async move(id, status) {
+      const index = tasks.findIndex((task) => task.id === id)
+      if (index < 0) return null
+      tasks[index] = { ...tasks[index], status }
+      return copyTask(tasks[index])
+    },
   }
 }

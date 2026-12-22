@@ -52,11 +52,12 @@ export default function App() {
   const workspaceActions = useMemo(() => (workspaceBinding ? createWailsWorkspaceActions(workspaceBinding) : null), [workspaceBinding])
   const providerActions = useMemo(() => (providerBinding ? createWailsProviderActions(providerBinding) : null), [providerBinding])
   const reader = useMemo(() => createMockOverviewReader(scenario), [scenario])
-  // Con una carpeta abierta el tablero lee el proyecto real por IPC y es de solo
-  // lectura; sin ella se conserva el tablero de demostración con escenarios.
+  // Con una carpeta abierta el tablero lee y escribe el proyecto real por IPC:
+  // puede crear y mover tareas, pero la edición completa no está disponible.
+  // Sin carpeta se conserva el tablero de demostración con escenarios.
   const taskBoard = useMemo(
     () => openedWorkspace && workspaceActions
-      ? createTaskBoard(createWailsTaskRepository(workspaceActions), { readOnly: true })
+      ? createTaskBoard(createWailsTaskRepository(workspaceActions), { capabilities: { create: true, move: true, edit: false } })
       : createTaskBoard(createMockTaskRepository(taskScenario)),
     [openedWorkspace, workspaceActions, taskScenario],
   )
