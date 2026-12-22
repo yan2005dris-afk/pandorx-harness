@@ -78,10 +78,10 @@ export function ProvidersPanel({ actions }: { actions: ProviderActions | null })
                     </tr>
                   </thead>
                   <tbody>
-                    {provider.models.map((model) => (
+                    {(provider.models ?? []).map((model) => (
                       <tr key={model.id}>
                         <th scope="row"><span>{model.displayName}</span><code>{model.id}</code></th>
-                        <td>{model.recommendedRoles.length > 0 ? model.recommendedRoles.join(', ') : '—'}</td>
+                        <td>{(model.recommendedRoles ?? []).length > 0 ? (model.recommendedRoles ?? []).join(', ') : '—'}</td>
                         <td className="providers-cost">{model.inputPerMTok.toFixed(2)}</td>
                         <td className="providers-cost">{model.outputPerMTok.toFixed(2)}</td>
                       </tr>

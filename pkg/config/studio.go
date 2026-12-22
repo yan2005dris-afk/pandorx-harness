@@ -88,8 +88,11 @@ func groupByProvider(models []config.ModelCatalogEntry) []Provider {
 			index[entry.Provider] = pos
 			out = append(out, Provider{ID: entry.Provider, Label: label, HasAdapter: config.RuntimeHasAdapter(entry.Provider)})
 		}
+		// A model without recommended roles projects as an empty list, never
+		// as null: clients iterate it.
+		roles := append([]string{}, entry.RecommendedRoles...)
 		out[pos].Models = append(out[pos].Models, Model{
-			ID: entry.ID, DisplayName: entry.DisplayName, RecommendedRoles: entry.RecommendedRoles,
+			ID: entry.ID, DisplayName: entry.DisplayName, RecommendedRoles: roles,
 			InputPerMTok: entry.InputCostPerMToken, OutputPerMTok: entry.OutputCostPerMToken,
 			Available: config.RuntimeHasAdapter(entry.Provider),
 		})
