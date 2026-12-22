@@ -83,6 +83,26 @@ Studio (React) ── Call.ByName ──▶ WorkspaceService / ChatService (Go)
 
 Cada PR debe medir ≤600 líneas contadas; si una fase se excede, se divide.
 
+### Matriz de streaming por proveedor (fase 6.2)
+
+`StreamingProvider` es un puerto opcional: el turno usa `CompleteStream`
+cuando el adapter lo implementa y el consumidor pide deltas; si no, usa
+`Complete` y el consumidor recibe un único delta final. Un adapter que
+implementa el puerto puede además degradar sin deltas (misma respuesta que
+`Complete`) cuando su CLI no emite eventos de tokens.
+
+| Proveedor | Modo | Evidencia |
+|---|---|---|
+| `claude` | streaming real | `--output-format stream-json --include-partial-messages`: eventos `stream_event` con `content_block_delta`/`text_delta`; el evento `result` cierra con texto, uso y coste. |
+| `antigravity` (`agy`) | streaming real | `--output-format stream-json`: `step_update` con `step_type=agent_response` y `text_delta`; el evento `result` cierra con la respuesta completa, sesión y tokens. Los deltas de thinking y de herramientas no se reenvían. |
+| `codex` | cae a `Complete` | `codex exec --json` emite JSONL (`thread.started`, `item.completed`, `turn.completed`…), pero el texto del agente llega entero en `item.completed` (`agent_message`) y el adapter solo proyecta ese evento; no hay delta de texto documentado en el adapter ni en la captura de referencia. |
+| `opencode` | cae a `Complete` | `opencode run --format json` emite NDJSON con `part.text` por paso (texto completo del paso con marcas de inicio/fin, no fragmentos); el adapter ya acumula esos textos, pero el formato no documenta un evento de delta incremental. |
+| `junie` | cae a `Complete` | `--output-format json-stream` emite sesión, pasos y resultado; el `LiveWriter` muestra la actividad, pero el texto de la respuesta llega entero en el evento `result`: no hay deltas de tokens. |
+| `gemini`, `openai`, `minimax`, `mcode`, `ollama`, `devin` | cae a `Complete` | El adapter no habla un protocolo de eventos de tokens: la respuesta llega completa al terminar el proceso (devin muestra su timeline en el `LiveWriter`, no el texto de la respuesta). |
+
+Implementados en 6.2: `claude` y `antigravity`. El resto se reevalúa cuando su
+CLI documente eventos de tokens; el puerto y el fallback no cambian.
+
 ## Riesgos
 
 - La forma de streaming depende de cada CLI; puede que algunos proveedores no
@@ -93,7 +113,8 @@ Cada PR debe medir ≤600 líneas contadas; si una fase se excede, se divide.
 
 ## Decisiones abiertas
 
-- Matriz inicial de proveedores con streaming real (se propone en 6.2).
+- Matriz inicial de proveedores con streaming real: resuelta en la sección
+  «Matriz de streaming por proveedor (fase 6.2)».
 - ¿El coste se muestra por turno o acumulado por conversación?
 - ¿Límite de turnos concurrentes por proyecto (uno como la TUI, o varios)?
 

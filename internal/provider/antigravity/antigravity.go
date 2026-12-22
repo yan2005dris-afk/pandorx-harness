@@ -39,25 +39,81 @@ func (p *Provider) ReadsWorkspace() bool { return true }
 // response text is passed to the lens-finding parser; token metrics carry
 // measurement provenance so "measured 0" differs from "not measured".
 func (p *Provider) Complete(ctx context.Context, req provider.ProviderRequest) (provider.ProviderResponse, error) {
-	bin, err := p.resolveBinary()
+	stdin, args, mat, err := p.prepare(req)
 	if err != nil {
 		return provider.ProviderResponse{}, err
 	}
+	defer func() { _ = mat.Cleanup() }()
 
+	var live *liveWriter
+	var liveOutput io.Writer
+	if req.LiveWriter != nil {
+		live = newLiveWriter(req.LiveWriter)
+		liveOutput = live
+	}
+	if live != nil {
+		defer func() { _ = live.Flush() }()
+	}
+	res, err := p.run(ctx, req, stdin, args, liveOutput)
+	if err != nil {
+		return provider.ProviderResponse{}, err
+	}
+	return projectResponse(req, res)
+}
+
+var _ provider.StreamingProvider = (*Provider)(nil)
+
+// CompleteStream runs agy exactly like Complete and hands every text delta of
+// the answer to onDelta while the CLI is still writing. The final response is
+// projected from the same captured output Complete reads, so a CLI that does
+// not emit step_update events still answers the turn (without deltas) instead
+// of failing it. A rejected delta cancels the run and surfaces as its error;
+// a timeout or cancellation of the caller propagates.
+func (p *Provider) CompleteStream(ctx context.Context, req provider.ProviderRequest, onDelta func(string) error) (provider.ProviderResponse, error) {
+	if onDelta == nil {
+		return p.Complete(ctx, req)
+	}
+	stdin, args, mat, err := p.prepare(req)
+	if err != nil {
+		return provider.ProviderResponse{}, err
+	}
+	defer func() { _ = mat.Cleanup() }()
+
+	// The delta writer cancels the run when the consumer rejects a fragment.
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream := newDeltaWriter(onDelta, cancel)
+
+	res, runErr := p.run(runCtx, req, stdin, args, stream)
+	stream.Finish()
+	if deltaErr := stream.DeltaError(); deltaErr != nil {
+		return provider.ProviderResponse{}, deltaErr
+	}
+	if runErr != nil {
+		if ctx.Err() != nil {
+			return provider.ProviderResponse{}, ctx.Err()
+		}
+		return provider.ProviderResponse{}, runErr
+	}
+	return projectResponse(req, res)
+}
+
+// prepare renders one turn into the pieces the agy invocation needs: the
+// stdin message, the arguments and the ephemeral settings file.
+func (p *Provider) prepare(req provider.ProviderRequest) (string, []string, materializedSettings, error) {
 	prompt := conversationPrompt(req)
 	if req.Lens != "" {
 		prompt = textutil.WrapLensPrompt(req.Lens, prompt)
 	}
 	stdin, err := encodePrompt(prompt)
 	if err != nil {
-		return provider.ProviderResponse{}, fmt.Errorf("antigravity: encode prompt: %w", err)
+		return "", nil, materializedSettings{}, fmt.Errorf("antigravity: encode prompt: %w", err)
 	}
 
 	mat, err := materializeSettings(req.WorkspaceDir, req)
 	if err != nil {
-		return provider.ProviderResponse{}, err
+		return "", nil, materializedSettings{}, err
 	}
-	defer func() { _ = mat.Cleanup() }()
 
 	args := []string{
 		"--print=",
@@ -69,15 +125,15 @@ func (p *Provider) Complete(ctx context.Context, req provider.ProviderRequest) (
 	if req.SessionID != "" {
 		args = append(args, "--conversation", req.SessionID)
 	}
+	return stdin, args, mat, nil
+}
 
-	var live *liveWriter
-	var liveOutput io.Writer
-	if req.LiveWriter != nil {
-		live = newLiveWriter(req.LiveWriter)
-		liveOutput = live
-	}
-	if live != nil {
-		defer func() { _ = live.Flush() }()
+// run executes agy and maps its failures: a timeout names the configured
+// deadline and any other failure carries both captured streams.
+func (p *Provider) run(ctx context.Context, req provider.ProviderRequest, stdin string, args []string, live io.Writer) (cliexec.Result, error) {
+	bin, err := p.resolveBinary()
+	if err != nil {
+		return cliexec.Result{}, err
 	}
 	res, err := cliexec.Run(ctx, cliexec.Spec{
 		Bin:        bin,
@@ -86,19 +142,24 @@ func (p *Provider) Complete(ctx context.Context, req provider.ProviderRequest) (
 		Env:        p.ExtraEnv,
 		Dir:        req.WorkspaceDir,
 		Timeout:    p.Timeout,
-		LiveWriter: liveOutput,
+		LiveWriter: live,
 	})
 	if err != nil {
 		if runErr, ok := err.(*cliexec.RunError); ok {
 			if runErr.Kind == cliexec.KindTimeout {
-				return provider.ProviderResponse{}, fmt.Errorf("antigravity: timeout after %s", p.Timeout)
+				return cliexec.Result{}, fmt.Errorf("antigravity: timeout after %s", p.Timeout)
 			}
-			return provider.ProviderResponse{}, fmt.Errorf("antigravity: %w (stderr=%q, stdout=%q)", runErr.Err,
+			return cliexec.Result{}, fmt.Errorf("antigravity: %w (stderr=%q, stdout=%q)", runErr.Err,
 				strings.TrimSpace(runErr.Stderr), strings.TrimSpace(runErr.Stdout))
 		}
-		return provider.ProviderResponse{}, err
+		return cliexec.Result{}, err
 	}
+	return res, nil
+}
 
+// projectResponse turns the captured output into the provider response: the
+// one projection Complete and CompleteStream share.
+func projectResponse(req provider.ProviderRequest, res cliexec.Result) (provider.ProviderResponse, error) {
 	output := res.Stdout
 
 	// Check for the error case: if stdout is empty and stderr contains
