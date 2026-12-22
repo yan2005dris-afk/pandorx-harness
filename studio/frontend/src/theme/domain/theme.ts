@@ -1,25 +1,27 @@
+import type { MessageKey } from '../../shared/i18n/messages'
+
 export const themeModes = ['system', 'light', 'dark'] as const
 
 export type ThemeMode = (typeof themeModes)[number]
 
-/** Semantic tokens allowlisted by Aurora v1, with their Spanish labels. */
+/** Semantic tokens allowlisted by Aurora v1, with their message keys. */
 export const themeTokens = {
-  'color-surface-canvas': 'Lienzo',
-  'color-surface-raised': 'Superficie elevada',
-  'color-surface-muted': 'Superficie atenuada',
-  'color-text-primary': 'Texto primario',
-  'color-text-secondary': 'Texto secundario',
-  'color-accent': 'Acento',
-  'color-accent-hover': 'Acento al pasar',
-  'color-on-accent': 'Texto sobre acento',
-  'color-border': 'Borde',
-  'color-focus': 'Foco',
-  'color-error': 'Error',
-  'color-success': 'Éxito',
-  'color-warning': 'Aviso',
-  'color-disabled-surface': 'Superficie deshabilitada',
-  'color-disabled-text': 'Texto deshabilitado',
-} as const
+  'color-surface-canvas': 'theme.token.surfaceCanvas',
+  'color-surface-raised': 'theme.token.surfaceRaised',
+  'color-surface-muted': 'theme.token.surfaceMuted',
+  'color-text-primary': 'theme.token.textPrimary',
+  'color-text-secondary': 'theme.token.textSecondary',
+  'color-accent': 'theme.token.accent',
+  'color-accent-hover': 'theme.token.accentHover',
+  'color-on-accent': 'theme.token.onAccent',
+  'color-border': 'theme.token.border',
+  'color-focus': 'theme.token.focus',
+  'color-error': 'theme.token.error',
+  'color-success': 'theme.token.success',
+  'color-warning': 'theme.token.warning',
+  'color-disabled-surface': 'theme.token.disabledSurface',
+  'color-disabled-text': 'theme.token.disabledText',
+} as const satisfies Record<string, MessageKey>
 
 export type ThemeToken = keyof typeof themeTokens
 
