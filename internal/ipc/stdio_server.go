@@ -70,6 +70,9 @@ type jobStdioSession struct {
 	// chatMu guards chatTurn, the one turn running on the connection.
 	chatMu   sync.Mutex
 	chatTurn *activeChatTurn
+	// readDeadline extends the read deadline of the connection while a chat
+	// turn runs, so the broker's idle timeout does not end it mid-turn.
+	readDeadline func(time.Time) error
 }
 
 type jobStdioWriter struct {
@@ -99,6 +102,9 @@ func ServeStdioWithDB(ctx context.Context, input io.Reader, output, diagnostics 
 	}
 	writer := &jobStdioWriter{out: output}
 	session := &jobStdioSession{workspace: workspace, dbPath: dbPath, writer: writer, diagnostics: diagnostics, surface: surface}
+	if setter, ok := input.(interface{ SetReadDeadline(time.Time) error }); ok {
+		session.readDeadline = setter.SetReadDeadline
+	}
 	frames := make(chan stdioFrame, jobStdioQueuedFrames)
 	go readStdioFrames(ctx, input, frames)
 	ticker := time.NewTicker(jobStdioPollInterval)
