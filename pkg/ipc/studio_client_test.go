@@ -115,6 +115,75 @@ func TestStudioClientReportsClosedConnection(t *testing.T) {
 	}
 }
 
+func TestStudioClientTaskMutations(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		kind   string
+		call   func(context.Context, *StudioClient) (TaskDetail, error)
+		params ProtocolParams
+	}{
+		{
+			name: "create", method: "tasks/create", kind: "tasks_create",
+			call: func(ctx context.Context, c *StudioClient) (TaskDetail, error) {
+				return c.CreateTask(ctx, TaskMutationRequest{Slug: "flow", Title: "Flujo", Status: "plan"})
+			},
+			params: ProtocolParams{TaskSlug: "flow", Title: "Flujo", Status: "plan"},
+		},
+		{
+			name: "move", method: "tasks/move", kind: "tasks_move",
+			call: func(ctx context.Context, c *StudioClient) (TaskDetail, error) {
+				return c.MoveTask(ctx, TaskMutationRequest{Slug: "flow", Status: "review", ExpectedRevision: 3})
+			},
+			params: ProtocolParams{TaskSlug: "flow", Status: "review", ExpectedRevision: 3},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clientConn, serverConn := net.Pipe()
+			defer clientConn.Close()
+			defer serverConn.Close()
+
+			go respondOnce(t, serverConn, func(request RPCRequest) []any {
+				var params ProtocolParams
+				if err := json.Unmarshal(request.Params, &params); err != nil {
+					t.Errorf("decode params: %v", err)
+				}
+				if request.Method != tc.method || params.Type != tc.kind || params.TaskSlug != tc.params.TaskSlug ||
+					params.Title != tc.params.Title || params.Status != tc.params.Status || params.ExpectedRevision != tc.params.ExpectedRevision {
+					t.Errorf("request = %s %+v, want %s %+v", request.Method, params, tc.method, tc.params)
+				}
+				return []any{RPCResponse{JSONRPC: "2.0", ID: request.ID, Result: TaskDetail{
+					Schema: TaskDetailSchema, TaskFields: TaskFields{Slug: "flow", Status: "review", Revision: 4},
+				}}}
+			})
+
+			detail, err := tc.call(context.Background(), newStudioClient(clientConn))
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			if detail.Schema != TaskDetailSchema || detail.Slug != "flow" || detail.Revision != 4 {
+				t.Errorf("detail = %+v, want the task projection", detail)
+			}
+		})
+	}
+}
+
+func TestStudioClientTaskMutationRejectsUnexpectedSchema(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	go respondOnce(t, serverConn, func(request RPCRequest) []any {
+		return []any{RPCResponse{JSONRPC: "2.0", ID: request.ID, Result: TaskList{Schema: TaskListSchema}}}
+	})
+
+	client := newStudioClient(clientConn)
+	if _, err := client.CreateTask(context.Background(), TaskMutationRequest{Slug: "flow", Title: "Flujo"}); err == nil {
+		t.Fatal("CreateTask accepted an unexpected schema")
+	}
+}
+
 func TestStudioClientChatSendStreamsDeltasAndReturnsTheAnswer(t *testing.T) {
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()

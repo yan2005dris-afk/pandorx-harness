@@ -130,6 +130,24 @@ func (s *WorkspaceService) Task(slug string) (ipc.TaskDetail, error) {
 	return client.Task(context.Background(), slug)
 }
 
+// CreateTask creates or updates one task of the opened workspace board.
+func (s *WorkspaceService) CreateTask(request ipc.TaskMutationRequest) (ipc.TaskDetail, error) {
+	client, err := s.studio()
+	if err != nil {
+		return ipc.TaskDetail{}, err
+	}
+	return client.CreateTask(context.Background(), request)
+}
+
+// MoveTask moves one task to another column of the opened workspace board.
+func (s *WorkspaceService) MoveTask(request ipc.TaskMutationRequest) (ipc.TaskDetail, error) {
+	client, err := s.studio()
+	if err != nil {
+		return ipc.TaskDetail{}, err
+	}
+	return client.MoveTask(context.Background(), request)
+}
+
 // Conversation reads one conversation with its newest messages.
 func (s *WorkspaceService) Conversation(id string) (ipc.Conversation, error) {
 	client, err := s.studio()

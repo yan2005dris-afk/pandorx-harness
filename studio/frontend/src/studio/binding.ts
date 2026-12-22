@@ -37,6 +37,10 @@ export type ConversationView = {
 }
 export type RunAuthorizationRequest = { task_slug: string; task?: string; command_id?: string }
 
+// TaskMutationRequest is one board write: create a task or move it to another
+// column. expected_revision is the revision the client read before writing.
+export type TaskMutationRequest = { slug: string; title?: string; status?: string; expected_revision?: number }
+
 // ChatSendRequest is one message to a conversation: the broker resolves it
 // from the conversation id or from the task scope, and creates the
 // conversation of the scope when it does not exist yet.
@@ -97,6 +101,8 @@ export type WorkspaceServiceBinding = {
   Close(): Promise<void>
   Tasks(status: string): Promise<TaskListView>
   Task(slug: string): Promise<TaskView>
+  CreateTask(request: TaskMutationRequest): Promise<TaskView>
+  MoveTask(request: TaskMutationRequest): Promise<TaskView>
   Conversation(id: string): Promise<ConversationView>
   Conversations(): Promise<ConversationListView>
   ChatSend(request: ChatSendRequest): Promise<ChatSendResult>
@@ -140,6 +146,8 @@ export function wailsWorkspaceBinding(): WorkspaceServiceBinding | undefined {
     Close: () => callByName<void>('main.WorkspaceService.Close'),
     Tasks: (status) => callByName<TaskListView>('main.WorkspaceService.Tasks', status),
     Task: (slug) => callByName<TaskView>('main.WorkspaceService.Task', slug),
+    CreateTask: (request) => callByName<TaskView>('main.WorkspaceService.CreateTask', request),
+    MoveTask: (request) => callByName<TaskView>('main.WorkspaceService.MoveTask', request),
     Conversation: (id) => callByName<ConversationView>('main.WorkspaceService.Conversation', id),
     Conversations: () => callByName<ConversationListView>('main.WorkspaceService.Conversations'),
     ChatSend: (request) => callByName<ChatSendResult>('main.WorkspaceService.ChatSend', request),

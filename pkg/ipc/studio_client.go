@@ -176,6 +176,35 @@ func (c *StudioClient) Task(ctx context.Context, slug string) (TaskDetail, error
 	return detail, nil
 }
 
+// CreateTask creates a task on the board, or updates it when the request
+// carries its expected revision, and returns its A46 detail.
+func (c *StudioClient) CreateTask(ctx context.Context, request TaskMutationRequest) (TaskDetail, error) {
+	return c.mutateTask(ctx, "tasks/create", "tasks_create", request)
+}
+
+// MoveTask moves one task to another board column and returns its A46 detail.
+func (c *StudioClient) MoveTask(ctx context.Context, request TaskMutationRequest) (TaskDetail, error) {
+	return c.mutateTask(ctx, "tasks/move", "tasks_move", request)
+}
+
+// mutateTask sends one board write and validates the returned projection.
+func (c *StudioClient) mutateTask(ctx context.Context, method, kind string, request TaskMutationRequest) (TaskDetail, error) {
+	raw, err := c.request(ctx, method, kind, ProtocolParams{
+		TaskSlug: request.Slug, Title: request.Title, Status: request.Status, ExpectedRevision: request.ExpectedRevision,
+	})
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	var detail TaskDetail
+	if err := decodeResult(raw, &detail); err != nil {
+		return TaskDetail{}, err
+	}
+	if detail.Schema != TaskDetailSchema {
+		return TaskDetail{}, fmt.Errorf("ipc: unexpected task schema %q", detail.Schema)
+	}
+	return detail, nil
+}
+
 // ReadRun reads one ExecutionRun by id.
 func (c *StudioClient) ReadRun(ctx context.Context, id string) (Run, error) {
 	raw, err := c.request(ctx, "runs/show", "runs_show", ProtocolParams{RunID: id})

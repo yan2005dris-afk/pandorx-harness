@@ -37,6 +37,12 @@ func TestReadsWithoutWorkspaceFailCleanly(t *testing.T) {
 	if _, err := service.Task("example"); !errors.Is(err, errNoWorkspace) {
 		t.Errorf("Task error = %v, want %v", err, errNoWorkspace)
 	}
+	if _, err := service.CreateTask(ipc.TaskMutationRequest{Slug: "example", Title: "Ejemplo"}); !errors.Is(err, errNoWorkspace) {
+		t.Errorf("CreateTask error = %v, want %v", err, errNoWorkspace)
+	}
+	if _, err := service.MoveTask(ipc.TaskMutationRequest{Slug: "example", Status: "review"}); !errors.Is(err, errNoWorkspace) {
+		t.Errorf("MoveTask error = %v, want %v", err, errNoWorkspace)
+	}
 	if _, err := service.Conversation("cs_example"); !errors.Is(err, errNoWorkspace) {
 		t.Errorf("Conversation error = %v, want %v", err, errNoWorkspace)
 	}
