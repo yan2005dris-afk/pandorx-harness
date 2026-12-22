@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useI18n } from '../../shared/i18n/I18nProvider'
+import type { MessageKey } from '../../shared/i18n/messages'
 import { Button, Surface } from '../../shared/ui/components'
-import { taskStatuses, taskStatusLabels, type Task, type TaskDraft, type TaskStatus } from '../domain/task'
+import { taskStatuses, taskStatusLabelKeys, type Task, type TaskDraft, type TaskStatus } from '../domain/task'
 import type { TaskBoardActions } from '../application/task-board'
 import type { TaskListResult, TaskScenario } from '../ports/task-repository'
 import { TaskDetail } from './TaskDetail'
 import { TaskEditor } from './TaskEditor'
 import './tasks.css'
 
-const scenarios: { id: TaskScenario; label: string }[] = [
-  { id: 'sample', label: 'Tablero con datos' },
-  { id: 'loading', label: 'Carga' },
-  { id: 'empty', label: 'Vacío' },
-  { id: 'error', label: 'Error' },
+const scenarios: { id: TaskScenario; label: MessageKey }[] = [
+  { id: 'sample', label: 'tasks.scenario.sample' },
+  { id: 'loading', label: 'tasks.scenario.loading' },
+  { id: 'empty', label: 'tasks.scenario.empty' },
+  { id: 'error', label: 'tasks.scenario.error' },
 ]
 
 type TaskBoardProps = {
@@ -21,6 +23,7 @@ type TaskBoardProps = {
 }
 
 export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps) {
+  const { t } = useI18n()
   const readOnly = board.readOnly
   const [result, setResult] = useState<TaskListResult>({ kind: 'loading' })
   const [selectedTask, setSelectedTask] = useState<Task | null>(null)
@@ -48,7 +51,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
   }, [board, revision])
 
   useEffect(() => {
-    const viewTitle = editor === 'create' ? 'Crear tarea' : editor === 'edit' ? 'Editar tarea' : selectedTask?.title ?? 'Tablero de tareas'
+    const viewTitle = editor === 'create' ? t('tasks.view.create') : editor === 'edit' ? t('tasks.view.edit') : selectedTask?.title ?? t('tasks.board.title')
     document.title = `${viewTitle} · Studio`
     if (!editor && selectedTask) detailHeadingRef.current?.focus()
     else headingRef.current?.focus()
@@ -77,7 +80,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
       setSelectedTask(saved)
       setEditor(null)
       setRevision((value) => value + 1)
-      setAnnouncement('Tarea guardada solo en los datos locales de demostración.')
+      setAnnouncement(t('tasks.announce.saved'))
     } catch {
       setSaveError(true)
     }
@@ -89,7 +92,9 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
     if (!moved) return
     pendingFocusTaskId.current = moved.id
     setSelectedTask((current) => (current && current.id === moved.id ? moved : current))
-    setAnnouncement(`Tarea «${moved.title}» movida a «${taskStatusLabels[moved.status]}»`)
+    setAnnouncement(t('tasks.announce.moved')
+      .replace('{title}', moved.title)
+      .replace('{status}', t(taskStatusLabelKeys[moved.status])))
     setRevision((value) => value + 1)
   }
 
@@ -105,9 +110,9 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
   }
 
   const statusMessage = result.kind === 'loading'
-    ? readOnly ? 'Cargando tareas del proyecto…' : 'Cargando tareas ficticias…'
+    ? readOnly ? t('tasks.board.loadingProject') : t('tasks.board.loadingSample')
     : result.kind === 'empty'
-      ? readOnly ? 'El proyecto abierto no tiene tareas.' : 'No hay tareas de ejemplo para mostrar.'
+      ? readOnly ? t('tasks.board.projectEmpty') : t('tasks.board.sampleEmpty')
       : result.kind === 'error'
         ? ''
         : announcement
@@ -132,31 +137,31 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
             <div className="task-board-heading">
               <div>
                 <h2 id="task-board-title" ref={headingRef} tabIndex={-1}>
-                  {result.kind === 'ready' ? 'Tablero de tareas' : result.kind === 'error' ? 'No se pudieron cargar las tareas' : result.kind === 'empty' ? 'Tablero vacío' : 'Cargando tareas'}
+                  {result.kind === 'ready' ? t('tasks.board.title') : result.kind === 'error' ? t('tasks.board.errorTitle') : result.kind === 'empty' ? t('tasks.board.emptyTitle') : t('tasks.board.loadingTitle')}
                 </h2>
                 <p>
-                  {readOnly && <span className="task-readonly-tag">PROYECTO REAL · SOLO LECTURA</span>}
+                  {readOnly && <span className="task-readonly-tag">{t('tasks.board.readOnlyTag')}</span>}
                   {readOnly
-                    ? 'Tareas del proyecto abierto; no se pueden crear ni mover desde aquí.'
+                    ? t('tasks.board.readOnlyDescription')
                     : result.kind === 'ready'
-                      ? 'Ejemplos locales; los cambios desaparecen al recargar la página.'
-                      : 'Escenarios de datos ficticios; no se consulta ningún servicio.'}
+                      ? t('tasks.board.sampleDescription')
+                      : t('tasks.board.scenarioDescription')}
                 </p>
               </div>
               {!readOnly && result.kind === 'ready' && (
                 <Button id="create-task-button" type="button" onClick={() => { setSaveError(false); setEditor('create') }}>
-                  Nueva tarea de ejemplo
+                  {t('tasks.board.create')}
                 </Button>
               )}
             </div>
             {!readOnly && (
               <label className="task-scenario">
-                <span>Estado de datos de demostración</span>
+                <span>{t('tasks.board.scenarioLabel')}</span>
                 <select value={scenario} onChange={(event) => {
                   setAnnouncement('')
                   onScenarioChange(event.target.value as TaskScenario)
                 }}>
-                  {scenarios.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                  {scenarios.map((option) => <option key={option.id} value={option.id}>{t(option.label)}</option>)}
                 </select>
               </label>
             )}
@@ -191,7 +196,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                         if (task) void moveTask(task, status)
                       }}
                     >
-                      <h3 id={headingId}>{taskStatusLabels[status]} <span className="task-column-count">{tasks.length}</span></h3>
+                      <h3 id={headingId}>{t(taskStatusLabelKeys[status])} <span className="task-column-count">{tasks.length}</span></h3>
                       {tasks.length ? (
                         <ul className="task-list">
                           {tasks.map((task) => (
@@ -212,31 +217,31 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                                 onClick={() => {
                                   void board.get(task.id)
                                     .then((next) => { if (next) setSelectedTask(next) })
-                                    .catch(() => setAnnouncement('No se pudo abrir el detalle de la tarea.'))
+                                    .catch(() => setAnnouncement(t('tasks.announce.openError')))
                                 }}
                               >
-                                <span className={`task-status task-status--${task.status}`}><span className="task-status-dot" aria-hidden="true" />{taskStatusLabels[task.status]}</span>
+                                <span className={`task-status task-status--${task.status}`}><span className="task-status-dot" aria-hidden="true" />{t(taskStatusLabelKeys[task.status])}</span>
                                 <strong>{task.title}</strong>
                                 <span className="task-card-summary">{task.summary}</span>
-                                <span className="task-card-action" aria-hidden="true">Ver detalle →</span>
+                                <span className="task-card-action" aria-hidden="true">{t('tasks.board.openDetail')}</span>
                               </button>
                               {!readOnly && (
                                 <div className="task-card-move">
-                                  <span className="task-card-move-label" aria-hidden="true">Mover a</span>
+                                  <span className="task-card-move-label" aria-hidden="true">{t('tasks.board.moveTo')}</span>
                                   <select
                                     className="task-card-move-select"
-                                    aria-label={`Mover «${task.title}» a otro estado`}
+                                    aria-label={t('tasks.board.moveTask').replace('{title}', task.title)}
                                     value={task.status}
                                     onChange={(event) => { void moveTask(task, event.target.value as TaskStatus) }}
                                   >
-                                    {taskStatuses.map((value) => <option key={value} value={value}>{taskStatusLabels[value]}</option>)}
+                                    {taskStatuses.map((value) => <option key={value} value={value}>{t(taskStatusLabelKeys[value])}</option>)}
                                   </select>
                                 </div>
                               )}
                             </li>
                           ))}
                         </ul>
-                      ) : <p className="task-column-empty">No hay tareas en este estado.</p>}
+                      ) : <p className="task-column-empty">{t('tasks.board.emptyColumn')}</p>}
                     </section>
                   )
                 })}
@@ -245,10 +250,10 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
               <div className={`task-state task-state--${result.kind}`}>
                 <p>
                   {result.kind === 'error'
-                    ? readOnly ? 'No se pudo leer el tablero del proyecto abierto.' : 'Este error es intencional; no se ha consultado ningún servicio.'
+                    ? readOnly ? t('tasks.board.errorProject') : t('tasks.board.errorIntentional')
                     : result.kind === 'empty'
-                      ? readOnly ? 'El proyecto abierto no tiene tareas.' : 'No hay tareas en este escenario. Puedes cambiar el estado de demostración.'
-                      : readOnly ? 'Cargando el tablero del proyecto…' : 'La carga queda detenida de forma intencional en este escenario.'}
+                      ? readOnly ? t('tasks.board.projectEmpty') : t('tasks.board.emptyIntentional')
+                      : readOnly ? t('tasks.board.loadingProjectBoard') : t('tasks.board.loadingIntentional')}
                 </p>
               </div>
             )}
@@ -269,7 +274,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
       )}
       <p className="task-announcement" role="status">{statusMessage}</p>
       <p className="task-announcement" role="alert">
-        {result.kind === 'error' ? (readOnly ? 'No se pudieron cargar las tareas del proyecto.' : 'No se pudieron cargar las tareas de demostración.') : ''}
+        {result.kind === 'error' ? (readOnly ? t('tasks.board.alertProject') : t('tasks.board.alertSample')) : ''}
       </p>
     </div>
   )
