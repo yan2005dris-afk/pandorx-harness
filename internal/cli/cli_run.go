@@ -25,12 +25,11 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/provider/demuxer"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/devin"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/gemini"
-	"github.com/yan2005dris-afk/pandorx/internal/provider/junie"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mcode"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/minimax"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/mock"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/ollama"
-	"github.com/yan2005dris-afk/pandorx/internal/provider/opencode"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/registry"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/sqlite"
@@ -226,133 +225,6 @@ terminal receipt is emitted as a pretty-printed JSON object.`,
 	return cmd
 }
 
-// buildProviders returns one Provider per comma-separated name.
-//
-//	v0.1 supports:
-//	- "mock" (default): in-process deterministic mock
-//	- "claude": Claude Code via the `claude` CLI
-//	- "claude:alias1,alias2": one Claude adapter per flow alias
-//	- "antigravity": Antigravity via the `agy` CLI
-//	- "antigravity:alias1,alias2": one agy adapter per flow alias
-//	- "mock:<alias>": in-process mock under that alias.
-//	- bare aliases: mock under that name (dev convenience).
-//
-// Real adapters for OpenCode, Aider, and Codex land in v0.2.
-// providerKey resolves the credential of a provider.
-//
-// A provider that needs a credential and has none is refused: the message
-// says how to store one, because a credential that nobody can find is a
-// credential that is not there.
-func providerKey(cfg *config.ConfigService, provider string) (string, error) {
-	if cfg == nil {
-		return "", fmt.Errorf("the provider %q needs a credential and there is no configuration to read one from", provider)
-	}
-	key, err := cfg.GetAPIKey(context.Background(), provider)
-	if err != nil {
-		return "", fmt.Errorf("read the credential of %q: %w", provider, err)
-	}
-	if strings.TrimSpace(key) == "" {
-		return "", fmt.Errorf("the provider %q needs a credential: store one with `pandorx config set-key %s <key>`", provider, provider)
-	}
-	return key, nil
-}
-
-// providerBuilder constructs a single run_flow.Provider given the resolved
-// transport context. mode is the effective mode (after config.EffectiveMode).
-type providerBuilder func(cfg *config.ConfigService, hasCLI bool, mode string) (runner.Provider, error)
-
-// providerBuilders maps each provider id to its factory function. Adding a
-// provider to this table is all that is required to make it buildable by
-// buildProviderInstance; there is no switch to extend.
-var providerBuilders = map[string]providerBuilder{
-	config.ProviderClaude:  buildClaudeProvider,
-	config.ProviderGemini:  buildGeminiProvider,
-	config.ProviderMiniMax: buildMiniMaxProvider,
-	config.ProviderOpenAI:  buildOpenAIProvider,
-	config.ProviderJunie: func(cfg *config.ConfigService, _ bool, _ string) (runner.Provider, error) {
-		return buildJunieProvider(cfg), nil
-	},
-	config.ProviderOllama: buildOllamaProvider,
-}
-
-func buildClaudeProvider(cfg *config.ConfigService, hasCLI bool, mode string) (runner.Provider, error) {
-	if mode == "cli" && hasCLI {
-		return claude.New(), nil
-	}
-	key, err := providerKey(cfg, config.ProviderClaude)
-	if err != nil {
-		return nil, err
-	}
-	return claude.NewWithAPIKey(key), nil
-}
-
-func buildGeminiProvider(cfg *config.ConfigService, hasCLI bool, mode string) (runner.Provider, error) {
-	if mode == "cli" && hasCLI {
-		return antigravity.New(), nil
-	}
-	key, err := providerKey(cfg, config.ProviderGemini)
-	if err != nil {
-		return nil, err
-	}
-	return gemini.New(gemini.NewHTTPAPIStrategy(key)), nil
-}
-
-func buildMiniMaxProvider(cfg *config.ConfigService, hasCLI bool, mode string) (runner.Provider, error) {
-	if mode == "cli" && hasCLI {
-		return mcode.New(), nil
-	}
-	key, err := providerKey(cfg, config.ProviderMiniMax)
-	if err != nil {
-		return nil, err
-	}
-	return minimax.NewProvider(key), nil
-}
-
-// buildOpenAIProvider is in the table so openai is a valid prefix; the adapter
-// is not yet implemented.
-func buildOpenAIProvider(cfg *config.ConfigService, _ bool, _ string) (runner.Provider, error) {
-	if _, err := providerKey(cfg, config.ProviderOpenAI); err != nil {
-		return nil, err
-	}
-	return nil, fmt.Errorf("provider %q is selectable in the model catalog but has no run_flow adapter", config.ProviderOpenAI)
-}
-
-// buildOllamaProvider passes the raw saved mode (not the effective mode) to
-// NewWithConfig, matching the behaviour of the original switch case.
-func buildOllamaProvider(cfg *config.ConfigService, _ bool, _ string) (runner.Provider, error) {
-	var rawMode string
-	if cfg != nil {
-		rawMode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOllama)
-	}
-	return ollama.NewWithConfig(rawMode), nil
-}
-
-// buildProviderInstance builds a single run_flow.Provider according to the
-// configured transport mode (CLI local vs API key). Construction is resolved
-// through providerBuilders — there is no hand-written switch on provider IDs.
-func buildProviderInstance(providerID string, cfg *config.ConfigService) (runner.Provider, error) {
-	desc, ok := config.Provider(providerID)
-	if !ok {
-		return nil, fmt.Errorf("provider %q is not registered", providerID)
-	}
-
-	factory, ok := providerBuilders[providerID]
-	if !ok {
-		return nil, fmt.Errorf("provider %q cannot be built by buildProviderInstance", providerID)
-	}
-
-	_, err := lookPath(desc.CLIBinary)
-	hasCLI := desc.CLIBinary != "" && err == nil
-
-	var saved string
-	if cfg != nil {
-		saved, _ = cfg.GetProviderMode(context.Background(), providerID)
-	}
-	mode := config.EffectiveMode(saved, hasCLI, availableModesForCLI(hasCLI))
-
-	return factory(cfg, hasCLI, mode)
-}
-
 // knownAliasPrefixes is the set of alias prefixes the parser recognises. It is
 // derived from the governance registry (all provider ids) plus "mock:" (the
 // in-process provider that is not in the registry). The order matches the
@@ -429,6 +301,9 @@ func parseProviderEntries(s string) []string {
 	return entries
 }
 
+// buildProviders returns one Provider per comma-separated name, preserving
+// the alias rules of the --provider flag. The construction of each provider
+// lives in internal/provider/registry.
 func buildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, error) {
 	if name == "" || name == "mock" {
 		return []runner.Provider{mock.New()}, nil
@@ -441,13 +316,13 @@ func buildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, 
 	for _, entry := range parts {
 		switch {
 		case entry == "claude":
-			p, err := buildProviderInstance(config.ProviderClaude, cfg)
+			p, err := registry.BuildOne(config.ProviderClaude, cfg)
 			if err != nil {
 				return nil, err
 			}
 			providers = append(providers, p)
 		case strings.HasPrefix(entry, "claude:"):
-			p, err := buildProviderInstance(config.ProviderClaude, cfg)
+			p, err := registry.BuildOne(config.ProviderClaude, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -456,7 +331,7 @@ func buildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, 
 				providers = append(providers, &namedProvider{name: alias, inner: p})
 			}
 		case entry == "gemini":
-			p, err := buildProviderInstance(config.ProviderGemini, cfg)
+			p, err := registry.BuildOne(config.ProviderGemini, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -465,7 +340,7 @@ func buildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, 
 			}
 			providers = append(providers, p)
 		case strings.HasPrefix(entry, "gemini:"):
-			p, err := buildProviderInstance(config.ProviderGemini, cfg)
+			p, err := registry.BuildOne(config.ProviderGemini, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -474,7 +349,7 @@ func buildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, 
 				providers = append(providers, &namedProvider{name: alias, inner: p})
 			}
 		case entry == "minimax":
-			p, err := buildProviderInstance(config.ProviderMiniMax, cfg)
+			p, err := registry.BuildOne(config.ProviderMiniMax, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -486,14 +361,22 @@ func buildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, 
 			return nil, fmt.Errorf("provider %q is selectable in the model catalog but has no run_flow adapter", "openai")
 		case entry == "codex":
 			// codex runs local CLI OpenAI Codex with ambient auth.
-			providers = append(providers, codex.New())
+			p, err := registry.BuildOne(config.ProviderCodex, cfg)
+			if err != nil {
+				return nil, err
+			}
+			providers = append(providers, p)
 		case strings.HasPrefix(entry, "codex:"):
 			aliases := splitCSV(strings.TrimPrefix(entry, "codex:"))
 			for _, alias := range aliases {
-				providers = append(providers, &namedProvider{name: alias, inner: codex.New()})
+				p, err := registry.BuildOne(config.ProviderCodex, cfg)
+				if err != nil {
+					return nil, err
+				}
+				providers = append(providers, &namedProvider{name: alias, inner: p})
 			}
 		case strings.HasPrefix(entry, "minimax:"):
-			p, err := buildProviderInstance(config.ProviderMiniMax, cfg)
+			p, err := registry.BuildOne(config.ProviderMiniMax, cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -504,56 +387,93 @@ func buildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, 
 		case entry == "antigravity":
 			// The runtime of antigravity carries its own authentication, so
 			// it needs no credential from the configuration.
-			providers = append(providers, antigravity.New())
+			p, err := registry.BuildOne(config.ProviderAntigravity, cfg)
+			if err != nil {
+				return nil, err
+			}
+			providers = append(providers, p)
 		case strings.HasPrefix(entry, "antigravity:"):
 			aliases := splitCSV(strings.TrimPrefix(entry, "antigravity:"))
 			for _, alias := range aliases {
-				providers = append(providers, &namedProvider{name: alias, inner: antigravity.New()})
+				p, err := registry.BuildOne(config.ProviderAntigravity, cfg)
+				if err != nil {
+					return nil, err
+				}
+				providers = append(providers, &namedProvider{name: alias, inner: p})
 			}
 		case entry == "mcode":
 			// mcode runs local CLI MiniMax Code with ambient auth.
-			providers = append(providers, mcode.New())
+			p, err := registry.BuildOne(config.ProviderMCode, cfg)
+			if err != nil {
+				return nil, err
+			}
+			providers = append(providers, p)
 		case strings.HasPrefix(entry, "mcode:"):
 			aliases := splitCSV(strings.TrimPrefix(entry, "mcode:"))
 			for _, alias := range aliases {
-				providers = append(providers, &namedProvider{name: alias, inner: mcode.New()})
+				p, err := registry.BuildOne(config.ProviderMCode, cfg)
+				if err != nil {
+					return nil, err
+				}
+				providers = append(providers, &namedProvider{name: alias, inner: p})
 			}
 		case entry == "opencode":
-			providers = append(providers, buildOpenCodeProvider(cfg))
+			p, err := registry.BuildOne(config.ProviderOpenCode, cfg)
+			if err != nil {
+				return nil, err
+			}
+			providers = append(providers, p)
 		case strings.HasPrefix(entry, "opencode:"):
-			inner := buildOpenCodeProvider(cfg)
+			inner, err := registry.BuildOne(config.ProviderOpenCode, cfg)
+			if err != nil {
+				return nil, err
+			}
 			aliases := splitCSV(strings.TrimPrefix(entry, "opencode:"))
 			for _, alias := range aliases {
 				providers = append(providers, &namedProvider{name: alias, inner: inner})
 			}
 		case entry == "junie":
-			providers = append(providers, buildJunieProvider(cfg))
+			p, err := registry.BuildOne(config.ProviderJunie, cfg)
+			if err != nil {
+				return nil, err
+			}
+			providers = append(providers, p)
 		case strings.HasPrefix(entry, "junie:"):
-			inner := buildJunieProvider(cfg)
+			inner, err := registry.BuildOne(config.ProviderJunie, cfg)
+			if err != nil {
+				return nil, err
+			}
 			aliases := splitCSV(strings.TrimPrefix(entry, "junie:"))
 			for _, alias := range aliases {
 				providers = append(providers, &namedProvider{name: alias, inner: inner})
 			}
 		case entry == "devin":
 			// devin runs local CLI with the session stored by `devin auth login`.
-			providers = append(providers, devin.New())
+			p, err := registry.BuildOne(config.ProviderDevin, cfg)
+			if err != nil {
+				return nil, err
+			}
+			providers = append(providers, p)
 		case strings.HasPrefix(entry, "devin:"):
 			aliases := splitCSV(strings.TrimPrefix(entry, "devin:"))
 			for _, alias := range aliases {
-				providers = append(providers, &namedProvider{name: alias, inner: devin.New()})
+				p, err := registry.BuildOne(config.ProviderDevin, cfg)
+				if err != nil {
+					return nil, err
+				}
+				providers = append(providers, &namedProvider{name: alias, inner: p})
 			}
 		case entry == "ollama":
-			var mode string
-			if cfg != nil {
-				mode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOllama)
+			p, err := registry.BuildOne(config.ProviderOllama, cfg)
+			if err != nil {
+				return nil, err
 			}
-			providers = append(providers, ollama.NewWithConfig(mode))
+			providers = append(providers, p)
 		case strings.HasPrefix(entry, "ollama:"):
-			var mode string
-			if cfg != nil {
-				mode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOllama)
+			inner, err := registry.BuildOne(config.ProviderOllama, cfg)
+			if err != nil {
+				return nil, err
 			}
-			inner := ollama.NewWithConfig(mode)
 			aliases := splitCSV(strings.TrimPrefix(entry, "ollama:"))
 			for _, alias := range aliases {
 				providers = append(providers, &namedProvider{name: alias, inner: inner})
@@ -575,23 +495,6 @@ func buildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, 
 // adapters, including the interactive PDD setup.
 func BuildProviders(name string, cfg *config.ConfigService) ([]runner.Provider, error) {
 	return buildProviders(name, cfg)
-}
-
-func buildOpenCodeProvider(cfg *config.ConfigService) *opencode.Provider {
-	var key, mode string
-	if cfg != nil {
-		key, _ = cfg.GetAPIKey(context.Background(), config.ProviderOpenCode)
-		mode, _ = cfg.GetProviderMode(context.Background(), config.ProviderOpenCode)
-	}
-	return opencode.NewWithConfig(key, mode)
-}
-
-func buildJunieProvider(cfg *config.ConfigService) *junie.Provider {
-	var key string
-	if cfg != nil {
-		key, _ = cfg.GetAPIKey(context.Background(), config.ProviderJunie)
-	}
-	return junie.NewWithConfig(key)
 }
 
 // lookPath resolves a binary in PATH. It is a package variable so tests can
@@ -680,12 +583,12 @@ func BuildAvailableProviders(cfg *config.ConfigService) []runner.Provider {
 		providers = append(providers, codexProv)
 	}
 
-	openCodeProv := buildOpenCodeProvider(cfg)
+	openCodeProv := registry.OpenCode(cfg)
 	if _, err := openCodeProv.ResolveBinary(); err == nil || strings.TrimSpace(openCodeProv.APIKey) != "" {
 		providers = append(providers, openCodeProv)
 	}
 
-	junieProv := buildJunieProvider(cfg)
+	junieProv := registry.Junie(cfg)
 	if _, err := junieProv.ResolveBinary(); err == nil || strings.TrimSpace(junieProv.APIKey) != "" {
 		providers = append(providers, junieProv)
 	}

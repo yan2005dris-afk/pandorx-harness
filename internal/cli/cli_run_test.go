@@ -11,6 +11,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/provider/antigravity"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/gemini"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/ollama"
+	"github.com/yan2005dris-afk/pandorx/internal/provider/registry"
 	"github.com/yan2005dris-afk/pandorx/internal/runner"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
 	"github.com/yan2005dris-afk/pandorx/internal/state"
@@ -228,9 +229,9 @@ func TestProviderHelpTextDrivesFromRegistry(t *testing.T) {
 	}
 }
 
-// TestBuildProviderInstanceUsesFactoryTable proves that buildProviderInstance
-// does not fall through to the old switch default for providers that must have
-// a factory entry. A nil cfg triggers a credential error, never the
+// TestBuildProviderInstanceUsesFactoryTable proves that the registry does not
+// fall through to the old switch default for providers that must have a
+// factory entry. A nil cfg triggers a credential error, never the
 // "cannot be built" message from the old default case.
 func TestBuildProviderInstanceUsesFactoryTable(t *testing.T) {
 	mustHaveFactory := []string{
@@ -242,7 +243,7 @@ func TestBuildProviderInstanceUsesFactoryTable(t *testing.T) {
 	}
 	for _, id := range mustHaveFactory {
 		t.Run(id, func(t *testing.T) {
-			_, err := buildProviderInstance(id, nil)
+			_, err := registry.BuildOne(id, nil)
 			if err != nil && strings.Contains(err.Error(), "cannot be built by buildProviderInstance") {
 				t.Fatalf("provider %q fell through to the switch default: %v; add it to the factory table", id, err)
 			}
