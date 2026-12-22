@@ -19,6 +19,9 @@ type StudioClient struct {
 	scanner *bufio.Scanner
 	mu      sync.Mutex
 	nextID  uint64
+	// writeMu serializes frames: a cancellation is written while a turn holds
+	// mu waiting for its answer.
+	writeMu sync.Mutex
 }
 
 // DialStudio opens the local broker socket for Studio reads.
@@ -167,22 +170,153 @@ func (c *StudioClient) ReadConversation(ctx context.Context, id string) (Convers
 	return conversation, nil
 }
 
-// ChatSend sends one message to a conversation and waits for the whole answer.
-// The caller's context bounds it; without a deadline, one is set for the turn.
-func (c *StudioClient) ChatSend(ctx context.Context, request ChatSendRequest) (ChatSendResult, error) {
+// writeFrame writes one request frame. Frames are serialized because a chat
+// cancellation is written while a turn holds the client.
+func (c *StudioClient) writeFrame(frameID, method string, params ProtocolParams) error {
+	paramsBytes, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	frame, err := json.Marshal(jobRPCRequest{JSONRPC: "2.0", ID: json.RawMessage(strconv.Quote(frameID)), Method: method, Params: paramsBytes})
+	if err != nil {
+		return err
+	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return writeJobSubscriptionFrame(c.conn, frame)
+}
+
+// armDeadline bounds the exchange with the context deadline, or with a default
+// when it has none.
+func (c *StudioClient) armDeadline(ctx context.Context) error {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(30 * time.Second)
+	}
+	return c.conn.SetDeadline(deadline)
+}
+
+// readResponse reads frames until the response of frameID arrives, returning
+// the notifications seen before it in order.
+func (c *StudioClient) readResponse(frameID string) (jobRPCResponse, []jobRPCNotification, error) {
+	var notifications []jobRPCNotification
+	for {
+		response, notification, isNotification, err := readJobSubscriptionMessage(c.scanner)
+		if err != nil {
+			return jobRPCResponse{}, nil, err
+		}
+		if isNotification {
+			notifications = append(notifications, notification)
+			continue
+		}
+		var responseID string
+		if err := json.Unmarshal(response.ID, &responseID); err != nil || responseID != frameID {
+			continue
+		}
+		return response, notifications, nil
+	}
+}
+
+// ChatSend sends one message to a conversation and streams its answer through
+// onDelta. It returns the answer when chat/done arrives, or a *ChatFailure when
+// the turn reports chat/error. The caller's context bounds the whole turn.
+func (c *StudioClient) ChatSend(ctx context.Context, request ChatSendRequest, onDelta func(string)) (ChatSendResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	raw, err := c.request(ctx, "chat/send", "chat_send", ProtocolParams{
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	defer c.conn.SetDeadline(time.Time{})
+	if err := c.armDeadline(ctx); err != nil {
+		return ChatSendResult{}, err
+	}
+	c.nextID++
+	requestID := "chat_send-" + strconv.FormatUint(c.nextID, 10)
+	if err := c.writeFrame(requestID, "chat/send", ProtocolParams{
+		Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "chat_send", RequestID: requestID,
 		ConversationID: request.ConversationID, TaskID: request.TaskID, LineageID: request.LineageID,
 		Agent: request.Agent, Message: request.Message,
-	})
+	}); err != nil {
+		return ChatSendResult{}, err
+	}
+	response, pending, err := c.readResponse(requestID)
 	if err != nil {
 		return ChatSendResult{}, err
 	}
-	var result ChatSendResult
-	err = decodeResult(raw, &result)
-	return result, err
+	if response.Error != nil {
+		return ChatSendResult{}, &RPCFailure{Code: response.Error.Code, Message: response.Error.Message, Data: response.Error.Data}
+	}
+	// The broker may stream before the acceptance is read: the early
+	// notifications are consumed in order after it.
+	for _, notification := range pending {
+		if result, done, err := consumeChatNotification(notification, requestID, onDelta); err != nil || done {
+			return result, err
+		}
+	}
+	for {
+		_, notification, isNotification, err := readJobSubscriptionMessage(c.scanner)
+		if err != nil {
+			return ChatSendResult{}, err
+		}
+		if !isNotification {
+			continue
+		}
+		if result, done, err := consumeChatNotification(notification, requestID, onDelta); err != nil || done {
+			return result, err
+		}
+	}
+}
+
+// ChatCancel asks the broker to stop the chat turn with requestID, or whichever
+// turn runs when it is empty. It only writes the request: the streaming
+// ChatSend owns the reads and reports the outcome as chat/error.
+func (c *StudioClient) ChatCancel(ctx context.Context, requestID string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	frameID := requestID
+	if frameID == "" {
+		frameID = "chat_cancel-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	}
+	return c.writeFrame(frameID, "chat/cancel", ProtocolParams{
+		Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "chat_cancel", RequestID: requestID,
+	})
+}
+
+// consumeChatNotification delivers one chat notification of requestID. It
+// reports done when the turn ended, with its result or its typed error, and
+// ignores notifications of other requests and other events.
+func consumeChatNotification(notification jobRPCNotification, requestID string, onDelta func(string)) (ChatSendResult, bool, error) {
+	payload, err := json.Marshal(notification.Params)
+	if err != nil {
+		return ChatSendResult{}, false, err
+	}
+	switch notification.Method {
+	case "chat/delta":
+		var delta ChatDelta
+		if err := json.Unmarshal(payload, &delta); err != nil || delta.RequestID != requestID {
+			return ChatSendResult{}, false, err
+		}
+		if onDelta != nil {
+			onDelta(delta.Delta)
+		}
+	case "chat/done":
+		var done ChatDone
+		if err := json.Unmarshal(payload, &done); err != nil || done.RequestID != requestID {
+			return ChatSendResult{}, false, err
+		}
+		return done.ChatSendResult, true, nil
+	case "chat/error":
+		var failure ChatError
+		if err := json.Unmarshal(payload, &failure); err != nil || failure.RequestID != requestID {
+			return ChatSendResult{}, false, err
+		}
+		return ChatSendResult{}, true, &ChatFailure{RequestID: failure.RequestID, Code: failure.Code, Message: failure.Message}
+	}
+	return ChatSendResult{}, false, nil
 }

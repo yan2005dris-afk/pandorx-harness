@@ -1,6 +1,9 @@
 package ipc
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Read DTOs of Studio (docs/architecture/studio-contracts-a46.md): explicit
 // projections, never internal structs. Field names and schemas are the
@@ -182,4 +185,50 @@ type ChatSendResult struct {
 	CostUSD        float64 `json:"cost_usd,omitempty"`
 	DurationMS     int64   `json:"duration_ms,omitempty"`
 	SessionID      string  `json:"session_id,omitempty"`
+}
+
+// ChatAccepted is the broker's acceptance of one chat turn: the reply of
+// chat/send before the answer streams.
+type ChatAccepted struct {
+	RequestID      string `json:"request_id"`
+	ConversationID string `json:"conversation_id"`
+}
+
+// ChatDelta is one incremental fragment of a streaming answer.
+type ChatDelta struct {
+	RequestID      string `json:"request_id"`
+	ConversationID string `json:"conversation_id"`
+	Delta          string `json:"delta"`
+}
+
+// ChatDone is the final answer of one chat turn with its provenance.
+type ChatDone struct {
+	RequestID string `json:"request_id"`
+	ChatSendResult
+}
+
+// ChatError is the typed failure of one chat turn. It never carries provider
+// details or credentials.
+type ChatError struct {
+	RequestID      string `json:"request_id"`
+	ConversationID string `json:"conversation_id"`
+	Code           string `json:"code"`
+	Message        string `json:"message"`
+}
+
+// ChatCancelResult is the answer to chat/cancel.
+type ChatCancelResult struct {
+	Cancelled bool `json:"cancelled"`
+}
+
+// ChatFailure is the typed error a chat turn reported through chat/error.
+type ChatFailure struct {
+	RequestID string
+	Code      string
+	Message   string
+}
+
+// Error names the code and the message.
+func (e *ChatFailure) Error() string {
+	return fmt.Sprintf("ipc: chat error (%s): %s", e.Code, e.Message)
 }

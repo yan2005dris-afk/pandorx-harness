@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yan2005dris-afk/pandorx/internal/capabilities"
 	"github.com/yan2005dris-afk/pandorx/internal/chat"
@@ -22,6 +24,7 @@ type chatTestProvider struct {
 	received runner.ProviderRequest
 	response runner.ProviderResponse
 	err      error
+	deltas   []string
 }
 
 func (p *chatTestProvider) Name() string { return "fake" }
@@ -31,7 +34,30 @@ func (p *chatTestProvider) Complete(_ context.Context, req runner.ProviderReques
 	return p.response, p.err
 }
 
+func (p *chatTestProvider) CompleteStream(_ context.Context, req runner.ProviderRequest, onDelta func(string) error) (runner.ProviderResponse, error) {
+	p.received = req
+	for _, delta := range p.deltas {
+		if err := onDelta(delta); err != nil {
+			return runner.ProviderResponse{}, err
+		}
+	}
+	return p.response, p.err
+}
+
 func (p *chatTestProvider) CountChangedLines(_, _ string) int { return 0 }
+
+// blockingChatProvider waits for the turn context and has no streaming port.
+type blockingChatProvider struct{ started chan struct{} }
+
+func (p *blockingChatProvider) Name() string { return "fake" }
+
+func (p *blockingChatProvider) CountChangedLines(_, _ string) int { return 0 }
+
+func (p *blockingChatProvider) Complete(ctx context.Context, _ runner.ProviderRequest) (runner.ProviderResponse, error) {
+	p.started <- struct{}{}
+	<-ctx.Done()
+	return runner.ProviderResponse{}, ctx.Err()
+}
 
 type chatTestCatalog struct{}
 
@@ -69,8 +95,43 @@ func newChatTestRuntime(t *testing.T, answer runner.Provider) *chatRuntime {
 	}
 }
 
-func chatTestSession(runtime *chatRuntime) *jobStdioSession {
-	return &jobStdioSession{workspace: runtime.workspace, dbPath: runtime.dbPath, diagnostics: io.Discard, chat: runtime}
+// chatTestSink collects the notifications of a session, one frame per write.
+type chatTestSink struct{ frames chan map[string]any }
+
+func newChatTestSink() *chatTestSink { return &chatTestSink{frames: make(chan map[string]any, 64)} }
+
+func (s *chatTestSink) Write(data []byte) (int, error) {
+	var frame map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(data), &frame); err != nil {
+		return 0, err
+	}
+	s.frames <- frame
+	return len(data), nil
+}
+
+// wait returns the params of the next notification with the given method.
+func (s *chatTestSink) wait(t *testing.T, method string) map[string]any {
+	t.Helper()
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case frame := <-s.frames:
+			if frame["method"] == method {
+				return frame["params"].(map[string]any)
+			}
+		case <-timeout:
+			t.Fatalf("notification %q was not written", method)
+			return nil
+		}
+	}
+}
+
+func chatTestSession(runtime *chatRuntime) (*jobStdioSession, *chatTestSink) {
+	sink := newChatTestSink()
+	return &jobStdioSession{
+		workspace: runtime.workspace, dbPath: runtime.dbPath, diagnostics: io.Discard,
+		chat: runtime, writer: &jobStdioWriter{out: sink},
+	}, sink
 }
 
 func chatTestRequest(t *testing.T, id string, params map[string]any) jobRPCRequest {
@@ -80,6 +141,14 @@ func chatTestRequest(t *testing.T, id string, params map[string]any) jobRPCReque
 		params["type"] = "chat_send"
 	}
 	return jobRPCRequest{JSONRPC: "2.0", ID: json.RawMessage(`"` + id + `"`), IDText: id, Method: "chat/send", Params: mustJSON(t, params)}
+}
+
+// chatTestCancelRequest asks to cancel the turn id: the frame and the turn
+// share the request id.
+func chatTestCancelRequest(t *testing.T, id string) jobRPCRequest {
+	t.Helper()
+	return jobRPCRequest{JSONRPC: "2.0", ID: json.RawMessage(`"` + id + `"`), IDText: id, Method: "chat/cancel",
+		Params: mustJSON(t, map[string]any{"protocol": "pandorx.job-subscription", "version": 1, "type": "chat_cancel", "request_id": id})}
 }
 
 func chatTestStored(t *testing.T, runtime *chatRuntime, conversationID string) ([]chat.ChatMessage, *orchestration.ProviderSession) {
@@ -105,11 +174,11 @@ func chatTestStored(t *testing.T, runtime *chatRuntime, conversationID string) (
 // task conversation is resolved, both messages are stored and the next turn
 // replays the thread.
 func TestStudioChatSendRunsTheTurnAndPersistsBothMessages(t *testing.T) {
-	answer := &chatTestProvider{response: runner.ProviderResponse{
+	answer := &chatTestProvider{deltas: []string{"hola ", "de vuelta"}, response: runner.ProviderResponse{
 		Output: "hola de vuelta", TokensIn: 3, TokensOut: 5, CostUSD: 0.01, DurationMs: 42, SessionID: "sess-1",
 	}}
 	runtime := newChatTestRuntime(t, answer)
-	session := chatTestSession(runtime)
+	session, sink := chatTestSession(runtime)
 
 	result, rpcErr := session.handle(context.Background(), chatTestRequest(t, "chat-1", map[string]any{
 		"message": "hola", "task_id": "T1", "lineage_id": "L1",
@@ -117,16 +186,24 @@ func TestStudioChatSendRunsTheTurnAndPersistsBothMessages(t *testing.T) {
 	if rpcErr != nil {
 		t.Fatalf("chat/send: %#v", rpcErr)
 	}
-	sent, ok := result.(ipcclient.ChatSendResult)
+	accepted, ok := result.(ipcclient.ChatAccepted)
 	if !ok {
-		t.Fatalf("chat/send result = %#v, want a ChatSendResult", result)
+		t.Fatalf("chat/send result = %#v, want a ChatAccepted", result)
 	}
 	conversationID := chat.ConversationID(runtime.workspace, chat.TaskScope("T1"))
-	if sent.ConversationID != conversationID || sent.Message != "hola de vuelta" || sent.Provider != "claude" || sent.Model != "test-model" {
-		t.Fatalf("chat/send result = %+v", sent)
+	if accepted.RequestID != "chat-1" || accepted.ConversationID != conversationID {
+		t.Fatalf("chat/send result = %+v", accepted)
 	}
-	if sent.TokensIn != 3 || sent.TokensOut != 5 || sent.CostUSD != 0.01 || sent.DurationMS != 42 || sent.SessionID != "sess-1" {
-		t.Fatalf("chat/send provenance = %+v", sent)
+	for _, want := range []string{"hola ", "de vuelta"} {
+		if delta := sink.wait(t, "chat/delta"); delta["delta"] != want || delta["conversation_id"] != conversationID {
+			t.Fatalf("delta = %#v, want %q", delta, want)
+		}
+	}
+	done := sink.wait(t, "chat/done")
+	if done["message"] != "hola de vuelta" || done["provider"] != "claude" || done["model"] != "test-model" ||
+		done["tokens_in"] != float64(3) || done["tokens_out"] != float64(5) || done["cost_usd"] != 0.01 ||
+		done["duration_ms"] != float64(42) || done["session_id"] != "sess-1" {
+		t.Fatalf("chat/done = %#v", done)
 	}
 	owner := orchestration.SessionOwner{Kind: orchestration.SessionOwnerChat, ID: conversationID}
 	if !strings.Contains(answer.received.Prompt, "hola") || answer.received.SessionOwner != owner {
@@ -155,6 +232,7 @@ func TestStudioChatSendRunsTheTurnAndPersistsBothMessages(t *testing.T) {
 	if _, rpcErr := session.handle(context.Background(), chatTestRequest(t, "chat-2", map[string]any{"message": "sigue", "task_id": "T1"})); rpcErr != nil {
 		t.Fatalf("second chat/send: %#v", rpcErr)
 	}
+	sink.wait(t, "chat/done")
 	if len(answer.received.History) != 2 || answer.received.History[0].Content != "hola" || answer.received.History[1].Content != "hola de vuelta" {
 		t.Fatalf("replayed history = %+v, want the two stored turns", answer.received.History)
 	}
@@ -162,7 +240,7 @@ func TestStudioChatSendRunsTheTurnAndPersistsBothMessages(t *testing.T) {
 
 // TestStudioChatSendRejectsInvalidParams pins the validation of the request.
 func TestStudioChatSendRejectsInvalidParams(t *testing.T) {
-	session := chatTestSession(newChatTestRuntime(t, &chatTestProvider{}))
+	session, _ := chatTestSession(newChatTestRuntime(t, &chatTestProvider{}))
 	for _, test := range []struct {
 		name   string
 		params map[string]any
@@ -189,18 +267,70 @@ func TestStudioChatSendRejectsInvalidParams(t *testing.T) {
 // detail stays in diagnostics and only the user turn is stored.
 func TestStudioChatSendReportsAFailedTurn(t *testing.T) {
 	runtime := newChatTestRuntime(t, &chatTestProvider{err: errors.New("provider down with secret")})
-	_, rpcErr := chatTestSession(runtime).handle(context.Background(), chatTestRequest(t, "chat-fail", map[string]any{"message": "hola"}))
-	if rpcErr == nil {
-		t.Fatal("failed turn was accepted")
+	session, sink := chatTestSession(runtime)
+	if _, rpcErr := session.handle(context.Background(), chatTestRequest(t, "chat-fail", map[string]any{"message": "hola"})); rpcErr != nil {
+		t.Fatalf("chat/send was not accepted: %#v", rpcErr)
 	}
-	if data, _ := rpcErr.Data.(map[string]string); data["code"] != "chat_failed" {
-		t.Fatalf("error = %#v, want chat_failed", rpcErr)
+	failed := sink.wait(t, "chat/error")
+	if failed["code"] != "chat_failed" || failed["request_id"] != "chat-fail" {
+		t.Fatalf("chat/error = %#v, want chat_failed", failed)
 	}
-	if strings.Contains(rpcErr.Message, "secret") {
-		t.Fatalf("error leaked the provider detail: %#v", rpcErr)
+	if message, _ := failed["message"].(string); strings.Contains(message, "secret") {
+		t.Fatalf("chat/error leaked the provider detail: %#v", failed)
 	}
 	messages, _ := chatTestStored(t, runtime, runtime.conversationID(""))
 	if len(messages) != 1 || messages[0].Role != chat.ChatRoleUser {
 		t.Fatalf("stored messages = %+v, want only the user turn", messages)
+	}
+}
+
+// TestStudioChatRejectsASecondTurnAndClosesWithTheServer proves one turn per
+// connection, and that closing the server context cancels the running one.
+func TestStudioChatRejectsASecondTurnAndClosesWithTheServer(t *testing.T) {
+	provider := &blockingChatProvider{started: make(chan struct{}, 1)}
+	session, sink := chatTestSession(newChatTestRuntime(t, provider))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if _, rpcErr := session.handle(ctx, chatTestRequest(t, "chat-1", map[string]any{"message": "hola"})); rpcErr != nil {
+		t.Fatalf("first chat/send: %#v", rpcErr)
+	}
+	<-provider.started
+	_, rpcErr := session.handle(ctx, chatTestRequest(t, "chat-2", map[string]any{"message": "otra"}))
+	if rpcErr == nil {
+		t.Fatal("second turn was accepted while the first was running")
+	}
+	if data, _ := rpcErr.Data.(map[string]string); data["code"] != "chat_busy" {
+		t.Fatalf("second turn error = %#v, want chat_busy", rpcErr)
+	}
+	cancel()
+	if params := sink.wait(t, "chat/error"); params["code"] != "cancelled" {
+		t.Fatalf("chat/error after close = %#v, want cancelled", params)
+	}
+}
+
+// TestStudioChatCancelStopsTheTurn proves the explicit cancellation, that the
+// turn is then cleared, and that cancelling without a turn is refused.
+func TestStudioChatCancelStopsTheTurn(t *testing.T) {
+	provider := &blockingChatProvider{started: make(chan struct{}, 1)}
+	session, sink := chatTestSession(newChatTestRuntime(t, provider))
+
+	if _, rpcErr := session.handle(context.Background(), chatTestRequest(t, "chat-1", map[string]any{"message": "hola"})); rpcErr != nil {
+		t.Fatalf("chat/send: %#v", rpcErr)
+	}
+	<-provider.started
+	result, rpcErr := session.handle(context.Background(), chatTestCancelRequest(t, "chat-1"))
+	if rpcErr != nil {
+		t.Fatalf("chat/cancel: %#v", rpcErr)
+	}
+	if cancelled, ok := result.(ipcclient.ChatCancelResult); !ok || !cancelled.Cancelled {
+		t.Fatalf("chat/cancel result = %#v, want cancelled", result)
+	}
+	if params := sink.wait(t, "chat/error"); params["code"] != "cancelled" {
+		t.Fatalf("chat/error after cancel = %#v, want cancelled", params)
+	}
+	_, rpcErr = session.handle(context.Background(), chatTestCancelRequest(t, "chat-1"))
+	if data, _ := rpcErr.Data.(map[string]string); rpcErr == nil || data["code"] != "not_running" {
+		t.Fatalf("second cancel = %#v, want not_running", rpcErr)
 	}
 }
