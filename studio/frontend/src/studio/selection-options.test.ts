@@ -58,7 +58,7 @@ describe('jobOptions', () => {
 describe('conversationOption', () => {
   it('derives the conversation from the task chat session', () => {
     expect(conversationOption(task({ chat_session_id: 'cs-42' })))
-      .toEqual({ id: 'cs-42', label: 'Conversación de la tarea' })
+      .toEqual({ id: 'cs-42', label: 'studio.conversationOption' })
   })
 
   it('returns null when the task has no conversation', () => {

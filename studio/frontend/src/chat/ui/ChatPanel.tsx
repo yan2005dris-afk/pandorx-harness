@@ -30,10 +30,10 @@ type ShellEntry = { id: number; command: string } & ShellResult
 
 // The broker only answers the orchestrator in this version.
 const agents = [
-  { id: 'orchestrator', label: 'Orchestrator', available: true },
-  { id: 'planner', label: 'Planner', available: false },
-  { id: 'implementer', label: 'Implementer', available: false },
-  { id: 'reviewer', label: 'Reviewer', available: false },
+  { id: 'orchestrator', labelKey: 'chat.agentOption.orchestrator', available: true },
+  { id: 'planner', labelKey: 'chat.agentOption.planner', available: false },
+  { id: 'implementer', labelKey: 'chat.agentOption.implementer', available: false },
+  { id: 'reviewer', labelKey: 'chat.agentOption.reviewer', available: false },
 ] as const
 
 // chatMessageLimit is the broker limit of one message (32 KiB).
@@ -529,7 +529,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
               <select id="chat-agent" value={agent} disabled={sending} onChange={(event) => setAgent(event.target.value)}>
                 {agents.map((option) => (
                   <option key={option.id} value={option.id} disabled={!option.available}>
-                    {option.label}{option.available ? '' : ` · ${t('chat.agentSoon')}`}
+                    {t(option.labelKey)}{option.available ? '' : ` · ${t('chat.agentSoon')}`}
                   </option>
                 ))}
               </select>

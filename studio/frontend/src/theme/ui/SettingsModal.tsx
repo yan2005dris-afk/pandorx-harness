@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useI18n } from '../../shared/i18n/I18nProvider'
+import type { MessageKey } from '../../shared/i18n/messages'
 import { Button } from '../../shared/ui/components'
 import { IconClose } from '../../shared/ui/icons'
 import {
@@ -11,13 +13,17 @@ import {
 } from '../domain/theme'
 import './settings.css'
 
-const modeLabels: Record<ThemeMode, string> = { system: 'Sistema', light: 'Claro', dark: 'Oscuro' }
+const modeLabels: Record<ThemeMode, MessageKey> = {
+  system: 'settings.mode.system',
+  light: 'settings.mode.light',
+  dark: 'settings.mode.dark',
+}
 
 type SettingsCategory = 'appearance' | 'colors'
 
-const categories: { id: SettingsCategory; label: string }[] = [
-  { id: 'appearance', label: 'Apariencia' },
-  { id: 'colors', label: 'Colores' },
+const categories: { id: SettingsCategory; labelKey: MessageKey }[] = [
+  { id: 'appearance', labelKey: 'settings.category.appearance' },
+  { id: 'colors', labelKey: 'settings.category.colors' },
 ]
 
 function asHex(value: string): string {
@@ -35,6 +41,7 @@ type SettingsModalProps = {
 }
 
 export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) {
+  const { t } = useI18n()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [category, setCategory] = useState<SettingsCategory>('appearance')
   const [currentColors, setCurrentColors] = useState<Partial<Record<ThemeToken, string>>>({})
@@ -90,17 +97,17 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
       <div className="settings-modal">
         <header className="settings-modal-header">
           <div>
-            <p className="eyebrow">Ajustes</p>
-            <h2 id="settings-title">Preferencias de Studio</h2>
-            <p className="settings-hint">Se guardan en este navegador; nada se envía al harness.</p>
+            <p className="eyebrow">{t('settings.title')}</p>
+            <h2 id="settings-title">{t('settings.heading')}</h2>
+            <p className="settings-hint">{t('settings.hint')}</p>
           </div>
-          <button type="button" className="settings-close" aria-label="Cerrar ajustes" onClick={close}>
+          <button type="button" className="settings-close" aria-label={t('settings.close')} onClick={close}>
             <IconClose />
           </button>
         </header>
 
         <div className="settings-modal-body">
-          <nav className="settings-categories" aria-label="Categorías de ajustes">
+          <nav className="settings-categories" aria-label={t('settings.categories')}>
             {categories.map((item) => (
               <button
                 key={item.id}
@@ -108,22 +115,20 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
                 aria-current={category === item.id ? 'true' : undefined}
                 onClick={() => setCategory(item.id)}
               >
-                {item.label}
+                {t(item.labelKey)}
               </button>
             ))}
           </nav>
 
           <div className="settings-content" role="region" aria-labelledby="settings-pane-title">
             <div className="settings-pane">
-              <h3 id="settings-pane-title">{activeCategory.label}</h3>
+              <h3 id="settings-pane-title">{t(activeCategory.labelKey)}</h3>
 
               {category === 'appearance' ? (
                 <>
-                  <p className="settings-hint">
-                    Elige cómo se resuelve el tema: sigue al sistema o fija claro u oscuro.
-                  </p>
+                  <p className="settings-hint">{t('settings.appearanceHint')}</p>
                   <fieldset className="settings-group">
-                    <legend>Modo</legend>
+                    <legend>{t('settings.mode')}</legend>
                     <div className="settings-mode-options">
                       {themeModes.map((mode) => (
                         <label key={mode} className="settings-mode">
@@ -134,7 +139,7 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
                             checked={theme.mode === mode}
                             onChange={() => setMode(mode)}
                           />
-                          <span>{modeLabels[mode]}</span>
+                          <span>{t(modeLabels[mode])}</span>
                         </label>
                       ))}
                     </div>
@@ -142,12 +147,10 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
                 </>
               ) : (
                 <>
-                  <p className="settings-hint">
-                    El valor mostrado es el color efectivo del modo activo. Personaliza solo los que quieras cambiar.
-                  </p>
+                  <p className="settings-hint">{t('settings.colorsHint')}</p>
                   <ul className="settings-color-list">
                     {(Object.keys(themeTokens) as ThemeToken[]).map((token) => {
-                      const label = themeTokens[token]
+                      const label = t(themeTokens[token])
                       const override = theme.overrides[token]
                       const current = currentColors[token] || override || '#000000'
                       return (
@@ -155,17 +158,17 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
                           <span className="settings-color-label">{label}</span>
                           <span className="settings-color-value">{override ?? current}</span>
                           <span className="settings-color-actions">
-                            {override ? <span className="settings-color-badge">personalizado</span> : null}
+                            {override ? <span className="settings-color-badge">{t('settings.customized')}</span> : null}
                             <input
                               type="color"
                               value={asHex(override ?? current)}
-                              aria-label={`Color de ${label}`}
+                              aria-label={t('settings.colorInput').replace('{name}', label)}
                               onChange={(event) => setOverride(token, event.target.value)}
                             />
                             <button
                               type="button"
                               className="settings-color-remove"
-                              aria-label={`Quitar personalización de ${label}`}
+                              aria-label={t('settings.colorRemove').replace('{name}', label)}
                               disabled={!override}
                               onClick={() => clearOverride(token)}
                             >
@@ -184,9 +187,9 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
 
         <footer className="settings-modal-footer">
           <Button type="button" variant="secondary" onClick={() => onChange(createDefaultTheme())}>
-            Restablecer tema
+            {t('settings.reset')}
           </Button>
-          <Button type="button" onClick={close}>Cerrar</Button>
+          <Button type="button" onClick={close}>{t('settings.done')}</Button>
         </footer>
       </div>
     </dialog>

@@ -20,19 +20,19 @@ describe('reviewOutcome', () => {
     const outcome = reviewOutcome(result(true, false))
     expect(outcome.kind).toBe('accepted')
     const badges = reviewBadges(outcome)
-    expect(badges).toContainEqual({ label: 'Transición pendiente', tone: 'pending' })
-    expect(badges.some((badge) => badge.label === 'Transición confirmada')).toBe(false)
+    expect(badges).toContainEqual({ label: 'review.badge.transitionPending', tone: 'pending' })
+    expect(badges.some((badge) => badge.label === 'review.badge.transitionConfirmed')).toBe(false)
   })
 
   it('confirms the observed transition', () => {
     const outcome = reviewOutcome(result(true, true))
     expect(outcome).toMatchObject({ kind: 'confirmed', approvalId: 'apr_1', lineageState: 'approved' })
-    expect(reviewBadges(outcome)).toContainEqual({ label: 'Transición confirmada', tone: 'ok' })
+    expect(reviewBadges(outcome)).toContainEqual({ label: 'review.badge.transitionConfirmed', tone: 'ok' })
   })
 
   it('keeps a refused decision unaccepted', () => {
     const outcome = reviewOutcome(result(false, false))
     expect(outcome.kind).toBe('not_accepted')
-    expect(reviewBadges(outcome)).toEqual([{ label: 'No aceptada', tone: 'neutral' }])
+    expect(reviewBadges(outcome)).toEqual([{ label: 'review.badge.notAccepted', tone: 'neutral' }])
   })
 })

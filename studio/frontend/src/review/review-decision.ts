@@ -1,6 +1,7 @@
 // Contratos de la decisión de revisión (A46 §4.2). Aceptación y transición
 // confirmada son hechos distintos: la UI nunca presenta una aceptación como
 // una transición hecha (S7).
+import type { MessageKey } from '../shared/i18n/messages'
 
 export type ReviewDecision = 'approve' | 'reject' | 'request_changes'
 
@@ -53,16 +54,16 @@ export function reviewOutcome(result: ReviewDecisionResult): ReviewOutcome {
 
 // ReviewBadge is what the UI may show: the tone carries the honest state, so
 // an acceptance without a transition can never be painted as confirmed.
-export type ReviewBadge = { label: string; tone: 'neutral' | 'ok' | 'pending' }
+export type ReviewBadge = { label: MessageKey; tone: 'neutral' | 'ok' | 'pending' }
 
 export function reviewBadges(outcome: ReviewOutcome): ReviewBadge[] {
   if (outcome.kind === 'not_accepted') {
-    return [{ label: 'No aceptada', tone: 'neutral' }]
+    return [{ label: 'review.badge.notAccepted', tone: 'neutral' }]
   }
   if (outcome.kind === 'accepted') {
-    return [{ label: 'Aceptada', tone: 'ok' }, { label: 'Transición pendiente', tone: 'pending' }]
+    return [{ label: 'review.badge.accepted', tone: 'ok' }, { label: 'review.badge.transitionPending', tone: 'pending' }]
   }
-  return [{ label: 'Aceptada', tone: 'ok' }, { label: 'Transición confirmada', tone: 'ok' }]
+  return [{ label: 'review.badge.accepted', tone: 'ok' }, { label: 'review.badge.transitionConfirmed', tone: 'ok' }]
 }
 
 // ReviewBinding es lo que el adaptador necesita del binding Wails.

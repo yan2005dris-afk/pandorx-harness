@@ -203,7 +203,7 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
               </SelectField>
               <SelectField label={t('studio.field.conversation')} value={selection.conversationID} disabled={conversation === null} onChange={(event) => onSelection({ conversationID: event.target.value })}>
                 <option value="">{t('studio.connection.noConversation')}</option>
-                {conversation && <option value={conversation.id}>{conversation.label}</option>}
+                {conversation && <option value={conversation.id}>{t(conversation.label)}</option>}
               </SelectField>
             </div>
             {tasksPhase === 'loading' && <p className="studio-status" role="status">{t('studio.tasks.loading')}</p>}
@@ -301,7 +301,7 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
             {outcome.review && (
               <p className="studio-badges">
                 {reviewBadges(outcome.review).map((badge) => (
-                  <span key={badge.label} className={`studio-badge studio-badge--${badge.tone}`}>{badge.label}</span>
+                  <span key={badge.label} className={`studio-badge studio-badge--${badge.tone}`}>{t(badge.label)}</span>
                 ))}
               </p>
             )}
