@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
+import { useI18n } from '../shared/i18n/I18nProvider'
+import type { MessageKey } from '../shared/i18n/messages'
 import { Button, Surface } from '../shared/ui/components'
 import type { DemoScenario, OverviewReader, OverviewResult } from './overview-reader'
 import './overview.css'
 
-const scenarios: { id: DemoScenario; label: string }[] = [
-  { id: 'summary', label: 'Datos' },
-  { id: 'loading', label: 'Carga' },
-  { id: 'empty', label: 'Vacío' },
-  { id: 'error', label: 'Error' },
+const scenarios: { id: DemoScenario; label: MessageKey }[] = [
+  { id: 'summary', label: 'overview.scenario.summary' },
+  { id: 'loading', label: 'overview.scenario.loading' },
+  { id: 'empty', label: 'overview.scenario.empty' },
+  { id: 'error', label: 'overview.scenario.error' },
 ]
 
 type OverviewPanelProps = {
@@ -17,6 +19,7 @@ type OverviewPanelProps = {
 }
 
 export function OverviewPanel({ reader, scenario, onScenarioChange }: OverviewPanelProps) {
+  const { t } = useI18n()
   const [result, setResult] = useState<OverviewResult>({ kind: 'loading' })
 
   useEffect(() => {
@@ -33,11 +36,11 @@ export function OverviewPanel({ reader, scenario, onScenarioChange }: OverviewPa
   return (
     <Surface className="overview-card" aria-labelledby="overview-title">
       <div className="panel-heading">
-        <div><p className="eyebrow">Vista general</p><h2 id="overview-title">Tu espacio</h2></div>
-        <span className="demo-tag">DATOS DE DEMOSTRACIÓN</span>
+        <div><p className="eyebrow">{t('overview.eyebrow')}</p><h2 id="overview-title">{t('overview.title')}</h2></div>
+        <span className="demo-tag">{t('overview.demoTag')}</span>
       </div>
       <div className="scenario-picker">
-        <p id="scenario-label">Elige un estado de ejemplo</p>
+        <p id="scenario-label">{t('overview.scenario.label')}</p>
         <div className="scenario-options" role="group" aria-labelledby="scenario-label">
           {scenarios.map((option) => (
             <Button
@@ -48,7 +51,7 @@ export function OverviewPanel({ reader, scenario, onScenarioChange }: OverviewPa
               aria-pressed={scenario === option.id}
               onClick={() => onScenarioChange(option.id)}
             >
-              {option.label}
+              {t(option.label)}
             </Button>
           ))}
         </div>
@@ -56,18 +59,18 @@ export function OverviewPanel({ reader, scenario, onScenarioChange }: OverviewPa
       <div className={`state-panel state-panel--${result.kind}${result.kind === 'error' ? ' error-state' : ''}`} aria-live="polite" aria-busy={result.kind === 'loading'}>
         {result.kind === 'summary' && (
           <>
-            <p className="eyebrow">Espacio de ejemplo</p>
+            <p className="eyebrow">{t('overview.summary.eyebrow')}</p>
             <h3>{result.workspace}</h3>
-            <p>Datos sintéticos · {result.repository}</p>
+            <p>{t('overview.summary.data').replace('{repository}', result.repository)}</p>
             <dl className="metrics">
-              <div className="metric"><dt>Perfiles de proveedor de muestra</dt><dd>{result.profiles}</dd></div>
-              <div className="metric"><dt>Capacidades de muestra</dt><dd>{result.capabilities}</dd></div>
+              <div className="metric"><dt>{t('overview.summary.profiles')}</dt><dd>{result.profiles}</dd></div>
+              <div className="metric"><dt>{t('overview.summary.capabilities')}</dt><dd>{result.capabilities}</dd></div>
             </dl>
           </>
         )}
-        {result.kind === 'loading' && <p role="status"><span className="loading-indicator" aria-hidden="true" />Cargando datos locales de demostración…</p>}
-        {result.kind === 'empty' && <div role="status"><h3>No hay datos de muestra</h3><p>Este estado vacío es una vista de demostración; no se ha consultado ningún servicio.</p></div>}
-        {result.kind === 'error' && <div role="alert"><h3>No se pudieron mostrar los datos de muestra</h3><p>Este error es intencional para la demostración; no se ha contactado ningún servicio.</p></div>}
+        {result.kind === 'loading' && <p role="status"><span className="loading-indicator" aria-hidden="true" />{t('overview.loading')}</p>}
+        {result.kind === 'empty' && <div role="status"><h3>{t('overview.empty.title')}</h3><p>{t('overview.empty.body')}</p></div>}
+        {result.kind === 'error' && <div role="alert"><h3>{t('overview.error.title')}</h3><p>{t('overview.error.body')}</p></div>}
       </div>
     </Surface>
   )
