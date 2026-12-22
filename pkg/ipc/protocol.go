@@ -55,6 +55,13 @@ type ProtocolParams struct {
 	Status         string `json:"status,omitempty"`
 	RunID          string `json:"run_id,omitempty"`
 	ConversationID string `json:"conversation_id,omitempty"`
+	// TaskID, LineageID, Agent and Message scope one chat turn: the task
+	// conversation it belongs to (or the general thread), the role that
+	// answers and what the person wrote.
+	TaskID    string `json:"task_id,omitempty"`
+	LineageID string `json:"lineage_id,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	Message   string `json:"message,omitempty"`
 	// Task and CommandID describe a run authorization: the optional work text
 	// and the caller's idempotency key. The execution role is derived by the
 	// broker from the board phase, never declared by the client.
