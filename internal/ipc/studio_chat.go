@@ -111,6 +111,10 @@ func (s *jobStdioSession) runStudioChat(ctx context.Context, active *activeChatT
 		}
 		s.chatMu.Unlock()
 	}()
+	// The broker's idle read timeout would end the connection while the turn
+	// runs: keep extending it until the turn ends.
+	stopKeepAlive := s.keepReadAlive()
+	defer stopKeepAlive()
 	result, err := s.completeStudioChat(ctx, active, runtime, params, taskID, lineageID)
 	if err != nil {
 		code, message := chatErrorCode(err, ctx.Err())
@@ -260,6 +264,36 @@ func chatHistory(messages []chat.ChatMessage) []runner.Turn {
 }
 
 // chatFailure records a chat error without secrets and returns the cause.
+// chatKeepAlive is how often an active turn extends the connection deadline.
+const chatKeepAlive = 10 * time.Second
+
+// keepReadAlive extends the read deadline of the connection while a turn runs
+// and stops with the returned function.
+func (s *jobStdioSession) keepReadAlive() func() {
+	if s.readDeadline == nil {
+		return func() {}
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(chatKeepAlive)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				_ = s.readDeadline(time.Now().Add(chatKeepAlive))
+			}
+		}
+	}()
+	return func() {
+		close(stop)
+		<-done
+	}
+}
+
 // chatErrorCode classifies a failed turn into a stable code the UI can
 // explain. The message is fixed text: the error itself (which may name
 // handles or endpoints) only reaches the diagnostics.

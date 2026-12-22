@@ -188,3 +188,33 @@ func TestStudioClientChatSendReturnsTheTypedFailure(t *testing.T) {
 		t.Fatalf("err = %v, want a cancelled *ChatFailure", err)
 	}
 }
+
+func TestStudioClientReconnectsAfterAClosedIdleConnection(t *testing.T) {
+	idleClient, idleServer := net.Pipe()
+	_ = idleServer.Close() // the broker ended the idle connection
+	nextClient, nextServer := net.Pipe()
+	defer nextClient.Close()
+	defer nextServer.Close()
+	go respondOnce(t, nextServer, func(request RPCRequest) []any {
+		return []any{RPCResponse{JSONRPC: "2.0", ID: request.ID, Result: map[string]any{"schema": TaskListSchema, "tasks": []any{}}}}
+	})
+
+	client := newStudioClient(idleClient)
+	defer client.Close()
+	dials := 0
+	client.dial = func(context.Context) (net.Conn, error) {
+		dials++
+		return nextClient, nil
+	}
+
+	list, err := client.Tasks(context.Background(), "")
+	if err != nil {
+		t.Fatalf("Tasks: %v (dials=%d)", err, dials)
+	}
+	if dials != 1 {
+		t.Errorf("dials = %d, want one reconnect", dials)
+	}
+	if list.Schema != TaskListSchema {
+		t.Errorf("schema = %q, want %q", list.Schema, TaskListSchema)
+	}
+}

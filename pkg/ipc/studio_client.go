@@ -17,8 +17,11 @@ import (
 type StudioClient struct {
 	conn    net.Conn
 	scanner *bufio.Scanner
-	mu      sync.Mutex
-	nextID  uint64
+	// dial reopens the broker connection after the broker closed an idle one.
+	dial func(context.Context) (net.Conn, error)
+	mu   sync.Mutex
+	// nextID names requests.
+	nextID uint64
 	// writeMu serializes frames: a cancellation is written while a turn holds
 	// mu waiting for its answer.
 	writeMu sync.Mutex
@@ -32,17 +35,44 @@ func DialStudio(ctx context.Context, socketPath string) (*StudioClient, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
-	if err != nil {
-		return nil, fmt.Errorf("ipc: dial studio broker: %w", err)
+	client := &StudioClient{dial: func(ctx context.Context) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+	}}
+	if err := client.connect(ctx); err != nil {
+		return nil, err
 	}
-	return newStudioClient(conn), nil
+	return client, nil
 }
 
 func newStudioClient(conn net.Conn) *StudioClient {
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(make([]byte, 0, 64*1024), MaxFrame)
 	return &StudioClient{conn: conn, scanner: scanner}
+}
+
+// connect opens the broker connection and resets the frame scanner.
+func (c *StudioClient) connect(ctx context.Context) error {
+	conn, err := c.dial(ctx)
+	if err != nil {
+		return fmt.Errorf("ipc: dial studio broker: %w", err)
+	}
+	c.conn = conn
+	c.scanner = bufio.NewScanner(conn)
+	c.scanner.Buffer(make([]byte, 0, 64*1024), MaxFrame)
+	return nil
+}
+
+// reconnect replaces a connection the broker closed, for example after its
+// idle read timeout. A frame that failed to write is safe to resend: the
+// broker never received it complete.
+func (c *StudioClient) reconnect(ctx context.Context) error {
+	if c.dial == nil {
+		return fmt.Errorf("ipc: studio client cannot reconnect")
+	}
+	if c.conn != nil {
+		_ = c.conn.Close()
+	}
+	return c.connect(ctx)
 }
 
 // Close ends the connection.
@@ -80,12 +110,20 @@ func (c *StudioClient) request(ctx context.Context, method, kind string, params 
 	if !ok {
 		deadline = time.Now().Add(30 * time.Second)
 	}
-	if err := c.conn.SetDeadline(deadline); err != nil {
-		return nil, err
+	send := func() error {
+		if err := c.conn.SetDeadline(deadline); err != nil {
+			return err
+		}
+		return writeJobSubscriptionFrame(c.conn, frame)
 	}
-	defer c.conn.SetDeadline(time.Time{})
-	if err := writeJobSubscriptionFrame(c.conn, frame); err != nil {
-		return nil, err
+	defer func() { _ = c.conn.SetDeadline(time.Time{}) }()
+	if err := send(); err != nil {
+		if reconnectErr := c.reconnect(ctx); reconnectErr != nil {
+			return nil, err
+		}
+		if err := send(); err != nil {
+			return nil, err
+		}
 	}
 	for {
 		response, notification, _, err := readJobSubscriptionMessage(c.scanner)
@@ -186,6 +224,18 @@ func (c *StudioClient) writeFrame(frameID, method string, params ProtocolParams)
 	return writeJobSubscriptionFrame(c.conn, frame)
 }
 
+// writeFrameReconnecting resends a frame once after replacing an idle
+// connection the broker closed.
+func (c *StudioClient) writeFrameReconnecting(ctx context.Context, frameID, method string, params ProtocolParams) error {
+	if err := c.writeFrame(frameID, method, params); err != nil {
+		if reconnectErr := c.reconnect(ctx); reconnectErr != nil {
+			return err
+		}
+		return c.writeFrame(frameID, method, params)
+	}
+	return nil
+}
+
 // armDeadline bounds the exchange with the context deadline, or with a default
 // when it has none.
 func (c *StudioClient) armDeadline(ctx context.Context) error {
@@ -228,13 +278,18 @@ func (c *StudioClient) ChatSend(ctx context.Context, request ChatSendRequest, on
 	defer cancel()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	defer c.conn.SetDeadline(time.Time{})
+	defer func() { _ = c.conn.SetDeadline(time.Time{}) }()
 	if err := c.armDeadline(ctx); err != nil {
-		return ChatSendResult{}, err
+		if reconnectErr := c.reconnect(ctx); reconnectErr != nil {
+			return ChatSendResult{}, err
+		}
+		if err := c.armDeadline(ctx); err != nil {
+			return ChatSendResult{}, err
+		}
 	}
 	c.nextID++
 	requestID := "chat_send-" + strconv.FormatUint(c.nextID, 10)
-	if err := c.writeFrame(requestID, "chat/send", ProtocolParams{
+	if err := c.writeFrameReconnecting(ctx, requestID, "chat/send", ProtocolParams{
 		Protocol: jobSubscriptionClientProtocol, Version: 1, Type: "chat_send", RequestID: requestID,
 		ConversationID: request.ConversationID, TaskID: request.TaskID, LineageID: request.LineageID,
 		Agent: request.Agent, Message: request.Message,
