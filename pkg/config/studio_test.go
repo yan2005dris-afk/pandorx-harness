@@ -109,3 +109,22 @@ func TestReadGroupsModelsByProvider(t *testing.T) {
 	}
 	t.Error("the ollama provider group is missing")
 }
+
+// TestGroupByProviderNeverReturnsNullLists checks that clients can iterate
+// every list: a model without recommended roles projects as [], never null.
+func TestGroupByProviderNeverReturnsNullLists(t *testing.T) {
+	providers := groupByProvider([]config.ModelCatalogEntry{{ID: "m", Provider: "opencode", DisplayName: "M"}})
+	if len(providers) != 1 || len(providers[0].Models) != 1 {
+		t.Fatalf("providers = %+v, want one provider with one model", providers)
+	}
+	if providers[0].Models[0].RecommendedRoles == nil {
+		t.Error("recommendedRoles is nil, want an empty list")
+	}
+	data, err := json.Marshal(providers[0].Models[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"recommendedRoles":[]`) {
+		t.Errorf("model = %s, want an empty recommendedRoles list", data)
+	}
+}
