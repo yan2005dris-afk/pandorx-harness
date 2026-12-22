@@ -113,12 +113,7 @@ func (s *jobStdioSession) runStudioChat(ctx context.Context, active *activeChatT
 	}()
 	result, err := s.completeStudioChat(ctx, active, runtime, params, taskID, lineageID)
 	if err != nil {
-		code, message := "chat_failed", "chat failed"
-		// A cancelled context is a cancellation, from chat/cancel or from
-		// the server closing; the turn timeout stays a failure.
-		if errors.Is(ctx.Err(), context.Canceled) {
-			code, message = "cancelled", "cancelled"
-		}
+		code, message := chatErrorCode(err, ctx.Err())
 		if notifyErr := s.notifyChat("chat/error", ipcclient.ChatError{
 			RequestID: active.requestID, ConversationID: active.conversationID, Code: code, Message: message,
 		}); notifyErr != nil {
@@ -265,6 +260,29 @@ func chatHistory(messages []chat.ChatMessage) []runner.Turn {
 }
 
 // chatFailure records a chat error without secrets and returns the cause.
+// chatErrorCode classifies a failed turn into a stable code the UI can
+// explain. The message is fixed text: the error itself (which may name
+// handles or endpoints) only reaches the diagnostics.
+func chatErrorCode(err, ctxErr error) (string, string) {
+	if errors.Is(ctxErr, context.Canceled) || errors.Is(err, context.Canceled) {
+		return "cancelled", "cancelled"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout", "the turn exceeded its time limit"
+	}
+	switch {
+	case errors.Is(err, orchestration.ErrSessionForeign):
+		return "session_conflict", "the conversation holds a provider session of another provider or model"
+	case errors.Is(err, orchestration.ErrSessionExpired):
+		return "session_expired", "the provider no longer knows the session"
+	case errors.Is(err, orchestration.ErrSessionClosed):
+		return "session_closed", "the provider session is closed"
+	case errors.Is(err, orchestration.ErrSessionUnavailable):
+		return "session_unavailable", "the provider session is temporarily unavailable"
+	}
+	return "chat_failed", "chat failed"
+}
+
 func (s *jobStdioSession) chatFailure(operation string, err error) error {
 	s.chatWarning(operation, err)
 	return err

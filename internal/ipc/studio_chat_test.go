@@ -334,3 +334,31 @@ func TestStudioChatCancelStopsTheTurn(t *testing.T) {
 		t.Fatalf("second cancel = %#v, want not_running", rpcErr)
 	}
 }
+
+func TestChatErrorCodeClassifiesFailures(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		ctxErr error
+		code   string
+	}{
+		{"cancelled", context.Canceled, context.Canceled, "cancelled"},
+		{"timeout", context.DeadlineExceeded, nil, "timeout"},
+		{"foreign session", &orchestration.SessionError{Kind: orchestration.ErrSessionForeign, ID: "ses_x", Provider: "codex", Model: "gpt"}, nil, "session_conflict"},
+		{"expired session", orchestration.ErrSessionExpired, nil, "session_expired"},
+		{"closed session", orchestration.ErrSessionClosed, nil, "session_closed"},
+		{"unavailable session", orchestration.ErrSessionUnavailable, nil, "session_unavailable"},
+		{"generic", errors.New("boom"), nil, "chat_failed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, message := chatErrorCode(tc.err, tc.ctxErr)
+			if code != tc.code {
+				t.Errorf("code = %q, want %q", code, tc.code)
+			}
+			if strings.Contains(message, "ses_") {
+				t.Errorf("message %q leaks a session handle", message)
+			}
+		})
+	}
+}

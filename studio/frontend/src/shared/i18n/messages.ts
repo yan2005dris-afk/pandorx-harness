@@ -56,6 +56,12 @@ const es = {
   'workspace.close': 'Cerrar proyecto',
   'settings.language': 'Idioma',
   'settings.languageHint': 'Se guarda en este navegador y se aplica al instante.',
+  'chat.error.cancelled': 'Turno cancelado.',
+  'chat.error.timeout': 'El turno superó el tiempo máximo (2 minutos).',
+  'chat.error.sessionConflict': 'La conversación estaba ligada a otro proveedor o modelo. Cambia el modelo del rol o cierra esa sesión e inténtalo de nuevo.',
+  'chat.error.sessionExpired': 'La sesión del proveedor ya no es válida; el próximo turno abrirá una nueva.',
+  'chat.error.sessionUnavailable': 'La sesión del proveedor no está disponible ahora mismo; reinténtalo.',
+  'chat.error.generic': 'No se pudo completar el turno.',
 } as const
 
 export type MessageKey = keyof typeof es
@@ -110,6 +116,12 @@ const en: Record<MessageKey, string> = {
   'workspace.close': 'Close project',
   'settings.language': 'Language',
   'settings.languageHint': 'Saved in this browser and applied immediately.',
+  'chat.error.cancelled': 'Turn cancelled.',
+  'chat.error.timeout': 'The turn exceeded its time limit (2 minutes).',
+  'chat.error.sessionConflict': 'The conversation was bound to another provider or model. Change the role model or close that session and try again.',
+  'chat.error.sessionExpired': 'The provider session is no longer valid; the next turn will open a new one.',
+  'chat.error.sessionUnavailable': 'The provider session is unavailable right now; try again.',
+  'chat.error.generic': 'The turn could not be completed.',
 }
 
 export const messages: Record<Language, Record<MessageKey, string>> = { es, en }
