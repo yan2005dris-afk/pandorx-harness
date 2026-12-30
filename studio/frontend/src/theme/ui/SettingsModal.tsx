@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../shared/i18n/I18nProvider'
 import type { MessageKey } from '../../shared/i18n/messages'
-import { Button } from '../../shared/ui/components'
-import { IconClose } from '../../shared/ui/icons'
+import { Badge, Button, Dialog } from '../../shared/ui/components'
 import {
   createDefaultTheme,
   themeModes,
@@ -42,17 +41,9 @@ type SettingsModalProps = {
 
 export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) {
   const { t } = useI18n()
-  const dialogRef = useRef<HTMLDialogElement>(null)
+  const firstCategoryRef = useRef<HTMLButtonElement>(null)
   const [category, setCategory] = useState<SettingsCategory>('appearance')
   const [currentColors, setCurrentColors] = useState<Partial<Record<ThemeToken, string>>>({})
-
-  // `showModal` traps focus, handles Escape and restores focus on close.
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-    if (!dialog.open) dialog.showModal()
-    dialog.querySelector<HTMLButtonElement>('.settings-categories button')?.focus()
-  }, [])
 
   // App applies the theme in a layout effect, so these computed values are current.
   useEffect(() => {
@@ -63,10 +54,6 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
     }
     setCurrentColors(next)
   }, [theme])
-
-  function close() {
-    dialogRef.current?.close()
-  }
 
   function setMode(mode: ThemeMode) {
     onChange({ ...theme, mode })
@@ -85,32 +72,25 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
   const activeCategory = categories.find((item) => item.id === category) ?? categories[0]
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="settings-dialog"
-      aria-labelledby="settings-title"
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === dialogRef.current) close()
+    <Dialog
+      open
+      onOpenChange={(open) => { if (!open) onClose() }}
+      onOpenAutoFocus={(event) => {
+        event.preventDefault()
+        firstCategoryRef.current?.focus()
       }}
+      title={<><span className="eyebrow settings-eyebrow" aria-hidden="true">{t('settings.title')}</span><span>{t('settings.heading')}</span></>}
+      description={t('settings.hint')}
+      closeLabel={t('settings.close')}
+      className="settings-dialog"
     >
       <div className="settings-modal">
-        <header className="settings-modal-header">
-          <div>
-            <p className="eyebrow">{t('settings.title')}</p>
-            <h2 id="settings-title">{t('settings.heading')}</h2>
-            <p className="settings-hint">{t('settings.hint')}</p>
-          </div>
-          <button type="button" className="settings-close" aria-label={t('settings.close')} onClick={close}>
-            <IconClose />
-          </button>
-        </header>
-
         <div className="settings-modal-body">
           <nav className="settings-categories" aria-label={t('settings.categories')}>
-            {categories.map((item) => (
+            {categories.map((item, index) => (
               <button
                 key={item.id}
+                ref={index === 0 ? firstCategoryRef : undefined}
                 type="button"
                 aria-current={category === item.id ? 'true' : undefined}
                 onClick={() => setCategory(item.id)}
@@ -158,7 +138,7 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
                           <span className="settings-color-label">{label}</span>
                           <span className="settings-color-value">{override ?? current}</span>
                           <span className="settings-color-actions">
-                            {override ? <span className="settings-color-badge">{t('settings.customized')}</span> : null}
+                            {override ? <Badge tone="accent">{t('settings.customized')}</Badge> : null}
                             <input
                               type="color"
                               value={asHex(override ?? current)}
@@ -189,9 +169,9 @@ export function SettingsModal({ theme, onChange, onClose }: SettingsModalProps) 
           <Button type="button" variant="secondary" onClick={() => onChange(createDefaultTheme())}>
             {t('settings.reset')}
           </Button>
-          <Button type="button" onClick={close}>{t('settings.done')}</Button>
+          <Button type="button" onClick={onClose}>{t('settings.done')}</Button>
         </footer>
       </div>
-    </dialog>
+    </Dialog>
   )
 }

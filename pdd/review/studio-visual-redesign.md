@@ -1,6 +1,6 @@
 # Plan: Rediseño visual completo de Pandorx Studio (Tailwind v4 + primitivos Radix/shadcn sobre Aurora v1)
 
-Status: progress
+Status: review
 Fecha: 2026-12-30
 Task: `pdd/tasks/studio-visual-redesign.md`
 

@@ -1,9 +1,9 @@
 # Task: Rediseño visual completo de Pandorx Studio (Tailwind v4 + primitivos Radix/shadcn sobre Aurora v1)
 
 Slug: studio-visual-redesign
-Status: progress
+Status: review
 Date: 2026-12-30
-Plan: `pdd/progress/studio-visual-redesign.md`
+Plan: `pdd/review/studio-visual-redesign.md`
 
 ## Context
 
@@ -33,7 +33,7 @@ S9. **Verificación y cero regresiones**: `bun run build` (`tsc && vite build`),
 - [x] PR1 (S1, S2, S3): Fundación Tailwind v4 + fuentes Geist + `StudioShell` desktop colapsable + primitivos compartidos en `src/shared/ui/`.
 - [x] PR2 (S4, S5): Rediseño de `Overview` y `Tasks` (Kanban + `TaskDetail`).
 - [x] PR3 (S6, S7): Rediseño de `Chat` y `Events` (`EventConsole`, `EventFeed`, `QuestionPanel`).
-- [ ] PR4 (S8, S9): Rediseño de `Providers` + `SettingsModal` + limpieza de CSS legacy y auditoría final.
+- [x] PR4 (S8, S9): Rediseño de `Providers` + `SettingsModal` + limpieza de CSS legacy y auditoría final.
 
 ## Log
 
