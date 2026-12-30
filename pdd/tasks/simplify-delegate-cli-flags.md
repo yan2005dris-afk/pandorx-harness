@@ -1,9 +1,9 @@
 # Task: Simplificar la superficie de flags CLI de `pandorx delegate`
 
 Slug: simplify-delegate-cli-flags
-Status: review
+Status: archived
 Date: 2026-12-30
-Plan: `pdd/review/simplify-delegate-cli-flags.md`
+Plan: `pdd/archive/simplify-delegate-cli-flags.md`
 
 ## Context
 

@@ -167,7 +167,7 @@ func TestImportSkillRejectsUnsafeAndOversizedResources(t *testing.T) {
 				if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(root, "scripts", "large.bin"), make([]byte, (1<<20)+1), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(root, "scripts", "large.bin"), make([]byte, (4<<20)+1), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -176,12 +176,12 @@ func TestImportSkillRejectsUnsafeAndOversizedResources(t *testing.T) {
 			name: "oversized package",
 			setup: func(t *testing.T, root string) {
 				t.Helper()
-				for _, name := range []string{"scripts/a.bin", "scripts/b.bin", "references/c.bin", "assets/d.bin"} {
+				for _, name := range []string{"scripts/a.bin", "references/b.bin", "assets/c.bin"} {
 					path := filepath.Join(root, filepath.FromSlash(name))
 					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 						t.Fatal(err)
 					}
-					if err := os.WriteFile(path, make([]byte, 1<<20), 0o600); err != nil {
+					if err := os.WriteFile(path, make([]byte, 3<<20), 0o600); err != nil {
 						t.Fatal(err)
 					}
 				}

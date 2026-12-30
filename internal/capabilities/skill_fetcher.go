@@ -166,7 +166,7 @@ func readGitBlob(ctx context.Context, dir, blob string) ([]byte, error) {
 		return nil, readErr
 	}
 	if len(body) > maxSkillFileSize {
-		return nil, errors.New("skill file exceeds 1 MiB")
+		return nil, errors.New("skill file exceeds 4 MiB")
 	}
 	return body, waitErr
 }
