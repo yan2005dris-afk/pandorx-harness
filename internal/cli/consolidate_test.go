@@ -16,6 +16,7 @@ func TestConsolidatedCommandGroups(t *testing.T) {
 		{"pdd", "search", "tasks"}, {"pdd", "search", "specs"},
 		{"review", "rerun"}, {"code", "complexity"},
 		{"capability", "profile", "effective"}, {"capability", "skill", "effective"},
+		{"hooks", "install"}, {"sync", "apply"},
 	}
 	for _, path := range newHomes {
 		c, _, err := root.Find(path)
@@ -36,6 +37,7 @@ func TestConsolidatedCommandGroups(t *testing.T) {
 		"review validate": "pandorx pdd validate review", "review complexity": "pandorx code complexity",
 		"search tasks": "pandorx pdd search tasks", "search specs": "pandorx pdd search specs",
 		"lineage review": "pandorx review rerun",
+		"install-hooks":  "pandorx hooks install", "apply": "pandorx sync apply",
 	}
 	for old, replacement := range aliases {
 		path := strings.Fields(old)
@@ -53,9 +55,9 @@ func TestConsolidatedCommandGroups(t *testing.T) {
 			t.Errorf("`pandorx %s` does nothing and must be removed", gone)
 		}
 	}
-	for _, group := range []string{"plan", "search"} {
+	for _, group := range []string{"plan", "search", "hook-guard", "trace", "test"} {
 		if c, _, _ := root.Find([]string{group}); c == nil || !c.Hidden {
-			t.Errorf("the old `%s` group must be hidden", group)
+			t.Errorf("the internal/old `%s` command must be hidden", group)
 		}
 	}
 }
