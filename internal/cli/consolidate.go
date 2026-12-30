@@ -57,6 +57,12 @@ func consolidateCommands(root *cobra.Command) {
 		catalogReportCommand("effective", "List effective roles, sources and available providers", delegation.ListRoles))
 	mustFind(root, "capability", "skill").AddCommand(
 		catalogReportCommand("effective", "List effective skill IDs and descriptions", delegation.ListAvailableSkills))
+	// hooks: deterministic Git and agent lifecycle hooks under one group.
+	hooks := &cobra.Command{Use: "hooks", Short: "Install and manage deterministic Git and agent hooks"}
+	hooks.AddCommand(renamed(newInstallHooksCmd(), "install"))
+	root.AddCommand(hooks)
+	// sync: applying presets, verifying and reverting live under sync.
+	mustFind(root, "sync").AddCommand(NewApplyCmd())
 
 	for old, replacement := range map[string]string{
 		"search-knowledge":    "pandorx knowledge search",
@@ -74,12 +80,15 @@ func consolidateCommands(root *cobra.Command) {
 		"search tasks":        "pandorx pdd search tasks",
 		"search specs":        "pandorx pdd search specs",
 		"lineage review":      "pandorx review rerun",
+		"install-hooks":       "pandorx hooks install",
+		"apply":               "pandorx sync apply",
 	} {
 		deprecatedAlias(mustFind(root, strings.Fields(old)...), replacement)
 	}
-	// The old groups only held what moved.
-	mustFind(root, "plan").Hidden = true
-	mustFind(root, "search").Hidden = true
+	// The old groups only held what moved; internal/hook entrypoints stay callable but hidden from top-level help.
+	for _, hidden := range []string{"plan", "search", "hook-guard", "trace", "test"} {
+		mustFind(root, hidden).Hidden = true
+	}
 }
 
 // mustFind returns the command at path; a missing one is a programming error.
