@@ -418,15 +418,14 @@ func execute(ctx context.Context, cfg runner.DelegateConfig, in delegateInput) (
 			return DelegateOutput{}, err
 		}
 		out.RunID = runID
-		// S8 & S3: truth about the runner and autostart.
-		// If no runner is alive, or if queued jobs are waiting beyond a single
-		// task while spare capacity exists, ensure a runner is spawned.
+		// Each queued delegation can start one ephemeral worker while the
+		// shared global ceiling has a free slot.
 		queuedCount := 1
 		if n, err := cfg.Jobs.CountQueued(ctx); err == nil {
 			queuedCount = n
 		}
 		alive := runnerAlive(ctx, cfg.Jobs)
-		if !alive || (queuedCount > 1 && !runnerAtCapacity(ctx, cfg.Jobs)) {
+		if queuedCount > 0 && !runnerAtCapacity(ctx, cfg.Jobs, cfg.SchedulingPolicy.GlobalLimit) {
 			if cfg.Runner != nil {
 				start, err := cfg.Runner.EnsureRunner(ctx, queuedCount)
 				if err != nil {
@@ -474,7 +473,7 @@ func execute(ctx context.Context, cfg runner.DelegateConfig, in delegateInput) (
 			GroupID:  job.GroupID,
 			Notice:   "resumed with answer, queued for runner",
 		}
-		if cfg.Runner != nil && !runnerAlive(ctx, cfg.Jobs) {
+		if cfg.Runner != nil && !runnerAtCapacity(ctx, cfg.Jobs, cfg.SchedulingPolicy.GlobalLimit) {
 			_, _ = cfg.Runner.EnsureRunner(ctx, 1)
 		}
 		return out, nil
@@ -1479,7 +1478,9 @@ func renderTicket(ticket *project.WorkLogEntry) string {
 // projectContextSection returns a prompt section that points the delegated
 // agent to project guardrails and architectural context files in the workspace.
 // It degrades cleanly when files are absent.
-func projectContextSection(files worktree.WorkspaceFiles, workspaceDir string) string {
+var workspacePathReference = regexp.MustCompile(`[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+`)
+
+func projectContextSection(files worktree.WorkspaceFiles, workspaceDir string, contextPaths ...string) string {
 	if files == nil || workspaceDir == "" {
 		return ""
 	}
@@ -1488,9 +1489,35 @@ func projectContextSection(files worktree.WorkspaceFiles, workspaceDir string) s
 	if _, err := files.Stat(ctxPath); err == nil {
 		parts = append(parts, "- `pdd/context/project-context.md`: project context with architecture decisions, stack details, and conventions.")
 	}
-	agentsPath := filepath.Join(workspaceDir, "AGENTS.md")
-	if _, err := files.Stat(agentsPath); err == nil {
-		parts = append(parts, "- `AGENTS.md`: coding conventions, build commands, and guardrails for this repository.")
+	agents := map[string]struct{}{"AGENTS.md": {}}
+	for _, context := range contextPaths {
+		for _, candidate := range workspacePathReference.FindAllString(context, -1) {
+			if !filepath.IsLocal(filepath.FromSlash(candidate)) || strings.Contains(candidate, "\\") {
+				continue
+			}
+			dir := filepath.Dir(filepath.FromSlash(candidate))
+			if info, err := files.Stat(filepath.Join(workspaceDir, filepath.FromSlash(candidate))); err == nil && info.IsDir() {
+				dir = filepath.FromSlash(candidate)
+			}
+			for dir != "." && dir != ".." && dir != string(filepath.Separator) {
+				agents[filepath.ToSlash(filepath.Join(dir, "AGENTS.md"))] = struct{}{}
+				dir = filepath.Dir(dir)
+			}
+		}
+	}
+	var agentPaths []string
+	for relative := range agents {
+		if _, err := files.Stat(filepath.Join(workspaceDir, filepath.FromSlash(relative))); err == nil {
+			agentPaths = append(agentPaths, relative)
+		}
+	}
+	sort.Strings(agentPaths)
+	for _, relative := range agentPaths {
+		if relative == "AGENTS.md" {
+			parts = append(parts, "- `AGENTS.md`: coding conventions, build commands, and guardrails for this repository.")
+		} else {
+			parts = append(parts, fmt.Sprintf("- `%s`: coding conventions and guardrails for this subdirectory.", relative))
+		}
 	}
 	if len(parts) == 0 {
 		return ""
@@ -1528,7 +1555,7 @@ func delegatePrompt(profile capabilities.AgentProfile, task string, ticketPath s
 	if profile.ID == "implementer" {
 		parts = append(parts, orchdomain.VerificationEvidenceInstructions)
 	}
-	ctxSection := projectContextSection(files, workspaceDir)
+	ctxSection := projectContextSection(files, workspaceDir, task, ticketPath)
 	if ctxSection != "" {
 		parts = append(parts, ctxSection)
 	}
@@ -1721,12 +1748,20 @@ func runnerAlive(ctx context.Context, store runner.DelegateJobStore) bool {
 
 // activeRunnersCount counts the number of running jobs with an unexpired lease.
 func activeRunnersCount(ctx context.Context, store runner.DelegateJobStore) int {
+	count, _ := activeRunnerCount(ctx, store)
+	return count
+}
+
+func activeRunnerCount(ctx context.Context, store runner.DelegateJobStore) (int, error) {
 	if store == nil {
-		return 0
+		return 0, nil
 	}
 	running, err := store.List(ctx, string(jobs.DelegateJobRunning))
-	if err != nil || len(running) == 0 {
-		return 0
+	if err != nil {
+		return 0, err
+	}
+	if len(running) == 0 {
+		return 0, nil
 	}
 	now := time.Now().UTC()
 	count := 0
@@ -1735,13 +1770,17 @@ func activeRunnersCount(ctx context.Context, store runner.DelegateJobStore) int 
 			count++
 		}
 	}
-	return count
+	return count, nil
 }
 
-// runnerAtCapacity reports whether the number of active running jobs has
-// reached the worker concurrency ceiling (WorkerConcurrencyCeiling).
-func runnerAtCapacity(ctx context.Context, jobs runner.DelegateJobStore) bool {
-	return activeRunnersCount(ctx, jobs) >= WorkerConcurrencyCeiling()
+// runnerAtCapacity reports whether the active leases have reached the
+// effective shared ceiling; a store error fails closed to avoid overspawning.
+func runnerAtCapacity(ctx context.Context, jobs runner.DelegateJobStore, globalLimit int) bool {
+	active, err := activeRunnerCount(ctx, jobs)
+	if err != nil {
+		return true
+	}
+	return active >= workerConcurrencyCeiling(globalLimit)
 }
 
 // requiredCapabilities normalizes the requested capabilities: an unknown name

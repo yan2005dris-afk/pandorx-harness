@@ -28,11 +28,15 @@ pandorx status <job_id> --json
 pandorx job wait <job_id> --json
 ```
 
-Run `pandorx worker --concurrency 5` in a separate terminal/process before
-enqueueing, or run `pandorx worker --once --concurrency 5` after enqueueing to
-drain the queue. Reuse an idempotency key only for retries of the same request;
-the same key with a different payload is rejected. Status also accepts
-`lineage <lineage_id>`, and job commands accept `--workspace`.
+`pandorx delegate --background` starts an ephemeral one-shot worker when
+shared capacity is available; no manual worker is needed for the normal flow.
+`PANDORX_NO_AUTOSTART=1` disables autostart, in which case a manual or external
+worker must drain the queue. Reuse an idempotency key only for retries of the
+same request; the same key with a different payload is rejected. Status also
+accepts `lineage <lineage_id>`, and job commands accept `--workspace`.
+
+For explicit daemon operation, `pandorx worker --concurrency 5` remains
+available; the ephemeral process uses `worker --once --concurrency 1`.
 
 ## Native fallback
 

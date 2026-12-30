@@ -23,10 +23,10 @@ func TestResolveWorkerConcurrency(t *testing.T) {
 		{name: "negative environment uses default", env: "-2", want: 5},
 		{name: "invalid explicit flag errors with normalized value", flag: " MANY ", wantError: true, wantErrorMessage: `worker: --concurrency must be "auto" or a number, got "many"`},
 		{name: "queue scale keeps one slot for empty queue", scale: true, queued: 0, want: 1},
-		{name: "queue scale uses ceiling below default", scale: true, queued: 2, want: 5},
-		{name: "queue scale honors environment ceiling", env: "7", scale: true, queued: 2, want: 7},
-		{name: "queue scale caps at environment ceiling", env: "2", scale: true, queued: 5, want: 2},
-		{name: "queue scale ignores invalid environment", env: "invalid", scale: true, queued: 9, want: 5},
+		{name: "ephemeral queue worker uses one slot", scale: true, queued: 2, want: 1},
+		{name: "ephemeral queue worker ignores higher environment ceiling", env: "7", scale: true, queued: 2, want: 1},
+		{name: "ephemeral queue worker ignores lower environment ceiling", env: "2", scale: true, queued: 5, want: 1},
+		{name: "ephemeral worker still uses one with invalid environment", env: "invalid", scale: true, queued: 9, want: 1},
 	}
 
 	for _, tt := range tests {

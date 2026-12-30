@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -204,6 +205,12 @@ func (s *Service) publishCanonical(req Request, root, id string, body skillBody,
 		record.BackupDigest = previous.BackupDigest
 	}
 	published := &publishedBody{id: id, body: body, source: source, record: record}
+	finish := func(result *publishedBody) (*publishedBody, error) {
+		if err := s.publishCanonicalResources(req, home, filepath.Dir(path), body.Resources, undo); err != nil {
+			return nil, err
+		}
+		return result, nil
+	}
 
 	info, statErr := os.Lstat(path)
 	if statErr == nil && !info.Mode().IsRegular() {
@@ -222,10 +229,14 @@ func (s *Service) publishCanonical(req Request, root, id string, body skillBody,
 			if current == body.Digest {
 				published.record.Created = false
 				published.action = ActionAdopted
-				return published, nil
+				return finish(published)
 			}
 			if req.AdoptPandorxSkills && isPandorxBuiltinSkill(id, source) {
-				return s.adoptCanonical(req, home, root, path, existing, published, undo)
+				adopted, err := s.adoptCanonical(req, home, root, path, existing, published, undo)
+				if err != nil {
+					return nil, err
+				}
+				return finish(adopted)
 			}
 			return nil, conflict{reason: fmt.Sprintf("the body at %s is already there and it is not the one this skill names", path)}
 		}
@@ -234,43 +245,144 @@ func (s *Service) publishCanonical(req Request, root, id string, body skillBody,
 				// The canonical rtk body is also its local override. An
 				// edited body is now user-owned and must survive removal.
 				published.action = ActionAdopted
-				return published, nil
+				return finish(published)
 			}
 			if req.AdoptPandorxSkills && previous.BackupPath == "" && isPandorxBuiltinSkill(id, source) {
-				return s.adoptCanonical(req, home, root, path, existing, published, undo)
+				adopted, err := s.adoptCanonical(req, home, root, path, existing, published, undo)
+				if err != nil {
+					return nil, err
+				}
+				return finish(adopted)
 			}
 			return nil, conflict{reason: fmt.Sprintf("the body at %s was changed outside pandorx and it is not overwritten", path)}
 		}
 		published.record.Created = previous.Created
 		if current == body.Digest {
 			published.action = ActionUnchanged
-			return published, nil
+			return finish(published)
 		}
 		if req.DryRun {
 			published.action = ActionWritten
-			return published, nil
+			return finish(published)
 		}
 		if err := writeFileAtomic(path, body.Content); err != nil {
 			return nil, fmt.Errorf("write the body of %q: %w", id, err)
 		}
 		undo.add(func() error { return writeFileAtomic(path, existing) })
 		published.action = ActionWritten
-		return published, nil
+		return finish(published)
 	case errors.Is(err, os.ErrNotExist):
 		published.record.Created = true
 		if req.DryRun {
 			published.action = ActionWritten
-			return published, nil
+			return finish(published)
 		}
 		if err := writeFileAtomic(path, body.Content); err != nil {
 			return nil, fmt.Errorf("write the body of %q: %w", id, err)
 		}
 		undo.add(func() error { return removeFile(path) })
 		published.action = ActionWritten
-		return published, nil
+		return finish(published)
 	default:
 		return nil, fmt.Errorf("read the body at %s: %w", path, err)
 	}
+}
+
+func (s *Service) publishCanonicalResources(req Request, home, root string, resources map[string]capabilities.SkillResource, undo *undoList) error {
+	for name, resource := range resources {
+		if err := capabilities.ValidateSkillResourcePath(name); err != nil {
+			return conflict{reason: err.Error()}
+		}
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if !within(root, path) {
+			return conflict{reason: fmt.Sprintf("skill resource %q escapes its canonical directory", name)}
+		}
+		if err := assertNoSymlinkPath(home, path); err != nil {
+			return conflict{reason: fmt.Sprintf("skill resource %q has an unsafe path: %v", name, err)}
+		}
+		info, err := os.Lstat(path)
+		if err == nil {
+			if !info.Mode().IsRegular() {
+				return conflict{reason: fmt.Sprintf("skill resource at %s is not a regular file", path)}
+			}
+			existing, err := os.ReadFile(path)
+			if err != nil {
+				return fmt.Errorf("read skill resource at %s: %w", path, err)
+			}
+			if !bytes.Equal(existing, resource.Content) {
+				return conflict{reason: fmt.Sprintf("skill resource at %s differs and is not overwritten", path)}
+			}
+			continue
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect skill resource at %s: %w", path, err)
+		}
+		if req.DryRun {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return fmt.Errorf("create skill resource directory: %w", err)
+		}
+		if err := assertNoSymlinkPath(home, path); err != nil {
+			return conflict{reason: fmt.Sprintf("skill resource %q has an unsafe path: %v", name, err)}
+		}
+		mode := resource.Mode.Perm()
+		if mode == 0 {
+			mode = 0o644
+		}
+		if err := writeResourceAtomic(path, resource.Content, mode); err != nil {
+			return fmt.Errorf("write skill resource %q: %w", name, err)
+		}
+		undo.add(func() error { return removeResourceFile(path, root) })
+	}
+	return nil
+}
+
+func writeResourceAtomic(path string, content []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".pandorx-resource-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(content); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode.Perm()); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Link(tmpPath, path)
+}
+
+func removeResourceFile(path, root string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for dir := filepath.Dir(path); dir != root && within(root, dir); dir = filepath.Dir(dir) {
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if len(entries) != 0 {
+			break
+		}
+		if err := os.Remove(dir); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) adoptCanonical(req Request, home, root, path string, existing []byte, published *publishedBody, undo *undoList) (*publishedBody, error) {
