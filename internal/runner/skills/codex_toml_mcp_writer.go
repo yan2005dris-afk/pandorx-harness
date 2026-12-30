@@ -266,3 +266,149 @@ func quoteValue(s string) string {
 	}
 	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 }
+
+// EnsureSandboxWritableRoot ensures dir is listed in [sandbox_workspace_write].writable_roots
+// inside Codex's config.toml, preserving all other tables, keys and comments.
+// It returns true when the file was modified.
+func (w *CodexTOMLMCPWriter) EnsureSandboxWritableRoot(configPath, dir string) (bool, error) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return false, nil
+	}
+	content, existed, err := readFileIfExists(configPath)
+	if err != nil {
+		return false, err
+	}
+	lines := splitLinesKeep(string(content))
+
+	sectionStart := -1
+	sectionEnd := len(lines)
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "[sandbox_workspace_write]" {
+			sectionStart = i
+			j := i + 1
+			for j < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[j]), "[") {
+				j++
+			}
+			sectionEnd = j
+			break
+		}
+	}
+
+	var newLines []string
+	appended := false
+	if sectionStart == -1 {
+		appended = true
+		newLines = append(newLines, lines...)
+		if len(newLines) > 0 && strings.TrimSpace(newLines[len(newLines)-1]) != "" {
+			newLines = append(newLines, "")
+		}
+		newLines = append(newLines,
+			"[sandbox_workspace_write]",
+			"writable_roots = ["+tomlQuoteString(dir)+"]",
+		)
+	} else {
+		keyStart, keyEnd := findTOMLKeyRange(lines, sectionStart+1, sectionEnd, "writable_roots")
+		if keyStart == -1 {
+			insertAt := sectionEnd
+			for insertAt > sectionStart+1 && strings.TrimSpace(lines[insertAt-1]) == "" {
+				insertAt--
+			}
+			newLines = append(newLines, lines[:insertAt]...)
+			newLines = append(newLines, "writable_roots = ["+tomlQuoteString(dir)+"]")
+			newLines = append(newLines, lines[insertAt:]...)
+		} else {
+			rawVal := strings.Join(lines[keyStart:keyEnd], "\n")
+			existing := parseTOMLStringArray(rawVal)
+			for _, item := range existing {
+				if filepath.Clean(item) == filepath.Clean(dir) {
+					return false, nil
+				}
+			}
+			existing = append(existing, dir)
+			quoted := make([]string, len(existing))
+			for i, item := range existing {
+				quoted[i] = tomlQuoteString(item)
+			}
+			replacement := "writable_roots = [" + strings.Join(quoted, ", ") + "]"
+			newLines = append(newLines, lines[:keyStart]...)
+			newLines = append(newLines, replacement)
+			newLines = append(newLines, lines[keyEnd:]...)
+		}
+	}
+
+	newContent := joinLinesKeep(newLines, existed, string(content), appended)
+	if err := writeFileAtomicFS(configPath, []byte(newContent)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func tomlQuoteString(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	return `"` + s + `"`
+}
+
+// findTOMLKeyRange locates a key assignment (including a multi-line [...] array)
+// inside lines[start:end]. Returns (-1, -1) when absent.
+func findTOMLKeyRange(lines []string, start, end int, key string) (int, int) {
+	for i := start; i < end; i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(trimmed, "#") || trimmed == "" {
+			continue
+		}
+		lhs, rhs, ok := strings.Cut(trimmed, "=")
+		if !ok || strings.TrimSpace(lhs) != key {
+			continue
+		}
+		j := i + 1
+		if strings.Contains(rhs, "[") && !strings.Contains(rhs, "]") {
+			for j < end {
+				if strings.Contains(lines[j], "]") {
+					j++
+					break
+				}
+				j++
+			}
+		}
+		return i, j
+	}
+	return -1, -1
+}
+
+// parseTOMLStringArray extracts quoted string items from a TOML array assignment.
+func parseTOMLStringArray(assignment string) []string {
+	open := strings.IndexByte(assignment, '[')
+	close := strings.LastIndexByte(assignment, ']')
+	if open == -1 || close <= open {
+		return nil
+	}
+	body := assignment[open+1 : close]
+	var items []string
+	for i := 0; i < len(body); i++ {
+		switch body[i] {
+		case '"':
+			var b strings.Builder
+			for i++; i < len(body); i++ {
+				if body[i] == '\\' && i+1 < len(body) {
+					i++
+					b.WriteByte(body[i])
+					continue
+				}
+				if body[i] == '"' {
+					break
+				}
+				b.WriteByte(body[i])
+			}
+			items = append(items, b.String())
+		case '\'':
+			start := i + 1
+			for i++; i < len(body) && body[i] != '\''; i++ {
+			}
+			items = append(items, body[start:i])
+		}
+	}
+	return items
+}

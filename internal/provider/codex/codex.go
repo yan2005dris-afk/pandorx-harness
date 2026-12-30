@@ -15,6 +15,7 @@ import (
 	"github.com/yan2005dris-afk/pandorx/internal/provider/cliexec"
 	"github.com/yan2005dris-afk/pandorx/internal/provider/textutil"
 	orchestration "github.com/yan2005dris-afk/pandorx/internal/runner/lineage"
+	"github.com/yan2005dris-afk/pandorx/internal/storage"
 )
 
 const (
@@ -82,6 +83,9 @@ func (p *Provider) Complete(ctx context.Context, req provider.ProviderRequest) (
 		"exec",
 		"--json", // request JSONL output
 		"--config", `approval_policy="never"`,
+	}
+	if storageRoot := strings.TrimSpace(storage.DefaultStorageRoot()); storageRoot != "" {
+		args = append(args, "--add-dir", storageRoot)
 	}
 	args = append(args, materialized.Args...)
 	if strings.TrimSpace(req.Model) != "" {
