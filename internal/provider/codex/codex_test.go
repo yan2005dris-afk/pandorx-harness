@@ -113,13 +113,14 @@ func TestCodexProviderParsesLensFindingsFromCompletedMessage(t *testing.T) {
 
 func TestCodexProvider_CompleteWithSessionResume(t *testing.T) {
 	tmpDir := t.TempDir()
+	pandorxHome := filepath.Join(tmpDir, "pandorx-home")
+	t.Setenv("PANDORX_HOME", pandorxHome)
 	stdinFile := filepath.Join(tmpDir, "stdin.txt")
-	// The arguments of the resume are: exec --json --config <policy> --model <model> resume <session>
-	// Positions: 1:exec, 2:--json, 3:--config, 4:<policy>, 5:--model, 6:<model>, 7:resume, 8:<session>
+	// The arguments of the resume are: exec --json --config <policy> --add-dir <pandorxHome> --model <model> resume <session>
 	mockBin := testfake.Install(t, tmpDir, "codex-resume", testfake.Spec{
 		Stdout:        "Resumed session successfully\n",
 		RecordStdinTo: stdinFile,
-		Expect:        map[int]string{1: "exec", 2: "--json", 3: "--config", 4: `approval_policy="never"`, 5: "--model", 6: "gpt-6.1-sol", 7: "resume", 8: "sess-12345"},
+		Expect:        map[int]string{1: "exec", 2: "--json", 3: "--config", 4: `approval_policy="never"`, 5: "--add-dir", 6: pandorxHome, 7: "--model", 8: "gpt-6.1-sol", 9: "resume", 10: "sess-12345"},
 		Mismatch:      "Expected resume args",
 	})
 

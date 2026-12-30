@@ -228,13 +228,18 @@ trusted_hash = "sha256:abc123"
 			t.Fatalf("missing %q:\n%s", want, content)
 		}
 	}
-	// Preservation is byte for byte outside the new block: the seed is the
-	// content minus the appended block.
+	// Preservation is byte for byte outside the new blocks: the seed is the
+	// content minus the appended MCP and sandbox writable_roots blocks.
 	withoutBlock := strings.Replace(content, "\n[mcp_servers.docs-server]\nargs = [\"mcp\", \"stdio\"]\ncommand = \"docs-server\"\n", "", 1)
 	// Block is sorted (args before command); find whichever form was written.
 	if withoutBlock == content {
 		withoutBlock = strings.Replace(content, "\n[mcp_servers.docs-server]\ncommand = \"docs-server\"\nargs = [\"mcp\", \"stdio\"]\n", "", 1)
 	}
+	sandboxBlock := "\n[sandbox_workspace_write]\nwritable_roots = [" + tomlQuoteString(filepath.Join(temp, ".pandorx")) + "]\n"
+	if !strings.Contains(withoutBlock, sandboxBlock) {
+		t.Fatalf("missing codex sandbox writable_roots block %q:\n%s", sandboxBlock, content)
+	}
+	withoutBlock = strings.Replace(withoutBlock, sandboxBlock, "", 1)
 	if withoutBlock != seed {
 		// The writer may add a trailing newline: compare trimmed.
 		if strings.TrimRight(withoutBlock, "\n") != strings.TrimRight(seed, "\n") {

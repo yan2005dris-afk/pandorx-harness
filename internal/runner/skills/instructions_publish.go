@@ -143,6 +143,38 @@ func (s *Service) publishOperatingInstructions(
 			}
 		}
 	}
+	if id == agents.AgentCodex && !req.DryRun {
+		if err := s.ensureCodexSandboxWritableRoot(plan, undo); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) ensureCodexSandboxWritableRoot(plan agentPlan, undo *undoList) error {
+	if _, err := os.Stat(plan.root); err != nil {
+		return nil
+	}
+	storageRoot := strings.TrimSpace(os.Getenv("PANDORX_HOME"))
+	if storageRoot == "" {
+		storageRoot = filepath.Join(plan.home, ".pandorx")
+	}
+	configPath := filepath.Join(plan.root, "config.toml")
+	existing, existed, err := readFileIfExists(configPath)
+	if err != nil {
+		return fmt.Errorf("read codex config %s: %w", configPath, err)
+	}
+	changed, err := (&CodexTOMLMCPWriter{}).EnsureSandboxWritableRoot(configPath, storageRoot)
+	if err != nil {
+		return fmt.Errorf("update codex sandbox writable_roots in %s: %w", configPath, err)
+	}
+	if changed {
+		if existed {
+			undo.add(func() error { return writeFileAtomicFS(configPath, existing) })
+		} else {
+			undo.add(func() error { return os.Remove(configPath) })
+		}
+	}
 	return nil
 }
 
