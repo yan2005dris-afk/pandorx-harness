@@ -428,78 +428,7 @@ func newJobWaitCmd() *cobra.Command {
 				return writeGroupWaitText(cmd, groupResult)
 			}
 			jobSvc := jobs.NewService(repo)
-
-			out := cmd.OutOrStdout()
-			// Initial read
-			job, err := jobSvc.Get(ctx, jobID)
-			if err != nil {
-				if err == jobs.ErrNotFound {
-					return fmt.Errorf("job %q not found", jobID)
-				}
-				return fmt.Errorf("read job %q: %w", jobID, err)
-			}
-
-			// Poll until terminal state or timeout
-			pollInterval := time.Second
-			for {
-				now := time.Now().UTC()
-				state := job.State
-				// Check for dead worker lease expiration
-				if state == string(jobs.DelegateJobRunning) && !job.LeaseExpiresAt.IsZero() && now.After(job.LeaseExpiresAt) {
-					state = string(jobs.DelegateJobFailed)
-				}
-				if isTerminalJobState(state) {
-					job.State = state
-					break
-				}
-				select {
-				case <-ctx.Done():
-					if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-						_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job wait timed out after %s\n", timeout)
-						return fmt.Errorf("job %s timed out", jobID)
-					}
-					return ctx.Err()
-				case <-time.After(pollInterval):
-				}
-				job, err = jobSvc.Get(ctx, jobID)
-				if err != nil {
-					if err == jobs.ErrNotFound {
-						return fmt.Errorf("job %q disappeared during wait", jobID)
-					}
-					return fmt.Errorf("read job %q: %w", jobID, err)
-				}
-			}
-
-			// Output result
-			waited := delegation.JobWaitResult(job)
-			if jsonOutput {
-				if err := writeJSON(cmd, waited); err != nil {
-					return err
-				}
-				switch job.State {
-				case string(jobs.DelegateJobNeedsInput), string(jobs.DelegateJobAwaitingReviewApproval):
-					return nil
-				}
-			} else {
-				_, _ = fmt.Fprintf(out, "job=%s state=%s lineage=%s\n", job.ID, job.State, job.LineageID)
-				if err := writeExecutionBudgetText(out, waited.ExecutionTimeoutMS, waited.ExecutionDeadline); err != nil {
-					return err
-				}
-				if job.CancelReason != "" {
-					_, _ = fmt.Fprintf(out, "cancel_reason: %s\n", job.CancelReason)
-				}
-				if job.Output != "" {
-					_, _ = fmt.Fprintf(out, "output:\n%s\n", job.Output)
-				}
-				if job.Error != "" {
-					_, _ = fmt.Fprintf(out, "error: %s\n", job.Error)
-				}
-			}
-
-			if job.State != string(jobs.DelegateJobDone) {
-				return fmt.Errorf("job %s finished with state %s", jobID, job.State)
-			}
-			return nil
+			return waitForSingleJob(ctx, cmd, jobSvc, jobID, jsonOutput, timeout)
 		},
 	}
 	cmd.Flags().DurationVar(&timeout, "timeout", 15*time.Minute, "maximum time to wait for the job (e.g. 10m, 1h)")
@@ -509,6 +438,101 @@ func newJobWaitCmd() *cobra.Command {
 	cmd.Flags().Int64Var(&groupCursor, "cursor", 0, "resume a group wait after this event cursor")
 	cmd.Flags().StringVar(&until, "until", "needs-attention", "group wait condition (only needs-attention is supported)")
 	return cmd
+}
+
+// jobWaitPollInterval controls how frequently waitForSingleJob polls SQLite.
+// Tests override this to keep wait tests fast.
+var jobWaitPollInterval = time.Second
+
+func waitForJobAtDB(ctx context.Context, cmd *cobra.Command, dbPath, jobID string, jsonOutput bool, timeout time.Duration) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	db, err := sqlite.Open(dbPath, sqlite.ScopeWorkspace)
+	if err != nil {
+		return fmt.Errorf("open project database: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+	repo := jobs.NewDelegateJobRepositorySQLite(db.DB)
+	return waitForSingleJob(ctx, cmd, jobs.NewService(repo), jobID, jsonOutput, timeout)
+}
+
+func waitForSingleJob(ctx context.Context, cmd *cobra.Command, jobSvc *jobs.Service, jobID string, jsonOutput bool, timeout time.Duration) error {
+	out := cmd.OutOrStdout()
+	job, err := jobSvc.Get(ctx, jobID)
+	if err != nil {
+		if err == jobs.ErrNotFound {
+			return fmt.Errorf("job %q not found", jobID)
+		}
+		return fmt.Errorf("read job %q: %w", jobID, err)
+	}
+
+	pollInterval := jobWaitPollInterval
+	if pollInterval <= 0 {
+		pollInterval = time.Second
+	}
+	for {
+		now := time.Now().UTC()
+		state := job.State
+		if state == string(jobs.DelegateJobRunning) && !job.LeaseExpiresAt.IsZero() && now.After(job.LeaseExpiresAt) {
+			state = string(jobs.DelegateJobFailed)
+		}
+		if isTerminalJobState(state) {
+			job.State = state
+			break
+		}
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "job wait timed out after %s\n", timeout)
+				return fmt.Errorf("job %s timed out", jobID)
+			}
+			return ctx.Err()
+		case <-time.After(pollInterval):
+		}
+		job, err = jobSvc.Get(ctx, jobID)
+		if err != nil {
+			if err == jobs.ErrNotFound {
+				return fmt.Errorf("job %q disappeared during wait", jobID)
+			}
+			return fmt.Errorf("read job %q: %w", jobID, err)
+		}
+	}
+
+	waited := delegation.JobWaitResult(job)
+	if jsonOutput {
+		if err := writeJSON(cmd, waited); err != nil {
+			return err
+		}
+		switch job.State {
+		case string(jobs.DelegateJobNeedsInput), string(jobs.DelegateJobAwaitingReviewApproval):
+			return nil
+		}
+	} else {
+		_, _ = fmt.Fprintf(out, "job=%s state=%s lineage=%s\n", job.ID, job.State, job.LineageID)
+		if err := writeExecutionBudgetText(out, waited.ExecutionTimeoutMS, waited.ExecutionDeadline); err != nil {
+			return err
+		}
+		if job.CancelReason != "" {
+			_, _ = fmt.Fprintf(out, "cancel_reason: %s\n", job.CancelReason)
+		}
+		if job.Output != "" {
+			_, _ = fmt.Fprintf(out, "output:\n%s\n", job.Output)
+		}
+		if job.Error != "" {
+			_, _ = fmt.Fprintf(out, "error: %s\n", job.Error)
+		}
+	}
+
+	if job.State != string(jobs.DelegateJobDone) {
+		return fmt.Errorf("job %s finished with state %s", jobID, job.State)
+	}
+	return nil
 }
 
 func writeGroupWaitText(cmd *cobra.Command, result groupWaitOutput) error {

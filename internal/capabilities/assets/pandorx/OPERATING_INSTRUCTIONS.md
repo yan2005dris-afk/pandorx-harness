@@ -14,11 +14,11 @@ Reglas transversales; consulta la skill `pandorx` para procedimientos detallados
 
 - La delegación Pandorx se ejecuta por CLI. Antes, consulta `pandorx delegation status`; una política denegada requiere autorización humana.
 - Usa `pandorx delegate --role <rol> --task "..."` para ejecutar con linaje; `--events` y `--live` muestran progreso.
-- Para el flujo normal, `--background` encola y arranca un worker efímero automáticamente: no inicies `pandorx worker` en otra terminal.
+- Para el flujo normal en segundo plano con worktree aislado, usa `--background --wait` (incluso en varias llamadas paralelas): encola, arranca un worker efímero automáticamente y espera el resultado en un solo comando; no inicies `pandorx worker` en otra terminal.
+- Si usas `--background` sin `--wait` (ej. con `--group`), nunca te detengas a preguntar al usuario tras encolar: ejecuta `pandorx job wait <job_id> --json` inmediatamente y no asumas estados.
 - `PANDORX_NO_AUTOSTART=1` desactiva autostart; entonces se necesita un worker manual/externo.
 - Reutiliza `--idempotency-key` solo para reintentar el mismo payload. Agrupa jobs con `--group` cuando proceda.
-- Deja revisión humana habilitada; `--auto-review` y autorización de revisión de PR requieren permiso explícito.
-- Sigue el `job_id` con `pandorx status <job_id> --json` y `pandorx job wait <job_id> --json`; no asumas estados.
+- Deja revisión humana habilitada; `--auto-review` requiere permiso explícito.
 - En `needs_input` o `awaiting_review_approval`, presenta la pregunta/evidencia y espera la decisión humana antes de reanudar.
 
 ## PDD y cierre

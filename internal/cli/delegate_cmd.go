@@ -33,6 +33,7 @@ func newDelegateCmd() *cobra.Command {
 	var live bool
 	var autoReview bool
 	var background bool
+	var wait bool
 	var phase string
 	var resumeTicket bool
 	var resumeLineageID string
@@ -105,12 +106,15 @@ func newDelegateCmd() *cobra.Command {
 			if groupID != "" && !background {
 				return fmt.Errorf("--group requires --background")
 			}
+			if wait && !background {
+				return fmt.Errorf("--wait requires --background")
+			}
 			effectiveApproval := !autoReview
 			effectiveBaseBranch := ""
 			if strings.TrimSpace(ticket) != "" {
 				effectiveBaseBranch = baseBranch
 			}
-			return runDelegate(cmd, workspace, role, task, ticket, effectiveBaseBranch, skills, events, live, effectiveApproval, background, resumeTicket, resumeLineageID, idempotencyKey, groupID)
+			return runDelegate(cmd, workspace, role, task, ticket, effectiveBaseBranch, skills, events, live, effectiveApproval, background, wait, resumeTicket, resumeLineageID, idempotencyKey, groupID)
 		},
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then the current directory)")
@@ -126,6 +130,7 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&live, "live", false, "stream real-time process stdout/stderr from agent subprocess (zero extra LLM calls or token overhead)")
 	cmd.Flags().BoolVar(&autoReview, "auto-review", false, "bypass human review checkpoint and automatically execute reviewer lenses")
 	cmd.Flags().BoolVar(&background, "background", false, "enqueue and return; start an ephemeral worker when capacity allows (unless PANDORX_NO_AUTOSTART=1)")
+	cmd.Flags().BoolVar(&wait, "wait", false, "with --background, wait for the job to reach a terminal or checkpoint state and output its final JSON")
 	cmd.Flags().IntVar(&maxAttempts, "max-attempts", int(jobs.DelegateRecoveryDefaultMaxAttempts), "maximum total executions for a background job (1 disables retries; A14 caps this at 4)")
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "per-attempt execution timeout for a background job (0 disables; defaults to 60m when omitted)")
 	cmd.Flags().IntVar(&maxTokens, "max-tokens", 0, "cap of tokens for the execution (0 disables; the ticket can only tighten it)")
@@ -139,7 +144,7 @@ func newDelegateCmd() *cobra.Command {
 
 // runDelegate resolves the composition of the delegation and calls the
 // shared implementation both the tool and this command use.
-func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBranch string, skills []string, events, live, requireApproval, background, resumeTicket bool, resumeLineageID, idempotencyKey, groupID string) error {
+func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBranch string, skills []string, events, live, requireApproval, background, wait, resumeTicket bool, resumeLineageID, idempotencyKey, groupID string) error {
 	ctx := cmd.Context()
 
 	resolved, err := worktree.ResolveWorkspace(workspaceFlag, os.Getenv(worktree.WorkspaceEnvVar))
@@ -211,6 +216,9 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 	})
 	if err != nil {
 		return err
+	}
+	if background && wait && out.JobID != "" && out.ResultCode == "" {
+		return waitForJobAtDB(ctx, cmd, cfg.DBPath, out.JobID, true, 0)
 	}
 	if err := writeJSON(cmd, out); err != nil {
 		return err
