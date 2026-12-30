@@ -9,7 +9,7 @@ import (
 // requireAutoReviewAuthorization refuses to skip the human review checkpoint
 // unless the machine policy explicitly authorizes it.
 //
-// --auto-review (and --require-review-approval=false) is the one flag that
+// --auto-review is the one flag that
 // removes a human decision from the flow, so the decision that permits it has
 // to be explicit and readable back: `pandorx delegation allow --global
 // --auto-review`. The project policy can restrict the delegation but never

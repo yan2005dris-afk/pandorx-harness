@@ -413,7 +413,7 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	}
 	delegateTestCatalog(t)
 
-	args := []string{"delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--priority", "7", "--execution-timeout", "90m", "--idempotency-key", "request-123"}
+	args := []string{"delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--execution-timeout", "90m", "--idempotency-key", "request-123"}
 	var first, second struct {
 		JobID string `json:"job_id"`
 		State string `json:"state"`
@@ -440,9 +440,6 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	if _, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "1", "--idempotency-key", "request-123"); err == nil {
 		t.Fatal("reusing the key with a different retry policy should be rejected")
 	}
-	if _, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--priority", "8", "--idempotency-key", "request-123"); err == nil {
-		t.Fatal("reusing the key with a different priority should be rejected")
-	}
 	if _, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "repeat safely", "--background", "--max-attempts", "2", "--execution-timeout", "30m", "--idempotency-key", "request-123"); err == nil {
 		t.Fatal("reusing the key with a different execution timeout should be rejected")
 	}
@@ -457,7 +454,7 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list queued jobs: %v", err)
 	}
-	if len(stored) != 1 || stored[0].ID != first.JobID || stored[0].MaxAttempts != 2 || stored[0].Priority != 7 {
+	if len(stored) != 1 || stored[0].ID != first.JobID || stored[0].MaxAttempts != 2 {
 		t.Fatalf("idempotent retries created duplicate jobs: %+v", stored)
 	}
 	if stored[0].ExecutionTimeoutMS != int64(90*time.Minute/time.Millisecond) {
@@ -465,22 +462,18 @@ func TestDelegateBackgroundIsIdempotentAndAuthorized(t *testing.T) {
 	}
 }
 
-func TestDelegatePriorityRequiresBackgroundAndRespectsRange(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		args []string
-		want string
-	}{
-		{name: "background required", args: []string{"--priority", "2"}, want: "--priority requires --background"},
-		{name: "range max", args: []string{"--background", "--priority", "101"}, want: "--priority must be between -100 and 100"},
-		{name: "range min", args: []string{"--background", "--priority", "-101"}, want: "--priority must be between -100 and 100"},
+func TestDelegateCommandOmitsRemovedFlags(t *testing.T) {
+	cmd := newDelegateCmd()
+	for _, removed := range []string{
+		"require-review-approval",
+		"accept-task-drift",
+		"require-capability",
+		"priority",
+		"authorize-pr-review",
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			args := append([]string{"delegate", "--role", "implementer", "--task", "fixture"}, tc.args...)
-			if _, err := executeCapability(t, args...); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("expected %q, got %v", tc.want, err)
-			}
-		})
+		if cmd.Flags().Lookup(removed) != nil {
+			t.Errorf("removed flag --%s is still registered on pandorx delegate", removed)
+		}
 	}
 }
 
@@ -578,7 +571,7 @@ func TestDelegateIdempotencyKeyRequiresBackground(t *testing.T) {
 	}
 }
 
-func TestDelegateBackgroundGroupAuthorizationPersistsAndIsInherited(t *testing.T) {
+func TestDelegateBackgroundGroupPersistsAndValidates(t *testing.T) {
 	globalHome(t)
 	work := t.TempDir()
 	t.Chdir(work)
@@ -589,9 +582,9 @@ func TestDelegateBackgroundGroupAuthorizationPersistsAndIsInherited(t *testing.T
 	delegateTestCatalog(t)
 
 	out, err := executeCapability(t, "delegate", "--role", "implementer", "--task", "first", "--group", "issue-468",
-		"--authorize-pr-review", "--background", "--idempotency-key", "group-1")
+		"--background", "--idempotency-key", "group-1")
 	if err != nil {
-		t.Fatalf("authorized group delegate: %v\n%s", err, out)
+		t.Fatalf("group delegate: %v\n%s", err, out)
 	}
 	var first struct {
 		JobID   string `json:"job_id"`
@@ -606,7 +599,7 @@ func TestDelegateBackgroundGroupAuthorizationPersistsAndIsInherited(t *testing.T
 
 	out, err = executeCapability(t, "delegate", "--role", "implementer", "--task", "second", "--group", "issue-468", "--background")
 	if err != nil {
-		t.Fatalf("inherited group delegate: %v\n%s", err, out)
+		t.Fatalf("second group delegate: %v\n%s", err, out)
 	}
 	db, err := sqlite.Open(delegateDBPath(work), sqlite.ScopeWorkspace)
 	if err != nil {
@@ -614,8 +607,8 @@ func TestDelegateBackgroundGroupAuthorizationPersistsAndIsInherited(t *testing.T
 	}
 	defer db.Close()
 	group, err := jobs.NewDelegateJobRepositorySQLite(db.DB).Group(t.Context(), "issue-468")
-	if err != nil || !group.AuthorizePRReview {
-		t.Fatalf("persisted group authorization = %+v, %v", group, err)
+	if err != nil || group.ID != "issue-468" {
+		t.Fatalf("persisted group = %+v, %v", group, err)
 	}
 
 	for _, tc := range []struct {
@@ -625,7 +618,6 @@ func TestDelegateBackgroundGroupAuthorizationPersistsAndIsInherited(t *testing.T
 	}{
 		{name: "group requires background", args: []string{"--group", "other"}, want: "--group requires --background"},
 		{name: "group cannot be blank", args: []string{"--group", " "}, want: "--group must not be empty"},
-		{name: "authorization requires group", args: []string{"--authorize-pr-review"}, want: "--authorize-pr-review requires --group"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"delegate", "--role", "implementer", "--task", "invalid"}, tc.args...)
