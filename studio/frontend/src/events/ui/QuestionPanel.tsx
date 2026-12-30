@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useI18n } from '../../shared/i18n/I18nProvider'
-import { Button } from '../../shared/ui/components'
+import { Badge, Button, Card, EmptyState } from '../../shared/ui/components'
 import {
   answerErrorLabelKeys,
   answerStatusLabelKeys,
@@ -24,19 +24,21 @@ export function QuestionPanel({ job, checkpoint, event, answers, onAnswer }: Que
   const [selections, setSelections] = useState<string[]>([])
   const outcomeRef = useRef<HTMLDivElement>(null)
   const latest = answers[0]
+  const waitingForHuman = job.state === 'needs_input' || job.state === 'awaiting_review_approval'
+  const stateTone = job.state === 'done' || job.state === 'cancelled' ? 'success' : job.state === 'failed' || job.state === 'expired' || job.state === 'skipped' ? 'error' : job.state === 'running' ? 'accent' : waitingForHuman || job.state === 'queued' ? 'warning' : 'neutral'
 
   useEffect(() => {
     if (latest) outcomeRef.current?.focus()
   }, [latest?.id])
 
-  if (!checkpoint) {
+  if (!checkpoint || job.state === 'awaiting_review_approval') {
     return (
-      <section className="events-card events-question" aria-labelledby="events-question-title">
-        <h3 id="events-question-title">{t('events.question.title')}</h3>
-        <p className="events-card-note">
-          {t('events.question.noneBefore')} <strong>{t(jobStateLabelKeys[job.state])}</strong>{t('events.question.noneAfter')} <code>needs_input</code>{t('events.question.noneTail')}
-        </p>
-      </section>
+      <EmptyState
+        className={`events-question events-question--empty${waitingForHuman ? ' events-question--checkpoint' : ''}`}
+        title={t('events.question.title')}
+        description={<>{t('events.question.noneBefore')} <strong>{t(jobStateLabelKeys[job.state])}</strong>{t('events.question.noneAfter')} <code>needs_input</code>{t('events.question.noneTail')}</>}
+        action={waitingForHuman ? <Badge tone={stateTone}>{t(jobStateLabelKeys[job.state])}</Badge> : undefined}
+      />
     )
   }
 
@@ -54,10 +56,10 @@ export function QuestionPanel({ job, checkpoint, event, answers, onAnswer }: Que
   }
 
   return (
-    <section className="events-card events-question" aria-labelledby="events-question-title">
+    <Card className={`events-card events-question${waitingForHuman ? ' events-question--checkpoint' : ''}`} aria-labelledby="events-question-title">
       <div className="events-question-head">
         <h3 id="events-question-title">{t('events.question.title')}</h3>
-        <span className={`events-badge events-badge--${job.state}`}>{t(jobStateLabelKeys[job.state])}</span>
+        <Badge tone={stateTone}>{t(jobStateLabelKeys[job.state])}</Badge>
       </div>
       <p className="events-card-note">
         {t('events.question.noteBefore')} <code>needs_input</code> {t('events.question.noteAfter').replace('{cursor}', String(checkpoint.event_cursor))}{event ? ` (${event.created_at})` : ''}.
@@ -76,7 +78,7 @@ export function QuestionPanel({ job, checkpoint, event, answers, onAnswer }: Que
                 onChange={() => toggleOption(option.label)}
               />
               <span className="events-option-label">{option.label}</span>
-              {option.recommended && <span className="events-badge">{t('events.question.recommended')}</span>}
+              {option.recommended && <Badge className="events-recommended" tone="accent">{t('events.question.recommended')}</Badge>}
             </label>
           ))}
         </fieldset>
@@ -109,7 +111,7 @@ export function QuestionPanel({ job, checkpoint, event, answers, onAnswer }: Que
           <ol>
             {answers.map((answer) => (
               <li key={answer.id}>
-                <span className={`events-badge events-badge--${answer.status}`}>{t(answerStatusLabelKeys[answer.status])}</span>
+                <Badge tone={answer.status === 'accepted' ? 'success' : answer.status === 'error' ? 'error' : 'warning'}>{t(answerStatusLabelKeys[answer.status])}</Badge>
                 <span>{answer.selections.length ? answer.selections.join(', ') : t('events.question.noSelection')}</span>
                 {answer.error && <code>{answer.error}</code>}
               </li>
@@ -117,6 +119,6 @@ export function QuestionPanel({ job, checkpoint, event, answers, onAnswer }: Que
           </ol>
         </details>
       )}
-    </section>
+    </Card>
   )
 }
