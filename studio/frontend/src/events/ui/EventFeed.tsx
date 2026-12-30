@@ -1,4 +1,5 @@
 import { useI18n } from '../../shared/i18n/I18nProvider'
+import { Badge, Card, EmptyState } from '../../shared/ui/components'
 import {
   jobEventActorLabelKeys,
   jobEventKindLabelKeys,
@@ -11,19 +12,19 @@ type EventFeedProps = { events: DurableJobEvent[] }
 export function EventFeed({ events }: EventFeedProps) {
   const { t } = useI18n()
   return (
-    <section className="events-card" aria-labelledby="events-feed-title">
+    <Card className="events-card" aria-labelledby="events-feed-title">
       <h3 id="events-feed-title">{t('events.feed.title')}</h3>
       <p className="events-card-note">
         {t('events.feed.noteBefore')} <code>after_cursor</code> {t('events.feed.noteAfter')}
       </p>
       {events.length === 0 ? (
-        <p className="events-feed-empty">{t('events.feed.empty')}</p>
+        <EmptyState className="events-feed-empty" title={t('events.feed.empty')} role="status" />
       ) : (
         <ol className="events-feed">
           {events.map((event) => (
             <li key={event.cursor} className={`events-event events-event--${event.kind}`}>
               <div className="events-event-head">
-                <span className={`events-badge events-badge--${event.kind}`}>{t(jobEventKindLabelKeys[event.kind])}</span>
+                <Badge tone={event.kind === 'pr_published' ? 'success' : 'accent'}>{t(jobEventKindLabelKeys[event.kind])}</Badge>
                 <span className="events-cursor">{t('events.feed.cursor').replace('{cursor}', String(event.cursor))}</span>
               </div>
               {event.kind === 'job_state' ? (
@@ -52,6 +53,6 @@ export function EventFeed({ events }: EventFeedProps) {
           ))}
         </ol>
       )}
-    </section>
+    </Card>
   )
 }

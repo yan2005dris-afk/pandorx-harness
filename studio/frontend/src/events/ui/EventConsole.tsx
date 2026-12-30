@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../shared/i18n/I18nProvider'
 import type { MessageKey } from '../../shared/i18n/messages'
-import { Button, Surface } from '../../shared/ui/components'
+import { Badge, Button, Card, EmptyState } from '../../shared/ui/components'
 import type { EventConsoleActions } from '../application/event-console'
 import { checkpointEvent, cursorCheckpoint, jobStateLabelKeys } from '../domain/event-console'
 import type { EventConsoleResult, EventConsoleScenario } from '../ports/event-console-reader'
@@ -70,14 +70,13 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
 
   return (
     <div className="events-view">
-      <Surface className="events-surface" aria-labelledby="events-title">
+      <section className="events-surface" aria-labelledby="events-title">
         <div className="events-heading">
           <div>
-            <p className="eyebrow">{t('events.eyebrow')}</p>
             <h2 id="events-title" ref={headingRef} tabIndex={-1}>{t('events.title')}</h2>
             <p>{t('events.description')}</p>
           </div>
-          <span className="demo-tag">{t('events.demoTag')}</span>
+          <Badge className="demo-tag" tone="neutral">{t('events.demoTag')}</Badge>
         </div>
         <div className="scenario-picker">
           <p id="events-scenario-label">{t('events.scenario.label')}</p>
@@ -99,24 +98,26 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
         {result.kind === 'ready' ? (
           <div className="events-workspace">
             <aside className="events-side">
-              <nav className="events-jobs events-card" aria-label={t('events.jobsNav')}>
-                <h3>{t('events.jobsTitle')}</h3>
-                <ul>
-                  {result.jobs.map((job) => (
-                    <li key={job.id}>
-                      <button
-                        type="button"
-                        className="events-job"
-                        aria-pressed={currentJobId === job.id}
-                        onClick={() => { setSelectedJobId(job.id); setAnnouncement(t('events.jobSelected').replace('{title}', job.title)) }}
-                      >
-                        <span className="events-job-title">{job.title}</span>
-                        <span className={`events-badge events-badge--${job.state}`}>{t(jobStateLabelKeys[job.state])}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
+              <Card className="events-jobs events-card">
+                <nav aria-label={t('events.jobsNav')}>
+                  <h3>{t('events.jobsTitle')}</h3>
+                  <ul>
+                    {result.jobs.map((job) => (
+                      <li key={job.id}>
+                        <button
+                          type="button"
+                          className="events-job"
+                          aria-pressed={currentJobId === job.id}
+                          onClick={() => { setSelectedJobId(job.id); setAnnouncement(t('events.jobSelected').replace('{title}', job.title)) }}
+                        >
+                          <span className="events-job-title">{job.title}</span>
+                          <Badge tone={job.state === 'done' || job.state === 'cancelled' ? 'success' : job.state === 'failed' || job.state === 'expired' || job.state === 'skipped' ? 'error' : job.state === 'running' ? 'accent' : job.state === 'queued' || job.state === 'needs_input' || job.state === 'awaiting_review_approval' ? 'warning' : 'neutral'}>{t(jobStateLabelKeys[job.state])}</Badge>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </nav>
+              </Card>
               <ConnectionPanel connections={result.snapshot.connections} checkpoint={cursorCheckpoint(result.snapshot)} />
             </aside>
             <div className="events-main">
@@ -133,11 +134,15 @@ export function EventConsole({ actions, scenario, onScenarioChange }: EventConso
             </div>
           </div>
         ) : (
-          <div className={`events-state events-state--${result.kind}`} aria-live="polite" aria-busy={result.kind === 'loading'}>
-            <p>{result.kind === 'error' ? t('events.state.error') : result.kind === 'empty' ? t('events.state.empty') : t('events.state.loading')}</p>
-          </div>
+          <EmptyState
+            className={`events-state events-state--${result.kind}`}
+            title={result.kind === 'error' ? t('events.state.error') : result.kind === 'empty' ? t('events.state.empty') : t('events.state.loading')}
+            description={result.kind === 'error' ? t('events.loadError') : undefined}
+            aria-live="polite"
+            aria-busy={result.kind === 'loading'}
+          />
         )}
-      </Surface>
+      </section>
       <p className="events-announcement" role="status">{statusMessage}</p>
       <p className="events-announcement" role="alert">{result.kind === 'error' ? t('events.loadError') : ''}</p>
     </div>

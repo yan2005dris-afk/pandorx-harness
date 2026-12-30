@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Events } from '@wailsio/runtime'
 import { useI18n } from '../../shared/i18n/I18nProvider'
-import { Surface } from '../../shared/ui/components'
+import { Badge, Button, Card, EmptyState, SelectField } from '../../shared/ui/components'
 import type { ChatSendRequest, ChatSendResult, ConversationSummaryView, ConversationView, ShellResult, TaskView } from '../../studio/binding'
 import { hasWailsRuntime } from '../../studio/wails-runtime'
 import type { WorkspaceActions } from '../../studio/wails-studio'
@@ -473,150 +473,149 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
   const paletteCursor = palette.length === 0 ? 0 : paletteIndex % palette.length
 
   return (
-    <Surface className="chat-panel" aria-labelledby="chat-title">
-      <div className="panel-heading">
-        <div>
-          <p className="eyebrow">{t('nav.chat')}</p>
-          <h2 id="chat-title">{t('chat.title')}</h2>
-        </div>
-      </div>
+    <section className="chat-panel" aria-labelledby="chat-title">
+      <header className="chat-panel-heading">
+        <h2 id="chat-title">{t('chat.title')}</h2>
+      </header>
       {!workspace || !workspaceOpened ? (
-        <>
-          <p className="chat-state" role="status">{t('chat.noProject')}</p>
-          <p className="chat-state">{t('chat.shellNeedsProject')}</p>
-        </>
+        <EmptyState className="chat-empty-state" title={t('chat.noProject')} description={t('chat.shellNeedsProject')} role="status" />
       ) : (
         <div className="chat-layout">
-          <section className="chat-list" aria-label={t('chat.conversations')}>
-            <div className="chat-scope">
-              <label htmlFor="chat-task">{t('chat.task')}</label>
-              <select id="chat-task" value={taskSlug} disabled={sending} onChange={(event) => chooseTask(event.target.value)}>
-                <option value="">{t('chat.taskNone')}</option>
-                {tasks.map((task) => (
-                  <option key={task.slug} value={task.slug}>{task.title} ({task.slug})</option>
-                ))}
-              </select>
+          <Card className="chat-list" aria-label={t('chat.conversations')}>
+            <div className="chat-list-heading">
+              <h3>{t('chat.conversations')}</h3>
+              <Badge tone="neutral" aria-label={`${t('chat.conversations')}: ${entries.length}`}>{entries.length}</Badge>
             </div>
+            <SelectField className="chat-scope" label={t('chat.task')} id="chat-task" value={taskSlug} disabled={sending} onChange={(event) => chooseTask(event.target.value)}>
+              <option value="">{t('chat.taskNone')}</option>
+              {tasks.map((task) => (
+                <option key={task.slug} value={task.slug}>{task.title} ({task.slug})</option>
+              ))}
+            </SelectField>
             {listPhase === 'loading' && <p className="chat-state" role="status">{t('chat.loading')}</p>}
             {listPhase === 'error' && (
-              <p className="chat-state chat-state--error" role="alert">{t('chat.error')} {listError}</p>
+              <EmptyState className="chat-inline-state chat-inline-state--error" title={t('chat.error')} description={listError} role="alert" />
             )}
             {listPhase === 'ready' && entries.length === 0 && (
-              <p className="chat-state" role="status">{t('chat.empty')}</p>
+              <EmptyState className="chat-inline-state" title={t('chat.empty')} role="status" />
             )}
             {entries.length > 0 && (
               <ul className="chat-conversations">
                 {entries.map((entry) => (
                   <li key={entry.conversationID}>
-                    <button
+                    <Button
                       type="button"
                       className="chat-conversation"
+                      variant="ghost"
                       aria-pressed={selectedID === entry.conversationID}
                       disabled={sending}
                       onClick={() => chooseConversation(entry)}
                     >
                       <strong>{entry.task.title}</strong>
                       <span>{shortID(entry.conversationID)}</span>
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
             )}
-          </section>
+          </Card>
           <section className="chat-reader" aria-label={t('chat.title')}>
-            <div className="chat-scope">
-              <label htmlFor="chat-agent">{t('chat.agent')}</label>
-              <select id="chat-agent" value={agent} disabled={sending} onChange={(event) => setAgent(event.target.value)}>
+            <div className="chat-reader-toolbar">
+              <SelectField className="chat-scope" label={t('chat.agent')} id="chat-agent" value={agent} disabled={sending} onChange={(event) => setAgent(event.target.value)}>
                 {agents.map((option) => (
                   <option key={option.id} value={option.id} disabled={!option.available}>
                     {t(option.labelKey)}{option.available ? '' : ` · ${t('chat.agentSoon')}`}
                   </option>
                 ))}
-              </select>
+              </SelectField>
             </div>
-            {!selectedID && !stream ? (
-              <p className="chat-state" role="status">{t('chat.selection')}</p>
-            ) : (
-              <>
-                {selectedID && (
-                  <header className="chat-reader-heading">
-                    <div>
-                      <p className="eyebrow">{selectedEntry?.task.slug ?? selectedTask?.slug ?? t('chat.newConversation')}</p>
-                      <h3>{selectedEntry?.task.title ?? selectedTask?.title ?? t('chat.newConversation')}</h3>
-                      <p className="chat-conversation-id">{selectedID}</p>
-                    </div>
+            <div className="chat-transcript">
+              {!selectedID && !stream ? (
+                <EmptyState className="chat-empty-state" title={t('chat.selection')} role="status" />
+              ) : (
+                <>
+                  {selectedID && (
+                    <header className="chat-reader-heading">
+                      <div>
+                        <p className="eyebrow">{selectedEntry?.task.slug ?? selectedTask?.slug ?? t('chat.newConversation')}</p>
+                        <h3>{selectedEntry?.task.title ?? selectedTask?.title ?? t('chat.newConversation')}</h3>
+                        <p className="chat-conversation-id">{selectedID}</p>
+                      </div>
+                    </header>
+                  )}
+                  {selectedID && conversationPhase === 'loading' && !stream && (
+                    <p className="chat-state" role="status">{t('chat.messagesLoading')}</p>
+                  )}
+                  {selectedID && conversationPhase === 'error' && (
+                    <EmptyState className="chat-inline-state chat-inline-state--error" title={t('chat.messagesError')} description={conversationError} role="alert" />
+                  )}
+                  {selectedID && conversationPhase === 'ready' && shownConversation && shownConversation.messages.length === 0 && !stream && (
+                    <EmptyState className="chat-inline-state" title={t('chat.messagesEmpty')} role="status" />
+                  )}
+                  {messages.length > 0 && (
+                    <ol className="chat-messages">
+                      {messages.map((message) => (
+                        <li key={message.id} className={`chat-message chat-message--${message.role}`}>
+                          <p className="chat-message-meta">{t('chat.sender')} <strong>{message.role}</strong></p>
+                          <p className="chat-message-content">{message.content}</p>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </>
+              )}
+              {shellBlocks.map((entry) => (
+                <article key={entry.id} className="chat-shell-block" aria-label={t('chat.shellLocal')}>
+                  <header className="chat-shell-heading">
+                    <code>$ {entry.command}</code>
+                    <Badge tone={entry.exitCode === 0 ? 'success' : 'error'}>{t('chat.shellExit')}: {entry.exitCode}</Badge>
                   </header>
-                )}
-                {selectedID && conversationPhase === 'loading' && !stream && (
-                  <p className="chat-state" role="status">{t('chat.messagesLoading')}</p>
-                )}
-                {selectedID && conversationPhase === 'error' && (
-                  <p className="chat-state chat-state--error" role="alert">{t('chat.messagesError')} {conversationError}</p>
-                )}
-                {selectedID && conversationPhase === 'ready' && shownConversation && shownConversation.messages.length === 0 && !stream && (
-                  <p className="chat-state" role="status">{t('chat.messagesEmpty')}</p>
-                )}
-                {messages.length > 0 && (
-                  <ol className="chat-messages">
-                    {messages.map((message) => (
-                      <li key={message.id} className={`chat-message chat-message--${message.role}`}>
-                        <p className="chat-message-meta">{t('chat.sender')} <strong>{message.role}</strong></p>
-                        <p className="chat-message-content">{message.content}</p>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </>
-            )}
-            {shellBlocks.map((entry) => (
-              <article key={entry.id} className="chat-shell-block" aria-label={t('chat.shellLocal')}>
-                <header className="chat-shell-heading"><code>$ {entry.command}</code></header>
-                {entry.output !== '' && <pre className="chat-shell-output">{entry.output}</pre>}
-                <footer className="chat-shell-meta">
-                  <span>{t('chat.shellExit')}: {entry.exitCode}</span>
-                  <span>{t('chat.shellDuration')}: {entry.durationMs} ms</span>
-                  {entry.truncated && <span className="chat-shell-truncated">{t('chat.shellTruncated')}</span>}
-                </footer>
-              </article>
-            ))}
-            {commandLines && (
-              <article className="chat-command-block" aria-label={t('chat.commands.title')}>
-                <ul>
-                  {commandLines.map((line, index) => <li key={index}>{line}</li>)}
-                </ul>
-              </article>
-            )}
-            <p className="chat-announcement" aria-live="polite" aria-atomic="false">
-              {sending ? stream : ''}
-            </p>
-            {sending && !stream && <p className="chat-state" role="status">{t('chat.sending')}</p>}
-            {resumeOpen && (
-              <section
-                className="chat-resume"
-                aria-label={t('chat.commands.resume')}
-                onKeyDown={(event) => { if (event.key === 'Escape') setResumeOpen(false) }}
-              >
-                <header className="chat-resume-heading">
-                  <h3>{t('chat.commands.resume')}</h3>
-                  <button type="button" className="chat-resume-close" aria-label={t('chat.commands.close')} onClick={() => setResumeOpen(false)}>×</button>
-                </header>
-                {resumePhase === 'loading' && <p className="chat-state" role="status">{t('chat.loading')}</p>}
-                {resumePhase === 'error' && <p className="chat-state chat-state--error" role="alert">{t('chat.error')} {resumeError}</p>}
-                {resumePhase === 'ready' && resumeList.length === 0 && <p className="chat-state" role="status">{t('chat.empty')}</p>}
-                {resumePhase === 'ready' && resumeList.length > 0 && (
-                  <ul className="chat-conversations">
-                    {resumeList.map((summary) => (
-                      <li key={summary.id}>
-                        <button type="button" className="chat-conversation" aria-pressed={selectedID === summary.id} onClick={() => resumeConversation(summary)}>
-                          <strong>{shortID(summary.id)}</strong>
-                          <span>{summary.task_id ?? t('chat.commands.general')} · {shortDate(summary.updated_at)} · {summary.message_count} {t('chat.commands.messages')}</span>
-                        </button>
-                      </li>
-                    ))}
+                  {entry.output !== '' && <pre className="chat-shell-output">{entry.output}</pre>}
+                  <footer className="chat-shell-meta">
+                    <span>{t('chat.shellDuration')}: {entry.durationMs} ms</span>
+                    {entry.truncated && <span className="chat-shell-truncated">{t('chat.shellTruncated')}</span>}
+                  </footer>
+                </article>
+              ))}
+              {commandLines && (
+                <article className="chat-command-block" aria-label={t('chat.commands.title')}>
+                  <ul>
+                    {commandLines.map((line, index) => <li key={index}>{line}</li>)}
                   </ul>
-                )}
-              </section>
-            )}
+                </article>
+              )}
+              <p className="chat-announcement" aria-live="polite" aria-atomic="false">
+                {sending ? stream : ''}
+              </p>
+              {sending && !stream && <p className="chat-state" role="status">{t('chat.sending')}</p>}
+              {resumeOpen && (
+                <section
+                  className="chat-resume"
+                  aria-label={t('chat.commands.resume')}
+                  onKeyDown={(event) => { if (event.key === 'Escape') setResumeOpen(false) }}
+                >
+                  <header className="chat-resume-heading">
+                    <h3>{t('chat.commands.resume')}</h3>
+                    <Button type="button" variant="ghost" className="chat-resume-close" aria-label={t('chat.commands.close')} onClick={() => setResumeOpen(false)}>×</Button>
+                  </header>
+                  {resumePhase === 'loading' && <p className="chat-state" role="status">{t('chat.loading')}</p>}
+                  {resumePhase === 'error' && <p className="chat-state chat-state--error" role="alert">{t('chat.error')} {resumeError}</p>}
+                  {resumePhase === 'ready' && resumeList.length === 0 && <p className="chat-state" role="status">{t('chat.empty')}</p>}
+                  {resumePhase === 'ready' && resumeList.length > 0 && (
+                    <ul className="chat-conversations">
+                      {resumeList.map((summary) => (
+                        <li key={summary.id}>
+                          <Button type="button" variant="ghost" className="chat-conversation" aria-pressed={selectedID === summary.id} onClick={() => resumeConversation(summary)}>
+                            <strong>{shortID(summary.id)}</strong>
+                            <span>{summary.task_id ?? t('chat.commands.general')} · {shortDate(summary.updated_at)} · {summary.message_count} {t('chat.commands.messages')}</span>
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+            </div>
             <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); submitDraft() }}>
               <label htmlFor="chat-message">{t('chat.composerLabel')}</label>
               {pendingCommand !== null && (
@@ -625,12 +624,12 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                     {t('chat.shellConfirm')}: <code>{pendingCommand}</code>
                   </p>
                   <div className="chat-shell-confirm-actions">
-                    <button type="button" className="button button--primary" disabled={runningShell || !workspace} onClick={() => void runPendingCommand()}>
+                    <Button type="button" variant="primary" disabled={runningShell || !workspace} onClick={() => void runPendingCommand()}>
                       {runningShell ? t('chat.shellRunning') : t('chat.shellExecute')}
-                    </button>
-                    <button type="button" className="button button--secondary" disabled={runningShell} onClick={() => setPendingCommand(null)}>
+                    </Button>
+                    <Button type="button" variant="secondary" disabled={runningShell} onClick={() => setPendingCommand(null)}>
                       {t('chat.cancel')}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -639,16 +638,17 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                   <ul id="chat-palette" className="chat-palette" aria-label={t('chat.commands.title')}>
                     {palette.map((command, index) => (
                       <li key={command.id}>
-                        <button
+                        <Button
                           type="button"
                           className={index === paletteCursor ? 'chat-palette-item chat-palette-item--active' : 'chat-palette-item'}
+                          variant="ghost"
                           disabled={!commandAvailable(command.id)}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => runCommand(command.id, '')}
                         >
                           <code>/{command.id}</code>
                           <span>{t(command.descriptionKey)}</span>
-                        </button>
+                        </Button>
                       </li>
                     ))}
                   </ul>
@@ -706,14 +706,15 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
               {shellContext && (
                 <div className="chat-shell-context">
                   <span>{t('chat.shellContext')} <code>{shellContext.command}</code></span>
-                  <button
+                  <Button
                     type="button"
                     className="chat-shell-context-remove"
+                    variant="ghost"
                     aria-label={t('chat.shellContextRemove')}
                     onClick={() => setShellContext(null)}
                   >
                     ×
-                  </button>
+                  </Button>
                 </div>
               )}
               <div className="chat-composer-meta">
@@ -723,13 +724,13 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                 {overLimit && <span className="chat-limit chat-limit--error" role="alert">{t('chat.limitExceeded')}</span>}
                 <div className="chat-composer-actions">
                   {sending ? (
-                    <button type="button" className="button button--secondary" disabled={cancelling} onClick={() => void cancel()}>
+                    <Button type="button" variant="secondary" disabled={cancelling} onClick={() => void cancel()}>
                       {cancelling ? t('chat.cancelling') : t('chat.cancel')}
-                    </button>
+                    </Button>
                   ) : (
-                    <button type="submit" className="button button--primary" disabled={!canSend || pendingCommand !== null}>
+                    <Button type="submit" variant="primary" disabled={!canSend || pendingCommand !== null}>
                       {shellCommand !== null ? t('chat.shellExecute') : t('chat.send')}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -740,6 +741,6 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
           </section>
         </div>
       )}
-    </Surface>
+    </section>
   )
 }

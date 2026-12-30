@@ -1,4 +1,5 @@
 import { useI18n } from '../../shared/i18n/I18nProvider'
+import { Badge, Card } from '../../shared/ui/components'
 import {
   subscriptionErrorOriginLabelKeys,
   subscriptionStateLabelKeys,
@@ -10,7 +11,7 @@ type ConnectionPanelProps = { connections: JobConnection[]; checkpoint: number }
 export function ConnectionPanel({ connections, checkpoint }: ConnectionPanelProps) {
   const { t } = useI18n()
   return (
-    <section className="events-card" aria-labelledby="events-connection-title">
+    <Card className="events-card" aria-labelledby="events-connection-title">
       <h3 id="events-connection-title">{t('events.connection.title')}</h3>
       <p className="events-card-note">
         {t('events.connection.noteBefore')} <code>pandorx.job-subscription</code>{t('events.connection.noteAfter')}
@@ -19,7 +20,7 @@ export function ConnectionPanel({ connections, checkpoint }: ConnectionPanelProp
         {connections.map((connection) => (
           <li key={connection.request_id} className={`events-connection events-connection--${connection.state}`}>
             <div className="events-connection-head">
-              <span className={`events-badge events-badge--${connection.state}`}>{t(subscriptionStateLabelKeys[connection.state])}</span>
+              <Badge tone={connection.state === 'accepted' ? 'success' : connection.state === 'error' ? 'error' : connection.state === 'pending' ? 'warning' : 'neutral'}>{t(subscriptionStateLabelKeys[connection.state])}</Badge>
               <code className="events-request-id">{connection.request_id}</code>
             </div>
             <dl>
@@ -37,6 +38,6 @@ export function ConnectionPanel({ connections, checkpoint }: ConnectionPanelProp
         <strong>{t('events.connection.checkpoint').replace('{checkpoint}', String(checkpoint))}</strong>{' '}
         {t('events.connection.checkpointNoteBefore')} <code>after_cursor = {checkpoint}</code>{t('events.connection.checkpointNoteAfter')}
       </p>
-    </section>
+    </Card>
   )
 }
