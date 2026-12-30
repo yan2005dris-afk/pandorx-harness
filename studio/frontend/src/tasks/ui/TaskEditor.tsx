@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { useI18n } from '../../shared/i18n/I18nProvider'
-import { Button, Field, Surface } from '../../shared/ui/components'
+import { Button, Field, SelectField, Surface } from '../../shared/ui/components'
 import { taskStatuses, taskStatusLabelKeys, type Task, type TaskDraft, type TaskStatus } from '../domain/task'
 
 type TaskEditorProps = {
@@ -73,12 +73,9 @@ export function TaskEditor({ task, headingRef, saveError, requireSlug = false, o
           <label htmlFor={descriptionId}>{t('tasks.field.description')}</label>
           <textarea id={descriptionId} name="description" value={description} onChange={(event) => setDescription(event.target.value)} rows={4} />
         </div>
-        <div className="task-field">
-          <label htmlFor={statusId}>{t('tasks.field.status')}</label>
-          <select id={statusId} name="status" value={status} onChange={(event) => setStatus(event.target.value as TaskStatus)}>
-            {taskStatuses.map((value) => <option key={value} value={value}>{t(taskStatusLabelKeys[value])}</option>)}
-          </select>
-        </div>
+        <SelectField id={statusId} name="status" label={t('tasks.field.status')} value={status} onChange={(event) => setStatus(event.target.value as TaskStatus)}>
+          {taskStatuses.map((value) => <option key={value} value={value}>{t(taskStatusLabelKeys[value])}</option>)}
+        </SelectField>
         <p className="task-note">{t('tasks.editor.noJobsNote')}</p>
         {saveError && <p className="task-save-error" role="alert">{t('tasks.editor.saveError')}</p>}
         <div className="task-form-actions">

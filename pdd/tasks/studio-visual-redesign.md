@@ -31,7 +31,7 @@ S9. **Verificación y cero regresiones**: `bun run build` (`tsc && vite build`),
 ## Tasks
 
 - [x] PR1 (S1, S2, S3): Fundación Tailwind v4 + fuentes Geist + `StudioShell` desktop colapsable + primitivos compartidos en `src/shared/ui/`.
-- [ ] PR2 (S4, S5): Rediseño de `Overview` y `Tasks` (Kanban + `TaskDetail`).
+- [x] PR2 (S4, S5): Rediseño de `Overview` y `Tasks` (Kanban + `TaskDetail`).
 - [ ] PR3 (S6, S7): Rediseño de `Chat` y `Events` (`EventConsole`, `EventFeed`, `QuestionPanel`).
 - [ ] PR4 (S8, S9): Rediseño de `Providers` + `SettingsModal` + limpieza de CSS legacy y auditoría final.
 
