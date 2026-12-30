@@ -1,6 +1,8 @@
 package capabilities
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -179,5 +181,25 @@ func TestDualModeBuiltinSkillBody(t *testing.T) {
 	}
 	if strings.Contains(string(nativeBody), "pandorx mcp") {
 		t.Errorf("single-provider skill body still documents the removed pandorx mcp command")
+	}
+}
+
+func TestOperatingInstructionsStayWithinGlobalBudget(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("assets", "pandorx", "OPERATING_INSTRUCTIONS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(content)
+	if lines := len(strings.Split(strings.TrimSuffix(text, "\n"), "\n")); lines > 65 {
+		t.Fatalf("OPERATING_INSTRUCTIONS.md has %d lines, want at most 65", lines)
+	}
+	if !strings.Contains(text, "pandorx delegate") {
+		t.Fatal("OPERATING_INSTRUCTIONS.md does not show the unified delegate flow")
+	}
+	if strings.Contains(text, "pandorx worker --concurrency") {
+		t.Fatal("OPERATING_INSTRUCTIONS.md still instructs a manual worker command")
+	}
+	if !strings.Contains(text, "no inicies `pandorx worker`") {
+		t.Fatal("OPERATING_INSTRUCTIONS.md does not explicitly discourage manual workers in the normal flow")
 	}
 }

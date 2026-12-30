@@ -198,6 +198,17 @@ func TestDelegateCommandTicketWorktreeFlags(t *testing.T) {
 	}
 }
 
+func TestDelegateBackgroundHelpDocumentsAutomaticWorker(t *testing.T) {
+	cmd := newDelegateCmd()
+	background := cmd.Flags().Lookup("background")
+	if background == nil || !strings.Contains(background.Usage, "ephemeral worker") {
+		t.Fatalf("--background help = %v, want the automatic ephemeral worker flow", background)
+	}
+	if !strings.Contains(cmd.Long, "no manual worker is needed") {
+		t.Fatalf("delegate help does not describe the unified normal flow:\n%s", cmd.Long)
+	}
+}
+
 func TestDelegateCommandResumeLineageReachesLineageStore(t *testing.T) {
 	globalHome(t)
 	work := t.TempDir()

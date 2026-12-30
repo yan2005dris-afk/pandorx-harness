@@ -8,8 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"sync"
-	"time"
 )
 
 // WorkerSpawnerExec launches a detached pandorx worker process to consume
@@ -18,12 +16,6 @@ type WorkerSpawnerExec struct {
 	workspaceDir string
 	dbPath       string
 
-	mu              sync.Mutex
-	lastStarted     time.Time
-	lastConcurrency int
-	starting        bool
-
-	now         func() time.Time
 	execCommand func(ctx context.Context, name string, args ...string) *exec.Cmd
 	startCmd    func(cmdFactory func() *exec.Cmd) (int, error)
 }
@@ -37,7 +29,6 @@ func NewWorkerSpawnerExec(workspaceDir, dbPath string) *WorkerSpawnerExec {
 	return &WorkerSpawnerExec{
 		workspaceDir: workspaceDir,
 		dbPath:       dbPath,
-		now:          time.Now,
 		// Note: The worker runs detached as an independent background process.
 		// It must survive client disconnection and request completion, so
 		// it must not be bound to transient request contexts.
@@ -54,9 +45,9 @@ func (s *WorkerSpawnerExec) buildArgs(concurrency int) []string {
 	return []string{"worker", "--once", "--concurrency", strconv.Itoa(concurrency)}
 }
 
-// EnsureRunner starts a detached worker if needed and rate-limiting allows.
+// EnsureRunner starts a detached one-shot worker for queued work.
 func (s *WorkerSpawnerExec) EnsureRunner(ctx context.Context, queued int) (DelegationRunnerStart, error) {
-	if queued == 0 {
+	if queued <= 0 {
 		return DelegationRunnerStart{Started: false}, nil
 	}
 
@@ -64,62 +55,22 @@ func (s *WorkerSpawnerExec) EnsureRunner(ctx context.Context, queued int) (Deleg
 		return DelegationRunnerStart{Started: false}, nil
 	}
 
-	// The decision to start is taken and reserved under the same lock: the
-	// server handles requests concurrently, and two background delegations
-	// that arrive together must not both start a worker. The reservation is
-	// released again if the start fails, so a failure does not throttle the
-	// next attempt.
-	s.mu.Lock()
-	now := s.now()
-	if s.starting {
-		s.mu.Unlock()
-		return DelegationRunnerStart{Started: false}, nil
-	}
-	if !s.lastStarted.IsZero() && now.Sub(s.lastStarted) < 10*time.Second {
-		// If queued tasks exceed the concurrency of the last started worker,
-		// allow spawning additional capacity to handle the burst.
-		if queued <= s.lastConcurrency {
-			s.mu.Unlock()
-			return DelegationRunnerStart{Started: false}, nil
-		}
-	}
-	s.starting = true
-	s.mu.Unlock()
-
 	executable, err := os.Executable()
 	if err != nil {
-		s.releaseReservation()
 		return DelegationRunnerStart{Started: false}, fmt.Errorf("resolve executable: %w", err)
 	}
 
 	concurrency, err := ResolveWorkerConcurrency(WorkerConcurrencyRequest{Queued: queued, ScaleToQueue: true})
 	if err != nil {
-		s.releaseReservation()
 		return DelegationRunnerStart{Started: false}, fmt.Errorf("resolve worker concurrency: %w", err)
 	}
 	args := s.buildArgs(concurrency)
 
 	start, err := s.start(executable, args)
 	if err != nil {
-		s.releaseReservation()
 		return DelegationRunnerStart{Started: false}, err
 	}
-
-	s.mu.Lock()
-	s.lastStarted = now
-	s.lastConcurrency = concurrency
-	s.starting = false
-	s.mu.Unlock()
-
 	return start, nil
-}
-
-// releaseReservation gives the reservation back after a failed start, so a
-// failure does not throttle the next attempt.
-func (s *WorkerSpawnerExec) releaseReservation() {
-	s.mu.Lock()
-	s.starting = false
-	s.mu.Unlock()
 }
 
 // start launches the detached worker with its log attached.

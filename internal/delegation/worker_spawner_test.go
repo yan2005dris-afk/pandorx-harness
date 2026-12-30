@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 func TestWorkerSpawnerExecConcurrency(t *testing.T) {
@@ -22,17 +21,11 @@ func TestWorkerSpawnerExecConcurrency(t *testing.T) {
 		envOverride string
 		wantN       int
 	}{
-		{"queued 0 clamps to 1", 0, "", 1},
-		{"queued 1 defaults to 5", 1, "", 5},
-		{"queued 2 defaults to 5", 2, "", 5},
-		{"queued 5 is 5", 5, "", 5},
-		{"queued 9 clamps to 5", 9, "", 5},
-		{"env override changes max and base", 9, "7", 7},
-		{"env override base concurrency applied", 2, "7", 7},
-		{"env override lower max clamps", 5, "2", 2},
-		{"env override invalid ignored", 9, "invalid", 5},
-		{"env override negative ignored", 9, "-1", 5},
-		{"env override zero ignored", 9, "0", 5},
+		{"queued 0 is one slot", 0, "", 1},
+		{"queued 1 is one slot", 1, "", 1},
+		{"queued 2 is one slot", 2, "", 1},
+		{"large queue is one slot", 9, "", 1},
+		{"environment ceiling does not widen ephemeral worker", 9, "7", 1},
 	}
 
 	for _, tt := range tests {
@@ -53,9 +46,23 @@ func TestWorkerSpawnerExecConcurrency(t *testing.T) {
 	}
 }
 
-func TestWorkerSpawnerExecTable(t *testing.T) {
-	fakeNow := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+func TestWorkerConcurrencyManualModeAndSharedCeiling(t *testing.T) {
+	t.Setenv("PANDORX_WORKER_CONCURRENCY", "7")
+	if got, err := ResolveWorkerConcurrency(WorkerConcurrencyRequest{Flag: "auto"}); err != nil || got != 7 {
+		t.Fatalf("manual auto concurrency = %d, err=%v; want 7", got, err)
+	}
+	if got, err := ResolveWorkerConcurrency(WorkerConcurrencyRequest{Flag: "3"}); err != nil || got != 3 {
+		t.Fatalf("manual explicit concurrency = %d, err=%v; want 3", got, err)
+	}
+	if got := workerConcurrencyCeiling(4); got != 4 {
+		t.Fatalf("shared ceiling = %d, want global limit 4", got)
+	}
+	if got := workerConcurrencyCeiling(9); got != 7 {
+		t.Fatalf("shared ceiling = %d, want environment limit 7", got)
+	}
+}
 
+func TestWorkerSpawnerExecTable(t *testing.T) {
 	type execCall struct {
 		name string
 		args []string
@@ -67,7 +74,6 @@ func TestWorkerSpawnerExecTable(t *testing.T) {
 		name          string
 		queued        int
 		noAutostart   string
-		advanceClock  time.Duration
 		preStart      bool
 		execErr       error
 		wantStarted   bool
@@ -89,37 +95,35 @@ func TestWorkerSpawnerExecTable(t *testing.T) {
 			wantExecCount: 0,
 		},
 		{
-			name:          "normal start runs worker with fixed args and concurrency",
+			name:          "normal start runs one ephemeral worker",
 			queued:        2,
 			wantStarted:   true,
 			wantExecCount: 1,
-			wantArgs:      []string{"worker", "--once", "--concurrency", "5"},
+			wantArgs:      []string{"worker", "--once", "--concurrency", "1"},
 		},
 		{
-			name:          "rate-limiting throttle within 10s suppresses second start",
+			name:          "each delegation starts a worker despite a recent start",
 			queued:        1,
 			preStart:      true,
-			advanceClock:  5 * time.Second,
-			wantStarted:   false,
-			wantExecCount: 0,
-		},
-		{
-			name:          "start allowed after 10s throttle elapsed",
-			queued:        1,
-			preStart:      true,
-			advanceClock:  10 * time.Second,
 			wantStarted:   true,
 			wantExecCount: 1,
-			wantArgs:      []string{"worker", "--once", "--concurrency", "5"},
+			wantArgs:      []string{"worker", "--once", "--concurrency", "1"},
 		},
 		{
-			name:          "burst exceeding previous concurrency allows extra worker within 10s",
+			name:          "repeated delegation still starts one worker",
+			queued:        1,
+			preStart:      true,
+			wantStarted:   true,
+			wantExecCount: 1,
+			wantArgs:      []string{"worker", "--once", "--concurrency", "1"},
+		},
+		{
+			name:          "burst delegation starts one slot",
 			queued:        6,
 			preStart:      true,
-			advanceClock:  2 * time.Second,
 			wantStarted:   true,
 			wantExecCount: 1,
-			wantArgs:      []string{"worker", "--once", "--concurrency", "5"},
+			wantArgs:      []string{"worker", "--once", "--concurrency", "1"},
 		},
 		{
 			name:          "exec start failure returns error",
@@ -127,7 +131,7 @@ func TestWorkerSpawnerExecTable(t *testing.T) {
 			execErr:       errors.New("spawn failed"),
 			wantErr:       true,
 			wantExecCount: 1,
-			wantArgs:      []string{"worker", "--once", "--concurrency", "5"},
+			wantArgs:      []string{"worker", "--once", "--concurrency", "1"},
 		},
 	}
 
@@ -147,10 +151,7 @@ func TestWorkerSpawnerExecTable(t *testing.T) {
 			t.Setenv("PANDORX_WORKER_CONCURRENCY", "")
 
 			var recorded []execCall
-			curTime := fakeNow
-
 			spawner := NewWorkerSpawnerExec(dir, dbPath)
-			spawner.now = func() time.Time { return curTime }
 			spawner.execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 				cmd := exec.CommandContext(ctx, name, args...)
 				return cmd
@@ -175,7 +176,6 @@ func TestWorkerSpawnerExecTable(t *testing.T) {
 					t.Fatalf("preStart EnsureRunner: %v", err)
 				}
 				recorded = nil // reset recorded calls
-				curTime = curTime.Add(tt.advanceClock)
 			}
 
 			res, err := spawner.EnsureRunner(context.Background(), tt.queued)
@@ -226,15 +226,38 @@ func TestWorkerSpawnerExecTable(t *testing.T) {
 	}
 }
 
+func TestWorkerSpawnerExecUsesOneSlotPerStart(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, ".pandorx", "pandorx.db")
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PANDORX_NO_AUTOSTART", "")
+	t.Setenv("PANDORX_WORKER_CONCURRENCY", "8")
+	spawner := NewWorkerSpawnerExec(dir, dbPath)
+	spawner.execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		return exec.CommandContext(ctx, name, args...)
+	}
+	var got []string
+	spawner.startCmd = func(cmdFactory func() *exec.Cmd) (int, error) {
+		got = cmdFactory().Args[1:]
+		return 123, nil
+	}
+	if _, err := spawner.EnsureRunner(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"worker", "--once", "--concurrency", "1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("worker args = %v, want %v", got, want)
+	}
+}
+
 func TestWorkerSpawnerExecImplementsInterface(t *testing.T) {
 	var _ DelegationRunnerStarter = (*WorkerSpawnerExec)(nil)
 }
 
-// TestWorkerSpawnerExecConcurrentStartsOnlyOneWorker guards the throttle: two
-// concurrent calls must not both start a worker. The MCP HTTP server handles
-// requests concurrently, so two background delegations can reach EnsureRunner
-// at the same time.
-func TestWorkerSpawnerExecConcurrentStartsOnlyOneWorker(t *testing.T) {
+// TestWorkerSpawnerExecConcurrentDelegationsEachStartAWorker proves concurrent
+// background delegations each schedule an ephemeral one-shot worker.
+func TestWorkerSpawnerExecConcurrentDelegationsEachStartAWorker(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, ".pandorx", "pandorx.db")
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
@@ -244,21 +267,16 @@ func TestWorkerSpawnerExecConcurrentStartsOnlyOneWorker(t *testing.T) {
 	t.Setenv("PANDORX_WORKER_CONCURRENCY", "")
 
 	spawner := NewWorkerSpawnerExec(dir, dbPath)
-	spawner.now = func() time.Time { return time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) }
 	spawner.execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, name, args...)
 	}
 
 	var mu sync.Mutex
 	starts := 0
-	release := make(chan struct{})
 	spawner.startCmd = func(cmdFactory func() *exec.Cmd) (int, error) {
 		mu.Lock()
 		starts++
 		mu.Unlock()
-		// Hold the call inside the start so the other goroutine reaches the
-		// throttle while this one is in flight.
-		<-release
 		return 9999, nil
 	}
 
@@ -270,15 +288,13 @@ func TestWorkerSpawnerExecConcurrentStartsOnlyOneWorker(t *testing.T) {
 			_, _ = spawner.EnsureRunner(context.Background(), 1)
 		}()
 	}
-	time.Sleep(150 * time.Millisecond)
-	close(release)
 	wg.Wait()
 
 	mu.Lock()
 	got := starts
 	mu.Unlock()
-	if got != 1 {
-		t.Fatalf("concurrent EnsureRunner started %d workers, want 1", got)
+	if got != 2 {
+		t.Fatalf("concurrent EnsureRunner started %d workers, want 2", got)
 	}
 }
 
@@ -295,7 +311,6 @@ func TestWorkerSpawnerExecDoesNotInheritStdin(t *testing.T) {
 	t.Setenv("PANDORX_WORKER_CONCURRENCY", "")
 
 	spawner := NewWorkerSpawnerExec(dir, dbPath)
-	spawner.now = func() time.Time { return time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) }
 	spawner.execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, name, args...)
 	}
@@ -347,7 +362,6 @@ func TestTheWorkerSpawnerDeclaresTheWorkspaceToTheWorker(t *testing.T) {
 	t.Setenv("PANDORX_WORKER_CONCURRENCY", "")
 
 	spawner := NewWorkerSpawnerExec(dir, dbPath)
-	spawner.now = func() time.Time { return time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) }
 	spawner.execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, name, args...)
 	}
