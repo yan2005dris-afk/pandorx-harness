@@ -91,11 +91,11 @@ Pandorx solo ofrece delegación por CLI. Comprueba primero
 antes de `pandorx delegation allow`. Un cliente que no pueda ejecutar comandos
 no puede iniciar delegaciones Pandorx.
 
-Para un trabajo background, inicia `pandorx worker --concurrency 5` en otro
-proceso/terminal (o ejecuta `pandorx worker --once` después de encolar). Luego
-usa `pandorx delegate --background --idempotency-key <request-id>` y conserva
-el `job_id` de la respuesta. Reutiliza la misma clave solo para reintentar el
-mismo payload; una clave con otro payload se rechaza sin duplicar el job.
+Para el flujo normal, `pandorx delegate --background` encola el trabajo e
+intenta iniciar automáticamente un worker efímero; no hace falta iniciar un
+worker manual. Si `PANDORX_NO_AUTOSTART=1`, el job espera a un worker manual o
+externo. Reutiliza la clave solo para reintentar el mismo payload; una clave
+con otro payload se rechaza sin duplicar el job.
 Para seguir varios jobs juntos, asígnales el mismo `--group <id>` al encolarlos;
 el primer job fija la política de revisión del grupo. Solo pasa
 `--authorize-pr-review` cuando autorizas explícitamente que se revisen y publiquen
@@ -214,6 +214,10 @@ Al resolver una causa raíz o adoptar una decisión de arquitectura, registra el
 aprendizaje en el almacén correspondiente antes de cerrar el trabajo. Excluye
 secretos.
 
+Si `pandorx memory remember` devuelve `category_approval_required`, presenta
+el contenido y la categoría sugerida. Usa una categoría reconocida si el usuario
+la elige; para `other`, solicita aprobación explícita y repite con `--allow-other`.
+
 ## Delegar
 
 La delegación de Pandorx se ejecuta exclusivamente por CLI. Comprueba la
@@ -272,16 +276,21 @@ work`: es una guarda, no un fallo.
 
 ### Delegar en background
 
-Inicia `pandorx worker --concurrency 5` en otro proceso o terminal antes de
-encolar; también puedes ejecutar `pandorx worker --once --concurrency 5` para
-drenar la cola. Conserva la clave de idempotencia al reintentar la misma
-solicitud y sigue el identificador devuelto por el CLI:
+El flujo estándar es un solo comando: el CLI encola y arranca un worker
+efímero `worker --once --concurrency 1` cuando hay capacidad. No inicies un
+worker manual, salvo que autostart esté desactivado o quieras operar un daemon.
+Conserva la clave de idempotencia al reintentar el mismo payload y sigue el
+identificador devuelto por el CLI:
 
 ```bash
 pandorx delegate --role implementer --task "..." --background --idempotency-key "request-123"
 pandorx status <job_id> --json
 pandorx job wait <job_id> --json
 ```
+
+El modo manual/daemon continúa disponible como operación explícita
+(`pandorx worker --concurrency 5`). `PANDORX_NO_AUTOSTART=1` desactiva el
+worker efímero.
 
 Para grupos usa `pandorx job wait --group <id> --cursor <cursor>
 --until needs-attention --json`. Consulta `pandorx job wait --help` para
@@ -380,6 +389,14 @@ compatibilidad; no se crean work items nuevos ahí.
 No hay tablero: el estado de un ítem se lee de su documento y de `git` (ADR 0027).
 
 Para crear la spec y el documento vivo, sigue el [contrato de `pandorx pdd scaffold`](references/scaffold.md).
+
+### Planificación inicial
+
+Si el encargo propone construir desde cero o definir un prototipo sin contratos
+ni decisiones, anuncia planificación y la señal que la activa. Si el alcance es
+ambiguo, pregunta qué debe definirse. Consulta el contexto antes de cambiar la
+fase de un trabajo existente. El diseño se entrega en `docs/plan/` y requiere
+aprobación humana antes de derivar sus tareas PDD.
 
 ## Dónde mirar
 

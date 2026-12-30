@@ -31,7 +31,6 @@ func newDelegateCmd() *cobra.Command {
 	var skills []string
 	var events bool
 	var live bool
-	var requireApproval bool
 	var autoReview bool
 	var background bool
 	var phase string
@@ -39,15 +38,11 @@ func newDelegateCmd() *cobra.Command {
 	var resumeLineageID string
 	var idempotencyKey string
 	var groupID string
-	var authorizePRReview bool
 	var maxAttempts int
-	var priority int
 	var executionTimeout time.Duration
 	var maxTokens int
 	var maxCostUSD float64
 	var maxTurns int
-	var requiredCapabilities []string
-	var acceptTaskDrift bool
 	cmd := &cobra.Command{
 		Use:   "delegate",
 		Short: "Delegate a task to a role of the catalog",
@@ -55,6 +50,7 @@ func newDelegateCmd() *cobra.Command {
 			"resolved from the catalog of the machine, the review is not optional, and the\n" +
 			"step is sealed into the lineage of the workspace.\n\n" +
 			"The delegation is authorized or it does not run: same policy, same error as the tool.\n\n" +
+			"With --background, starts an ephemeral worker when shared capacity allows; no manual worker is needed.\n" +
 			"With --events, prints progress lines per lineage step to stdout, followed by the final JSON.\n" +
 			"With --live, streams real-time process stdout/stderr directly from the agent subprocess (zero extra LLM calls or token overhead).",
 		Args: cobra.NoArgs,
@@ -74,12 +70,6 @@ func newDelegateCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("max-attempts") && !background {
 				return fmt.Errorf("--max-attempts requires --background")
-			}
-			if err := jobs.ValidateDelegateJobPriority(priority); err != nil {
-				return fmt.Errorf("--priority must be between %d and %d", jobs.DelegateJobPriorityMin, jobs.DelegateJobPriorityMax)
-			}
-			if cmd.Flags().Changed("priority") && !background {
-				return fmt.Errorf("--priority requires --background")
 			}
 			if executionTimeout < 0 || executionTimeout > jobs.MaxExecutionTimeout {
 				return fmt.Errorf("--execution-timeout must be between 0 and %s", jobs.MaxExecutionTimeout)
@@ -115,22 +105,12 @@ func newDelegateCmd() *cobra.Command {
 			if groupID != "" && !background {
 				return fmt.Errorf("--group requires --background")
 			}
-			if cmd.Flags().Changed("authorize-pr-review") && groupID == "" {
-				return fmt.Errorf("--authorize-pr-review requires --group")
-			}
-			effectiveApproval := requireApproval
-			if autoReview {
-				effectiveApproval = false
-			}
+			effectiveApproval := !autoReview
 			effectiveBaseBranch := ""
 			if strings.TrimSpace(ticket) != "" {
 				effectiveBaseBranch = baseBranch
 			}
-			var groupAuthorization *bool
-			if cmd.Flags().Changed("authorize-pr-review") {
-				groupAuthorization = &authorizePRReview
-			}
-			return runDelegate(cmd, workspace, role, task, ticket, effectiveBaseBranch, skills, events, live, effectiveApproval, background, resumeTicket, resumeLineageID, idempotencyKey, groupID, groupAuthorization, acceptTaskDrift)
+			return runDelegate(cmd, workspace, role, task, ticket, effectiveBaseBranch, skills, events, live, effectiveApproval, background, resumeTicket, resumeLineageID, idempotencyKey, groupID)
 		},
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "project directory (defaults to PANDORX_WORKSPACE, then the current directory)")
@@ -144,27 +124,22 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&skills, "skill", nil, "a skill ID to inject into the delegated role (repeatable)")
 	cmd.Flags().BoolVar(&events, "events", false, "print one progress line per lineage step as it happens")
 	cmd.Flags().BoolVar(&live, "live", false, "stream real-time process stdout/stderr from agent subprocess (zero extra LLM calls or token overhead)")
-	cmd.Flags().BoolVar(&requireApproval, "require-review-approval", true, "pause after worker completes without executing reviewer lenses (default true)")
 	cmd.Flags().BoolVar(&autoReview, "auto-review", false, "bypass human review checkpoint and automatically execute reviewer lenses")
-	cmd.Flags().BoolVar(&background, "background", false, "enqueue the delegation as a job and return immediately")
+	cmd.Flags().BoolVar(&background, "background", false, "enqueue and return; start an ephemeral worker when capacity allows (unless PANDORX_NO_AUTOSTART=1)")
 	cmd.Flags().IntVar(&maxAttempts, "max-attempts", int(jobs.DelegateRecoveryDefaultMaxAttempts), "maximum total executions for a background job (1 disables retries; A14 caps this at 4)")
-	cmd.Flags().IntVar(&priority, "priority", 0, "claim priority for a background job (-100..100, higher runs first)")
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "per-attempt execution timeout for a background job (0 disables; defaults to 60m when omitted)")
 	cmd.Flags().IntVar(&maxTokens, "max-tokens", 0, "cap of tokens for the execution (0 disables; the ticket can only tighten it)")
 	cmd.Flags().Float64Var(&maxCostUSD, "max-cost-usd", 0, "cap of cost in USD for the execution (0 disables; the ticket can only tighten it)")
 	cmd.Flags().IntVar(&maxTurns, "max-turns", 0, "cap of turns (completed steps) for the execution (0 disables; the ticket can only tighten it)")
-	cmd.Flags().StringArrayVar(&requiredCapabilities, "require-capability", nil, "adapter capability the resolved provider must support (repeatable: live_output, session_continuity, capability_records)")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "reuse the run of a retried request (and its background job)")
-	cmd.Flags().BoolVar(&acceptTaskDrift, "accept-task-drift", false, "resume a review even when the task changed after it was frozen; the accepted snapshot is recorded")
 	cmd.Flags().String("host", "", "calling host agent (claude, codex, antigravity, opencode, junie, mcode); with --background and native overflow allowed, a saturated queue returns the native subagent to spawn")
 	cmd.Flags().StringVar(&groupID, "group", "", "associate a background job with a resumable group")
-	cmd.Flags().BoolVar(&authorizePRReview, "authorize-pr-review", false, "explicitly authorize automatic PR reviews for a new group")
 	return cmd
 }
 
 // runDelegate resolves the composition of the delegation and calls the
 // shared implementation both the tool and this command use.
-func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBranch string, skills []string, events, live, requireApproval, background, resumeTicket bool, resumeLineageID, idempotencyKey, groupID string, authorizePRReview *bool, acceptTaskDrift bool) error {
+func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBranch string, skills []string, events, live, requireApproval, background, resumeTicket bool, resumeLineageID, idempotencyKey, groupID string) error {
 	ctx := cmd.Context()
 
 	resolved, err := worktree.ResolveWorkspace(workspaceFlag, os.Getenv(worktree.WorkspaceEnvVar))
@@ -201,7 +176,6 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 
 	phase, _ := cmd.Flags().GetString("phase")
 	maxAttempts, _ := cmd.Flags().GetInt("max-attempts")
-	priority, _ := cmd.Flags().GetInt("priority")
 	// An omitted flag keeps the service default; an explicit 0 disables the
 	// timeout, so the pointer carries the difference.
 	var executionTimeout *time.Duration
@@ -209,12 +183,11 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		requested, _ := cmd.Flags().GetDuration("execution-timeout")
 		executionTimeout = &requested
 	}
-	if role == "orchestrator" && ticket == "" {
+	if background {
 		cfg.Runner = delegation.NewWorkerSpawnerExec(workspace, cfg.DBPath)
 	}
 	approvalVal := requireApproval
 	host, _ := cmd.Flags().GetString("host") // absent in callers that do not declare it
-	requiredCapabilities, _ := cmd.Flags().GetStringArray("require-capability")
 	maxTokens, _ := cmd.Flags().GetInt("max-tokens")
 	maxCostUSD, _ := cmd.Flags().GetFloat64("max-cost-usd")
 	maxTurns, _ := cmd.Flags().GetInt("max-turns")
@@ -225,7 +198,6 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		Phase:                 phase,
 		Ticket:                ticket,
 		GroupID:               groupID,
-		AuthorizePRReview:     authorizePRReview,
 		BaseBranch:            baseBranch,
 		Resume:                resumeTicket,
 		ResumeLineageID:       resumeLineageID,
@@ -233,12 +205,9 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		Background:            background,
 		IdempotencyKey:        idempotencyKey,
 		MaxAttempts:           maxAttempts,
-		Priority:              priority,
 		ExecutionTimeout:      executionTimeout,
 		ExecutionBudget:       state.ExecutionBudget{MaxTokens: maxTokens, MaxCostUSD: maxCostUSD, MaxTurns: maxTurns},
-		RequiredCapabilities:  requiredCapabilities,
 		RequireReviewApproval: &approvalVal,
-		AcceptTaskDrift:       acceptTaskDrift,
 	})
 	if err != nil {
 		return err

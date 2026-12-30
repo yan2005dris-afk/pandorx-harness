@@ -679,6 +679,11 @@ func readSkillFile(home string, skill capabilities.Skill) (skillBody, string, er
 	if err != nil {
 		return skillBody{}, "", fmt.Errorf("the body of the skill %q is not a skill: %w", skill.ID, err)
 	}
+	resources, err := capabilities.ReadSkillResources(path)
+	if err != nil {
+		return skillBody{}, "", fmt.Errorf("the resources of the skill %q are not readable: %w", skill.ID, err)
+	}
+	body.Resources = resources
 	return body, path, nil
 }
 

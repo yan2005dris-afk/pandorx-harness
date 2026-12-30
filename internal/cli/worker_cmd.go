@@ -36,8 +36,9 @@ func newWorkerCmd() *cobra.Command {
 	var shutdownGrace time.Duration
 	var worktreeRetention string
 	c := &cobra.Command{
-		Use:   "worker",
-		Short: "Run the delegation job worker",
+		Use:    "worker",
+		Hidden: true,
+		Short:  "Run the delegation job worker",
 		Long: "Run the delegation job worker. It claims queued jobs from the " +
 			"job store, runs the delegated flow for each, and updates the " +
 			"job state. Use --once to drain the queue and exit, or run without " +

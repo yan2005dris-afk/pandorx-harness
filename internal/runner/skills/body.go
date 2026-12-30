@@ -26,6 +26,9 @@ type skillBody struct {
 	// canonical holds.
 	Content []byte
 
+	// Resources are the supported files alongside a local SKILL.md.
+	Resources map[string]capabilities.SkillResource
+
 	// Digest is the fingerprint of the content.
 	Digest string
 }
