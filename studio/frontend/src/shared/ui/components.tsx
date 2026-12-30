@@ -1,7 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import * as TooltipPrimitive from '@radix-ui/react-tooltip'
-import { forwardRef, useId, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { forwardRef, useId, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes } from 'react'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -54,6 +54,7 @@ export function Tabs({ tabs, ariaLabel, value, defaultValue, onValueChange, clas
 type DialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onOpenAutoFocus?: (event: Event) => void
   title: ReactNode
   description?: ReactNode
   children: ReactNode
@@ -62,14 +63,27 @@ type DialogProps = {
   className?: string
 }
 
-export function Dialog({ open, onOpenChange, title, description, children, trigger, closeLabel = 'Close', className = '' }: DialogProps) {
+export function Dialog({ open, onOpenChange, onOpenAutoFocus, title, description, children, trigger, closeLabel = 'Close', className = '' }: DialogProps) {
   const generatedId = useId()
+  const restoreFocusRef = useRef<HTMLElement | null>(null)
 
   return <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
     {trigger && <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>}
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="dialog-overlay" />
-      <DialogPrimitive.Content className={`dialog-content ${className}`.trim()}>
+      <DialogPrimitive.Content
+        className={`dialog-content ${className}`.trim()}
+        onOpenAutoFocus={(event) => {
+          const activeElement = document.activeElement
+          restoreFocusRef.current = activeElement instanceof HTMLElement && activeElement !== document.body ? activeElement : null
+          onOpenAutoFocus?.(event)
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!restoreFocusRef.current?.isConnected) return
+          event.preventDefault()
+          restoreFocusRef.current.focus()
+        }}
+      >
         <div className="dialog-header"><DialogPrimitive.Title className="dialog-title">{title}</DialogPrimitive.Title>
           <DialogPrimitive.Close asChild><button type="button" className="dialog-close" aria-label={closeLabel}>×</button></DialogPrimitive.Close>
         </div>

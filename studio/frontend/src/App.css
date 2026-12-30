@@ -74,20 +74,6 @@ h1 {
   line-height: 1.6;
 }
 
-.surface {
-  align-self: center;
-  width: min(100%, 680px);
-  padding: clamp(24px, 5vw, 48px);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-raised);
-}
-
-.surface h2 {
-  margin: 20px 0 8px;
-  font-size: var(--font-size-heading);
-}
-
 footer {
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
