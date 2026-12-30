@@ -1,9 +1,9 @@
 # Task: Consolidar comandos raíz de `pandorx` (hooks, sync/apply y comandos internos)
 
 Slug: consolidate-cli-commands
-Status: review
+Status: archived
 Date: 2026-12-30
-Plan: `pdd/review/consolidate-cli-commands.md`
+Plan: `pdd/archive/consolidate-cli-commands.md`
 
 ## Context
 

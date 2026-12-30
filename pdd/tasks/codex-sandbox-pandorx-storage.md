@@ -1,9 +1,9 @@
 # Task: Permitir acceso del sandbox de Codex a `~/.pandorx` (base de memorias)
 
 Slug: codex-sandbox-pandorx-storage
-Status: review
+Status: archived
 Date: 2026-12-30
-Plan: `pdd/review/codex-sandbox-pandorx-storage.md`
+Plan: `pdd/archive/codex-sandbox-pandorx-storage.md`
 
 ## Context
 

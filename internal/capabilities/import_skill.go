@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	maxSkillFileSize    = 1 << 20
-	maxSkillPackageSize = 4 << 20
+	maxSkillFileSize    = 4 << 20
+	maxSkillPackageSize = 8 << 20
 )
 
 // SkillResource is one regular file in a standard Agent Skills directory.
@@ -210,10 +210,10 @@ func readSkillDirectory(dir string) (SkillPackage, error) {
 				return fmt.Errorf("skill resource is not a regular file: %s", file)
 			}
 			if info.Size() > maxSkillFileSize {
-				return fmt.Errorf("skill resource %q exceeds 1 MiB", file)
+				return fmt.Errorf("skill resource %q exceeds 4 MiB", file)
 			}
 			if info.Size() > int64(maxSkillPackageSize-totalSize) {
-				return fmt.Errorf("skill package exceeds the 4 MiB limit at %s", file)
+				return fmt.Errorf("skill package exceeds the 8 MiB limit at %s", file)
 			}
 			relative, err := filepath.Rel(dir, file)
 			if err != nil {
@@ -226,7 +226,7 @@ func readSkillDirectory(dir string) (SkillPackage, error) {
 			}
 			totalSize += len(content)
 			if totalSize > maxSkillPackageSize {
-				return fmt.Errorf("skill package exceeds the 4 MiB limit at %s", file)
+				return fmt.Errorf("skill package exceeds the 8 MiB limit at %s", file)
 			}
 			packageContent.Resources[resourcePath] = SkillResource{Content: content, Mode: info.Mode().Perm()}
 			return nil
@@ -250,7 +250,7 @@ func readSkillFile(file string) ([]byte, error) {
 		return nil, fmt.Errorf("skill files must be regular files: %s", file)
 	}
 	if info.Size() > maxSkillFileSize {
-		return nil, fmt.Errorf("skill file %q exceeds 1 MiB", file)
+		return nil, fmt.Errorf("skill file %q exceeds 4 MiB", file)
 	}
 	f, err := os.Open(file)
 	if err != nil {
@@ -262,14 +262,14 @@ func readSkillFile(file string) ([]byte, error) {
 		return nil, err
 	}
 	if len(content) > maxSkillFileSize {
-		return nil, fmt.Errorf("skill file %q exceeds 1 MiB", file)
+		return nil, fmt.Errorf("skill file %q exceeds 4 MiB", file)
 	}
 	return content, nil
 }
 
 func validateSkillPackage(packageContent SkillPackage) error {
 	if len(packageContent.Body) > maxSkillFileSize {
-		return errors.New("SKILL.md exceeds 1 MiB")
+		return errors.New("SKILL.md exceeds 4 MiB")
 	}
 	total := len(packageContent.Body)
 	for name, resource := range packageContent.Resources {
@@ -277,12 +277,12 @@ func validateSkillPackage(packageContent SkillPackage) error {
 			return err
 		}
 		if len(resource.Content) > maxSkillFileSize {
-			return fmt.Errorf("skill resource %q exceeds 1 MiB", name)
+			return fmt.Errorf("skill resource %q exceeds 4 MiB", name)
 		}
 		total += len(resource.Content)
 	}
 	if total > maxSkillPackageSize {
-		return errors.New("skill package exceeds 4 MiB")
+		return errors.New("skill package exceeds 8 MiB")
 	}
 	return nil
 }

@@ -1,9 +1,9 @@
 # Task: Worker efímero bajo demanda en `pandorx delegate`, instrucciones compactas y skills con recursos
 
 Slug: on-demand-ephemeral-worker-and-lean-skills
-Status: review
+Status: archived
 Date: 2026-12-30
-Plan: `pdd/review/on-demand-ephemeral-worker-and-lean-skills.md`
+Plan: `pdd/archive/on-demand-ephemeral-worker-and-lean-skills.md`
 
 ## Context
 
