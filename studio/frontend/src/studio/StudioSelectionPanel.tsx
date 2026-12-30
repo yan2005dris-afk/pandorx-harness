@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { reviewBadges, type ReviewDecision, type ReviewOutcome } from '../review/review-decision'
-import { Button, Field, SelectField, Surface } from '../shared/ui/components'
+import { Badge, Button, EmptyState, Field, SelectField, Surface } from '../shared/ui/components'
 import { useI18n } from '../shared/i18n/I18nProvider'
 import type { MessageKey } from '../shared/i18n/messages'
 import type { TaskView, WorkspacePaths } from './binding'
@@ -166,11 +166,11 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
   return (
     <Surface className="studio-panel" aria-labelledby="studio-panel-title">
       <div className="panel-heading">
-        <div><p className="eyebrow">{t('studio.eyebrow')}</p><h2 id="studio-panel-title">{t('studio.title')}</h2></div>
-        <span className="demo-tag">{actions ? t('studio.tag.broker') : t('studio.tag.noBinding')}</span>
+        <h2 id="studio-panel-title">{t('studio.title')}</h2>
+        <Badge tone={actions ? 'accent' : 'neutral'} dot>{actions ? t('studio.tag.broker') : t('studio.tag.noBinding')}</Badge>
       </div>
       {actions === null ? (
-        <p role="status">{t('studio.noBinding')}</p>
+        <EmptyState className="studio-empty" title={t('studio.noBinding')} role="status" />
       ) : (
         <>
           <section className="studio-section" aria-labelledby="studio-connection-title">
@@ -189,11 +189,11 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
                 {conversation && <option value={conversation.id}>{t(conversation.label)}</option>}
               </SelectField>
             </div>
-            {tasksPhase === 'loading' && <p className="studio-status" role="status">{t('studio.tasks.loading')}</p>}
-            {tasksPhase === 'error' && <p className="studio-status studio-status--error" role="alert">{t('studio.tasks.error').replace('{error}', tasksError)}</p>}
-            {tasksPhase === 'ready' && tasks.length === 0 && <p className="studio-status" role="status">{t('studio.tasks.empty')}</p>}
-            {detailPhase === 'loading' && <p className="studio-status" role="status">{t('studio.tasks.detailLoading').replace('{slug}', selection.taskSlug)}</p>}
-            {detailPhase === 'error' && <p className="studio-status studio-status--error" role="alert">{t('studio.tasks.detailError').replace('{slug}', selection.taskSlug).replace('{error}', detailError)}</p>}
+            {tasksPhase === 'loading' && <EmptyState className="studio-state" title={t('studio.tasks.loading')} role="status" aria-live="polite" />}
+            {tasksPhase === 'error' && <EmptyState className="studio-state studio-state--error" title={t('studio.tasks.error').replace('{error}', tasksError)} role="alert" />}
+            {tasksPhase === 'ready' && tasks.length === 0 && <EmptyState className="studio-state" title={t('studio.tasks.empty')} role="status" />}
+            {detailPhase === 'loading' && <EmptyState className="studio-state" title={t('studio.tasks.detailLoading').replace('{slug}', selection.taskSlug)} role="status" aria-live="polite" />}
+            {detailPhase === 'error' && <EmptyState className="studio-state studio-state--error" title={t('studio.tasks.detailError').replace('{slug}', selection.taskSlug).replace('{error}', detailError)} role="alert" />}
             <div className="studio-actions">
               <Button type="button" variant="secondary" disabled={busy || !workspace || !workspaceOpened || tasksPhase === 'loading'} onClick={() => setTasksReload((count) => count + 1)}>{t('studio.tasks.refresh')}</Button>
             </div>
@@ -282,11 +282,11 @@ export function StudioSelectionPanel({ actions, workspace, selection, onSelectio
           <div className="studio-outcome-head">
             <strong>{outcome.label}</strong>
             {outcome.review && (
-              <p className="studio-badges">
+              <div className="studio-badges">
                 {reviewBadges(outcome.review).map((badge) => (
-                  <span key={badge.label} className={`studio-badge studio-badge--${badge.tone}`}>{t(badge.label)}</span>
+                  <Badge key={badge.label} tone={badge.tone === 'ok' ? 'success' : badge.tone === 'pending' ? 'warning' : 'neutral'}>{t(badge.label)}</Badge>
                 ))}
-              </p>
+              </div>
             )}
           </div>
           <p className="studio-outcome-detail">{outcome.detail}</p>

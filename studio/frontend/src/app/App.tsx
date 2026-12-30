@@ -116,8 +116,8 @@ export default function App() {
     <>
       <StudioShell activeSection={activeSection} onNavigate={setActiveSection} onOpenSettings={() => setSettingsOpen(true)} notice={workspaceNotice} hasWorkspace={openedWorkspace !== null} workspaceLabel={workspaceLabel}>
         {activeSection === 'overview' ? (
-          <>
-            <OverviewPanel reader={reader} scenario={scenario} onScenarioChange={setScenario} />
+          <div className="overview-view">
+            <OverviewPanel reader={reader} scenario={scenario} onScenarioChange={setScenario} hasWorkspace={openedWorkspace !== null} />
             <StudioSelectionPanel
               actions={studioActions}
               workspace={workspaceActions}
@@ -127,7 +127,7 @@ export default function App() {
               workspaceOpened={openedWorkspace !== null}
               onWorkspaceClosed={() => setOpenedWorkspace(null)}
             />
-          </>
+          </div>
         ) : activeSection === 'tasks' ? (
           <TaskBoard board={taskBoard} scenario={taskScenario} onScenarioChange={setTaskScenario} />
         ) : activeSection === 'events' ? (

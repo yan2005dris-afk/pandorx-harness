@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { useI18n } from '../../shared/i18n/I18nProvider'
 import type { MessageKey } from '../../shared/i18n/messages'
-import { Button, Surface } from '../../shared/ui/components'
+import { Badge, Button, EmptyState, SelectField, Surface } from '../../shared/ui/components'
 import { taskStatuses, taskStatusLabelKeys, type Task, type TaskDraft, type TaskStatus } from '../domain/task'
 import type { TaskBoardActions } from '../application/task-board'
 import type { TaskListResult, TaskScenario } from '../ports/task-repository'
@@ -15,6 +15,13 @@ const scenarios: { id: TaskScenario; label: MessageKey }[] = [
   { id: 'empty', label: 'tasks.scenario.empty' },
   { id: 'error', label: 'tasks.scenario.error' },
 ]
+
+const statusTones: Record<TaskStatus, 'neutral' | 'warning' | 'accent' | 'success'> = {
+  plan: 'neutral',
+  progress: 'warning',
+  review: 'accent',
+  done: 'success',
+}
 
 type TaskBoardProps = {
   board: TaskBoardActions
@@ -38,7 +45,6 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
   const [dropStatus, setDropStatus] = useState<TaskStatus | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const detailHeadingRef = useRef<HTMLHeadingElement>(null)
   const returnTaskId = useRef<string | null>(null)
   const pendingFocusTaskId = useRef<string | null>(null)
   const taskButtons = useRef(new Map<string, HTMLButtonElement>())
@@ -57,8 +63,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
   useEffect(() => {
     const viewTitle = editor === 'create' ? t('tasks.view.create') : editor === 'edit' ? t('tasks.view.edit') : selectedTask?.title ?? t('tasks.board.title')
     document.title = `${viewTitle} · Studio`
-    if (!editor && selectedTask) detailHeadingRef.current?.focus()
-    else headingRef.current?.focus()
+    if (editor || !selectedTask) headingRef.current?.focus()
     if (!editor && !selectedTask && returnTaskId.current) {
       if (returnTaskId.current === 'create') document.getElementById('create-task-button')?.focus()
       else taskButtons.current.get(returnTaskId.current)?.focus()
@@ -129,13 +134,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
     setDropStatus(null)
   }
 
-  const statusMessage = result.kind === 'loading'
-    ? projectBoard ? t('tasks.board.loadingProject') : t('tasks.board.loadingSample')
-    : result.kind === 'empty'
-      ? projectBoard ? t('tasks.board.projectEmpty') : t('tasks.board.sampleEmpty')
-      : result.kind === 'error'
-        ? ''
-        : announcement
+  const statusMessage = result.kind === 'ready' ? announcement : ''
 
   return (
     <div className="tasks-view">
@@ -160,10 +159,10 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
             <div className="task-board-heading">
               <div>
                 <h2 id="task-board-title" ref={headingRef} tabIndex={-1}>
-                  {result.kind === 'ready' ? t('tasks.board.title') : result.kind === 'error' ? t('tasks.board.errorTitle') : result.kind === 'empty' ? t('tasks.board.emptyTitle') : t('tasks.board.loadingTitle')}
+                  {t('tasks.board.title')}
                 </h2>
                 <p>
-                  {projectBoard && <span className="task-readonly-tag">{t('tasks.board.projectTag')}</span>}
+                  {projectBoard && <Badge className="task-readonly-tag">{t('tasks.board.projectTag')}</Badge>}
                   {projectBoard
                     ? t('tasks.board.projectDescription')
                     : result.kind === 'ready'
@@ -177,17 +176,14 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                 </Button>
               )}
             </div>
-            {capabilities.edit && (
-              <label className="task-scenario">
-                <span>{t('tasks.board.scenarioLabel')}</span>
-                <select value={scenario} onChange={(event) => {
+            {!projectBoard && (
+              <SelectField className="task-scenario-select" label={t('tasks.board.scenarioLabel')} value={scenario} onChange={(event) => {
                   setAnnouncement('')
                   setMutationError('')
                   onScenarioChange(event.target.value as TaskScenario)
                 }}>
                   {scenarios.map((option) => <option key={option.id} value={option.id}>{t(option.label)}</option>)}
-                </select>
-              </label>
+              </SelectField>
             )}
             {result.kind === 'ready' ? (
               <div className="task-board">
@@ -220,7 +216,7 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                         if (task) void moveTask(task, status)
                       }}
                     >
-                      <h3 id={headingId}>{t(taskStatusLabelKeys[status])} <span className="task-column-count">{tasks.length}</span></h3>
+                      <h3 id={headingId}>{t(taskStatusLabelKeys[status])} <Badge className="task-column-count">{tasks.length}</Badge></h3>
                       {tasks.length ? (
                         <ul className="task-list">
                           {tasks.map((task) => (
@@ -238,28 +234,28 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                                 }}
                                 className="task-card-open"
                                 type="button"
+                                aria-label={`${task.title}: ${t('tasks.board.openDetail')}`}
                                 onClick={() => {
                                   void board.get(task.id)
                                     .then((next) => { if (next) setSelectedTask(next) })
                                     .catch(() => setAnnouncement(t('tasks.announce.openError')))
                                 }}
                               >
-                                <span className={`task-status task-status--${task.status}`}><span className="task-status-dot" aria-hidden="true" />{t(taskStatusLabelKeys[task.status])}</span>
                                 <strong>{task.title}</strong>
                                 <span className="task-card-summary">{task.summary}</span>
-                                <span className="task-card-action" aria-hidden="true">{t('tasks.board.openDetail')}</span>
+                                <Badge tone={statusTones[task.status]} dot>{t(taskStatusLabelKeys[task.status])}</Badge>
                               </button>
                               {capabilities.move && (
                                 <div className="task-card-move">
                                   <span className="task-card-move-label" aria-hidden="true">{t('tasks.board.moveTo')}</span>
-                                  <select
+                                  <SelectField
                                     className="task-card-move-select"
-                                    aria-label={t('tasks.board.moveTask').replace('{title}', task.title)}
+                                    label={t('tasks.board.moveTask').replace('{title}', task.title)}
                                     value={task.status}
                                     onChange={(event) => { void moveTask(task, event.target.value as TaskStatus) }}
                                   >
                                     {taskStatuses.map((value) => <option key={value} value={value}>{t(taskStatusLabelKeys[value])}</option>)}
-                                  </select>
+                                  </SelectField>
                                 </div>
                               )}
                             </li>
@@ -271,21 +267,23 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
                 })}
               </div>
             ) : (
-              <div className={`task-state task-state--${result.kind}`}>
-                <p>
-                  {result.kind === 'error'
-                    ? projectBoard ? t('tasks.board.errorProject') : t('tasks.board.errorIntentional')
-                    : result.kind === 'empty'
-                      ? projectBoard ? t('tasks.board.projectEmpty') : t('tasks.board.emptyIntentional')
-                      : projectBoard ? t('tasks.board.loadingProjectBoard') : t('tasks.board.loadingIntentional')}
-                </p>
-              </div>
+              <EmptyState
+                className={`task-state task-state--${result.kind}`}
+                title={result.kind === 'error' ? t('tasks.board.errorTitle') : result.kind === 'empty' ? t('tasks.board.emptyTitle') : t('tasks.board.loadingTitle')}
+                description={result.kind === 'error'
+                  ? projectBoard ? t('tasks.board.errorProject') : t('tasks.board.errorIntentional')
+                  : result.kind === 'empty'
+                    ? projectBoard ? t('tasks.board.projectEmpty') : t('tasks.board.emptyIntentional')
+                    : projectBoard ? t('tasks.board.loadingProjectBoard') : t('tasks.board.loadingIntentional')}
+                role={result.kind === 'error' ? 'alert' : 'status'}
+                aria-live={result.kind === 'error' ? 'assertive' : 'polite'}
+                aria-busy={result.kind === 'loading'}
+              />
             )}
           </Surface>
           {selectedTask && (
             <TaskDetail
               task={selectedTask}
-              headingRef={detailHeadingRef}
               readOnly={!capabilities.edit}
               onBack={() => {
                 returnTaskId.current = selectedTask.id
@@ -297,9 +295,6 @@ export function TaskBoard({ board, scenario, onScenarioChange }: TaskBoardProps)
         </>
       )}
       <p className="task-announcement" role="status">{statusMessage}</p>
-      <p className="task-announcement" role="alert">
-        {result.kind === 'error' ? (projectBoard ? t('tasks.board.alertProject') : t('tasks.board.alertSample')) : ''}
-      </p>
     </div>
   )
 }
