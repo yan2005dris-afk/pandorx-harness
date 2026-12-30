@@ -163,3 +163,48 @@ func TestTheApplyPublishesAllModularPandorxSkills(t *testing.T) {
 		t.Errorf("externally modified SKILL.md was overwritten: got %q", string(preserved))
 	}
 }
+
+func TestPublishCanonicalPreservesResourcesWithoutOverwritingChanges(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".agents", "skills")
+	body, err := parseSkill([]byte("---\nname: resource-skill\ndescription: fixture\n---\n\n# Skill\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.Resources = map[string]capabilities.SkillResource{
+		"scripts/nested/run.sh": {Content: []byte("#!/bin/sh\necho ok\n"), Mode: 0o755},
+		"references/guide.md":   {Content: []byte("guide\n"), Mode: 0o644},
+		"assets/diagram.svg":    {Content: []byte("<svg/>\n"), Mode: 0o644},
+	}
+	service := &Service{}
+	undo := &undoList{}
+	first, err := service.publishCanonical(Request{}, root, "resource-skill", body, "local:test", nil, undo)
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	for name, resource := range body.Resources {
+		path := filepath.Join(filepath.Dir(first.record.Path), filepath.FromSlash(name))
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != string(resource.Content) {
+			t.Errorf("published resource %s = %q, err=%v", name, got, err)
+		}
+	}
+
+	second, err := service.publishCanonical(Request{}, root, "resource-skill", body, "local:test", &first.record, &undoList{})
+	if err != nil || second.action != ActionUnchanged {
+		t.Fatalf("second publish = %+v, err=%v; want unchanged", second, err)
+	}
+
+	resourcePath := filepath.Join(filepath.Dir(first.record.Path), "references", "guide.md")
+	userContent := []byte("edited by user\n")
+	if err := os.WriteFile(resourcePath, userContent, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.publishCanonical(Request{}, root, "resource-skill", body, "local:test", &first.record, &undoList{}); err == nil {
+		t.Fatal("publish overwrote a changed canonical resource")
+	}
+	got, err := os.ReadFile(resourcePath)
+	if err != nil || string(got) != string(userContent) {
+		t.Fatalf("user-edited resource = %q, err=%v", got, err)
+	}
+}

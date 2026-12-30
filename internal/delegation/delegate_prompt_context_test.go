@@ -144,6 +144,28 @@ func TestDelegatePromptInjectsProjectContext(t *testing.T) {
 	}
 }
 
+func TestDelegatePromptReferencesNestedAgentsForTaskPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("root rules"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(dir, "internal", "capabilities")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, "AGENTS.md"), []byte("nested rules"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prompt := delegatePrompt(capabilities.AgentProfile{ID: "implementer"}, "Update internal/capabilities/import_skill.go", "", dir, workspaceFilesOS{})
+	if !strings.Contains(prompt, "`AGENTS.md`") || !strings.Contains(prompt, "`internal/capabilities/AGENTS.md`") {
+		t.Fatalf("prompt did not reference root and nested AGENTS.md files:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "root rules") || strings.Contains(prompt, "nested rules") {
+		t.Fatalf("prompt embedded AGENTS.md contents instead of references:\n%s", prompt)
+	}
+}
+
 // TestDelegatePromptDegradesWhenNoContextFiles verifies that delegatePrompt
 // works correctly when no context files are present.
 func TestDelegatePromptDegradesWhenNoContextFiles(t *testing.T) {

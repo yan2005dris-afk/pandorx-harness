@@ -55,6 +55,7 @@ func newDelegateCmd() *cobra.Command {
 			"resolved from the catalog of the machine, the review is not optional, and the\n" +
 			"step is sealed into the lineage of the workspace.\n\n" +
 			"The delegation is authorized or it does not run: same policy, same error as the tool.\n\n" +
+			"With --background, starts an ephemeral worker when shared capacity allows; no manual worker is needed.\n" +
 			"With --events, prints progress lines per lineage step to stdout, followed by the final JSON.\n" +
 			"With --live, streams real-time process stdout/stderr directly from the agent subprocess (zero extra LLM calls or token overhead).",
 		Args: cobra.NoArgs,
@@ -146,7 +147,7 @@ func newDelegateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&live, "live", false, "stream real-time process stdout/stderr from agent subprocess (zero extra LLM calls or token overhead)")
 	cmd.Flags().BoolVar(&requireApproval, "require-review-approval", true, "pause after worker completes without executing reviewer lenses (default true)")
 	cmd.Flags().BoolVar(&autoReview, "auto-review", false, "bypass human review checkpoint and automatically execute reviewer lenses")
-	cmd.Flags().BoolVar(&background, "background", false, "enqueue the delegation as a job and return immediately")
+	cmd.Flags().BoolVar(&background, "background", false, "enqueue and return; start an ephemeral worker when capacity allows (unless PANDORX_NO_AUTOSTART=1)")
 	cmd.Flags().IntVar(&maxAttempts, "max-attempts", int(jobs.DelegateRecoveryDefaultMaxAttempts), "maximum total executions for a background job (1 disables retries; A14 caps this at 4)")
 	cmd.Flags().IntVar(&priority, "priority", 0, "claim priority for a background job (-100..100, higher runs first)")
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "per-attempt execution timeout for a background job (0 disables; defaults to 60m when omitted)")
@@ -209,7 +210,7 @@ func runDelegate(cmd *cobra.Command, workspaceFlag, role, task, ticket, baseBran
 		requested, _ := cmd.Flags().GetDuration("execution-timeout")
 		executionTimeout = &requested
 	}
-	if role == "orchestrator" && ticket == "" {
+	if background {
 		cfg.Runner = delegation.NewWorkerSpawnerExec(workspace, cfg.DBPath)
 	}
 	approvalVal := requireApproval
