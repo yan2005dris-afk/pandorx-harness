@@ -119,9 +119,26 @@ func ProjectDBPath(workspaceDir string) (string, error) {
 	return centralized, nil
 }
 
+// ProjectPrefix returns the normalized slug prefix of the original project
+// owning workspaceDir (resolving linked git worktrees to their repository root
+// and honoring .pandorx/config.json project_name when declared).
+func ProjectPrefix(workspaceDir string) string {
+	abs, err := resolveAbs(workspaceDir)
+	if err != nil {
+		return "pandorx"
+	}
+	if root := linkedWorktreeRoot(abs); root != "" {
+		abs = root
+	}
+	if name := readProjectName(abs); name != "" {
+		return name
+	}
+	return slug(filepath.Base(abs))
+}
+
 // TicketWorktreePath returns the durable, project-scoped worktree path for a
-// PDD ticket. PANDORX_WORKTREE_DIR overrides the default ~/.pandorx/worktrees
-// root.
+// PDD ticket, prefixed with the original project name. PANDORX_WORKTREE_DIR
+// overrides the default ~/.pandorx/worktrees root.
 func TicketWorktreePath(workspaceDir, ticketSlug string) (string, error) {
 	ticketSlug = strings.TrimSpace(ticketSlug)
 	if !ticketWorktreeSlugRe.MatchString(ticketSlug) {
@@ -131,15 +148,24 @@ func TicketWorktreePath(workspaceDir, ticketSlug string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if root := linkedWorktreeRoot(abs); root != "" {
+		abs = root
+	}
 	project := readProjectName(abs)
+	prefix := project
 	if project == "" {
 		project = projectID(abs)
+		prefix = slug(filepath.Base(abs))
+	}
+	leaf := ticketSlug
+	if prefix != "" && !strings.HasPrefix(strings.ToLower(leaf), strings.ToLower(prefix)+"-") {
+		leaf = prefix + "-" + leaf
 	}
 	root := strings.TrimSpace(os.Getenv("PANDORX_WORKTREE_DIR"))
 	if root == "" {
 		root = filepath.Join(DefaultStorageRoot(), "worktrees")
 	}
-	return filepath.Join(root, project, ticketSlug), nil
+	return filepath.Join(root, project, leaf), nil
 }
 
 // projectConfigSnippet is a minimal decode of .pandorx/config.json: only the
@@ -189,40 +215,53 @@ func EnsureDirs() error {
 }
 
 // linkedWorktreeRoot returns the root of the repository a linked git worktree
-// belongs to, or "" when dir is not a linked worktree.
+// belongs to, or "" when dir is not inside a linked worktree.
 //
-// Git writes a .git *file* in every linked worktree with the line
-// "gitdir: <root>/.git/worktrees/<name>", so the root is found by pure file
-// inspection, without running git. Submodules also use a .git file but point at
-// <super>/.git/modules/<name>: they are separate projects and are not resolved.
+// It walks up parent directories until it encounters a .git entry:
+//   - a .git directory means dir is inside a regular repository (not a linked worktree)
+//   - a .git file with "gitdir: <root>/.git/worktrees/<name>" resolves to <root>
+//   - a .git file pointing to <super>/.git/modules/<name> is a submodule and is not resolved
 func linkedWorktreeRoot(dir string) string {
-	gitPath := filepath.Join(dir, ".git")
-	info, err := os.Lstat(gitPath)
-	if err != nil || !info.Mode().IsRegular() {
-		return ""
+	cur := dir
+	for {
+		gitPath := filepath.Join(cur, ".git")
+		info, err := os.Lstat(gitPath)
+		if err == nil {
+			if info.IsDir() {
+				return ""
+			}
+			if !info.Mode().IsRegular() {
+				return ""
+			}
+			data, err := os.ReadFile(gitPath)
+			if err != nil {
+				return ""
+			}
+			line := strings.TrimSpace(string(data))
+			const prefix = "gitdir:"
+			if !strings.HasPrefix(line, prefix) {
+				return ""
+			}
+			gitdir := strings.TrimSpace(strings.TrimPrefix(line, prefix))
+			if !filepath.IsAbs(gitdir) {
+				gitdir = filepath.Join(cur, gitdir)
+			}
+			gitdir = filepath.Clean(gitdir)
+			if filepath.Base(filepath.Dir(gitdir)) != "worktrees" {
+				return ""
+			}
+			common := filepath.Dir(filepath.Dir(gitdir)) // <root>/.git
+			if filepath.Base(common) != ".git" {
+				return ""
+			}
+			return filepath.Dir(common)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
 	}
-	data, err := os.ReadFile(gitPath)
-	if err != nil {
-		return ""
-	}
-	line := strings.TrimSpace(string(data))
-	const prefix = "gitdir:"
-	if !strings.HasPrefix(line, prefix) {
-		return ""
-	}
-	gitdir := strings.TrimSpace(strings.TrimPrefix(line, prefix))
-	if !filepath.IsAbs(gitdir) {
-		gitdir = filepath.Join(dir, gitdir)
-	}
-	gitdir = filepath.Clean(gitdir)
-	if filepath.Base(filepath.Dir(gitdir)) != "worktrees" {
-		return ""
-	}
-	common := filepath.Dir(filepath.Dir(gitdir)) // <root>/.git
-	if filepath.Base(common) != ".git" {
-		return ""
-	}
-	return filepath.Dir(common)
 }
 
 // resolveAbs returns workspaceDir as an absolute path with symlinks resolved.

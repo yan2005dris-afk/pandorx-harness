@@ -106,7 +106,23 @@ func wtDirForJobWithTask(repo, jobID, task string) string {
 		JobID: jobID,
 		Task:  task,
 	})
-	return filepath.Join(worktree.DefaultWorktreeBaseDirForTest(), sanitizeForWorktree(branch+"-"+jobID))
+	prefix := sanitizeForWorktree(storage.ProjectPrefix(repo))
+	dirName := sanitizeForWorktree(branch + "-" + jobID)
+	uniqueSuffix := sanitizeForWorktree(jobID)
+	if prefix != "" && !strings.HasPrefix(strings.ToLower(dirName), strings.ToLower(prefix)+"-") {
+		combined := prefix + "-" + dirName
+		if len(combined) <= 80 {
+			dirName = combined
+		} else {
+			midBudget := 80 - len(prefix) - len(uniqueSuffix) - 2
+			mid := strings.TrimSuffix(dirName, "-"+uniqueSuffix)
+			if midBudget > 0 && len(mid) > midBudget {
+				mid = strings.TrimRight(mid[:midBudget], "-.")
+			}
+			dirName = prefix + "-" + mid + "-" + uniqueSuffix
+		}
+	}
+	return filepath.Join(worktree.DefaultWorktreeBaseDirForTest(), dirName)
 }
 
 func sanitizeForWorktree(id string) string {
@@ -138,7 +154,7 @@ func TestWorktreeCreatesAndPrunesCleanWorktree(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 	// Worktree lives outside the repo, under os.TempDir()/pandorx/worktrees/
-	wantDir := filepath.Join(worktree.DefaultWorktreeBaseDirForTest(), "job-clean")
+	wantDir := filepath.Join(worktree.DefaultWorktreeBaseDirForTest(), storage.ProjectPrefix(repo)+"-job-clean")
 	if wt.Dir != wantDir {
 		t.Fatalf("worktree dir = %q, want %q", wt.Dir, wantDir)
 	}

@@ -366,7 +366,7 @@ func TestTicketWorktreePathUsesProjectAndOverride(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := filepath.Join(test.root, filepath.Base(filepath.Dir(dbPath)), "ticket-slug")
+			want := filepath.Join(test.root, filepath.Base(filepath.Dir(dbPath)), ProjectPrefix(workspace)+"-ticket-slug")
 			if got != want {
 				t.Fatalf("TicketWorktreePath() = %q, want %q", got, want)
 			}
@@ -398,6 +398,27 @@ func TestProjectDBPathWorktreeSharesRepository(t *testing.T) {
 	}
 	if worktreeDB != mainDB {
 		t.Errorf("worktree DB = %q, want the repository DB %q", worktreeDB, mainDB)
+	}
+
+	nested := filepath.Join(worktree, "services", "api")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nestedDB, err := ProjectDBPath(nested)
+	if err != nil {
+		t.Fatalf("ProjectDBPath(nested): %v", err)
+	}
+	if nestedDB != mainDB {
+		t.Errorf("nested worktree DB = %q, want the repository DB %q", nestedDB, mainDB)
+	}
+
+	ticketPath, err := TicketWorktreePath(nested, "pb03-verify")
+	if err != nil {
+		t.Fatalf("TicketWorktreePath(nested): %v", err)
+	}
+	wantPrefix := ProjectPrefix(root) + "-pb03-verify"
+	if filepath.Base(ticketPath) != wantPrefix {
+		t.Errorf("ticket worktree basename = %q, want %q", filepath.Base(ticketPath), wantPrefix)
 	}
 }
 
