@@ -162,6 +162,8 @@ func (m *WorktreeManager) CreateWithOptions(ctx context.Context, opts WorktreeOp
 	} else {
 		dirName = branchSlug
 	}
+	projectPrefix := sanitizeWorktreeName(storage.ProjectPrefix(root))
+	dirName = prefixWorktreeDirName(projectPrefix, dirName, branchSlug)
 	var dir string
 	if strings.TrimSpace(opts.Directory) != "" {
 		dir, err = filepath.Abs(opts.Directory)
@@ -775,6 +777,31 @@ func sanitizeWorktreeName(id string) string {
 		name = name[:80]
 	}
 	return name
+}
+
+// prefixWorktreeDirName ensures a worktree directory name begins with the
+// owning project's slug while preserving the unique job suffix within 80 chars.
+func prefixWorktreeDirName(projectPrefix, dirName, uniqueSuffix string) string {
+	const maxLen = 80
+	if projectPrefix == "" || strings.HasPrefix(strings.ToLower(dirName), strings.ToLower(projectPrefix)+"-") {
+		return dirName
+	}
+	combined := projectPrefix + "-" + dirName
+	if len(combined) <= maxLen {
+		return combined
+	}
+	if uniqueSuffix != "" && len(projectPrefix)+1+len(uniqueSuffix) < maxLen {
+		midBudget := maxLen - len(projectPrefix) - len(uniqueSuffix) - 2
+		mid := strings.TrimSuffix(dirName, "-"+uniqueSuffix)
+		if midBudget > 0 && len(mid) > midBudget {
+			mid = strings.TrimRight(mid[:midBudget], "-.")
+		}
+		if mid != "" {
+			return projectPrefix + "-" + mid + "-" + uniqueSuffix
+		}
+		return projectPrefix + "-" + uniqueSuffix
+	}
+	return strings.TrimRight(combined[:maxLen], "-.")
 }
 
 // Run executes git in dir and returns its standard output. It exposes the
