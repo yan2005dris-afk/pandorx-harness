@@ -51,6 +51,7 @@ export default function App() {
   const studioActions = useMemo(() => (binding ? createWailsStudioActions(binding) : null), [binding])
   const workspaceActions = useMemo(() => (workspaceBinding ? createWailsWorkspaceActions(workspaceBinding) : null), [workspaceBinding])
   const providerActions = useMemo(() => (providerBinding ? createWailsProviderActions(providerBinding) : null), [providerBinding])
+  const workspaceLabel = openedWorkspace?.workspace.split(/[\\/]/).filter(Boolean).pop() ?? openedWorkspace?.workspace ?? ''
   const reader = useMemo(() => createMockOverviewReader(scenario), [scenario])
   // Con una carpeta abierta el tablero lee y escribe el proyecto real por IPC:
   // puede crear y mover tareas, pero la edición completa no está disponible.
@@ -71,19 +72,6 @@ export default function App() {
     return createEventConsole(createMockEventConsole(eventScenario))
   }, [binding, selection.jobID, selection.socketPath, selection.workspace, selection.dbPath, eventScenario])
 
-  useEffect(() => {
-    if (activeSection !== 'tasks') {
-      const titles: Record<SectionId, string> = {
-        overview: 'Resumen',
-        tasks: 'Tareas',
-        events: 'Eventos',
-        chat: 'Chat',
-        providers: 'Proveedores',
-        capabilities: 'Capacidades',
-      }
-      document.title = `${titles[activeSection]} · Studio`
-    }
-  }, [activeSection])
 
   // `system` follows prefers-color-scheme; explicit modes keep their listener off.
   useEffect(() => {
@@ -126,7 +114,7 @@ export default function App() {
 
   return (
     <>
-      <StudioShell activeSection={activeSection} onNavigate={setActiveSection} onOpenSettings={() => setSettingsOpen(true)} notice={workspaceNotice}>
+      <StudioShell activeSection={activeSection} onNavigate={setActiveSection} onOpenSettings={() => setSettingsOpen(true)} notice={workspaceNotice} hasWorkspace={openedWorkspace !== null} workspaceLabel={workspaceLabel}>
         {activeSection === 'overview' ? (
           <>
             <OverviewPanel reader={reader} scenario={scenario} onScenarioChange={setScenario} />

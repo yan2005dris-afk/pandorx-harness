@@ -96,3 +96,21 @@ export function IconClose() {
     </IconBase>
   )
 }
+
+export function IconSidebarCollapse() {
+  return (
+    <IconBase>
+      <rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5" />
+      <path d="M5.5 2.5v11M9.5 6l-2 2 2 2" />
+    </IconBase>
+  )
+}
+
+export function IconSidebarExpand() {
+  return (
+    <IconBase>
+      <rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5" />
+      <path d="M5.5 2.5v11M8 6l2 2-2 2" />
+    </IconBase>
+  )
+}
