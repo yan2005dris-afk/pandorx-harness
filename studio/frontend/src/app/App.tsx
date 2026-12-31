@@ -31,7 +31,7 @@ const emptySelection: StudioSelection = {
 }
 
 export default function App() {
-  const [activeSection, setActiveSection] = useState<SectionId>('overview')
+  const [activeSection, setActiveSection] = useState<SectionId>('chat')
   const [scenario, setScenario] = useState<DemoScenario>('summary')
   const [taskScenario, setTaskScenario] = useState<TaskScenario>('sample')
   const [eventScenario, setEventScenario] = useState<EventConsoleScenario>('sample')
@@ -133,7 +133,7 @@ export default function App() {
         ) : activeSection === 'events' ? (
           <EventConsole actions={eventConsole} scenario={eventScenario} onScenarioChange={setEventScenario} />
         ) : activeSection === 'chat' ? (
-          <ChatPanel workspace={workspaceActions} workspaceOpened={openedWorkspace !== null} />
+          <ChatPanel workspace={workspaceActions} workspaceOpened={openedWorkspace !== null} onOpenProjects={() => setActiveSection('overview')} />
         ) : activeSection === 'providers' ? (
           <ProvidersPanel key={openedWorkspace?.workspace ?? ''} actions={providerActions} />
         ) : undefined}

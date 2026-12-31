@@ -14,18 +14,18 @@ tasks:
     generates:
       - node_modules
     cmds:
-      - pnpm install --lockfile=false
+      - bun install
 
   build:frontend:
     deps:
       - task: install:frontend:deps
     dir: frontend
     cmds:
-      - pnpm run {{if eq .DEV "true"}}build:dev{{else}}build{{end}}
+      - bun run {{if eq .DEV "true"}}build:dev{{else}}build{{end}}
 
   dev:frontend:
     deps:
       - task: install:frontend:deps
     dir: frontend
     cmds:
-      - pnpm run dev -- --host 127.0.0.1 --port {{.VITE_PORT}} --strictPort
+      - bun run dev --host 127.0.0.1 --port {{.VITE_PORT}} --strictPort

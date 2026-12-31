@@ -18,10 +18,10 @@ import { ReservedSection, isReservedSection } from './ReservedSection'
 export type SectionId = 'overview' | 'tasks' | 'events' | 'chat' | 'providers' | 'capabilities'
 
 const sections: { id: SectionId; label: MessageKey; icon: ComponentType }[] = [
+  { id: 'chat', label: 'nav.chat', icon: IconChat },
   { id: 'overview', label: 'nav.overview', icon: IconOverview },
   { id: 'tasks', label: 'nav.tasks', icon: IconTasks },
   { id: 'events', label: 'nav.events', icon: IconEvents },
-  { id: 'chat', label: 'nav.chat', icon: IconChat },
   { id: 'providers', label: 'nav.providers', icon: IconProviders },
   { id: 'capabilities', label: 'nav.capabilities', icon: IconCapabilities },
 ]
