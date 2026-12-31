@@ -133,7 +133,7 @@ export default function App() {
         ) : activeSection === 'events' ? (
           <EventConsole actions={eventConsole} scenario={eventScenario} onScenarioChange={setEventScenario} />
         ) : activeSection === 'chat' ? (
-          <ChatPanel workspace={workspaceActions} workspaceOpened={openedWorkspace !== null} onOpenProjects={() => setActiveSection('overview')} />
+          <ChatPanel workspace={workspaceActions} workspaceKey={openedWorkspace?.workspace ?? ''} workspaceOpened={openedWorkspace !== null} onOpenProjects={() => setActiveSection('overview')} />
         ) : activeSection === 'providers' ? (
           <ProvidersPanel key={openedWorkspace?.workspace ?? ''} actions={providerActions} />
         ) : undefined}

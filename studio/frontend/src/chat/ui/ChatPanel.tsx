@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Events } from '@wailsio/runtime'
 import { useI18n } from '../../shared/i18n/I18nProvider'
 import { Badge, Button, EmptyState, SelectField } from '../../shared/ui/components'
@@ -9,6 +9,9 @@ import type { WorkspaceActions } from '../../studio/wails-studio'
 import { appendDelta, mergeMessages } from './chat-stream'
 import { chatErrorCode, chatErrorKey } from './chat-errors'
 import { chatCommands, commandArgument, commandByID, filterCommands, palettePrefix, type ChatCommandID } from './commands'
+import { activePaletteDescendant, paletteOptionID } from './chat-accessibility'
+import { activateChatDraftWorkspace, chatDraftStorageKey, readChatDraft, writeChatDraft } from './chat-drafts'
+import { chatSenderKey } from './chat-messages'
 import './chat.css'
 
 // ChatPanel converses with the opened project over IPC: agent selector, task
@@ -16,6 +19,7 @@ import './chat.css'
 // sends, listens to the streamed fragments and reads back the stored thread.
 type ChatPanelProps = {
   workspace: WorkspaceActions | null
+  workspaceKey: string
   workspaceOpened: boolean
   onOpenProjects: () => void
 }
@@ -113,8 +117,10 @@ function messageWithContext(draft: string, entry: ShellEntry | null): string {
   return messageBytes(message) > chatMessageLimit ? draft : message
 }
 
-export function ChatPanel({ workspace, workspaceOpened, onOpenProjects }: ChatPanelProps) {
+export function ChatPanel({ workspace, workspaceKey, workspaceOpened, onOpenProjects }: ChatPanelProps) {
   const { t } = useI18n()
+  const paletteIDPrefix = useId()
+  const paletteListID = `${paletteIDPrefix}-chat-palette`
   const [tasks, setTasks] = useState<TaskView[]>([])
   const [listPhase, setListPhase] = useState<Phase>('idle')
   const [listError, setListError] = useState('')
@@ -126,7 +132,7 @@ export function ChatPanel({ workspace, workspaceOpened, onOpenProjects }: ChatPa
   const [conversationError, setConversationError] = useState('')
   const [conversationReload, setConversationReload] = useState(0)
   const [agent, setAgent] = useState('orchestrator')
-  const [draft, setDraft] = useState('')
+  const [draftEntry, setDraftEntry] = useState<{ key: string; value: string }>({ key: '', value: '' })
   const [sending, setSending] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [stream, setStream] = useState('')
@@ -151,6 +157,17 @@ export function ChatPanel({ workspace, workspaceOpened, onOpenProjects }: ChatPa
   const sendingRef = useRef(false)
   const streamTarget = useRef('')
   const shellSeq = useRef(0)
+  const draftKey = chatDraftStorageKey(workspaceKey, selectedID)
+  const draft = draftEntry.key === draftKey ? draftEntry.value : readChatDraft(draftKey)
+
+  function setDraft(value: string) {
+    setDraftEntry({ key: draftKey, value })
+    writeChatDraft(draftKey, value)
+  }
+
+  useEffect(() => {
+    activateChatDraftWorkspace(workspaceKey)
+  }, [workspaceKey])
 
   useEffect(() => {
     if (resumeOpen) historyClose.current?.focus()
@@ -177,7 +194,7 @@ export function ChatPanel({ workspace, workspaceOpened, onOpenProjects }: ChatPa
     setResumePhase('idle')
     setResumeError('')
     setLastTurn(null)
-  }, [workspace, workspaceOpened])
+  }, [workspace, workspaceKey, workspaceOpened])
 
   // The task list is read from the opened project and refreshed after a turn,
   // so a conversation created by the broker appears with its chat session.
@@ -565,7 +582,7 @@ export function ChatPanel({ workspace, workspaceOpened, onOpenProjects }: ChatPa
                     <ol className="chat-messages">
                       {messages.map((message) => (
                         <li key={message.id} className={`chat-message chat-message--${message.role}`}>
-                          <p className="chat-message-meta">{t('chat.sender')} <strong>{message.role}</strong></p>
+                          <p className="chat-message-meta">{t('chat.sender')} <strong>{t(chatSenderKey(message.role))}</strong></p>
                           <p className="chat-message-content">{message.content}</p>
                         </li>
                       ))}
@@ -617,10 +634,13 @@ export function ChatPanel({ workspace, workspaceOpened, onOpenProjects }: ChatPa
               )}
               <div className="chat-composer-input">
                 {paletteVisible && (
-                  <ul id="chat-palette" className="chat-palette" aria-label={t('chat.commands.title')}>
+                  <ul id={paletteListID} className="chat-palette" role="listbox" aria-label={t('chat.commands.title')}>
                     {palette.map((command, index) => (
-                      <li key={command.id}>
+                      <li key={command.id} role="none">
                         <Button
+                          id={paletteOptionID(paletteIDPrefix, command.id)}
+                          role="option"
+                          aria-selected={index === paletteCursor}
                           type="button"
                           className={index === paletteCursor ? 'chat-palette-item chat-palette-item--active' : 'chat-palette-item'}
                           variant="ghost"
@@ -643,7 +663,8 @@ export function ChatPanel({ workspace, workspaceOpened, onOpenProjects }: ChatPa
                   placeholder={t('chat.composerPlaceholder')}
                   aria-describedby="chat-message-limit"
                   aria-expanded={paletteVisible}
-                  aria-controls={paletteVisible ? 'chat-palette' : undefined}
+                  aria-activedescendant={activePaletteDescendant(palette, paletteCursor, paletteVisible, paletteIDPrefix)}
+                  aria-controls={paletteVisible ? paletteListID : undefined}
                   onChange={(event) => {
                     setDraft(event.target.value)
                     setPaletteIndex(0)

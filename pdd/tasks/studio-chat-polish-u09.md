@@ -14,8 +14,9 @@ S1. Studio Chat: borrador persistente, paleta accesible y remitente localizado: 
 
 ## Tasks
 
-- [ ] T1: Implementación del work item
+- [x] T1: Implementación del work item
 
 ## Log
 
 - L1: Task scaffolded for slug "studio-chat-polish-u09": Studio Chat: borrador persistente, paleta accesible y remitente localizado.
+- L2: Implementados S1–S3 con pruebas Vitest; evidencia de validación registrada en `pdd/progress/studio-chat-polish-u09.md`.
