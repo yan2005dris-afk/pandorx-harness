@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Events } from '@wailsio/runtime'
 import { useI18n } from '../../shared/i18n/I18nProvider'
-import { Badge, Button, Card, EmptyState, SelectField } from '../../shared/ui/components'
+import { Badge, Button, EmptyState, SelectField } from '../../shared/ui/components'
+import { IconClose } from '../../shared/ui/icons'
 import type { ChatSendRequest, ChatSendResult, ConversationSummaryView, ConversationView, ShellResult, TaskView } from '../../studio/binding'
 import { hasWailsRuntime } from '../../studio/wails-runtime'
 import type { WorkspaceActions } from '../../studio/wails-studio'
 import { appendDelta, mergeMessages } from './chat-stream'
 import { chatErrorCode, chatErrorKey } from './chat-errors'
 import { chatCommands, commandArgument, commandByID, filterCommands, palettePrefix, type ChatCommandID } from './commands'
+import { activePaletteDescendant, paletteOptionID } from './chat-accessibility'
+import { activateChatDraftWorkspace, chatDraftStorageKey, readChatDraft, writeChatDraft } from './chat-drafts'
+import { chatSenderKey } from './chat-messages'
 import './chat.css'
 
 // ChatPanel converses with the opened project over IPC: agent selector, task
@@ -15,7 +19,9 @@ import './chat.css'
 // sends, listens to the streamed fragments and reads back the stored thread.
 type ChatPanelProps = {
   workspace: WorkspaceActions | null
+  workspaceKey: string
   workspaceOpened: boolean
+  onOpenProjects: () => void
 }
 
 type Phase = 'idle' | 'loading' | 'ready' | 'error'
@@ -111,8 +117,10 @@ function messageWithContext(draft: string, entry: ShellEntry | null): string {
   return messageBytes(message) > chatMessageLimit ? draft : message
 }
 
-export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
+export function ChatPanel({ workspace, workspaceKey, workspaceOpened, onOpenProjects }: ChatPanelProps) {
   const { t } = useI18n()
+  const paletteIDPrefix = useId()
+  const paletteListID = `${paletteIDPrefix}-chat-palette`
   const [tasks, setTasks] = useState<TaskView[]>([])
   const [listPhase, setListPhase] = useState<Phase>('idle')
   const [listError, setListError] = useState('')
@@ -124,7 +132,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
   const [conversationError, setConversationError] = useState('')
   const [conversationReload, setConversationReload] = useState(0)
   const [agent, setAgent] = useState('orchestrator')
-  const [draft, setDraft] = useState('')
+  const [draftEntry, setDraftEntry] = useState<{ key: string; value: string }>({ key: '', value: '' })
   const [sending, setSending] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [stream, setStream] = useState('')
@@ -144,9 +152,26 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
   const [resumeList, setResumeList] = useState<ConversationSummaryView[]>([])
   const [lastTurn, setLastTurn] = useState<ChatSendResult | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
+  const historyTrigger = useRef<HTMLButtonElement>(null)
+  const historyClose = useRef<HTMLButtonElement>(null)
   const sendingRef = useRef(false)
   const streamTarget = useRef('')
   const shellSeq = useRef(0)
+  const draftKey = chatDraftStorageKey(workspaceKey, selectedID)
+  const draft = draftEntry.key === draftKey ? draftEntry.value : readChatDraft(draftKey)
+
+  function setDraft(value: string) {
+    setDraftEntry({ key: draftKey, value })
+    writeChatDraft(draftKey, value)
+  }
+
+  useEffect(() => {
+    activateChatDraftWorkspace(workspaceKey)
+  }, [workspaceKey])
+
+  useEffect(() => {
+    if (resumeOpen) historyClose.current?.focus()
+  }, [resumeOpen])
 
   // The project owns the list and the turn: opening or closing it resets the
   // selection and the live state of the previous project.
@@ -169,7 +194,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     setResumePhase('idle')
     setResumeError('')
     setLastTurn(null)
-  }, [workspace, workspaceOpened])
+  }, [workspace, workspaceKey, workspaceOpened])
 
   // The task list is read from the opened project and refreshed after a turn,
   // so a conversation created by the broker appears with its chat session.
@@ -251,11 +276,6 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     setSelectedID(task?.chat_session_id ?? '')
   }
 
-  function chooseConversation(entry: ConversationEntry) {
-    setTaskSlug(entry.task.slug)
-    setSelectedID(entry.conversationID)
-  }
-
   async function send() {
     if (!workspace || sending || draft.trim() === '' || messageBytes(draft) > chatMessageLimit) return
     const task = tasks.find((item) => item.slug === taskSlug)
@@ -326,6 +346,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     setConversationPhase('idle')
     setConversationError('')
     setLastTurn(null)
+    setResumeOpen(false)
     resetLocalView()
   }
 
@@ -346,6 +367,11 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     }
   }
 
+  function closeResume() {
+    setResumeOpen(false)
+    historyTrigger.current?.focus()
+  }
+
   // resumeConversation enters a stored thread: it only reads its messages.
   function resumeConversation(summary: ConversationSummaryView) {
     setSelectedID(summary.id)
@@ -353,7 +379,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
     setTaskSlug(tasks.find((task) => task.id === summary.task_id)?.slug ?? '')
     setStream('')
     setTurnError('')
-    setResumeOpen(false)
+    closeResume()
   }
 
   // commandAvailable is the table entry plus the live state: /cancel only
@@ -473,61 +499,63 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
   const paletteCursor = palette.length === 0 ? 0 : paletteIndex % palette.length
 
   return (
-    <section className="chat-panel" aria-labelledby="chat-title">
-      <header className="chat-panel-heading">
-        <h2 id="chat-title">{t('chat.title')}</h2>
-      </header>
+    <section className={!workspace || !workspaceOpened ? 'chat-panel chat-panel--no-workspace' : 'chat-panel'} aria-labelledby="chat-title">
+      <h2 id="chat-title" className="visually-hidden">{t('chat.title')}</h2>
       {!workspace || !workspaceOpened ? (
-        <EmptyState className="chat-empty-state" title={t('chat.noProject')} description={t('chat.shellNeedsProject')} role="status" />
+        <div className="chat-welcome">
+          <EmptyState
+            className="chat-empty-state"
+            title={t('chat.noProject')}
+            description={t('chat.noProjectDescription')}
+            role="status"
+            action={<Button type="button" variant="secondary" onClick={onOpenProjects}>{t('chat.openProject')}</Button>}
+          />
+          <section className="chat-welcome-capabilities" aria-labelledby="chat-welcome-title">
+            <h3 id="chat-welcome-title">{t('chat.noProjectCapabilitiesTitle')}</h3>
+            <ul>
+              <li>{t('chat.noProjectNewConversation')}</li>
+              <li>{t('chat.noProjectTaskContext')}</li>
+              <li>{t('chat.noProjectResume')}</li>
+              <li>{t('chat.noProjectLocalCommand')}</li>
+            </ul>
+          </section>
+        </div>
       ) : (
-        <div className="chat-layout">
-          <Card className="chat-list" aria-label={t('chat.conversations')}>
-            <div className="chat-list-heading">
-              <h3>{t('chat.conversations')}</h3>
-              <Badge tone="neutral" aria-label={`${t('chat.conversations')}: ${entries.length}`}>{entries.length}</Badge>
-            </div>
-            <SelectField className="chat-scope" label={t('chat.task')} id="chat-task" value={taskSlug} disabled={sending} onChange={(event) => chooseTask(event.target.value)}>
-              <option value="">{t('chat.taskNone')}</option>
-              {tasks.map((task) => (
-                <option key={task.slug} value={task.slug}>{task.title} ({task.slug})</option>
-              ))}
-            </SelectField>
-            {listPhase === 'loading' && <p className="chat-state" role="status">{t('chat.loading')}</p>}
-            {listPhase === 'error' && (
-              <EmptyState className="chat-inline-state chat-inline-state--error" title={t('chat.error')} description={listError} role="alert" />
-            )}
-            {listPhase === 'ready' && entries.length === 0 && (
-              <EmptyState className="chat-inline-state" title={t('chat.empty')} role="status" />
-            )}
-            {entries.length > 0 && (
-              <ul className="chat-conversations">
-                {entries.map((entry) => (
-                  <li key={entry.conversationID}>
-                    <Button
-                      type="button"
-                      className="chat-conversation"
-                      variant="ghost"
-                      aria-pressed={selectedID === entry.conversationID}
-                      disabled={sending}
-                      onClick={() => chooseConversation(entry)}
-                    >
-                      <strong>{entry.task.title}</strong>
-                      <span>{shortID(entry.conversationID)}</span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+        <div className={`chat-layout${resumeOpen ? ' chat-layout--history-open' : ''}`}>
           <section className="chat-reader" aria-label={t('chat.title')}>
             <div className="chat-reader-toolbar">
-              <SelectField className="chat-scope" label={t('chat.agent')} id="chat-agent" value={agent} disabled={sending} onChange={(event) => setAgent(event.target.value)}>
+              <Button
+                ref={historyTrigger}
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="chat-history-trigger"
+                aria-expanded={resumeOpen}
+                aria-controls="chat-history"
+                onClick={() => resumeOpen ? closeResume() : void openResume()}
+              >
+                {t('chat.history')}
+              </Button>
+              <SelectField className="chat-scope chat-scope--compact" label={t('chat.task')} id="chat-task" value={taskSlug} disabled={sending || listPhase !== 'ready'} onChange={(event) => chooseTask(event.target.value)}>
+                <option value="">{t('chat.taskNone')}</option>
+                {tasks.map((task) => (
+                  <option key={task.slug} value={task.slug}>{task.title} ({task.slug})</option>
+                ))}
+              </SelectField>
+              <SelectField className="chat-scope chat-scope--compact" label={t('chat.agent')} id="chat-agent" value={agent} disabled={sending} onChange={(event) => setAgent(event.target.value)}>
                 {agents.map((option) => (
                   <option key={option.id} value={option.id} disabled={!option.available}>
                     {t(option.labelKey)}{option.available ? '' : ` · ${t('chat.agentSoon')}`}
                   </option>
                 ))}
               </SelectField>
+              {listPhase === 'loading' && <p className="chat-toolbar-state" role="status">{t('chat.tasksLoading')}</p>}
+              {listPhase === 'error' && (
+                <div className="chat-toolbar-state chat-toolbar-state--error" role="alert">
+                  <span>{t('chat.tasksError')} {listError}</span>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setTasksReload((count) => count + 1)}>{t('chat.retry')}</Button>
+                </div>
+              )}
             </div>
             <div className="chat-transcript">
               {!selectedID && !stream ? (
@@ -537,9 +565,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                   {selectedID && (
                     <header className="chat-reader-heading">
                       <div>
-                        <p className="eyebrow">{selectedEntry?.task.slug ?? selectedTask?.slug ?? t('chat.newConversation')}</p>
                         <h3>{selectedEntry?.task.title ?? selectedTask?.title ?? t('chat.newConversation')}</h3>
-                        <p className="chat-conversation-id">{selectedID}</p>
                       </div>
                     </header>
                   )}
@@ -556,7 +582,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                     <ol className="chat-messages">
                       {messages.map((message) => (
                         <li key={message.id} className={`chat-message chat-message--${message.role}`}>
-                          <p className="chat-message-meta">{t('chat.sender')} <strong>{message.role}</strong></p>
+                          <p className="chat-message-meta">{t('chat.sender')} <strong>{t(chatSenderKey(message.role))}</strong></p>
                           <p className="chat-message-content">{message.content}</p>
                         </li>
                       ))}
@@ -588,36 +614,9 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                 {sending ? stream : ''}
               </p>
               {sending && !stream && <p className="chat-state" role="status">{t('chat.sending')}</p>}
-              {resumeOpen && (
-                <section
-                  className="chat-resume"
-                  aria-label={t('chat.commands.resume')}
-                  onKeyDown={(event) => { if (event.key === 'Escape') setResumeOpen(false) }}
-                >
-                  <header className="chat-resume-heading">
-                    <h3>{t('chat.commands.resume')}</h3>
-                    <Button type="button" variant="ghost" className="chat-resume-close" aria-label={t('chat.commands.close')} onClick={() => setResumeOpen(false)}>×</Button>
-                  </header>
-                  {resumePhase === 'loading' && <p className="chat-state" role="status">{t('chat.loading')}</p>}
-                  {resumePhase === 'error' && <p className="chat-state chat-state--error" role="alert">{t('chat.error')} {resumeError}</p>}
-                  {resumePhase === 'ready' && resumeList.length === 0 && <p className="chat-state" role="status">{t('chat.empty')}</p>}
-                  {resumePhase === 'ready' && resumeList.length > 0 && (
-                    <ul className="chat-conversations">
-                      {resumeList.map((summary) => (
-                        <li key={summary.id}>
-                          <Button type="button" variant="ghost" className="chat-conversation" aria-pressed={selectedID === summary.id} onClick={() => resumeConversation(summary)}>
-                            <strong>{shortID(summary.id)}</strong>
-                            <span>{summary.task_id ?? t('chat.commands.general')} · {shortDate(summary.updated_at)} · {summary.message_count} {t('chat.commands.messages')}</span>
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              )}
             </div>
             <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); submitDraft() }}>
-              <label htmlFor="chat-message">{t('chat.composerLabel')}</label>
+              <label className="visually-hidden" htmlFor="chat-message">{t('chat.composerLabel')}</label>
               {pendingCommand !== null && (
                 <div className="chat-shell-confirm" role="group" aria-label={t('chat.shellConfirm')}>
                   <p className="chat-shell-confirm-text">
@@ -635,10 +634,13 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
               )}
               <div className="chat-composer-input">
                 {paletteVisible && (
-                  <ul id="chat-palette" className="chat-palette" aria-label={t('chat.commands.title')}>
+                  <ul id={paletteListID} className="chat-palette" role="listbox" aria-label={t('chat.commands.title')}>
                     {palette.map((command, index) => (
-                      <li key={command.id}>
+                      <li key={command.id} role="none">
                         <Button
+                          id={paletteOptionID(paletteIDPrefix, command.id)}
+                          role="option"
+                          aria-selected={index === paletteCursor}
                           type="button"
                           className={index === paletteCursor ? 'chat-palette-item chat-palette-item--active' : 'chat-palette-item'}
                           variant="ghost"
@@ -656,12 +658,13 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                 <textarea
                   id="chat-message"
                   ref={composer}
-                  rows={4}
+                  rows={2}
                   value={draft}
                   placeholder={t('chat.composerPlaceholder')}
                   aria-describedby="chat-message-limit"
                   aria-expanded={paletteVisible}
-                  aria-controls={paletteVisible ? 'chat-palette' : undefined}
+                  aria-activedescendant={activePaletteDescendant(palette, paletteCursor, paletteVisible, paletteIDPrefix)}
+                  aria-controls={paletteVisible ? paletteListID : undefined}
                   onChange={(event) => {
                     setDraft(event.target.value)
                     setPaletteIndex(0)
@@ -694,7 +697,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                     }
                     if (event.key === 'Escape' && resumeOpen) {
                       event.preventDefault()
-                      setResumeOpen(false)
+                      closeResume()
                       return
                     }
                     if (event.key !== 'Enter' || event.shiftKey || sending) return
@@ -718,6 +721,7 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
                 </div>
               )}
               <div className="chat-composer-meta">
+                <span className="chat-composer-hint">{t('chat.composerHint')}</span>
                 <span id="chat-message-limit" className={overLimit ? 'chat-limit chat-limit--error' : 'chat-limit'}>
                   {t('chat.limitLabel')} · {bytes} / {chatMessageLimit}
                 </span>
@@ -739,6 +743,45 @@ export function ChatPanel({ workspace, workspaceOpened }: ChatPanelProps) {
               {turnError && <p className="chat-state chat-state--error" role="alert">{t('chat.sendError')} {turnError}</p>}
             </form>
           </section>
+          <aside
+            id="chat-history"
+            className="chat-history"
+            aria-label={t('chat.conversations')}
+            hidden={!resumeOpen}
+            onKeyDown={(event) => { if (event.key === 'Escape') closeResume() }}
+          >
+              <header className="chat-history-heading">
+                <h3>{t('chat.conversations')}</h3>
+                <Badge tone="neutral">{resumeList.length}</Badge>
+                <Button ref={historyClose} type="button" variant="ghost" size="sm" className="chat-history-close" aria-label={t('chat.historyClose')} onClick={closeResume}><IconClose /></Button>
+              </header>
+              {resumePhase === 'loading' && <p className="chat-state" role="status">{t('chat.loading')}</p>}
+              {resumePhase === 'error' && (
+                <EmptyState
+                  className="chat-inline-state chat-inline-state--error"
+                  title={t('chat.error')}
+                  description={resumeError}
+                  role="alert"
+                  action={<Button type="button" variant="secondary" size="sm" onClick={() => void openResume()}>{t('chat.retry')}</Button>}
+                />
+              )}
+              {resumePhase === 'ready' && resumeList.length === 0 && <EmptyState className="chat-inline-state" title={t('chat.empty')} role="status" />}
+              {resumePhase === 'ready' && resumeList.length > 0 && (
+                <ul className="chat-conversations">
+                  {resumeList.map((summary) => {
+                    const task = tasks.find((item) => item.id === summary.task_id)
+                    return (
+                      <li key={summary.id}>
+                        <Button type="button" variant="ghost" className="chat-conversation" aria-pressed={selectedID === summary.id} disabled={sending} onClick={() => resumeConversation(summary)}>
+                          <strong>{task?.title ?? summary.task_id ?? t('chat.commands.general')}</strong>
+                          <span>{shortID(summary.id)} · {shortDate(summary.updated_at)} · {summary.message_count} {t('chat.commands.messages')}</span>
+                        </Button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+          </aside>
         </div>
       )}
     </section>
