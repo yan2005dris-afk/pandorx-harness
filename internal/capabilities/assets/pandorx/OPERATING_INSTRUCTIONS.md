@@ -13,9 +13,10 @@ Reglas transversales; consulta la skill `pandorx` para procedimientos detallados
 ## Delegación Pandorx
 
 - La delegación Pandorx se ejecuta por CLI. Antes, consulta `pandorx delegation status`; una política denegada requiere autorización humana.
-- Usa `pandorx delegate --role <rol> --task "..."` para ejecutar con linaje; `--events` y `--live` muestran progreso.
+- Usa `pandorx delegate --role <rol> --task "..."` para ejecutar con linaje; `--events` y `--live` muestran progreso en primer plano.
 - Para el flujo normal en segundo plano con worktree aislado, usa `--background --wait` (incluso en varias llamadas paralelas): encola, arranca un worker efímero automáticamente y espera el resultado en un solo comando; no inicies `pandorx worker` en otra terminal.
-- Si usas `--background` sin `--wait` (ej. con `--group`), nunca te detengas a preguntar al usuario tras encolar: ejecuta `pandorx job wait <job_id> --json` inmediatamente y no asumas estados.
+- Si usas `--background` sin `--wait` (ej. con `--group`), nunca te detengas a preguntar al usuario tras encolar: para ver progreso en vivo ejecuta `pandorx status <job_id> --watch --json` (con `--follow-checkpoints` para transiciones humanas) y para esperar el final `pandorx job wait <job_id> --json`; `job wait` no imprime nada mientras espera, solo el resultado terminal, así que no lo uses como visor de progreso.
+- La actividad de `status` es lo que reporta el agente (llamadas a editar/probar), no prueba del cambio: al terminar verifica el worktree con `git status`/`git diff` y la revisión del linaje.
 - `PANDORX_NO_AUTOSTART=1` desactiva autostart; entonces se necesita un worker manual/externo.
 - Reutiliza `--idempotency-key` solo para reintentar el mismo payload. Agrupa jobs con `--group` cuando proceda.
 - Deja revisión humana habilitada; `--auto-review` requiere permiso explícito.

@@ -202,4 +202,26 @@ func TestOperatingInstructionsStayWithinGlobalBudget(t *testing.T) {
 	if !strings.Contains(text, "no inicies `pandorx worker`") {
 		t.Fatal("OPERATING_INSTRUCTIONS.md does not explicitly discourage manual workers in the normal flow")
 	}
+	if !strings.Contains(text, "pandorx status <job_id> --watch --json") {
+		t.Fatal("OPERATING_INSTRUCTIONS.md does not recommend status --watch for live progress")
+	}
+	if !strings.Contains(text, "no imprime nada") {
+		t.Fatal("OPERATING_INSTRUCTIONS.md does not warn that job wait prints nothing while polling")
+	}
+}
+
+func TestDelegationSkillsDistinguishWatchFromWait(t *testing.T) {
+	for _, id := range []string{"pandorx:status", "pandorx:delegate"} {
+		body, ok := BuiltinSkillBody(id)
+		if !ok {
+			t.Fatalf("BuiltinSkillBody(%q) returned false", id)
+		}
+		text := string(body)
+		if !strings.Contains(text, "--watch") {
+			t.Errorf("skill %q does not document status --watch for live progress", id)
+		}
+		if !strings.Contains(text, "job wait") {
+			t.Errorf("skill %q does not document job wait as the blocking final wait", id)
+		}
+	}
 }
