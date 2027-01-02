@@ -104,11 +104,16 @@ dictámenes de PR sin aprobación manual. Publica el evento con
 Sin esa autorización se registra el evento, pero la revisión automática no se
 encola y sigue requiriendo aprobación manual.
 Consulta `pandorx status <job_id> --json` o
-`pandorx status <lineage_id> --json`; espera con
-`pandorx job wait <job_id> --json`. Estos comandos aceptan `--workspace`; el
-flag prevalece sobre `PANDORX_WORKSPACE`, y cwd es el último recurso. `job wait`
-emite el resultado estructurado y termina con código no cero para fallo o
-timeout.
+`pandorx status <lineage_id> --json`; para progreso en vivo usa
+`pandorx status <job_id> --watch --json`, que emite una línea NDJSON por cambio
+(estado, fase, actividad, heartbeat, revisión) y con `--follow-checkpoints`
+sigue las transiciones humanas. Espera con `pandorx job wait <job_id> --json`:
+es un bloqueo silencioso que solo emite el resultado estructurado al terminar
+y sale con código no cero para fallo o timeout; no lo uses como visor de
+progreso. La actividad es lo que reporta el agente (por ejemplo, sus llamadas
+a editar o probar), no prueba del cambio: verifica el worktree con `git diff`
+y la revisión del linaje. Estos comandos aceptan `--workspace`; el flag
+prevalece sobre `PANDORX_WORKSPACE`, y cwd es el último recurso.
 
 Si la delegación queda en `awaiting_review_approval`, presenta la evidencia y
 el linaje. Si queda en `needs_input`, presenta la pregunta y el job. Reanuda
@@ -141,8 +146,9 @@ Sin `host`, o con el desborde desactivado, la delegación se encola como siempre
   tema concreto. Ejemplo: «¿Qué decidimos sobre SQLite?».
 - **Tareas PDD.** Usa `pandorx pdd list`, `pandorx pdd search tasks` y
   `pandorx pdd read <slug>` para verificar sus specs y evidencia.
-- **Ejecuciones.** Usa `pandorx status <job_id|lineage_id> --json` y
-  `pandorx job wait <job_id> --json`.
+- **Ejecuciones.** Usa `pandorx status <job_id|lineage_id> --json` para la
+  foto actual, `pandorx status <job_id> --watch --json` para seguir el
+  progreso en vivo y `pandorx job wait <job_id> --json` solo como espera final.
 - **Conocimiento técnico.** Para una duda sobre una biblioteca o un error,
   consulta `pandorx knowledge search` con la tecnología y la duda concreta.
 - **Navegación de código.** Si ya tienes la posición de un símbolo y necesitas
@@ -161,7 +167,7 @@ esa evidencia para responder.
 | Necesidad | Comando |
 |---|---|
 | Roles y política efectiva | `pandorx delegation status`; `pandorx capability profile effective` |
-| Delegar y esperar | `pandorx delegate`; `pandorx job wait <job_id> --json` |
+| Delegar, seguir y esperar | `pandorx delegate`; `pandorx status <job_id> --watch --json`; `pandorx job wait <job_id> --json` |
 | PDD | `pandorx pdd list|read|search|next|scaffold` |
 | Memoria del proyecto | `pandorx memory search|remember|relate|related` |
 | Conocimiento técnico | `pandorx knowledge search|remember|sync` |
@@ -283,8 +289,9 @@ Conserva la clave de idempotencia al reintentar el mismo payload y sigue el
 identificador devuelto por el CLI:
 
 ```bash
-pandorx delegate --role implementer --task "..." --background --idempotency-key "request-123"
-pandorx status <job_id> --json
+pandorx delegate --role implementer --task "..." --background --wait --idempotency-key "request-123"
+# O si encolas sin --wait, observa el progreso en vivo y espera el final:
+pandorx status <job_id> --watch --json
 pandorx job wait <job_id> --json
 ```
 

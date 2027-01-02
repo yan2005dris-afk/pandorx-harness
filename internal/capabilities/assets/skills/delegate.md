@@ -25,8 +25,9 @@ remain independent of this workflow.
 pandorx delegation status
 # Flujo recomendado en 1 comando (encola, abre worker efímero y espera resultado):
 pandorx delegate --role implementer --task "Add the /ping healthcheck endpoint" --background --wait --idempotency-key "request-123"
-# O si encolas sin --wait (ej. con --group), espera inmediatamente sin preguntar al usuario:
+# O si encolas sin --wait (ej. con --group), sigue el progreso en vivo:
 pandorx delegate --role implementer --task "Add the /ping healthcheck endpoint" --background --group "my-group"
+pandorx status <job_id> --watch --json
 pandorx job wait --group "my-group" --json
 ```
 
@@ -35,7 +36,12 @@ shared capacity is available; no manual worker is needed for the normal flow.
 Prefer `--background --wait` (including multiple parallel calls from the host)
 so the command blocks until a terminal or human checkpoint state instead of
 returning immediately after enqueue. When calling `--background` without
-`--wait`, immediately run `pandorx job wait` instead of pausing to ask the user.
+`--wait`, immediately follow it instead of pausing to ask the user: use
+`pandorx status <job_id> --watch --json` for live progress (with
+`--follow-checkpoints` to observe human checkpoints) and `pandorx job wait`
+as the blocking final wait. `job wait` prints nothing while it polls and only
+emits the final result when the job ends. Activity shown by `status` is what
+the agent reports, not proof of the change: verify with `git diff` and review.
 `PANDORX_NO_AUTOSTART=1` disables autostart, in which case a manual or external
 worker must drain the queue. Reuse an idempotency key only for retries of the
 same request; the same key with a different payload is rejected. Status also
